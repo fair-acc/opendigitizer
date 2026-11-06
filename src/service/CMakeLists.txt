@@ -53,6 +53,7 @@ if(CMAKE_CXX_COMPILER_ID MATCHES ".*Clang")
   endif()
 endif()
 
+add_subdirectory(blocks)
 add_subdirectory(gnuradio)
 add_subdirectory(rest) # worker providing access to static assets
 add_subdirectory(dashboard)
@@ -67,6 +68,7 @@ target_link_libraries(
   opendigitizer
   PRIVATE od_dashboard_worker
           od_gnuradio_worker
+          od_service_blocks
           od_rest
           opendigitizer_version
           majordomo

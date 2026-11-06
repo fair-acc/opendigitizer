@@ -9,6 +9,7 @@ target_link_libraries(
   INTERFACE od_acquisition
             majordomo
             disruptor
+            od_service_blocks
             gnuradio4::GrBasicBlocksShared
             gnuradio4::GrCoreBlocksShared
             project_options)

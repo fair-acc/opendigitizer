@@ -41,7 +41,7 @@ blocks:
       frequency: 2.0
       amplitude: 1.0
       sample_rate: 20000.0
-  - id: gr::basic::DataSink<float32>
+  - id: opendigitizer::DataSink<float32>
     parameters:
       name: SinkSine20k
       signal_name: Sine20k
@@ -60,7 +60,7 @@ blocks:
       signal_name: Sine20kDataSet
       signal_quantity: voltage
       signal_unit: V
-  - id: gr::basic::DataSetSink<float32>
+  - id: opendigitizer::DataSetSink<float32>
     parameters:
       name: DataSetSinkSine20k
       signal_name: Sine20kDataSet
@@ -72,7 +72,7 @@ blocks:
       frequency: 1.0
       amplitude: 0.5
       sample_rate: 20000.0
-  - id: gr::basic::DataSink<float32>
+  - id: opendigitizer::DataSink<float32>
     parameters:
       name: SinkSquare20k
       signal_name: Square20k
@@ -91,7 +91,7 @@ blocks:
       signal_name: Square20kDataSet
       signal_quantity: voltage
       signal_unit: V
-  - id: gr::basic::DataSetSink<float32>
+  - id: opendigitizer::DataSetSink<float32>
     parameters:
       name: DataSetSinkSquare20k
       signal_name: Square20kDataSet
@@ -103,7 +103,7 @@ blocks:
       frequency: 0.5
       amplitude: 1.0
       sample_rate: 10000.0
-  - id: gr::basic::DataSink<float32>
+  - id: opendigitizer::DataSink<float32>
     parameters:
       name: SinkSaw10k
       signal_name: Saw10k
@@ -122,7 +122,7 @@ blocks:
       signal_name: Saw10kDataSet
       signal_quantity: current
       signal_unit: A
-  - id: gr::basic::DataSetSink<float32>
+  - id: opendigitizer::DataSetSink<float32>
     parameters:
       name: DataSetSinkSaw10k
       signal_name: Saw10kDataSet
@@ -134,7 +134,7 @@ blocks:
       frequency: 1.0
       amplitude: 0.5
       sample_rate: 10000.0
-  - id: gr::basic::DataSink<float32>
+  - id: opendigitizer::DataSink<float32>
     parameters:
       name: SinkTriangle10k
       signal_name: Triangle10k
@@ -153,7 +153,7 @@ blocks:
       signal_name: Triangle10kDataSet
       signal_quantity: current
       signal_unit: A
-  - id: gr::basic::DataSetSink<float32>
+  - id: opendigitizer::DataSetSink<float32>
     parameters:
       name: DataSetSinkTriangle10k
       signal_name: Triangle10kDataSet
@@ -172,7 +172,7 @@ blocks:
       output_in_db: true
       sample_rate: 10000.0
       signal_name: Tone10k
-  - id: gr::basic::DataSetSink<float32>
+  - id: opendigitizer::DataSetSink<float32>
     parameters:
       name: DataSetSinkTone10kFFT
       signal_name: Tone10kFFT

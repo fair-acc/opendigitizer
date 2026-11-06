@@ -18,19 +18,19 @@ blocks:
   - id: gr::testing::NullSink<uint16>
     parameters:
       name: DummySinkPicoDigital # port needs to be connected or it will block the graph
-  - id: gr::basic::DataSink<float32>
+  - id: opendigitizer::DataSink<float32>
     parameters:
       name: sinkA
       signal_name: test
-  - id: gr::basic::DataSink<float32>
+  - id: opendigitizer::DataSink<float32>
     parameters:
       name: sinkB
       signal_name: SignalB
-  - id: gr::basic::DataSink<float32>
+  - id: opendigitizer::DataSink<float32>
     parameters:
       name: sinkC
       signal_name: SignalC
-  - id: gr::basic::DataSink<float32>
+  - id: opendigitizer::DataSink<float32>
     parameters:
       name: sinkD
       signal_name: SignalD

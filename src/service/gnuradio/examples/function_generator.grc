@@ -92,7 +92,7 @@ blocks:
           sample_rate: 1000
           signal_type: ImpulseResponse
           start_value: 5
-  - id: gr::basic::DataSink<float32>
+  - id: opendigitizer::DataSink<float32>
     parameters:
       name: DataSink
       signal_name: test

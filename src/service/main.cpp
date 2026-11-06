@@ -41,6 +41,7 @@
 #include <gnuradio-4.0/GrMathBlocks.hpp>
 #include <gnuradio-4.0/GrTestingBlocks.hpp>
 
+#include "blocks/DataSink.hpp"
 #include "dashboard/dashboardWorker.hpp"
 #include "fair/DeviceNameHelper.hpp"
 #include "gnuradio/GnuRadioAcquisitionWorker.hpp"
@@ -73,6 +74,7 @@ void registerTestBlocks(Registry& registry) {
     gr::blocklib::initGrHttpBlocks(registry);
     gr::blocklib::initGrMathBlocks(registry);
     gr::blocklib::initGrTestingBlocks(registry);
+    opendigitizer::registerDataSinkBlocks(registry);
     // TODO: make gr-digitizers a proper OOT module
     std::ignore = registry.template insert<fair::picoscope::Picoscope<float, fair::picoscope::Picoscope3000a>>();
     std::ignore = registry.template insert<fair::picoscope::Picoscope<float, fair::picoscope::Picoscope4000a>>();
@@ -233,7 +235,7 @@ int main(int argc, char** argv) {
       amplitude: 5
       sample_rate: 4096
       signal_type: Sin
-  - id: gr::basic::DataSink<float32>
+  - id: opendigitizer::DataSink<float32>
     parameters:
       name: Sink
       signal_name: test
@@ -339,10 +341,16 @@ connections:
 
         auto dnsEntriesForSignal = [&restUrl](const SignalEntry& entry) {
             // TODO: publish acquisition modes other than streaming, and mdp/mds once the worker implements them
-            const auto type = entry.type == SignalType::Plain ? "STREAMING" : "DATASET";
-            return std::vector{
+            const auto type    = entry.type == SignalType::Plain ? "STREAMING" : "DATASET";
+            auto       entries = std::vector{
                 dns::Entry{*restUrl.scheme(), *restUrl.hostName(), *restUrl.port(), "/GnuRadio/Acquisition", "", entry.name, entry.unit, entry.sampleRate.value_or(0.f), type},
             };
+            if (entry.type == SignalType::Plain) {
+                for (const float sampleRate : opendigitizer::decimatedSampleRatesBelow(entry.sampleRate.value_or(0.f))) {
+                    entries.push_back(dns::Entry{*restUrl.scheme(), *restUrl.hostName(), *restUrl.port(), "/GnuRadio/Acquisition", "", opendigitizer::signalNameAtSampleRate(entry.name, sampleRate), entry.unit, sampleRate, type});
+                }
+            }
+            return entries;
         };
         std::vector<dns::Entry> toUnregisterEntries;
         for (const auto& signal : toUnregister) {

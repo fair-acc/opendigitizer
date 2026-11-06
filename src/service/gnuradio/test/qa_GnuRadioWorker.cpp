@@ -52,8 +52,7 @@ void registerTestBlocks(Registry& registry) {
 #pragma GCC diagnostic ignored "-Wunused-variable"
     std::ignore = registry.template insert<CountSource<float>>();
     std::ignore = registry.template insert<ForeverSource<float>>();
-    std::ignore = registry.template insert<gr::basic::DataSetSink<float>, "gr::basic::DataSetSink<float32>">();
-    std::ignore = registry.template insert<gr::basic::DataSink<float>>();
+    opendigitizer::registerDataSinkBlocks(registry);
     std::ignore = registry.template insert<gr::blocks::fft::FFT<float, gr::DataSet<float>>>();
     std::ignore = registry.template insert<gr::basic::StreamToDataSet<float>, "gr::basic::StreamToDataSet<float32>">();
 #pragma GCC diagnostic pop
@@ -463,11 +462,11 @@ blocks:
       signal_quantity: "Quantity_Down"
       signal_min: 0
       signal_max: 99
-  - id: gr::basic::DataSink<float32>
+  - id: opendigitizer::DataSink<float32>
     parameters:
       name: test_sink_up
       signal_name: "Signal_Up"
-  - id: gr::basic::DataSink<float32>
+  - id: opendigitizer::DataSink<float32>
     parameters:
       name: test_sink_down
       signal_name: "Signal_Down"
@@ -526,7 +525,7 @@ blocks:
       signal_quantity: "Quantity_A"
       signal_min: -2
       signal_max: 2
-  - id: gr::basic::DataSink<float32>
+  - id: opendigitizer::DataSink<float32>
     parameters:
       name: test_sink
       signal_name: "Signal_A"
@@ -561,7 +560,7 @@ blocks:
       signal_quantity: "Quantity_Up"
       signal_min: 0
       signal_max: 99
-  - id: gr::basic::DataSink<float32>
+  - id: opendigitizer::DataSink<float32>
     parameters:
       name: test_sink_up
       signal_name: "Signal_Up"
@@ -580,7 +579,7 @@ blocks:
       signal_quantity: "Quantity_Down"
       signal_min: 0
       signal_max: 99
-  - id: gr::basic::DataSink<float32>
+  - id: opendigitizer::DataSink<float32>
     parameters:
       name: test_sink_down
       signal_name: "Signal_Down"
@@ -632,7 +631,7 @@ blocks:
   - id: ForeverSource<float32>
     parameters:
       name: source1
-  - id: gr::basic::DataSink<float32>
+  - id: opendigitizer::DataSink<float32>
     parameters:
       name: test_sink1
       signal_name: "Signal_A"
@@ -647,7 +646,7 @@ blocks:
   - id: ForeverSource<float32>
     parameters:
       name: source2
-  - id: gr::basic::DataSink<float32>
+  - id: opendigitizer::DataSink<float32>
     parameters:
       name: test_sink2
       signal_name: "Signal_B"
@@ -691,11 +690,11 @@ blocks:
   - id: ForeverSource<float32>
     parameters:
       name: source
-  - id: gr::basic::DataSink<float32>
+  - id: opendigitizer::DataSink<float32>
     parameters:
       name: test_sink_a
       signal_name: "Signal_A"
-  - id: gr::basic::DataSink<float32>
+  - id: opendigitizer::DataSink<float32>
     parameters:
       name: test_sink_b
       signal_name: "Signal_B"
@@ -719,7 +718,7 @@ connections:
         test.client.unsubscribe(URI(std::format("{}{}", TestApp::kMdsHost, kUriB)));
         waitUntil([&test] { return test.acqWorker.activeSubscriptions().size() <= 1UZ; });
 
-        constexpr std::size_t kMoreThanBuffered  = 10UZ * gr::basic::detail::data_sink_buffer_size;
+        constexpr std::size_t kMoreThanBuffered  = 10UZ * opendigitizer::detail::data_sink_buffer_size;
         const std::size_t     countAtUnsubscribe = receivedCountA;
         // the unread Signal_B poller must not stall the shared source
         waitUntil([&] { return receivedCountA >= countAtUnsubscribe + kMoreThanBuffered; });
@@ -736,7 +735,7 @@ blocks:
         - 40,notatrigger
         - 50,hello
         - 60,ignoreme
-  - id: gr::basic::DataSink<float32>
+  - id: opendigitizer::DataSink<float32>
     parameters:
       name: test_sink
       signal_name: "Signal_A"
@@ -778,7 +777,7 @@ blocks:
         - 1000,notatrigger
         - 800000,hello
         - 900000,ignoreme
-  - id: gr::basic::DataSink<float32>
+  - id: opendigitizer::DataSink<float32>
     parameters:
       name: test_sink
       signal_name: "Signal_A"
@@ -821,7 +820,7 @@ blocks:
         - 50,CMD_BP_START/FAIR.SELECTOR.C=1:S=1:P=2
         - 70,CMD_BP_START/FAIR.SELECTOR.C=1:S=1:P=3
         - 80,CMD_BP_START/FAIR.SELECTOR.C=1:S=1:P=4
-  - id: gr::basic::DataSink<float32>
+  - id: opendigitizer::DataSink<float32>
     parameters:
       name: test_sink
       signal_name: "Signal_A"
@@ -868,7 +867,7 @@ blocks:
         - 40,hello
         - 50,shoot
         - 60,world
-  - id: gr::basic::DataSink<float32>
+  - id: opendigitizer::DataSink<float32>
     parameters:
       name: test_sink
       signal_name: "Signal_A"
@@ -911,7 +910,7 @@ blocks:
     parameters:
       name: fft
       fft_size: 1024
-  - id: gr::basic::DataSetSink<float32>
+  - id: opendigitizer::DataSetSink<float32>
     parameters:
       name: test_sink
       signal_name: FFTTestSignal
@@ -955,7 +954,7 @@ blocks:
       filter: "mytrigger"
       n_pre: 2
       n_post: 2
-  - id: gr::basic::DataSetSink<float32>
+  - id: opendigitizer::DataSetSink<float32>
     parameters:
       name: test_sink
       signal_name: Signal_A
@@ -993,7 +992,7 @@ blocks:
   - id: UnknownBlock<float32>
     parameters:
       name: unknown
-  - id: gr::basic::DataSink<float32>
+  - id: opendigitizer::DataSink<float32>
     parameters:
       name: test_sink
       signal_name: count
@@ -1029,13 +1028,13 @@ blocks:
       direction: down
       signal_min: 0
       signal_max: 100
-  - id: gr::basic::DataSink<float32>
+  - id: opendigitizer::DataSink<float32>
     parameters:
       name: test_sink_up
       signal_name: "Signal_A"
       signal_unit: "Unit_A"
       signal_quantity: "Quantity_A"
-  - id: gr::basic::DataSink<float32>
+  - id: opendigitizer::DataSink<float32>
     parameters:
       name: test_sink_down
       signal_name: "Signal_B"

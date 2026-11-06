@@ -13,7 +13,7 @@ blocks:
       amplitude: 20
       sample_rate: 1000
       signal_type: Triangle
-  - id: gr::basic::DataSink<float32>
+  - id: opendigitizer::DataSink<float32>
     parameters:
       name: DataSink
       signal_name: test
