@@ -15,6 +15,7 @@ FetchContent_Declare(
   PATCH_COMMAND
     git checkout -- . && git apply ${CMAKE_CURRENT_LIST_DIR}/patches/implot-imgui-1.92.6-compatibility.patch
     ${CMAKE_CURRENT_LIST_DIR}/patches/implot-tags-inside-plot.patch
+    ${CMAKE_CURRENT_LIST_DIR}/patches/implot-hide-axis-text-to-fit-plot.patch
     ${CMAKE_CURRENT_LIST_DIR}/patches/implot-tick-labels-inside-frame.patch EXCLUDE_FROM_ALL SYSTEM)
 
 FetchContent_Declare(
