@@ -7,17 +7,44 @@
 #include "../common/Imw.hpp"
 #include "../common/LookAndFeel.hpp"
 
+#include "AutoHide.hpp"
+
 #include <implot.h>
 
-#include <functional>
+#include <algorithm>
+#include <cmath>
+#include <format>
+#include <limits>
+#include <memory>
+#include <optional>
+#include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace gr::od {
 
 /// every SinkRegistry sink: click toggles, right-click edits colour and settings, drag to charts and drop from charts
 struct GlobalSignalLegend {
     enum class ClickResult { None, Left, RightColor, RightName };
+
+    /// the buttons for every signal are submitted inside this ID scope (but the Add Signal button is not)
+    static constexpr const char* kIdScope = "GlobalSignalLegend";
+
+    struct ItemLabels {
+        std::string                name;
+        std::optional<std::string> imaginaryPartName;
+    };
+
+    struct Layout {
+        float                      fontSize      = 0.f;
+        float                      maxLabelWidth = std::numeric_limits<float>::max();
+        std::vector<ImRect>        itemRects{};
+        ImVec2                     size{0.f, 0.f};
+        std::vector<UiGraphBlock*> sinks{}; // the signals, in the order of itemRects
+
+        [[nodiscard]] bool isSmallerThan(ImVec2 maxSize) const noexcept { return size.x <= maxSize.x && size.y <= maxSize.y; }
+    };
 
     ImVec2      _legendSize{0.f, 0.f};
     std::string _editingSinkUniqueName;
@@ -26,42 +53,101 @@ struct GlobalSignalLegend {
 
     void setDragDropEnabled(bool isNowEnabled) { _dragDropEnabled = isNowEnabled; }
 
-    /// the unique name of a right-clicked signal, else empty;
-    /// `firstRowLineHeight` centres the items vertically, `drawTrailingItem` draws e.g. the add-signal button
-    std::string draw(UiGraphModel& graphModel, float paneWidth, float firstRowLineHeight = 0.f, const std::function<void(ImVec2)>& drawTrailingItem = {}) noexcept {
-        std::string out;
-        std::tie(_legendSize, out) = drawLegend(graphModel, paneWidth, firstRowLineHeight, drawTrailingItem);
-        return out;
-    }
-
     [[nodiscard]] ImVec2 legendSize() const noexcept { return _legendSize; }
 
-    [[nodiscard]] static float  legendItemHeight() { return ImGui::GetTextLineHeight() + 2.f * ImPlot::GetStyle().LegendInnerPadding.y; }
+    [[nodiscard]] static ImVec2 legendInnerPadding(float scale) { return ImPlot::GetStyle().LegendInnerPadding * scale; } // mimic implot legends
+    [[nodiscard]] static float  legendItemHeight(float scale = 1.f) { return ImGui::GetTextLineHeight() + 2.f * legendInnerPadding(scale).y; }
     [[nodiscard]] static ImVec2 legendColorRectSize() { return {ImGui::GetTextLineHeight(), ImGui::GetTextLineHeight()}; }
 
-    static ClickResult drawLegendItem(std::uint32_t color, std::string_view text, bool enabled = true) {
-        ClickResult                result = ClickResult::None;
-        constexpr ImGuiMouseButton kRMB   = ImGuiMouseButton_Right;
+    [[nodiscard]] static float labelWidth(std::string_view text, float maxLabelWidth) { return std::min(ImGui::CalcTextSize(text.data(), text.data() + text.size()).x, maxLabelWidth); }
 
-        imw::StyleVar     resetSpacing(ImGuiStyleVar_ItemSpacing, ImVec2{});     // no space between the swatch and the name
-        const ImVec2      innerPad      = ImPlot::GetStyle().LegendInnerPadding; // mimic implot legends
-        const auto        textSize      = ImGui::CalcTextSize(text.data());
+    [[nodiscard]] static ImVec2 legendItemSize(std::string_view text, float maxLabelWidth, float scale) {
+        const ImVec2 innerPad = legendInnerPadding(scale);
+        return {innerPad.x + legendColorRectSize().x + labelWidth(text, maxLabelWidth) + (2.f * innerPad.x), legendItemHeight(scale)};
+    }
+
+    [[nodiscard]] static float realToImaginaryPartGap(float scale) { return ImGui::GetStyle().ItemSpacing.x * scale; }
+
+    [[nodiscard]] static float widthOfItem(const ItemLabels& labels, float maxLabelWidth, float scale) {
+        const float realPartWidth = legendItemSize(labels.name, maxLabelWidth, scale).x;
+        if (!labels.imaginaryPartName.has_value()) {
+            return realPartWidth;
+        }
+        return realPartWidth + realToImaginaryPartGap(scale) + legendItemSize(*labels.imaginaryPartName, maxLabelWidth, scale).x;
+    }
+
+    [[nodiscard]] static std::string sinkLabel(const UiGraphBlock& sink) {
+        const std::string signalName = sink.blockSettings.value_or<std::string>("signal_name", std::string{});
+        return signalName.empty() ? sink.blockSettings.value_or<std::string>("name", std::string{}) : signalName;
+    }
+
+    /// only complex signals have an imaginary part sink
+    [[nodiscard]] static std::shared_ptr<SignalSink> imaginaryPartSink(const UiGraphBlock& sink) { return charts::SinkRegistry::instance().getSink(std::format("{}{}", sink.blockUniqueName, kImaginaryPartSuffix)); }
+
+    [[nodiscard]] static ItemLabels itemLabels(const UiGraphBlock& sink) {
+        ItemLabels labels{.name = sinkLabel(sink), .imaginaryPartName = std::nullopt};
+        if (const auto imaginary = imaginaryPartSink(sink)) {
+            labels.imaginaryPartName = std::string(imaginary->signalName());
+        }
+        return labels;
+    }
+
+    /// calculate where each item of the signal legend would go, at the given size parameters. does not do any intelligent fitting beyond wrapping items
+    [[nodiscard]] static Layout layoutAtGivenFixedSize(std::span<const ItemLabels> labels, bool withAddSignalButton, float fontSize, float maxLabelWidth, float maxWidth, bool drawAsColumn) {
+        const float       scale = fontSize / ImGui::GetFontSize();
+        imw::FontWithSize font(ImGui::GetFont(), fontSize);
+        const ImVec2      spacing     = ImGui::GetStyle().ItemSpacing * scale;
+        const float       itemHeight  = legendItemHeight(scale);
+        Layout            layout      = {.fontSize = fontSize, .maxLabelWidth = maxLabelWidth};
+        ImVec2            cursor      = {0.f, 0.f};
+        const auto        addToLayout = [&cursor, &layout, itemHeight, maxWidth, spacing](float itemWidth, bool startsRow) {
+            if (cursor.x > 0.f && (startsRow || cursor.x + itemWidth > maxWidth)) {
+                cursor = ImVec2{0.f, cursor.y + itemHeight + spacing.y};
+            }
+            layout.itemRects.emplace_back(cursor, cursor + ImVec2{itemWidth, itemHeight});
+            layout.size = ImMax(layout.size, layout.itemRects.back().Max);
+            cursor.x += itemWidth + spacing.x;
+        };
+        for (const ItemLabels& labelsOfItem : labels) {
+            addToLayout(widthOfItem(labelsOfItem, maxLabelWidth, scale), drawAsColumn);
+        }
+        if (withAddSignalButton) {
+            addToLayout(itemHeight, false);
+        }
+        return layout;
+    }
+
+    [[nodiscard]] static ImVec4 legendItemBackgroundColor(bool isHovered) {
+        const Palette& palette = LookAndFeel::instance().palette();
+        if (!isHovered) {
+            return palette.legendButton;
+        }
+        return ImGui::IsMouseDown(ImGuiMouseButton_Left) ? palette.legendButtonActive : palette.legendButtonHovered;
+    }
+
+    /// When hovering the color rect, there should be a resize cursor (to indicate the color swatch can be dragged), and right clicking should open the color picker
+    /// @returns whether the color swatch was right clicked
+    [[nodiscard]] static bool doColorCursor(bool isHovered) {
+        if (!isHovered) {
+            return false;
+        }
+        ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
+        return ImGui::IsMouseReleased(ImGuiMouseButton_Right);
+    }
+
+    static ClickResult drawLegendItem(std::uint32_t color, std::string_view text, bool enabled = true, float maxLabelWidth = std::numeric_limits<float>::max(), float scale = 1.f) {
+        ClickResult result = ClickResult::None;
+
+        imw::StyleVar     resetSpacing(ImGuiStyleVar_ItemSpacing, ImVec2{}); // no space between the swatch and the name
+        const ImVec2      innerPad      = legendInnerPadding(scale);
         const ImVec2      colorRectSize = legendColorRectSize();
         const ImGuiStyle& style         = ImGui::GetStyle();
-        const ImVec2      totalSize     = {innerPad.x + colorRectSize.x + textSize.x + (2.f * innerPad.x), legendItemHeight()};
+        const ImVec2      totalSize     = legendItemSize(text, maxLabelWidth, scale);
         const ImVec2      groupMin      = ImGui::GetCursorScreenPos();
         const ImVec2      groupMax      = groupMin + totalSize;
         const bool        groupHovered  = ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByPopup | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) && ImGui::IsMouseHoveringRect(groupMin, groupMax);
-        const Palette&    palette       = LookAndFeel::instance().palette();
-        const ImVec4      groupBg       = [&palette, groupHovered] {
-            if (!groupHovered) {
-                return palette.legendButton;
-            } else {
-                return ImGui::IsMouseDown(ImGuiMouseButton_Left) ? palette.legendButtonActive : palette.legendButtonHovered;
-            }
-        }();
-        ImDrawList* drawList = ImGui::GetWindowDrawList();
-        drawList->AddRectFilled(groupMin, groupMax, ImGui::GetColorU32(groupBg), style.FrameRounding);
+        ImDrawList*       drawList      = ImGui::GetWindowDrawList();
+        drawList->AddRectFilled(groupMin, groupMax, ImGui::GetColorU32(legendItemBackgroundColor(groupHovered)), style.FrameRounding);
         if (style.FrameBorderSize > 0.f) {
             drawList->AddRect(groupMin, groupMax, ImGui::GetColorU32(ImGuiCol_Border), style.FrameRounding, ImDrawFlags_None, style.FrameBorderSize);
         }
@@ -82,55 +168,41 @@ struct GlobalSignalLegend {
         drawList->AddRect(colorRectMin, colorRectMax, rgbToImGuiABGR(color), style.FrameRounding, ImDrawFlags_None, colorRectBorderThickness);
 
         const bool colorRectHovered = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenBlockedByPopup);
-        if (colorRectHovered) {
-            ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
-            if (ImGui::IsMouseReleased(kRMB)) {
-                result = ClickResult::RightColor;
-            }
+        if (doColorCursor(colorRectHovered)) {
+            result = ClickResult::RightColor;
         }
 
         if (ImGui::InvisibleButton(text.data(), totalSize)) {
             result = ClickResult::Left;
         }
-        drawList->AddText(groupMin + ImVec2{innerPad.x + colorRectSize.x, 0.f} + innerPad, ImGui::GetColorU32(enabled ? ImGuiCol_Text : ImGuiCol_TextDisabled), text.data(), text.data() + text.size());
-        if (!colorRectHovered && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenBlockedByPopup)) {
-            ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
-            if (ImGui::IsMouseReleased(kRMB)) {
-                result = ClickResult::RightName;
-            }
+        const ImVec2 labelMin = groupMin + ImVec2{innerPad.x + colorRectSize.x, 0.f} + innerPad;
+        const ImVec2 labelMax = labelMin + ImVec2{labelWidth(text, maxLabelWidth), ImGui::GetTextLineHeight()};
+        if (labelMax.x > labelMin.x) {
+            imw::StyleColor textColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(enabled ? ImGuiCol_Text : ImGuiCol_TextDisabled));
+            ImGui::RenderTextEllipsis(drawList, labelMin, labelMax, labelMax.x, text.data(), text.data() + text.size(), nullptr);
+        }
+        if (doColorCursor(!colorRectHovered && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenBlockedByPopup))) {
+            result = ClickResult::RightName;
         }
 
         return result;
     }
 
-    /// true when right-clicked
-    bool drawSink(UiGraphBlock& sink, float& accumulatedWidth, float paneWidth, int index) {
+    /// Returns true if the block was right-clicked
+    bool drawSink(UiGraphBlock& sink, int index, float maxLabelWidth, float scale) {
         imw::ChangeId itemId(index);
 
-        auto getOrNull = [&](const gr::property_map& m, std::string_view key) -> gr::pmt::Value {
-            if (auto it = m.find(std::string(key)); it != m.end()) {
-                return it->second;
-            }
-            return {};
-        };
-
-        const auto        color      = getOrNull(sink.blockSettings, "color").value_or(std::uint32_t{0});
-        const auto        visible    = getOrNull(sink.blockSettings, "visible").value_or(true);
-        const auto        signalName = getOrNull(sink.blockSettings, "signal_name").value_or(std::string{});
-        const auto        name       = getOrNull(sink.blockSettings, "name").value_or(std::string{});
+        const ImVec2      itemMin    = ImGui::GetCursorScreenPos();
+        const auto        color      = sink.blockSettings.value_or<std::uint32_t>("color", std::uint32_t{0});
+        const auto        visible    = sink.blockSettings.value_or<bool>("visible", true);
         const auto&       uniqueName = sink.blockUniqueName;
-        const std::string label      = signalName.empty() ? name : signalName;
+        const std::string label      = sinkLabel(sink);
 
-        const auto widthEstimate = ImGui::CalcTextSize(label.c_str()).x + 20.f;
-        if ((accumulatedWidth + widthEstimate) < 0.9f * paneWidth) {
-            ImGui::SameLine();
-        } else {
-            accumulatedWidth = 0.f;
-        }
-
-        auto clickResult = drawLegendItem(color, label, visible);
+        // draw the legend item
+        auto clickResult = drawLegendItem(color, label, visible, maxLabelWidth, scale);
         if (ImGui::IsItemHovered() && !ImGui::GetDragDropPayload()) {
-            ImGui::SetTooltip(_dragDropEnabled ? "Drag/Toggle Signal" : "Toggle Signal");
+            imw::Font tooltipFont(LookAndFeel::instance().fontNormal());
+            ImGui::SetTooltip("%s", _dragDropEnabled ? "Drag/Toggle Signal" : "Toggle Signal");
         }
 
         if (clickResult == ClickResult::RightColor) {
@@ -141,68 +213,132 @@ struct GlobalSignalLegend {
             sink.setSetting("visible", !visible);
         }
 
-        accumulatedWidth += ImGui::GetItemRectSize().x;
-
-        // an empty sourceChartId: nothing to remove at the source
+        // drag source - from global legend (empty source_chart_id = no removal needed)
         if (_dragDropEnabled) {
             if (auto dndSource = imw::DragDropSource(ImGuiDragDropFlags_None)) {
                 using namespace charts;
                 if (const auto& signalSink = SinkRegistry::instance().getSink(sink.blockUniqueName)) {
                     dnd::setupPayload(signalSink, {});
-                    drawLegendItem(color, label, visible);
+                    drawLegendItem(color, label, visible, maxLabelWidth, scale);
                 }
             }
         }
-        if (const auto imaginary = charts::SinkRegistry::instance().getSink(std::format("{}{}", uniqueName, kImaginaryPartSuffix))) {
+        if (const auto imaginary = imaginaryPartSink(sink)) {
+            imw::ChangeStrId  imaginaryPartIdScope("imaginary part"); // both parts' items have the same labels, e.g. "##ColorBox"
             const std::string imaginaryLabel(imaginary->signalName());
-            ImGui::SameLine();
-            if (drawLegendItem(imaginary->color(), imaginaryLabel, visible) == ClickResult::Left) {
+            ImGui::SetCursorScreenPos(itemMin + ImVec2{legendItemSize(label, maxLabelWidth, scale).x + realToImaginaryPartGap(scale), 0.f});
+            if (drawLegendItem(imaginary->color(), imaginaryLabel, visible, maxLabelWidth, scale) == ClickResult::Left) {
                 sink.setSetting("visible", !visible);
             }
             if (_dragDropEnabled) {
                 if (auto dndSource = imw::DragDropSource(ImGuiDragDropFlags_None)) {
                     charts::dnd::setupPayload(imaginary, {});
-                    drawLegendItem(imaginary->color(), imaginaryLabel, visible);
+                    drawLegendItem(imaginary->color(), imaginaryLabel, visible, maxLabelWidth, scale);
                 }
             }
         }
         return clickResult == ClickResult::RightName;
     }
 
-    std::pair<ImVec2, std::string> drawLegend(UiGraphModel& graphModel, float paneWidth, float firstRowLineHeight, const std::function<void(ImVec2)>& drawTrailingItem) {
-        using namespace charts;
-        ImVec2 legendSize{0.f, 0.f};
-        float  accumulatedWidth = paneWidth; // start at full width to force new line
+    /// Decide the layout of the signal legend items before drawing.
+    /// @param drawAsColumn whether to insert a newline after every item
+    [[nodiscard]] static Layout fitLayout(UiGraphModel& graphModel, ImVec2 maxSize, bool drawAsColumn, bool withAddSignalButton) {
+        std::vector<UiGraphBlock*> sinks = graphModel.recursiveGatherPlotSinks();
+        std::vector<ItemLabels>    labels;
+        for (const UiGraphBlock* sink : sinks) {
+            labels.push_back(itemLabels(*sink));
+        }
+        Layout layout = fitLayoutOfLabels(labels, maxSize, drawAsColumn, withAddSignalButton);
+        layout.sinks  = std::move(sinks);
+        return layout;
+    }
 
-        _openColorPopup = false;
+    /// fitLayout() for items with the given labels, without Layout::sinks
+    [[nodiscard]] static Layout fitLayoutOfLabels(std::span<const ItemLabels> labels, ImVec2 maxSize, bool drawAsColumn, bool withAddSignalButton) {
+        const auto layoutAt = [&](float fontSize, float maxLabelWidth) { return layoutAtGivenFixedSize(labels, withAddSignalButton, fontSize, maxLabelWidth, maxSize.x, drawAsColumn); };
 
-        std::string rightClickedBlockName;
-        {
-            imw::Group group;
-            {
-                imw::StyleVar noSpacing(ImGuiStyleVar_ItemSpacing, ImVec2{});
-                // use Dummy instead of setting cursor position because legend items use SameLine which looks at the last item
-                ImGui::Dummy(ImVec2{0.f, std::max(0.f, (firstRowLineHeight - legendItemHeight()) / 2.f)});
-            }
-
-            int index = 0;
-            for (UiGraphBlock* sink : graphModel.recursiveGatherPlotSinks()) {
-                if (drawSink(*sink, accumulatedWidth, paneWidth, index)) {
-                    rightClickedBlockName = sink->blockUniqueName;
-                }
-                ++index;
-            }
-
-            if (drawTrailingItem) {
-                if (index > 0) {
-                    ImGui::SameLine();
-                }
-                drawTrailingItem(ImVec2{legendItemHeight(), legendItemHeight()});
+        // we are doing to do a linear search to find a good font size that fits in the available space, and we iterate by whole integer pixel values
+        constexpr int   kSmallestFontSize    = 1;
+        constexpr float kUnlimitedLabelWidth = std::numeric_limits<float>::max();
+        const float     normalFontSize       = ImGui::GetFontSize();
+        const float     minFontSize          = std::max(static_cast<float>(kSmallestFontSize), std::floor(normalFontSize * LookAndFeel::instance().dashboardStyle.legendMinFontScale));
+        if (Layout layout = layoutAt(normalFontSize, kUnlimitedLabelWidth); layout.isSmallerThan(maxSize)) {
+            return layout;
+        }
+        for (int fontSize = static_cast<int>(std::ceil(normalFontSize)) - 1; static_cast<float>(fontSize) >= minFontSize; --fontSize) {
+            if (Layout layout = layoutAt(static_cast<float>(fontSize), kUnlimitedLabelWidth); layout.isSmallerThan(maxSize)) {
+                return layout;
             }
         }
 
-        legendSize.x = ImGui::GetItemRectSize().x;
-        legendSize.y = std::max(5.f, ImGui::GetItemRectSize().y);
+        if (layoutAt(minFontSize, 0.f).isSmallerThan(maxSize)) {
+            float fittingLabelWidth = 0.f;
+            float tooWideLabelWidth = 0.f;
+            {
+                imw::FontWithSize font(ImGui::GetFont(), minFontSize);
+                for (const ItemLabels& labelsOfItem : labels) {
+                    tooWideLabelWidth = std::max(tooWideLabelWidth, ImGui::CalcTextSize(labelsOfItem.name.c_str()).x);
+                    if (labelsOfItem.imaginaryPartName.has_value()) {
+                        tooWideLabelWidth = std::max(tooWideLabelWidth, ImGui::CalcTextSize(labelsOfItem.imaginaryPartName->c_str()).x);
+                    }
+                }
+            }
+            constexpr float kLabelWidthPrecision = 1.f;
+            while (tooWideLabelWidth - fittingLabelWidth > kLabelWidthPrecision) {
+                const float labelWidth = .5f * (fittingLabelWidth + tooWideLabelWidth);
+                if (layoutAt(minFontSize, labelWidth).isSmallerThan(maxSize)) {
+                    fittingLabelWidth = labelWidth;
+                } else {
+                    tooWideLabelWidth = labelWidth;
+                }
+            }
+            return layoutAt(minFontSize, fittingLabelWidth);
+        }
+
+        for (int fontSize = static_cast<int>(minFontSize) - 1; fontSize > kSmallestFontSize; --fontSize) {
+            if (Layout layout = layoutAt(static_cast<float>(fontSize), 0.f); layout.isSmallerThan(maxSize)) {
+                return layout;
+            }
+        }
+        return layoutAt(static_cast<float>(kSmallestFontSize), 0.f);
+    }
+
+    struct DrawResult {
+        std::string rightClickedSinkName; // empty if no signal was right-clicked
+        bool        isAddSignalButtonPressed = false;
+        ImRect      addSignalButtonRect; // where the button would be drawn if it was not hidden, empty without the button
+    };
+
+    /// Draws relative to the current cursor position.
+    /// @param firstRowLineHeight the legend is centered vertically in this height, if possible
+    /// @param addSignalButtonHidden draws the Add Signal button after the signals, slid out of sight by this AutoHide::hidden
+    DrawResult draw(UiGraphModel& graphModel, const Layout& layout, float firstRowLineHeight = 0.f, std::optional<float> addSignalButtonHidden = std::nullopt) noexcept {
+        using namespace charts;
+        _openColorPopup = false;
+
+        const float  scale          = layout.fontSize / ImGui::GetFontSize(); // of the padding and spacing
+        const float  verticalOffset = std::max(0.f, .5f * (firstRowLineHeight - layout.size.y));
+        const ImVec2 origin         = ImGui::GetCursorScreenPos() + ImVec2{0.f, verticalOffset};
+        DrawResult   result;
+        {
+            imw::Group        group;
+            imw::FontWithSize font(ImGui::GetFont(), layout.fontSize);
+            {
+                imw::ChangeStrId idScope(kIdScope);
+                for (std::size_t index = 0UZ; index < layout.sinks.size(); ++index) {
+                    ImGui::SetCursorScreenPos(origin + layout.itemRects[index].Min);
+                    if (drawSink(*layout.sinks[index], static_cast<int>(index), layout.maxLabelWidth, scale)) {
+                        result.rightClickedSinkName = layout.sinks[index]->blockUniqueName;
+                    }
+                }
+            }
+            if (addSignalButtonHidden.has_value() && layout.itemRects.size() > layout.sinks.size()) {
+                result.addSignalButtonRect = ImRect(origin + layout.itemRects.back().Min, origin + layout.itemRects.back().Max);
+                ImGui::SetCursorScreenPos(result.addSignalButtonRect.Min);
+                result.isAddSignalButtonPressed = components::drawSlidOutOfSight(*addSignalButtonHidden, [&] { return drawAddSignalButton(result.addSignalButtonRect.GetSize()); });
+            }
+        }
+        _legendSize = layout.size + ImVec2{0.f, verticalOffset};
 
         if (_openColorPopup) {
             ImGui::OpenPopup("SinkColorPopup");
@@ -224,7 +360,23 @@ struct GlobalSignalLegend {
 
         dnd::acceptLegendDrop();
 
-        return {legendSize, rightClickedBlockName};
+        return result;
+    }
+
+    static bool drawAddSignalButton(ImVec2 size) {
+        const Palette&    palette = LookAndFeel::instance().palette();
+        imw::StyleColor   buttonStyle(ImGuiCol_Button, palette.mainWindowButtonBgInactive);
+        imw::StyleColor   textStyle(ImGuiCol_Text, palette.mainWindowButtonIcon.value_or(ImGui::GetStyleColorVec4(ImGuiCol_Text)));
+        imw::StyleColor   buttonActiveStyle(ImGuiCol_ButtonActive, palette.mainWindowButtonBgActive);
+        imw::StyleColor   buttonHoveredStyle(ImGuiCol_ButtonHovered, palette.mainWindowButtonBgHovered);
+        imw::StyleVar     noPadding(ImGuiStyleVar_FramePadding, ImVec2{});
+        imw::FontWithSize font(LookAndFeel::instance().fontIconsSolid, LookAndFeel::instance().dashboardStyle.legendAddButtonIconScale * size.y);
+        const bool        isPressed = ImGui::Button("\u{F067}##addSignal", size);
+        if (ImGui::IsItemHovered()) {
+            imw::Font tooltipFont(LookAndFeel::instance().fontNormal());
+            ImGui::SetTooltip("add signal");
+        }
+        return isPressed;
     }
 };
 
