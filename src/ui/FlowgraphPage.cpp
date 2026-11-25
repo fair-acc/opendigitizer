@@ -3,13 +3,17 @@
 #include "common/ProcessorGlyphs.hpp"
 
 #include <algorithm>
+#include <array>
 #include <exception>
 
 #include <crude_json.h>
 #include <cstdint>
 #include <format>
+#include <iterator>
 #include <optional>
 #include <ranges>
+#include <string_view>
+#include <utility>
 
 #include <gnuradio-4.0/PmtTypeHelpers.hpp>
 #include <gnuradio-4.0/Scheduler.hpp>
@@ -28,6 +32,7 @@
 
 #include "common/LookAndFeel.hpp"
 
+#include "components/ChoiceMenu.hpp"
 #include "components/ComputeDomainTag.hpp"
 #include "components/DataTypeStyle.hpp"
 #include "components/OverlayButton.hpp"
@@ -82,6 +87,45 @@ std::string withoutNamespaceQualifiers(std::string_view rawName) {
 namespace gr::od {
 
 namespace {
+
+constexpr const char* kFilterIcon                  = "\u{f0b0}";
+constexpr const char* kRemoveFilterIcon            = "\u{f12d}";
+constexpr const char* kUnknownTypeQuestionMarkIcon = "\u{f059}";
+
+/// @returns a string view like "int8", "float32", etc. if the given parametrization contains a single type
+[[nodiscard]] std::optional<std::string_view> parametrizationScalarType(std::string_view parametrization) {
+    constexpr std::array<std::string_view, 10UZ> kScalarTypes{"int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64", "float32", "float64"};
+    if (!parametrization.starts_with('<') || !parametrization.ends_with('>')) {
+        return std::nullopt;
+    }
+    const std::string_view typeName = parametrization.substr(1UZ, parametrization.size() - 2UZ);
+    if (std::ranges::find(kScalarTypes, typeName) == kScalarTypes.end()) {
+        return std::nullopt;
+    }
+    return typeName;
+}
+
+[[nodiscard]] ImVec4 dataTypeColor(std::string_view type) { return ImGui::ColorConvertU32ToFloat4(styleForDataType(type).color()); }
+
+void drawDataTypeChoiceMenuIcon(std::string_view type) {
+    const ChoiceMenuIconParameters icon = choiceMenuIconParameters();
+    const ImVec2                   size = icon.max - icon.min;
+    styleForDataType(type).drawShape(ImGui::GetWindowDrawList(), (icon.min + icon.max) * .5f, std::min(size.x, size.y), icon.color);
+}
+
+/// @returns whether the choice of the block type with the given parametrization was chosen
+[[nodiscard]] bool drawParametrizationChoice(const std::string& parametrization) {
+    const std::optional<std::string_view> scalarType = parametrizationScalarType(parametrization);
+    if (!beginChoiceMenuAction(parametrization.c_str(), {.icon = scalarType.has_value() ? nullptr : kUnknownTypeQuestionMarkIcon, .color = scalarType.transform(dataTypeColor)})) {
+        return false;
+    }
+    if (scalarType.has_value()) {
+        drawDataTypeChoiceMenuIcon(*scalarType);
+    } else {
+        drawDefaultChoiceMenuIcon();
+    }
+    return endChoiceMenuAction();
+}
 
 auto displayedPorts(const UiGraphBlock& block, const std::vector<UiGraphPort>& ports) {
     auto result = ports | std::views::transform([](const auto& port) { return &port; }) | std::ranges::to<std::vector>();
@@ -1034,9 +1078,8 @@ void FlowgraphEditor::draw(const ImVec2& contentTopLeft, const ImVec2& contentSi
     }
 
     if (exportPortRequest) {
-        bool shouldShowExportPortPopup = true;
         ImGui::OpenPopup("Exported port name");
-        if (ImGui::BeginPopupModal("Exported port name", &shouldShowExportPortPopup, ImGuiWindowFlags_AlwaysAutoResize)) {
+        if (auto popup = Popup("Exported port name", PopupOptions{.flags = PopupFlags::WantsExclusiveFocus | PopupFlags::Modal, .desktopWindowFlags = ImGuiWindowFlags_AlwaysAutoResize})) {
             ImGui::Text("Enter the name the port will be visible as:");
             ImGui::InputText("##Input", &exportPortTextField);
 
@@ -1048,16 +1091,13 @@ void FlowgraphEditor::draw(const ImVec2& contentTopLeft, const ImVec2& contentSi
 
                     exportPortRequest.reset();
                     exportPortTextField.clear();
-                    shouldShowExportPortPopup = false;
                 }
             }
             ImGui::SameLine();
             if (textButton("Cancel")) {
                 exportPortRequest.reset();
                 exportPortTextField.clear();
-                shouldShowExportPortPopup = false;
             }
-            ImGui::EndPopup();
         }
     }
 
@@ -1107,7 +1147,7 @@ void FlowgraphEditor::draw(const ImVec2& contentTopLeft, const ImVec2& contentSi
             }
         }
         if (isPopupOpen(popupResult)) {
-            ImGui::EndPopup();
+            endPopup();
         }
 
         if (!ImGui::IsPopupOpen(kEdgeConflictPopupId)) {
@@ -1166,17 +1206,15 @@ void FlowgraphEditor::draw(const ImVec2& contentTopLeft, const ImVec2& contentSi
         _contextMenuPosition = ax::NodeEditor::ScreenToCanvas(ImGui::GetMousePos());
     }
 
-    if (auto menu = imw::Popup("ctx_menu", 0)) {
-        if (ImGui::MenuItem("Refresh graph")) {
+    if (auto backgroundMenu = ChoiceMenu("ctx_menu", ChoiceMenuFlags::WantsExclusiveFocus | ChoiceMenuFlags::SupportsRadialMenu)) {
+        if (choiceMenuAction("Refresh graph", {.icon = "\u{f021}"})) { // arrows-rotate
             _graphModel->requestFullUpdate();
             _graphModel->requestAvailableBlocksTypesUpdate();
         }
-
-        if (_filterBlock != nullptr && ImGui::MenuItem("Remove filter")) {
+        if (_filterBlock != nullptr && choiceMenuAction("Remove filter", {.icon = kRemoveFilterIcon})) {
             _filterBlock = nullptr;
         }
-
-        drawGroupingMenuItems(selectedBlockUniqueNames());
+        drawGroupingChoices(selectedBlockUniqueNames());
     }
 
     drawBlockContextMenu();
@@ -1200,94 +1238,105 @@ void FlowgraphEditor::draw(const ImVec2& contentTopLeft, const ImVec2& contentSi
     }
 }
 
-void FlowgraphEditor::drawPortsMenu(const char* text, const char* portDirection, const auto& blockPorts) {
-    if (blockPorts.empty()) {
-        return;
-    }
-
-    const auto* exportTarget = exportPortTargetBlock();
-    if (!exportTarget) {
+void FlowgraphEditor::drawPortExportToggleSubmenu(const char* submenuLabel, const char* submenuIcon, const std::vector<UiGraphPort>& ports, const char* portDirection) {
+    const UiGraphBlock* exportTarget = exportPortTargetBlock();
+    if (exportTarget == nullptr || ports.empty()) {
         return; // nowhere to export to, e.g. in the root graph
     }
-
-    auto portsSubMenu = imw::Menu{text, /*enabled*/ true};
-    if (!portsSubMenu) {
-        return;
-    }
-
-    for (const UiGraphPort& port : blockPorts) {
-        bool exported = port.isExportedTo(exportTarget);
-
-        if (!checkbox(std::format("{}##{}-{}", port.portName, port.ownerBlock->blockUniqueName, port.portName).c_str(), &exported)) {
-            continue;
-        }
-
-        if (exported) {
-            ExportPortMessageData exportMessage{
-                .uniqueBlockName = _selectedBlockUniqueName,
-                .portDirection   = portDirection,
-                .portName        = port.portName,
-                .exportedName    = "", // -Wmissing-designated-field-initializers
-                .exportFlag      = true,
-            };
-            exportPortTextField = getDefaultExportedName(&port);
-
-            if (internalEdgeForInputPort(exportMessage)) {
-                // defer to a confirmation popup, an exported input port cannot also have an internal edge
-                _popupEdgeConflict    = EdgeConflict::InputHasInternalConnection;
-                exportConflictRequest = std::move(exportMessage);
-            } else {
-                exportPortRequest = std::move(exportMessage);
+    if (auto submenu = ChoiceSubmenu(submenuLabel, ChoiceMenuItemLook{.icon = submenuIcon}, ChoiceMenuFlags::SupportsRadialMenu)) {
+        for (const UiGraphPort& port : ports) {
+            bool isExported = port.isExportedTo(exportTarget);
+            if (!beginChoiceMenuToggle(port.portName.c_str(), &isExported, {.color = dataTypeColor(port.portType)})) {
+                continue;
             }
-            continue;
+            drawDataTypeChoiceMenuIcon(port.portType);
+            if (endChoiceMenuToggle()) {
+                requestPortExportChange(port, portDirection, isExported);
+            }
         }
+    }
+}
 
-        ExportPortMessageData unexportMessage{
+void FlowgraphEditor::requestPortExportChange(const UiGraphPort& port, const char* portDirection, bool exported) {
+    if (exported) {
+        ExportPortMessageData exportMessage{
             .uniqueBlockName = _selectedBlockUniqueName,
             .portDirection   = portDirection,
             .portName        = port.portName,
             .exportedName    = "", // -Wmissing-designated-field-initializers
-            .exportFlag      = false,
+            .exportFlag      = true,
         };
+        exportPortTextField = getDefaultExportedName(&port);
 
-        if (const auto exportedName = port.getExportedName(exportTarget); exportedName && hasExternalEdgesForExportedPort(*exportedName)) {
-            // defer to a confirmation popup, external edges would be disconnected
-            _popupEdgeConflict  = EdgeConflict::UnexportingPortHasExternalConnection;
-            unexportPortRequest = UnexportPortRequest{.message = std::move(unexportMessage), .exportedName = *exportedName};
+        if (internalEdgeForInputPort(exportMessage)) {
+            // defer to a confirmation popup, an exported input port cannot also have an internal edge
+            _popupEdgeConflict    = EdgeConflict::InputHasInternalConnection;
+            exportConflictRequest = std::move(exportMessage);
         } else {
-            requestExportPort(unexportMessage);
+            exportPortRequest = std::move(exportMessage);
         }
+        return;
+    }
+
+    ExportPortMessageData unexportMessage{
+        .uniqueBlockName = _selectedBlockUniqueName,
+        .portDirection   = portDirection,
+        .portName        = port.portName,
+        .exportedName    = "", // -Wmissing-designated-field-initializers
+        .exportFlag      = false,
+    };
+
+    if (const auto exportedName = port.getExportedName(exportPortTargetBlock()); exportedName && hasExternalEdgesForExportedPort(*exportedName)) {
+        // defer to a confirmation popup, external edges would be disconnected
+        _popupEdgeConflict  = EdgeConflict::UnexportingPortHasExternalConnection;
+        unexportPortRequest = UnexportPortRequest{.message = std::move(unexportMessage), .exportedName = *exportedName};
+    } else {
+        requestExportPort(unexportMessage);
     }
 }
 
 UiGraphBlock* FlowgraphEditor::findSelectedBlock() { return _graphModel->recursiveFindBlockByUniqueName(_selectedBlockUniqueName).block; }
 
-void FlowgraphEditor::drawBlockContextMenu() {
-    auto menu = imw::Popup("block_ctx_menu", 0);
-    if (!menu) {
+void FlowgraphEditor::drawChangeBlockTypeSubmenu(const UiGraphBlock& block) {
+    const auto typeParams = _graphModel->availableParametrizationsFor(block.blockTypeName);
+    if (!typeParams.availableParametrizations || typeParams.availableParametrizations->size() <= 1) {
         return;
     }
+    auto typeMenu = ChoiceSubmenu("Change type to...", ChoiceMenuItemLook{.icon = "\u{f0ec}"}, ChoiceMenuFlags::WantsExclusiveFocus);
+    if (!typeMenu) {
+        return;
+    }
+    for (const auto& availableParametrization : *typeParams.availableParametrizations) {
+        if (availableParametrization == typeParams.parametrization || !drawParametrizationChoice(availableParametrization)) {
+            continue;
+        }
+        if (auto owner = ownersFor(block)) {
+            _graphModel->sendMessage(toScheduler(*owner, gr::scheduler::property::kReplaceBlock, {{"uniqueName", block.blockUniqueName}, {"type", typeParams.baseType + availableParametrization}, {"properties", gr::property_map{{"name", block.blockName}}}}));
+        }
+    }
+}
 
-    UiGraphBlock* const selectedBlock = findSelectedBlock();
-    if (selectedBlock == nullptr) {
-        // the block was deleted while the menu was open
-        ImGui::CloseCurrentPopup();
+void FlowgraphEditor::drawBlockContextMenu() {
+    constexpr const char* kPopupId      = "block_ctx_menu";
+    UiGraphBlock* const   selectedBlock = findSelectedBlock();
+    if (selectedBlock == nullptr && ImGui::IsPopupOpen(kPopupId)) {
+        closePopup(kPopupId); // the block was deleted while the menu was open
+    }
+    auto blockMenu = ChoiceMenu(kPopupId, ChoiceMenuFlags::WantsExclusiveFocus | ChoiceMenuFlags::SupportsRadialMenu);
+    if (!blockMenu || selectedBlock == nullptr) {
         return;
     }
 
     const bool isFilter = _filterBlock == selectedBlock;
-    if (ImGui::MenuItem(isFilter ? "Remove filter" : "Filter")) {
+    if (choiceMenuAction(isFilter ? "Remove filter" : "Filter", {.icon = isFilter ? kRemoveFilterIcon : kFilterIcon})) {
         _filterBlock = isFilter ? nullptr : selectedBlock;
     }
-
-    if (ImGui::MenuItem("Delete this block")) {
+    if (choiceMenuAction("Delete this block", {.icon = "\u{f1f8}", .color = LookAndFeel::instance().palette().errorColor})) {
         requestBlockDeletion(selectedBlock->blockUniqueName);
     }
 
-    if (selectedBlock->isGraph() || selectedBlock->isScheduler()) {
-        if (ImGui::MenuItem("Edit block graph...")) {
-            requestGraphEdit(selectedBlock);
-        }
+    if ((selectedBlock->isGraph() || selectedBlock->isScheduler()) && choiceMenuAction("Edit block graph...", {.icon = "\u{f044}"})) {
+        requestGraphEdit(selectedBlock);
     }
 
     auto groupNames = selectedBlockUniqueNames();
@@ -1295,28 +1344,17 @@ void FlowgraphEditor::drawBlockContextMenu() {
         groupNames.push_back(selectedBlock->blockUniqueName);
     }
 
-    if ((selectedBlock->isGraph() || selectedBlock->isScheduler()) && ImGui::MenuItem("Ungroup blocks")) {
+    if ((selectedBlock->isGraph() || selectedBlock->isScheduler()) && choiceMenuAction("Ungroup blocks", {.icon = "\u{f248}"})) {
         requestBlocksUngrouping(selectedBlock->blockUniqueName);
     }
 
-    drawGroupingMenuItems(std::move(groupNames));
+    drawGroupingChoices(std::move(groupNames));
 
-    auto typeParams = _graphModel->availableParametrizationsFor(selectedBlock->blockTypeName);
-    if (typeParams.availableParametrizations && typeParams.availableParametrizations->size() > 1) {
-        if (imw::Menu blockTypesMenu("Change type to...", /*enabled*/ true); blockTypesMenu) {
-            for (const auto& availableParametrization : *typeParams.availableParametrizations) {
-                if (availableParametrization != typeParams.parametrization && ImGui::MenuItem(availableParametrization.c_str())) {
-                    if (auto owner = ownersFor(*selectedBlock)) {
-                        _graphModel->sendMessage(toScheduler(*owner, gr::scheduler::property::kReplaceBlock, {{"uniqueName", selectedBlock->blockUniqueName}, {"type", std::move(typeParams.baseType) + availableParametrization}, {"properties", gr::property_map{{"name", selectedBlock->blockName}}}}));
-                    }
-                }
-            }
-        }
-    }
+    drawChangeBlockTypeSubmenu(*selectedBlock);
 
     if (_editorLevel > 0) {
-        this->drawPortsMenu("Exported input ports...", "input", selectedBlock->_inputPorts);
-        this->drawPortsMenu("Exported output ports...", "output", selectedBlock->_outputPorts);
+        drawPortExportToggleSubmenu("Exported input ports...", "\u{f2f6}", selectedBlock->_inputPorts, "input");
+        drawPortExportToggleSubmenu("Exported output ports...", "\u{f2f5}", selectedBlock->_outputPorts, "output");
     }
 }
 
@@ -1467,18 +1505,18 @@ std::vector<std::string> FlowgraphEditor::selectedBlockUniqueNames() {
     return result;
 }
 
-void FlowgraphEditor::drawGroupingMenuItems(std::vector<std::string> uniqueNames) {
+void FlowgraphEditor::drawGroupingChoices(std::vector<std::string> uniqueNames) {
     // ui control blocks are special and can only exist in the root graph
     std::erase_if(uniqueNames, [this](const std::string& uniqueName) {
         const UiGraphBlock* block = _graphModel->recursiveFindBlockByUniqueName(uniqueName).block;
         return block && block->isUiControl();
     });
-    const bool haveSelection = !uniqueNames.empty();
-    const bool singular      = uniqueNames.size() == 1;
-    if (ImGui::MenuItem(singular ? "Group block" : "Group blocks", nullptr, false, haveSelection)) {
+    const bool    singular = uniqueNames.size() == 1;
+    imw::Disabled noSelection(uniqueNames.empty());
+    if (choiceMenuAction(singular ? "Group block" : "Group blocks", {.icon = "\u{f247}"})) {
         requestBlocksGrouping("gr::Graph", uniqueNames);
     }
-    if (ImGui::MenuItem(singular ? "Group block and pick graph type..." : "Group blocks and pick graph type...", nullptr, false, haveSelection)) {
+    if (choiceMenuAction(singular ? "Group block and pick graph type..." : "Group blocks and pick graph type...", {.icon = "\u{f5fd}"})) {
         _pendingGroupBlocksRequest = std::move(uniqueNames);
     }
 }

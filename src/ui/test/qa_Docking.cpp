@@ -11,13 +11,19 @@ using namespace gr::od;
 struct TestState {
     DockSpace          dockspace;
     DockSpace::Windows windows;
+    int                contextMenuActionCount = 0;
 };
 
 TestState* gState = nullptr;
 
 std::shared_ptr<DockSpace::Window> createWindow(const std::string& name) {
-    auto window        = std::make_shared<DockSpace::Window>(name);
-    window->renderFunc = [] { ImGui::Button("click me"); };
+    auto window                          = std::make_shared<DockSpace::Window>(name);
+    window->renderFunc                   = [] { ImGui::Button("click me"); };
+    window->renderDockingContextMenuFunc = [] {
+        if (ImGui::Button("context action")) {
+            ++gState->contextMenuActionCount;
+        }
+    };
     return window;
 }
 
@@ -88,6 +94,29 @@ struct TestApp : public test::ImGuiTestApp {
 
                 ctx->ItemClick("add window");
                 captureScreenshot(*ctx);
+            };
+        };
+
+        ImGuiTest* contextMenuTest = IM_REGISTER_TEST(engine(), "docking", "context menu for windows in layout mode");
+
+        contextMenuTest->GuiFunc = [](ImGuiTestContext*) {
+            ImGui::SetNextWindowPos(ImVec2(0, 0));
+            ImGui::SetNextWindowSize(ImVec2(1600, 1000));
+            imw::Window window("Test Window", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoNavFocus);
+            gState->dockspace.render(gState->windows, ImGui::GetContentRegionAvail(), true);
+        };
+
+        contextMenuTest->TestFunc = [](ImGuiTestContext* ctx) {
+            ut::test("right click a layout-able window to get the layouting window context menu") = [ctx] {
+                const ImGuiWindow* dockedWindow = ImGui::FindWindowByName("dock0");
+                ut::expect(dockedWindow != nullptr) << ut::fatal;
+                ctx->MouseMoveToPos(dockedWindow->Rect().GetCenter());
+                ctx->MouseClick(ImGuiMouseButton_Right);
+                test::waitUntil(ctx, "a popup appears to be open", [] { return GImGui->OpenPopupStack.Size > 0 && GImGui->OpenPopupStack.back().Window != nullptr; });
+                ctx->SetRef(GImGui->OpenPopupStack.back().Window);
+                ctx->ItemClick("context action");
+                ut::expect(ut::eq(gState->contextMenuActionCount, 1));
+                ctx->PopupCloseAll();
             };
         };
     }

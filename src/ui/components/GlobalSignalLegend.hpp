@@ -6,6 +6,8 @@
 #include "../charts/SinkRegistry.hpp"
 #include "../common/Imw.hpp"
 #include "../common/LookAndFeel.hpp"
+#include "StyledWidgets.hpp"
+#include "SwipeGesture.hpp"
 
 #include "AutoHide.hpp"
 
@@ -309,6 +311,34 @@ struct GlobalSignalLegend {
         ImRect      addSignalButtonRect; // where the button would be drawn if it was not hidden, empty without the button
     };
 
+    /// Drags a popup which has a color picker that edits the "color" field of the currently selected sink
+    void drawSinkColorPopup(UiGraphModel& graphModel) {
+        if (_openColorPopup) {
+            ImGui::OpenPopup("SinkColorPopup");
+        }
+        auto popup = Popup("SinkColorPopup", PopupOptions{.flags = PopupFlags::None});
+        if (!popup) {
+            return;
+        }
+        UiGraphBlock* editingSink = graphModel.recursiveFindBlockByUniqueName(_editingSinkUniqueName).block;
+        if (editingSink == nullptr) {
+            return;
+        }
+        auto          colorIter = editingSink->blockSettings.find("color");
+        std::uint32_t c         = colorIter != std::end(editingSink->blockSettings) ? colorIter->second.value_or(std::uint32_t{}) : std::uint32_t{};
+        ImVec4        col       = ImGui::ColorConvertU32ToFloat4(rgbToImGuiABGR(c));
+        float         rgb[3]{col.x, col.y, col.z};
+        if (LookAndFeel::instance().usesSheetPopups()) {
+            // otherwise the colorpicker doesn't take up the full width of the sheet, so this makes better use of screen real estate
+            ImGui::SetNextItemWidth(ImGui::GetFrameHeight() * LookAndFeel::instance().colorPickerWidthFrameHeightRatio);
+        }
+        if (ImGui::ColorPicker3("##color", rgb, ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_NoSidePreview | ImGuiColorEditFlags_PickerHueBar)) {
+            auto newColor = float3ToRGB(rgb);
+            editingSink->setSetting("color", newColor);
+        }
+        suppressSwipeGestureWhileItemActive();
+    }
+
     /// Draws relative to the current cursor position.
     /// @param firstRowLineHeight the legend is centered vertically in this height, if possible
     /// @param addSignalButtonHidden draws the Add Signal button after the signals, slid out of sight by this AutoHide::hidden
@@ -340,24 +370,7 @@ struct GlobalSignalLegend {
         }
         _legendSize = layout.size + ImVec2{0.f, verticalOffset};
 
-        if (_openColorPopup) {
-            ImGui::OpenPopup("SinkColorPopup");
-        }
-        if (ImGui::BeginPopup("SinkColorPopup")) {
-            UiGraphBlock* editingSink = graphModel.recursiveFindBlockByUniqueName(_editingSinkUniqueName).block;
-            if (editingSink) {
-                auto          colorIter = editingSink->blockSettings.find("color");
-                std::uint32_t c         = colorIter != std::end(editingSink->blockSettings) ? colorIter->second.value_or(std::uint32_t{}) : std::uint32_t{};
-                ImVec4        col       = ImGui::ColorConvertU32ToFloat4(rgbToImGuiABGR(c));
-                float         rgb[3]{col.x, col.y, col.z};
-                if (ImGui::ColorPicker3("##color", rgb, ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_NoSidePreview | ImGuiColorEditFlags_PickerHueBar)) {
-                    auto newColor = float3ToRGB(rgb);
-                    editingSink->setSetting("color", newColor);
-                }
-            }
-            ImGui::EndPopup();
-        }
-
+        drawSinkColorPopup(graphModel);
         dnd::acceptLegendDrop();
 
         return result;

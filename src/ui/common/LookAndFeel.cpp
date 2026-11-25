@@ -2,6 +2,7 @@
 #include "ProcessorGlyphs.hpp"
 
 #include "Imw.hpp"
+#include "TouchHandler.hpp"
 
 #include <cmrc/cmrc.hpp>
 
@@ -412,6 +413,10 @@ void LookAndFeel::applyTheme() {
     notificationRounding             = pick(lookAndFeelDefaults.notificationRounding, 4.f);
 }
 
+void LookAndFeel::readTouchscreenDevices() { //
+    _isTouchscreenPrimaryPointer = isTouchscreenPrimaryPointer();
+}
+
 void LookAndFeel::updateFormFactor(ImVec2 viewportSize) {
     const float shortSide = std::min(viewportSize.x, viewportSize.y);
     if (shortSide <= 0.f) {
@@ -423,6 +428,14 @@ void LookAndFeel::updateFormFactor(ImVec2 viewportSize) {
 }
 
 [[nodiscard]] float LookAndFeel::mainWindowIconButtonSize() const noexcept { return kFontSizes[FontSizeBig] * 1.7f; }
+
+bool LookAndFeel::usesSheetPopups() const {
+    using enum ChoiceMenuStyle;
+    if (choiceMenuStyle == Automatic || choiceMenuStyle == Radial) {
+        return _isTouchscreenPrimaryPointer;
+    }
+    return choiceMenuStyle == Sheet;
+}
 
 void LookAndFeel::loadFonts() {
     static const std::vector<ImWchar> rangeLatin             = {0x0020, 0x0080, // Basic Latin
