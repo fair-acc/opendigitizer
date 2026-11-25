@@ -374,7 +374,7 @@ struct LookAndFeel {
     ImVec2                 buttonFramePaddingMultiplier            = {2.f, 1.f}; // of ImGuiStyle::FramePadding
     float                  appHeaderMenuToLogoGap                  = 12.f;
     int                    appHeaderLogoRasterHeight               = 192; // px, at which the browser rasterises menu_logo.svg
-    float                  appHeaderRightMenuStartDegrees          = 75.f;
+    float                  appHeaderRightMenuStartDegrees          = 90.f;
     float                  appHeaderRightMenuStopDegrees           = 195.f;
     float                  yesNoPopupWidth                         = 300.f;
     ImVec2                 addContextPopupSize                     = {600.f, 120.f};
