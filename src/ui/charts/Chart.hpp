@@ -8,8 +8,10 @@
 #include "../common/Imw.hpp"
 #include "../common/LookAndFeel.hpp"
 #include "../components/AutoHide.hpp"
+#include "../components/ChoiceMenu.hpp"
 #include "../components/ImGuiNotify.hpp"
 #include "../components/StyledWidgets.hpp"
+#include "../components/SwipeGesture.hpp"
 
 #include <imgui.h>
 #include <implot.h>
@@ -1155,21 +1157,10 @@ inline void iconText(const char* glyph, const char* text) {
     ImGui::TextUnformatted(text);
 }
 
-inline bool menuItemWithIcon(const char* glyph, const char* label, bool selected = false, bool enabled = true) {
-    icon(glyph);
-    return ImGui::MenuItem(label, nullptr, selected, enabled);
-}
-
-/// true when the menu is open: the caller then calls ImGui::EndMenu()
-inline bool beginMenuWithIcon(const char* glyph, const char* label, bool enabled = true) {
-    icon(glyph);
-    return ImGui::BeginMenu(label, enabled);
-}
-
 } // namespace menu_icons
 
 inline void drawDuplicateChartMenuItem(std::string_view uniqueName) {
-    if (menu_icons::menuItemWithIcon(menu_icons::kDuplicate, "Duplicate")) {
+    if (choiceMenuAction("Duplicate", {.icon = menu_icons::kDuplicate})) {
         if (gChartRequests && gChartRequests->duplicate) {
             gChartRequests->duplicate(uniqueName);
         }
@@ -1177,7 +1168,7 @@ inline void drawDuplicateChartMenuItem(std::string_view uniqueName) {
 }
 
 inline void drawRemoveChartMenuItem(std::string_view uniqueName) {
-    if (menu_icons::menuItemWithIcon(menu_icons::kRemove, "Remove")) {
+    if (choiceMenuAction("Remove", {.icon = menu_icons::kRemove})) {
         if (gChartRequests && gChartRequests->remove) {
             gChartRequests->remove(uniqueName);
         }
@@ -1380,6 +1371,7 @@ void drawLimitSpinners(bool disabled, double minVal, double maxVal, TSetMin&& se
         if (ImGui::DragScalar(dragId.c_str(), ImGuiDataType_Double, &val, dragSpeed, nullptr, nullptr, "%.4g")) {
             assign(val);
         }
+        suppressSwipeGestureWhileItemActive();
         detail::onScrollWheel([&](float wheel) {
             val += static_cast<double>(wheel) * increment;
             assign(val);
@@ -2000,7 +1992,7 @@ struct Chart {
 
     template<typename Self>
     void drawChartTypeSubmenu(this Self& self) {
-        if (menu_icons::beginMenuWithIcon(menu_icons::kChangeType, "Change Type")) {
+        if (auto menu = ChoiceSubmenu("Change Type", ChoiceMenuItemLook{.icon = menu_icons::kChangeType}, ChoiceMenuFlags::None)) {
             const auto minimumCompatibility = self.displayedSignalKinds();
             for (const auto& type : registeredChartTypes()) {
                 bool disabled                     = false;
@@ -2011,13 +2003,12 @@ struct Chart {
 
                 imw::Disabled _(disabled);
                 bool          isCurrent = type.ends_with(std::remove_cvref_t<Self>::kChartTypeName);
-                if (ImGui::MenuItem(type.c_str(), nullptr, isCurrent)) {
+                if (menuItem(type.c_str(), nullptr, isCurrent)) {
                     if (!isCurrent && gChartRequests && gChartRequests->transmute) {
                         gChartRequests->transmute(self.unique_name, type);
                     }
                 }
             }
-            ImGui::EndMenu();
         }
     }
 
@@ -2071,7 +2062,7 @@ struct Chart {
                         ImGui::SetItemDefaultFocus();
                     }
                 }
-                ImGui::EndCombo();
+                endCombo();
             }
             detail::onScrollWheel([&](float wheel) {
                 if (const auto next = detail::enumStepped(current, wheel)) {
@@ -2195,6 +2186,7 @@ struct Chart {
         if (ImGui::DragScalar("##historyValue", ImGuiDataType_Double, &displayValue, dragSpeed, nullptr, nullptr, format)) {
             applyDisplayValue();
         }
+        suppressSwipeGestureWhileItemActive();
         detail::onScrollWheel([&](float wheel) {
             displayValue += static_cast<double>(wheel) * step();
             displayValue = std::max(displayValue, minDisplayValue);
@@ -2225,7 +2217,7 @@ struct Chart {
                     ImGui::SetItemDefaultFocus();
                 }
             }
-            ImGui::EndCombo();
+            endCombo();
         }
         detail::onScrollWheel([&](float wheel) {
             if (const auto next = detail::enumStepped(self._historyDisplayUnit, wheel)) {
@@ -2597,6 +2589,15 @@ struct Chart {
     }
 
     template<typename FieldType>
+    static void drawColorSettingWidget(FieldType& field, const char* label) {
+        const ImVec4 color = sinkColor(field.value);
+        float        rgb[3]{color.x, color.y, color.z};
+        if (colorEdit3(label, rgb, ImGuiColorEditFlags_NoInputs)) {
+            field = float3ToRGB(rgb);
+        }
+    }
+
+    template<typename FieldType>
     static void drawAutoSettingWidget(FieldType& field, std::string_view fieldName) {
         using ValueType            = FieldType::value_type;
         using LimitType            = FieldType::LimitType;
@@ -2641,6 +2642,7 @@ struct Chart {
                 if (ImGui::DragFloat(label.c_str(), &val, 0.01f, 0.0f, 0.0f, "%.2f")) {
                     field = static_cast<ValueType>(val);
                 }
+                suppressSwipeGestureWhileItemActive();
                 detail::onScrollWheel([&](float wheel) {
                     val += wheel * std::max(0.01f, std::abs(val) * 0.05f);
                     field = static_cast<ValueType>(val);
@@ -2651,11 +2653,7 @@ struct Chart {
             if constexpr (std::is_same_v<ValueType, std::uint32_t>) {
                 if (isColorUnit(FieldType::unit())) {
                     isColourPicker = true;
-                    ImVec4 col     = sinkColor(field.value);
-                    float  rgb[3]{col.x, col.y, col.z};
-                    if (ImGui::ColorEdit3(label.c_str(), rgb, ImGuiColorEditFlags_NoInputs)) {
-                        field = float3ToRGB(rgb);
-                    }
+                    drawColorSettingWidget(field, label.c_str());
                 }
             }
             if (!isColourPicker) {
@@ -2691,6 +2689,7 @@ struct Chart {
                     if (ImGui::DragInt(label.c_str(), &val, 1.0f)) {
                         field = static_cast<ValueType>(val);
                     }
+                    suppressSwipeGestureWhileItemActive();
                     detail::onScrollWheel([&](float wheel) {
                         val += static_cast<int>(wheel) * std::max(1, std::abs(val) / 20);
                         field = static_cast<ValueType>(val);
@@ -2726,7 +2725,7 @@ struct Chart {
                         ImGui::SetItemDefaultFocus();
                     }
                 }
-                ImGui::EndCombo();
+                endCombo();
             }
         } else if constexpr (std::is_enum_v<ValueType>) {
             ImGui::SetNextItemWidth(widgetWidth);
@@ -2741,7 +2740,7 @@ struct Chart {
                         ImGui::SetItemDefaultFocus();
                     }
                 }
-                ImGui::EndCombo();
+                endCombo();
             }
         } else if constexpr (std::is_same_v<ValueType, std::string>) {
             ImGui::SetNextItemWidth(widgetWidth);
@@ -2778,9 +2777,8 @@ struct Chart {
 
     template<typename Self>
     void drawSettingsSubmenu(this Self& self) {
-        if (menu_icons::beginMenuWithIcon(menu_icons::kSettings, "Settings")) {
+        if (auto menu = ChoiceSubmenu("Settings", ChoiceMenuItemLook{.icon = menu_icons::kSettings}, ChoiceMenuFlags::None)) {
             self.drawAutoGeneratedSettings(/*visibleOnly=*/false);
-            ImGui::EndMenu();
         }
     }
 
@@ -2798,9 +2796,8 @@ struct Chart {
             const bool        isX   = isXAxis(id);
             const std::size_t index = static_cast<std::size_t>(isX ? id - ImAxis_X1 : id - ImAxis_Y1);
             const std::string name  = index == 0UZ ? std::format("{} axis", isX ? 'X' : 'Y') : std::format("{} axis {}", isX ? 'X' : 'Y', index + 1UZ);
-            if (menu_icons::beginMenuWithIcon(isX ? menu_icons::kXAxis : menu_icons::kYAxis, name.c_str())) {
+            if (auto menu = ChoiceSubmenu(name.c_str(), ChoiceMenuItemLook{.icon = isX ? menu_icons::kXAxis : menu_icons::kYAxis}, ChoiceMenuFlags::None)) {
                 self.drawAxisSubmenuContent(isX ? AxisKind::X : AxisKind::Y, index);
-                ImGui::EndMenu();
             }
         }
 
@@ -2858,19 +2855,17 @@ struct Chart {
             }
         }
 
-        if (ImGui::BeginPopup("AxisContextMenu")) {
+        if (auto popup = Popup("AxisContextMenu", PopupOptions{.flags = PopupFlags::None})) {
             if (self._hoveredAxisForMenu) {
                 const ImAxis      axis      = *self._hoveredAxisForMenu;
                 const bool        isX       = isXAxis(axis);
                 const std::size_t axisIndex = static_cast<std::size_t>(isX ? (axis - ImAxis_X1) : (axis - ImAxis_Y1));
                 self.drawAxisSubmenuContent(isX ? AxisKind::X : AxisKind::Y, axisIndex);
             }
-            ImGui::EndPopup();
         }
 
-        if (ImGui::BeginPopup(popupId)) {
+        if (auto menu = ChoiceMenu(popupId, ChoiceMenuFlags::None)) {
             self.drawCommonContextMenuItems(mode);
-            ImGui::EndPopup();
         }
     }
 };

@@ -1,9 +1,12 @@
 #include "Docking.hpp"
 #include "../ui/common/Imw.hpp"
+#include "../ui/components/ChoiceMenu.hpp"
 #include "../ui/components/ImGuiNotify.hpp"
+#include "../ui/components/StyledWidgets.hpp"
 
 #include <algorithm>
 #include <cmath>
+#include <concepts>
 #include <iterator>
 #include <ranges>
 
@@ -34,6 +37,17 @@ struct GridShape {
 
 constexpr const char* kDockspaceId  = "OpendigitizerDockspace";
 constexpr const char* kHostWindowId = "MainDockspace_Window";
+
+template<std::invocable DrawContents>
+static void doWindowContextMenu(const DrawContents& drawContents) {
+    constexpr const char* kWindowContextMenuId = "window_context";
+    if (ImGui::IsMouseReleased(ImGuiMouseButton_Right) && ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByPopup)) {
+        ImGui::OpenPopup(kWindowContextMenuId);
+    }
+    if (auto menu = ChoiceMenu(kWindowContextMenuId, ChoiceMenuFlags::WantsExclusiveFocus)) {
+        drawContents();
+    }
+}
 
 DockingLayoutType DockSpace::layoutType() const { return _layoutType; }
 
@@ -166,9 +180,8 @@ void DockSpace::renderWindows(const Windows& windows, bool isEditable, ImVec2 pa
         if (isEditable) {
             drawEditableWindowDragArea();
 
-            if (window->renderDockingContextMenuFunc && ImGui::BeginPopupContextWindow()) {
-                window->renderDockingContextMenuFunc();
-                ImGui::EndPopup();
+            if (window->renderDockingContextMenuFunc) {
+                doWindowContextMenu(window->renderDockingContextMenuFunc);
             }
         }
 

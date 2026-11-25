@@ -6,6 +6,8 @@
 #include "UiControlCompatibilityTarget.hpp"
 
 #include <ToolbarView.hpp>
+#include <common/LookAndFeel.hpp>
+#include <components/SheetPopup.hpp>
 
 #include <imgui_node_editor_internal.h>
 
@@ -231,6 +233,11 @@ struct TestApp : public test::ImGuiTestApp { // NOSONAR (more methods than autho
         return g.OpenPopupStack.Size > 0 && g.OpenPopupStack.back().Window ? g.OpenPopupStack.back().Window->ID : 0;
     }
 
+    [[nodiscard]] static ImGuiWindow* frontmostPopupWindow() {
+        const ImGuiContext& g = *GImGui;
+        return g.OpenPopupStack.Size > 0 ? g.OpenPopupStack.back().Window : nullptr;
+    }
+
     static void clickInBlockContextMenu(ImGuiTestContext* ctx, FlowgraphEditor& editor, const UiGraphBlock* block, const char* menuItem) {
         clickNode(ctx, editor, block, ImGuiMouseButton_Right);
         ctx->Yield();
@@ -240,6 +247,15 @@ struct TestApp : public test::ImGuiTestApp { // NOSONAR (more methods than autho
         ctx->ItemClick(menuItem);
         ctx->Yield();
         ctx->SetRef("Test Window");
+    }
+
+    static void openSubmenuOfBlockContextMenu(ImGuiTestContext* ctx, const char* label) {
+        gState->waitUntil(ctx, "the block context menu is open", [] { return frontmostPopupId() != 0; });
+        const ImGuiID contextMenuId = frontmostPopupId();
+        ctx->SetRef(contextMenuId);
+        ctx->ItemClick(label);
+        gState->waitUntil(ctx, std::format("the submenu \"{}\" is open", label), [contextMenuId] { return frontmostPopupId() != 0 && frontmostPopupId() != contextMenuId; });
+        ctx->SetRef(frontmostPopupId());
     }
 
     static void chooseInBlockSelector(ImGuiTestContext* ctx, const char* typeName, const char* parametrization) {
@@ -693,6 +709,76 @@ struct TestApp : public test::ImGuiTestApp { // NOSONAR (more methods than autho
                     auto* port = findTargetPort();
                     return port && port->isExportedTo(editor.exportPortTargetBlock());
                 })) << "ui action should have caused port to become exported\n";
+
+                gState->stopScheduler();
+            };
+        }
+
+        {
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "flowgraph", "Export and unexport a port with the block context menu");
+
+            t->GuiFunc = pageGuiFunc;
+
+            t->TestFunc = [](ImGuiTestContext* ctx) { // NOSONAR test lambda length
+                gState->reloadSubgraph();
+                gState->waitForScheduler(ctx);
+                gState->waitUntil(ctx, "the graph has blocks", [] { return gState->hasBlocks(); });
+
+                gState->enterSubgraphEditor();
+                expect(gState->flowgraphPage.editorCount() > 1) << fatal;
+
+                ctx->SetRef("Test Window");
+                auto& editor = gState->flowgraphPage.currentEditor();
+                ctx->Yield(2); // nodeeditor node positions need a frame to resolve their positions
+                waitForSettledView(ctx, editor);
+                editor.makeCurrent();
+                ax::NodeEditor::NavigateToContent(0.0f);
+                ctx->Yield(2);
+
+                // this function needs to be called again every frame as the graph may change
+                const auto findTargetPort = []() -> UiGraphPort* {
+                    for (auto& block : gState->currentRootBlock().childBlocks) {
+                        if (!block->_outputPorts.empty()) {
+                            return &block->_outputPorts.front();
+                        }
+                    }
+                    return nullptr;
+                };
+                const auto isTargetPortExported = [&] {
+                    const UiGraphPort* port = findTargetPort();
+                    return port != nullptr && port->isExportedTo(editor.exportPortTargetBlock());
+                };
+                const auto toggleTargetPortInContextMenu = [&] {
+                    const UiGraphPort* port = findTargetPort();
+                    if (port == nullptr) {
+                        expect(false) << fatal << "a block in the subgraph has an output port";
+                        std::unreachable();
+                    }
+                    const std::string portName = port->portName;
+                    clickNode(ctx, editor, port->ownerBlock, ImGuiMouseButton_Right);
+                    openSubmenuOfBlockContextMenu(ctx, "Exported output ports...");
+                    ctx->ItemClick(portName.c_str());
+                    ctx->PopupCloseAll();
+                    ctx->SetRef("Test Window");
+                };
+                expect(!isTargetPortExported()) << fatal;
+
+                "exported name popup"_test = [&] {
+                    toggleTargetPortInContextMenu();
+                    expect(editor.exportPortRequest.has_value()) << "pressing the toggle opens the name input popup";
+                    gState->waitUntil(ctx, "the exported name input popup is open", [] { return frontmostPopupId() != 0; });
+                    ctx->SetRef(frontmostPopupId());
+                    ctx->ItemClick("OK");
+                    ctx->SetRef("Test Window");
+                    expect(gState->waitForReplies(ctx, gr::graph::property::kSubgraphExportedPort)) << fatal;
+                    expect(gState->waitUntil(ctx, "the port is exported", isTargetPortExported));
+                };
+
+                "if a port doesn't have external edges then disconnecting/unexporting it just works without confirmation"_test = [&] {
+                    toggleTargetPortInContextMenu();
+                    expect(gState->waitForReplies(ctx, gr::graph::property::kSubgraphExportedPort)) << fatal;
+                    expect(gState->waitUntil(ctx, "the port is not exported", [&] { return !isTargetPortExported(); }));
+                };
 
                 gState->stopScheduler();
             };
@@ -2102,6 +2188,79 @@ connections:
                     expect(editor._filterBlock == sink) << "the menu is the block context menu";
                     expect(frontmostPopupId() == 0u) << "the menu closes";
                 };
+
+                finishUiControlTest();
+            };
+        }
+
+        {
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "flowgraph", "A page of the block context menu sheet closes when the selected block stops drawing it");
+            t->GuiFunc   = uiControlGuiFunc;
+
+            t->TestFunc = [](ImGuiTestContext* ctx) { // NOSONAR test lambda length
+                gr::on_scope_exit restoreStyle                 = [] { LookAndFeel::mutableInstance().choiceMenuStyle = ChoiceMenuStyle::Desktop; };
+                LookAndFeel::mutableInstance().choiceMenuStyle = ChoiceMenuStyle::Sheet;
+
+                auto&               editor          = loadUiControlGraph(ctx, "examples/qa_uicontrol_connections.grc");
+                const UiGraphBlock* signalGenerator = findRootChildByName("signalGenerator1");
+                const UiGraphBlock* clockSource     = findRootChildByName("clockSource1");
+                expect(signalGenerator != nullptr && clockSource != nullptr) << fatal;
+                gState->dashboard->session.graphModel.requestAvailableBlocksTypesUpdate();
+                gState->waitUntil(ctx, "the signal generator has more than one parametrization, so its menu has a \"Change type to...\" page", [signalGenerator] {
+                    const auto parametrizations = gState->dashboard->session.graphModel.availableParametrizationsFor(signalGenerator->blockTypeName).availableParametrizations;
+                    return parametrizations != nullptr && parametrizations->size() > 1UZ;
+                });
+                expect(!gState->dashboard->session.graphModel.availableParametrizationsFor(clockSource->blockTypeName).availableParametrizations) << fatal << "the clock source has no \"Change type to...\" page";
+
+                const auto isMenuOpenAndStill = [] { return frontmostPopupWindow() != nullptr && !gr::od::detail::isAnyPopupSheetAnimating(); };
+                const auto isPageShown        = [ctx] { return ctx->ItemExists(gr::od::detail::kSheetBackButtonLabel); }; // the root page has no back button
+
+                clickNode(ctx, editor, signalGenerator, ImGuiMouseButton_Right);
+                gState->waitUntil(ctx, "the block context menu sheet is open and does not move", isMenuOpenAndStill);
+                ctx->SetRef(frontmostPopupWindow());
+                ctx->ItemClick("**/Change type to...");
+                gState->waitUntil(ctx, "the \"Change type to...\" page is shown", [&] { return isMenuOpenAndStill() && isPageShown(); });
+
+                editor._selectedBlockUniqueName = clockSource->blockUniqueName;
+                gState->waitUntil(ctx, "the root page is shown", [&] { return isMenuOpenAndStill() && !isPageShown(); });
+                expect(!ctx->ItemExists("**/Change type to..."));
+                expect(ctx->ItemExists("**/Filter"));
+
+                ctx->ItemClick(gr::od::detail::kSheetCloseButtonLabel);
+                gState->waitUntil(ctx, "the block context menu sheet is closed", [] { return frontmostPopupWindow() == nullptr; });
+                ctx->SetRef("Test Window");
+                finishUiControlTest();
+            };
+        }
+
+        {
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "flowgraph", "change block type via submenu");
+            t->GuiFunc   = uiControlGuiFunc;
+
+            t->TestFunc = [](ImGuiTestContext* ctx) { // NOSONAR test lambda length
+                auto&               editor          = loadUiControlGraph(ctx, "examples/qa_uicontrol_connections.grc");
+                const UiGraphBlock* signalGenerator = findRootChildByName("signalGenerator1");
+                expect(signalGenerator != nullptr) << fatal;
+                UiGraphModel& graphModel = gState->dashboard->session.graphModel;
+                graphModel.requestAvailableBlocksTypesUpdate();
+                gState->waitUntil(ctx, "parameterizations are visible", [&graphModel, signalGenerator] {
+                    const auto parametrizations = graphModel.availableParametrizationsFor(signalGenerator->blockTypeName).availableParametrizations;
+                    return parametrizations != nullptr && parametrizations->size() > 1UZ;
+                });
+                const auto        typeParameters        = graphModel.availableParametrizationsFor(signalGenerator->blockTypeName);
+                const auto        otherParametrization  = std::ranges::find_if(*typeParameters.availableParametrizations, [&typeParameters](const std::string& parametrization) { return parametrization != typeParameters.parametrization; });
+                const std::string chosenParametrization = *otherParametrization;
+                const std::string chosenTypeName        = typeParameters.baseType + chosenParametrization;
+
+                clickNode(ctx, editor, signalGenerator, ImGuiMouseButton_Right);
+                openSubmenuOfBlockContextMenu(ctx, "Change type to...");
+                ctx->ItemClick(chosenParametrization.c_str());
+                ctx->SetRef("Test Window");
+                expect(gState->waitForReplies(ctx, gr::scheduler::property::kBlockReplaced)) << fatal;
+                expect(gState->waitUntil(ctx, "the graph model reflects requested block changes", [&chosenTypeName] {
+                    const UiGraphBlock* block = findRootChildByName("signalGenerator1");
+                    return block != nullptr && block->blockTypeName == chosenTypeName;
+                }));
 
                 finishUiControlTest();
             };

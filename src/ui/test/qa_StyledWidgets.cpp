@@ -3,6 +3,7 @@
 #include <boost/ut.hpp>
 
 #include <common/LookAndFeel.hpp>
+#include <components/SheetPopup.hpp>
 #include <components/StyledWidgets.hpp>
 
 #include <array>
@@ -24,9 +25,13 @@ constexpr float  kSliderMax   = 10.f;
 
 constexpr std::array<const char*, 2UZ> kComboChoices{"160 Hz", "440 Hz"};
 
+constexpr std::array<float, 3UZ> kInitialColor{.2f, .4f, .6f};
+
 struct TestState {
-    float       sliderValue = 1.f;
-    std::size_t comboChoice = 0UZ;
+    float                sliderValue   = 1.f;
+    std::size_t          comboChoice   = 0UZ;
+    std::array<float, 3> color         = kInitialColor;
+    bool                 isColorEdited = false; // this should be reset at the beginning of any tests that make use of it
 };
 
 TestState* gState = nullptr;
@@ -161,6 +166,36 @@ struct TestApp : public test::ImGuiTestApp {
                 expect(lt(comboWidthForText(cap / 2.f), comboWidthForText(cap)));
                 expect(eq(comboWidthForText(cap), comboWidthForText(2.f * cap)));
             };
+        };
+
+        ImGuiTest* colorTest = IM_REGISTER_TEST(engine(), "styledwidgets", "color edit with Sheet popup style");
+
+        colorTest->GuiFunc = [](ImGuiTestContext*) {
+            LookAndFeel::mutableInstance().choiceMenuStyle = ChoiceMenuStyle::Sheet;
+            ImGui::SetNextWindowPos(kWindowPos);
+            ImGui::SetNextWindowSize(kWindowSize);
+            imw::Window window("Widgets", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+            gState->isColorEdited |= colorEdit3("Color", gState->color.data(), ImGuiColorEditFlags_NoInputs);
+        };
+
+        colorTest->TestFunc = [](ImGuiTestContext* ctx) {
+            ctx->SetRef("//Widgets");
+            const auto isColorPickerSheetFullyOpen = [] { return GImGui->OpenPopupStack.Size > 0 && GImGui->OpenPopupStack.back().Window != nullptr && !gr::od::detail::isAnyPopupSheetAnimating(); };
+
+            "opening color picker sheet popup and changing the color value"_test = [&] {
+                gState->isColorEdited = false;
+                ctx->ItemClick("Color/##ColorButton");
+                test::waitUntil(ctx, "the picker sheet is open and does not move", isColorPickerSheetFullyOpen);
+                ctx->SetRef(GImGui->OpenPopupStack.back().Window);
+                const ImRect saturationValueRect = ctx->ItemInfo("**/sv").RectFull;
+                ctx->MouseMoveToPos(saturationValueRect.Min + saturationValueRect.GetSize() * ImVec2{.9f, .1f});
+                ctx->MouseClick();
+                expect(gState->isColorEdited);
+                expect(gState->color != kInitialColor);
+            };
+
+            ctx->PopupCloseAll();
+            LookAndFeel::mutableInstance().choiceMenuStyle = ChoiceMenuStyle::Desktop;
         };
     }
 };
