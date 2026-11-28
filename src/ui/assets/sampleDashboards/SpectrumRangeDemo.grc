@@ -62,12 +62,15 @@ blocks:
   - id: opendigitizer::ValueSource<float64>
     parameters:
       name: fminSource
+      value: 99.8e6
   - id: opendigitizer::ValueSource<float64>
     parameters:
       name: fmaxSource
+      value: 100.2e6
   - id: opendigitizer::ValueSource<float64>
     parameters:
       name: f0Source
+      value: 100.0e6
   - id: opendigitizer::ImPlotSink<float64>
     parameters:
       name: fminSink

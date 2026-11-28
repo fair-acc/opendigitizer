@@ -432,6 +432,7 @@ void LookAndFeel::loadFonts() {
         0x2200, 0x22FF,                                                           // Mathematical Operators (√, ∑, ∫, ≤, ≥, ≠, ∞, etc.)
         0, 0};
     static const std::vector<ImWchar> rangeSubscripts        = {0x2080, 0x209C, 0}; // ₀…₉ ₊ ₋ ₌ ₍ ₎ ₐ…ₜ, from Roboto 2.138 (the imgui copy has none)
+    static const std::vector<ImWchar> rangeLetterlike        = {0x2100, 0x214F, 0}; // ℃ ℓ Ω ℱ ℒ …, from Noto Sans (Roboto has none)
     static const ImWchar              glyphRanges[]          = {                    // pick individual glyphs and specific sub-ranges rather than full range
         0XF002, 0XF2ED,                                       // 0xf002 is "magnifying glass", 0xf005 is "", 0xf2ed is "trash can"
         0X2B, 0X2B,                                           // plus
@@ -463,9 +464,11 @@ void LookAndFeel::loadFonts() {
                 ImGui::GetIO().Fonts->AddFontFromMemoryTTF(const_cast<char*>(secondaryFont.begin()), static_cast<int>(secondaryFont.size()), loadFontSize, &config, secondaryRanges.data());
                 config.MergeMode = false;
             }
-            const auto subscripts = cmrc::ui_assets::get_filesystem().open("assets/roboto/Roboto-Medium-subscripts.ttf");
-            config.MergeMode      = true;
-            ImGui::GetIO().Fonts->AddFontFromMemoryTTF(const_cast<char*>(subscripts.begin()), static_cast<int>(subscripts.size()), loadFontSize, &config, rangeSubscripts.data());
+            config.MergeMode = true;
+            for (const auto& [path, ranges] : {std::pair{"assets/roboto/Roboto-Medium-subscripts.ttf", &rangeSubscripts}, std::pair{"assets/noto/NotoSans-Medium-letterlike.ttf", &rangeLetterlike}}) {
+                const auto supplement = cmrc::ui_assets::get_filesystem().open(path);
+                ImGui::GetIO().Fonts->AddFontFromMemoryTTF(const_cast<char*>(supplement.begin()), static_cast<int>(supplement.size()), loadFontSize, &config, ranges->data());
+            }
             config.MergeMode = false;
             return resultFont;
         };

@@ -159,21 +159,27 @@ struct TestApp : public test::ImGuiTestApp {
                     return found;
                 };
 
+                expect(gState->waitUntil(ctx, "the sources publish their initial range and f0 to the displays", [&] { return received(display) == 100.2e6 && received(f0Display) == 100.0e6; }));
+                expect(gState->waitUntil(ctx, "the time plot's sink receives the initial maximum", [&] {
+                    const DataGuard guard = sink->signalSink()->dataGuard();
+                    return sink->signalSink()->sampleCount() > 0UZ;
+                }));
+
                 const auto high = (*chart->drawnHandles())[1];
                 ctx->MouseMoveToPos(high);
                 ctx->MouseDown(ImGuiMouseButton_Left);
                 ctx->MouseMoveToPos(ImVec2(high.x - 40.f, high.y));
                 expect(lt(chart->shownRange()[1], 100.2e6)) << "the drag moves the edge";
-                expect(!received(display)) << "nothing sent while held";
+                expect(received(display) == 100.2e6) << "nothing sent while held";
                 ctx->MouseUp(ImGuiMouseButton_Left);
-                expect(gState->waitUntil(ctx, "the release sends the dragged maximum via fmaxSource to its display", [&] { return received(display).has_value(); })) << fatal;
+                expect(gState->waitUntil(ctx, "the release sends the dragged maximum via fmaxSource to its display", [&] { return received(display) != 100.2e6; })) << fatal;
                 const double dragged = *received(display);
                 expect(eq(dragged, chart->shownRange()[1]) && onBin(dragged)) << "snapped to a frequency bin";
                 expect(!chart->follow_inputs.value) << "a drag stops following the inputs";
                 expect(gState->waitUntil(ctx, "the display shows it, right-aligned", [&] { return display->_drawnNumber == std::format("{:.1f}", dragged) && std::abs(display->_drawnRightGap) < 0.5f; })) << display->_drawnNumber;
                 expect(gState->waitUntil(ctx, "the time plot's sink receives it", [&] {
                     const DataGuard guard = sink->signalSink()->dataGuard();
-                    return sink->signalSink()->sampleCount() > 0UZ;
+                    return sink->signalSink()->sampleCount() > 1UZ;
                 }));
 
                 const auto [low, upper, marker] = *chart->drawnHandles();
@@ -188,7 +194,7 @@ struct TestApp : public test::ImGuiTestApp {
                 ctx->MouseDown(ImGuiMouseButton_Left);
                 ctx->MouseMoveToPos(ImVec2(marker.x + 30.f, marker.y));
                 ctx->MouseUp(ImGuiMouseButton_Left);
-                expect(gState->waitUntil(ctx, "the release sends the dragged f0, snapped, via f0Source to its display", [&] { return received(f0Display).has_value(); })) << fatal;
+                expect(gState->waitUntil(ctx, "the release sends the dragged f0, snapped, via f0Source to its display", [&] { return received(f0Display) != 100.0e6; })) << fatal;
                 const double draggedF0 = *received(f0Display);
                 expect(gt(draggedF0, 100.0e6) && eq(draggedF0, chart->shownF0()) && onBin(draggedF0));
 

@@ -9,6 +9,7 @@ blocks:
     parameters:
       name: FFT
       fft_size: 1024
+      sample_rate: 1000
       output_in_db: true
       output_in_deg: true
       unwrap_phase: true
@@ -207,7 +208,7 @@ blocks:
   - id: gr::testing::TestSpectrumGenerator<float32>
     parameters:
       name: SpectrumGenerator
-      spectrum_size: 4
+      spectrum_size: 1024
       centre_freq: 100e6
       signal_bandwidth: 1e6
       clock_rate: 25
@@ -313,13 +314,13 @@ dashboard:
     - name: FFT Spectrum
       axes:
         - axis: X
-          min: 0.0001
-          max: 0.5
+          min: 1
+          max: 500
           scale: Log10
           format: MetricInline # options: Auto, Metric, MetricInline, Scientific, None, Default
         - axis: Y
-          min: NaN
-          max: NaN
+          min: -140
+          max: 10
       sources:
         - fftSink
     - name: Function Generators

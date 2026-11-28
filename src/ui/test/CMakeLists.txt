@@ -159,6 +159,8 @@ if(ENABLE_IMGUI_TEST_ENGINE)
   set_tests_properties(qa_chart PROPERTIES TIMEOUT 300) # a hang reports its pending wait within the CI step
   add_imgui_test(qa_ImageChart)
   add_imgui_test(qa_SampleDashboards)
+  set_tests_properties(qa_SampleDashboards PROPERTIES TIMEOUT 300) # a dashboard whose charts never fill reports its
+                                                                   # pending wait within the CI step
   if(OD_ACOUSTIC_CAMERA)
     cmrc_add_resources(
       ui_test_assets

@@ -270,6 +270,14 @@ struct XYChart : gr::Block<XYChart, gr::Drawable<gr::UICategory::Content, "ImGui
         if (drawErrors) { // under the line, whichever path draws it
             axis::drawErrorBand(snap.errors, error_style.value, sinkColor(sink.color()), seriesLineWidth(sink), sink.uniqueName());
         }
+        if (dataCount == 1UZ) { // a line through one sample draws nothing, e.g. a value published once until it is changed
+            const SampleWindow window = sink.samples();
+            const double       x      = window.x[offset] - xOffset(xAxisScale, window.x[offset], window.x[offset]);
+            const double       y      = window.yAt(offset);
+            ImPlot::SetNextMarkerStyle(ImPlotMarker_Circle, LookAndFeel::instance().chartStyle.scatterNewestMarkerSize, sinkColor(sink.color()), IMPLOT_AUTO, sinkColor(sink.color()));
+            ImPlot::PlotScatter(plotLabel(sink).c_str(), &x, &y, 1);
+            return;
+        }
         if (gpu_acceleration.value && _gpuLineProgram.available()) {
             auto lineIt = _gpuLines.find(sink.uniqueName());
             if (lineIt == _gpuLines.end()) {

@@ -649,6 +649,12 @@ inline void setupAxis(ImAxis axisId, const std::optional<AxisCategory>& category
     if (finiteMin && finiteMax) {
         ImPlot::SetupAxisLimits(axisId, minLimit, maxLimit, limitsCond);
     } else if (finiteMin || finiteMax) {
+        ImPlotAxis& axis = ImPlot::GetCurrentPlot()->Axes[axisId]; // the locked end is set, not kept from an earlier range of the same plot ID
+        if (finiteMin) {
+            axis.SetRange(minLimit, std::max(axis.Range.Max, minLimit + 1.0));
+        } else {
+            axis.SetRange(std::min(axis.Range.Min, maxLimit - 1.0), maxLimit);
+        }
         const double minConstraint = finiteMin ? minLimit : -std::numeric_limits<double>::infinity();
         const double maxConstraint = finiteMax ? maxLimit : +std::numeric_limits<double>::infinity();
         ImPlot::SetupAxisLimitsConstraints(axisId, minConstraint, maxConstraint);

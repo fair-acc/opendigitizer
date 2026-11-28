@@ -63,7 +63,7 @@ blocks:
     parameters:
       name: fftSink
       dataset_index: 0
-      signal_name: 2 Hz + 5 Hz
+      signal_name: ℱ(LP(2 Hz + 5 Hz))
       abscissa_quantity: frequency
       abscissa_unit: Hz
       signal_quantity: amplitude
@@ -265,6 +265,9 @@ blocks:
       f_low: 20
       sample_rate: 1000
       decimation: 1 # the sines' rate: a chart's history spans the same time for both
+  - id: gr::blocks::type::converter::ToValueUncertainty<gr::UncertainValue<float32>>
+    parameters:
+      name: lowPassValue
   - id: opendigitizer::ImPlotSink<gr::UncertainValue<float32>>
     parameters:
       name: filteredSink
@@ -278,7 +281,6 @@ connections:
   - [ sineSource2, 0, sineSum, 1 ]
   - [ sineSource1, 0, sineSink1, 0 ]
   - [ sineSource2, 0, sineSink2, 0 ]
-  - [ sineSum, 0, fftWindow, 0 ]
   - [ fftWindow, 0, FFT, 0 ]
   - [ sineSum, 0, sinesSink, 0 ]
   - [ FFT, 0, fftSink, 0 ]
@@ -294,6 +296,8 @@ connections:
   - [ noiseSigma, 0, noisySinesWithSigma, 1 ]
   - [ noisySinesWithSigma, 0, lowPass, 0 ]
   - [ lowPass, 0, filteredSink, 0 ]
+  - [ lowPass, 0, lowPassValue, 0 ]
+  - [ lowPassValue, 0, fftWindow, 0 ]
 dashboard:
   layout: Free
   windowLayout:
