@@ -13,6 +13,7 @@
 #include <gnuradio-4.0/GrFourierBlocks.hpp>
 #include <gnuradio-4.0/GrTestingBlocks.hpp>
 #include <gnuradio-4.0/YamlPmt.hpp>
+#include <gnuradio-4.0/filter/time_domain_filter.hpp>
 
 #include <cmrc/cmrc.hpp>
 
@@ -42,6 +43,7 @@ void registerDemoDashboardBlocks() {
     gr::blocklib::initGrBasicBlocks(registry);
     gr::blocklib::initGrFourierBlocks(registry);
     gr::blocklib::initGrTestingBlocks(registry);
+    gr::registerBlock<gr::filter::BasicFilterProto<gr::UncertainValue<float>, gr::Resampling<1UZ, 1UZ, false>>, "gr::filter::BasicFilterProto<gr::UncertainValue<float32>, gr::Resampling<1, 1, false>>">(registry);
     gr::od::registerWithIdPrefix<gr::od::Arithmetic, float>(registry, gr::od::kOpendigitizerIdPrefix);
     gr::od::registerWithIdPrefix<gr::od::ImPlotSink, float, gr::DataSet<float>>(registry, gr::od::kOpendigitizerIdPrefix);
 }

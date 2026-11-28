@@ -17,36 +17,36 @@ const suite<"compute_domain tag in the flowgraph editor"> computeDomainTagTests 
     };
 
     "a device domain nobody serves falls back to the CPU, with GR4's reason"_test = [] {
-        const auto tag = computeDomainTag("gpu:qa_unserved");
-        expect(tag.has_value() >> fatal);
-        expect(tag->fellBack);
-        expect(eq(tag->label, std::string{"gpu:qa_unserved -> CPU"}));
-        expect(!tag->reason.empty()) << "the reason GR4 gives when the graph starts";
+        const auto domainTag = computeDomainTag("gpu:qa_unserved");
+        expect(domainTag.has_value() >> fatal);
+        expect(domainTag->fellBack);
+        expect(eq(domainTag->label, std::string{"gpu:qa_unserved -> CPU"}));
+        expect(!domainTag->reason.empty()) << "the reason GR4 gives when the graph starts";
     };
 
     "a required device domain nobody serves stops instead"_test = [] {
-        const auto tag = computeDomainTag("gpu:qa_unserved!");
-        expect(tag.has_value() >> fatal);
-        expect(tag->fellBack);
-        expect(tag->label.ends_with("-> stop")) << tag->label;
+        const auto domainTag = computeDomainTag("gpu:qa_unserved!");
+        expect(domainTag.has_value() >> fatal);
+        expect(domainTag->fellBack);
+        expect(domainTag->label.ends_with("-> stop")) << domainTag->label;
     };
 
     "outside a WebGPU build a bare 'gpu' names SYCL, which the UI never registers"_test = [] {
         if constexpr (!gr::device::kHasWebGpu) {
-            const auto tag = computeDomainTag("gpu");
-            expect(tag.has_value() >> fatal);
-            expect(tag->fellBack);
-            expect(eq(tag->label, std::string{"gpu:sycl -> CPU"}));
+            const auto domainTag = computeDomainTag("gpu");
+            expect(domainTag.has_value() >> fatal);
+            expect(domainTag->fellBack);
+            expect(eq(domainTag->label, std::string{"gpu:sycl -> CPU"}));
         }
     };
 
     "a served device domain shows its name, no fallback"_test = [] {
         expect(gr::device::DeviceContextRegistry::instance().registerContext("gpu:qa_served", std::make_unique<gr::device::DeviceContextCpu>()) >> fatal);
-        const auto tag = computeDomainTag("gpu:qa_served");
-        expect(tag.has_value() >> fatal);
-        expect(!tag->fellBack);
-        expect(tag->reason.empty());
-        expect(tag->label.starts_with("gpu:qa_served")) << tag->label;
+        const auto domainTag = computeDomainTag("gpu:qa_served");
+        expect(domainTag.has_value() >> fatal);
+        expect(!domainTag->fellBack);
+        expect(domainTag->reason.empty());
+        expect(domainTag->label.starts_with("gpu:qa_served")) << domainTag->label;
     };
 };
 
@@ -55,22 +55,22 @@ const suite<"a running block's reported fallback"> runtimeFallbackTests = [] {
     using gr::od::components::withRuntimeFallback;
 
     "a served domain whose kernel was refused at dispatch shows -> CPU with the reported reason"_test = [] {
-        const auto tag = withRuntimeFallback(ComputeDomainTag{.label = "gpu:webgpu", .reason = {}, .fellBack = false}, "kernel not translated: f64");
-        expect(tag.fellBack);
-        expect(eq(tag.label, std::string{"gpu:webgpu -> CPU"}));
-        expect(eq(tag.reason, std::string{"kernel not translated: f64"}));
+        const auto domainTag = withRuntimeFallback(ComputeDomainTag{.label = "gpu:webgpu", .reason = {}, .fellBack = false}, "kernel not translated: f64");
+        expect(domainTag.fellBack);
+        expect(eq(domainTag.label, std::string{"gpu:webgpu -> CPU"}));
+        expect(eq(domainTag.reason, std::string{"kernel not translated: f64"}));
     };
 
     "an already predicted fallback keeps its label and takes the reported reason"_test = [] {
-        const auto tag = withRuntimeFallback(ComputeDomainTag{.label = "gpu:sycl -> CPU", .reason = "not served", .fellBack = true}, "no device path");
-        expect(eq(tag.label, std::string{"gpu:sycl -> CPU"}));
-        expect(eq(tag.reason, std::string{"no device path"}));
+        const auto domainTag = withRuntimeFallback(ComputeDomainTag{.label = "gpu:sycl -> CPU", .reason = "not served", .fellBack = true}, "no device path");
+        expect(eq(domainTag.label, std::string{"gpu:sycl -> CPU"}));
+        expect(eq(domainTag.reason, std::string{"no device path"}));
     };
 
     "no report leaves the tag as predicted"_test = [] {
-        const auto tag = withRuntimeFallback(ComputeDomainTag{.label = "gpu:webgpu", .reason = {}, .fellBack = false}, "");
-        expect(!tag.fellBack);
-        expect(eq(tag.label, std::string{"gpu:webgpu"}));
+        const auto domainTag = withRuntimeFallback(ComputeDomainTag{.label = "gpu:webgpu", .reason = {}, .fellBack = false}, "");
+        expect(!domainTag.fellBack);
+        expect(eq(domainTag.label, std::string{"gpu:webgpu"}));
     };
 };
 
@@ -94,9 +94,9 @@ const suite<"a block's domain as the flowgraph editor shows it"> blockDomainTest
     };
 
     "a block on an unserved domain falls back"_test = [] {
-        const auto tag = blockComputeDomain("gpu:qa_unserved", "");
-        expect(tag.has_value() >> fatal);
-        expect(tag->fellBack);
+        const auto domainTag = blockComputeDomain("gpu:qa_unserved", "");
+        expect(domainTag.has_value() >> fatal);
+        expect(domainTag->fellBack);
     };
 };
 
@@ -107,13 +107,13 @@ const suite<"the flowgraph glyph's tooltip"> tooltipTests = [] {
     "a served domain says where the block runs"_test = [] { expect(eq(computeDomainTooltip("GPU", ComputeDomainTag{.label = "gpu:webgpu", .reason = {}, .fellBack = false}), std::string{"runs on the GPU (gpu:webgpu)"})); };
 
     "a fallback names the unserved device, where the block runs instead, and why"_test = [] {
-        const ComputeDomainTag tag{.label = "gpu:qa_unserved -> CPU", .reason = "no context registered", .fellBack = true};
-        expect(eq(computeDomainTooltip("GPU", tag), std::string{"GPU not served: gpu:qa_unserved -> CPU\nno context registered"}));
+        const ComputeDomainTag domainTag{.label = "gpu:qa_unserved -> CPU", .reason = "no context registered", .fellBack = true};
+        expect(eq(computeDomainTooltip("GPU", domainTag), std::string{"GPU not served: gpu:qa_unserved -> CPU\nno context registered"}));
     };
 
     "a required domain that stops the block says so"_test = [] {
-        const ComputeDomainTag tag{.label = "tpu:x! -> stop", .reason = {}, .fellBack = true};
-        expect(eq(computeDomainTooltip("TPU", tag), std::string{"TPU not served: tpu:x! -> stop"}));
+        const ComputeDomainTag domainTag{.label = "tpu:x! -> stop", .reason = {}, .fellBack = true};
+        expect(eq(computeDomainTooltip("TPU", domainTag), std::string{"TPU not served: tpu:x! -> stop"}));
     };
 };
 

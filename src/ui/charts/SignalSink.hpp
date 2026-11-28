@@ -82,10 +82,10 @@ struct FrameView {
     std::variant<std::monostate, std::span<const std::uint32_t>, std::span<const float>> values; // uint32: packed 0xAARRGGBB
     std::size_t                                                                          rows       = 0UZ;
     std::size_t                                                                          columns    = 0UZ;
-    std::uint64_t                                                                        generation = 0U;   // changes with every new frame
-    std::array<ImageAxis, 2>                                                             axes{};            // {rows, columns}
-    std::span<const float>                                                               columnCoordinates; // a DataSet's axis values, not necessarily uniform
-    const gr::DataSet<float>*                                                            dataSet = nullptr; // null unless the frame is a DataSet's
+    std::uint64_t                                                                        generation = 0U;     // changes with every new frame
+    std::array<ImageAxis, 2>                                                             axes{};              // {rows, columns}
+    std::span<const float>                                                               columnCoordinates{}; // a DataSet's axis values, not necessarily uniform
+    const gr::DataSet<float>*                                                            dataSet = nullptr;   // null unless the frame is a DataSet's
 
     [[nodiscard]] std::span<const float> row(std::size_t r) const noexcept {
         const auto* floats = std::get_if<std::span<const float>>(&values);
@@ -159,9 +159,9 @@ struct DatedMap {
 /// charts read holding dataGuard(), the metadata without it, and keep it after the block is gone, until they rebind by name.
 struct SignalSink {
     struct Metadata {
-        std::string   signalName; // empty: the sink's name
-        std::string   signalQuantity;
-        std::string   signalUnit;
+        std::string   signalName{}; // empty: the sink's name
+        std::string   signalQuantity{};
+        std::string   signalUnit{};
         std::string   abscissaQuantity = "time";
         std::string   abscissaUnit     = "s";
         std::uint32_t color            = 0xFFFFFFU;

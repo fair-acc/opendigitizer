@@ -344,8 +344,7 @@ int main() {
         expect(eq((*pixels)[0], 0xFF0000FFU));
         const auto      valueSink = received(false);
         const FrameView values    = valueSink->frame();
-        expect(eq(values.row(0UZ).size(), 2UZ) >> fatal) << "float values";
-        expect(eq(values.row(0UZ)[1], 1000.f));
+        expect(std::ranges::equal(values.row(0UZ), std::array{static_cast<float>(0xFF0000FFU), 1000.f})) << "float values";
     };
 
     // ground truth by construction: 1 + 2i and 3 + 4i, σ 0.1 + 0.2i
@@ -426,7 +425,7 @@ int main() {
         expect(eq(std::string_view(dataSets.back().signal_names[0]), std::string_view("counts")));
         const FrameView image = imageSink.signalSink()->frame();
         expect((eq(image.rows, 2UZ) && eq(image.columns, 2UZ)) >> fatal);
-        expect(eq(image.row(1UZ)[1], 255.f)) << "an 8-bit pixel as its value";
+        expect(std::ranges::equal(image.row(1UZ), std::array{254.f, 255.f})) << "8-bit pixels as their values";
     };
 
     "an UncertainValue sink keeps the values"_test = [] {
@@ -821,6 +820,27 @@ int main() {
         expect(!parseAxisConfig(constraints, AxisKind::Y, 2UZ));
     };
 
+    "Axis parsing reads the placement and the title: Outside and shown without them, a Canvas axis without labels is None"_test = [] {
+        gr::Tensor<gr::pmt::Value> axes(gr::extents_from, {4UZ});
+        axes[0] = gr::property_map{{"axis", "Y"}};
+        axes[1] = gr::property_map{{"axis", "Y"}, {"placement", "cAnVaS"}, {"show_title", false}};
+        axes[2] = gr::property_map{{"axis", "X"}, {"placement", "None"}};
+        axes[3] = gr::property_map{{"axis", "Y"}, {"placement", "Canvas"}, {"format", "None"}};
+        const gr::property_map constraints{{"axes", std::move(axes)}};
+        const auto             y1 = parseAxisConfig(constraints, AxisKind::Y);
+        const auto             y2 = parseAxisConfig(constraints, AxisKind::Y, 1UZ);
+        const auto             y3 = parseAxisConfig(constraints, AxisKind::Y, 2UZ);
+        const auto             x  = parseAxisConfig(constraints, AxisKind::X);
+
+        expect(y1 && y2 && y3 && x) << fatal;
+        expect(decorationOf(y1).placement == AxisPlacement::Outside && decorationOf(y1).showTitle);
+        expect(decorationOf(y2).placement == AxisPlacement::Canvas && !decorationOf(y2).showTitle);
+        expect(decorationOf(x).placement == AxisPlacement::None && decorationOf(x).showTitle);
+        expect(decorationOf(y3).placement == AxisPlacement::None) << "format None leaves nothing to draw on the canvas";
+        expect(decorationOf(std::nullopt).placement == AxisPlacement::Outside && decorationOf(std::nullopt).showTitle) << "no entry: the default";
+        expect(decorationOf(std::nullopt, {.placement = AxisPlacement::None}).placement == AxisPlacement::None) << "no entry: the fallback";
+    };
+
     "Axis parsing reads the SymLog linear threshold"_test = [] {
         gr::Tensor<gr::pmt::Value> axes(gr::extents_from, {2UZ});
         axes[0] = gr::property_map{{"axis", "Y"}, {"scale", "SymLog"}, {"linear_threshold", 0.001f}};
@@ -1001,7 +1021,7 @@ int main() {
         grid.accumulate(std::array{11.f, -1.f, std::numeric_limits<float>::quiet_NaN(), 10.f}, 0.0, 10.0, 0.0);
         expect(eq(grid.cells[0UZ * 4UZ + 0UZ], 1.f)) << "above yMax: the top row";
         expect(eq(grid.cells[9UZ * 4UZ + 1UZ], 1.f)) << "below yMin: the bottom row";
-        expect(eq(std::ranges::count(grid.cells | std::views::drop(2UZ) | std::views::stride(4UZ), 0.f), 10)) << "NaN: nowhere";
+        expect(eq(std::ranges::count_if(std::views::iota(0U, 10U), [&grid](std::size_t row) { return grid.cells[row * 4UZ + 2UZ] == 0.f; }), 10)) << "NaN: nowhere";
         expect(eq(grid.cells[0UZ * 4UZ + 3UZ], 1.f)) << "yMax itself: the top row";
     };
 
