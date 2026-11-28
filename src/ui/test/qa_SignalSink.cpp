@@ -2,6 +2,8 @@
 
 #include <boost/ut.hpp>
 
+#include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <numbers>
@@ -202,7 +204,8 @@ int main() {
         for (float value : {1.0f, 2.0f, 3.0f}) {
             sink->pushDataSet(makeFrame(value));
         }
-        const float* oldestBuffer = sink->dataSets().front().signal_values.data();
+        const auto   beforeFourth = sink->dataSets();
+        const float* oldestBuffer = beforeFourth.front().signal_values.data();
         const auto   fourth       = makeFrame(4.0f);
         sink->pushDataSet(fourth);
 
@@ -249,11 +252,11 @@ int main() {
         auto frame = sink->frame();
         expect((eq(frame.rows, 2UZ) && eq(frame.columns, 3UZ)) >> fatal);
         expect(eq(frame.generation, 1U));
-        expect(eq(frame.row(1UZ).front(), 4.f)) << "row 1 of signal a";
+        expect(std::ranges::equal(frame.row(1UZ), std::array{4.f, 5.f, 6.f})) << "row 1 of signal a";
         expect(eq(frame.axes[1].origin, 10.0) && eq(frame.axes[1].step, 10.0) && eq(frame.axes[1].unit, std::string("s")));
         expect(frame.dataSet == &sink->dataSets().back());
         sink->metadata.datasetIndex = 1UZ;
-        expect(eq(sink->frame().row(0UZ).front(), 7.f)) << "signal b";
+        expect(std::ranges::equal(sink->frame().row(0UZ), std::array{7.f, 8.f, 9.f})) << "signal b";
     };
 
     // ground truth by construction: two signals of three points per DataSet, three DataSets into a history of two
@@ -270,10 +273,10 @@ int main() {
         const auto newest = sink->frame();
         expect((eq(newest.rows, 2UZ) && eq(newest.columns, 3UZ)) >> fatal);
         expect(eq(newest.generation, 3U));
-        expect(eq(newest.row(1UZ).front(), 21.f)) << "phase of the newest";
+        expect(std::ranges::equal(newest.row(1UZ), std::array{21.f, 21.f, 21.f})) << "phase of the newest";
         expect(eq(newest.columnCoordinates.size(), 3UZ) && eq(newest.columnCoordinates[2], 4.f)) << "non-uniform axis values kept";
         expect(eq(sink->frame(1U).generation, 2U)) << "clamped to the oldest held";
-        expect(eq(sink->frame(1U).row(0UZ).front(), 10.f));
+        expect(std::ranges::equal(sink->frame(1U).row(0UZ), std::array{10.f, 10.f, 10.f}));
     };
 
     "a double tensor sink keeps its frames as float"_test = [] {
@@ -286,7 +289,7 @@ int main() {
         sink.pushFrames<float>(frames, 1UZ);
         const auto frame = sink.frame();
         expect((eq(frame.rows, 2UZ) && eq(frame.columns, 2UZ)) >> fatal);
-        expect(eq(frame.row(1UZ)[1], 4.5f));
+        expect(std::ranges::equal(frame.row(1UZ), std::array{3.5f, 4.5f}));
     };
 
     // ground truth, arithmetic: (1 - 0.3)^2 = 0.49, 2 × 5 = 10
