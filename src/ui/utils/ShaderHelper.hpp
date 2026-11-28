@@ -86,6 +86,8 @@ inline GLuint buildProgram(const char* vertexBody, const char* fragmentBody) {
 }
 
 inline GLuint attachFBO(GLuint tex) {
+    GLint previous = 0; // restored: the caller's framebuffer, else what is drawn next lands in this one
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &previous);
     GLuint fbo = 0;
     glGenFramebuffers(1, &fbo);
     glBindFramebuffer(GL_FRAMEBUFFER, fbo);
@@ -93,6 +95,7 @@ inline GLuint attachFBO(GLuint tex) {
     if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
         std::println(stderr, "[ShaderHelper] FBO incomplete for texture {}", tex);
     }
+    glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(previous));
     return fbo;
 }
 

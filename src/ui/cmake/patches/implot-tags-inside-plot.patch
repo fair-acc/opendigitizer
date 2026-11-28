@@ -1,0 +1,38 @@
+--- a/implot.cpp
++++ b/implot.cpp
+@@ -2766,6 +2766,9 @@
+ // EndPlot()
+ //-----------------------------------------------------------------------------
+ 
++// a tag near an edge stays beside the plot instead of overflowing it; its pointer still marks the value
++static float ClampTag(float at, float size, float min, float max) { return ImClamp(at, min, ImMax(min, max - size)); }
++
+ void EndPlot() {
+     IM_ASSERT_USER_ERROR(GImPlot != nullptr, "No current context. Did you call ImPlot::CreateContext() or ImPlot::SetCurrentContext()?");
+     ImPlotContext& gp = *GImPlot;
+@@ -3130,21 +3133,21 @@
+         float pix = IM_ROUND(axis.PlotToPixels(tag.Value));
+         if (axis.Vertical) {
+             if (axis.IsOpposite()) {
+-                pos = ImVec2(axis.Datum1 + gp.Style.LabelPadding.x, pix - size.y * 0.5f);
++                pos = ImVec2(axis.Datum1 + gp.Style.LabelPadding.x, ClampTag(pix - size.y * 0.5f, size.y, plot.PlotRect.Min.y, plot.PlotRect.Max.y));
+                 DrawList.AddTriangleFilled(ImVec2(axis.Datum1,pix), pos, pos + ImVec2(0,size.y), tag.ColorBg);
+             }
+             else {
+-                pos = ImVec2(axis.Datum1 - size.x - gp.Style.LabelPadding.x, pix - size.y * 0.5f);
++                pos = ImVec2(axis.Datum1 - size.x - gp.Style.LabelPadding.x, ClampTag(pix - size.y * 0.5f, size.y, plot.PlotRect.Min.y, plot.PlotRect.Max.y));
+                 DrawList.AddTriangleFilled(pos + ImVec2(size.x,0), ImVec2(axis.Datum1,pix), pos+size, tag.ColorBg);
+             }
+         }
+         else {
+             if (axis.IsOpposite()) {
+-                pos = ImVec2(pix - size.x * 0.5f, axis.Datum1 - size.y - gp.Style.LabelPadding.y );
++                pos = ImVec2(ClampTag(pix - size.x * 0.5f, size.x, plot.PlotRect.Min.x, plot.PlotRect.Max.x), axis.Datum1 - size.y - gp.Style.LabelPadding.y );
+                 DrawList.AddTriangleFilled(pos + ImVec2(0,size.y), pos + size, ImVec2(pix,axis.Datum1), tag.ColorBg);
+             }
+             else {
+-                pos = ImVec2(pix - size.x * 0.5f, axis.Datum1 + gp.Style.LabelPadding.y);
++                pos = ImVec2(ClampTag(pix - size.x * 0.5f, size.x, plot.PlotRect.Min.x, plot.PlotRect.Max.x), axis.Datum1 + gp.Style.LabelPadding.y);
+                 DrawList.AddTriangleFilled(pos, ImVec2(pix,axis.Datum1), pos + ImVec2(size.x, 0), tag.ColorBg);
+             }
+         }
