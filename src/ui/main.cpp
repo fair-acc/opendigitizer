@@ -149,6 +149,7 @@ int main(int argc, char** argv) {
 
     app.init(argc, argv);
     app.statusBarView.versionDetails = std::format("{}\ngrc: ?", kOpendigitizerVersion);
+    app.reportLaunch(); // before the runtime's postRun, which dismisses a splash screen nobody reported to
 
 #ifdef __EMSCRIPTEN__
     auto& pacer = globalFramePacer();

@@ -13,6 +13,7 @@
 #include "common/FramePacer.hpp"
 #include "common/Imw.hpp"
 #include "common/LookAndFeel.hpp"
+#include "common/SplashScreen.hpp"
 
 #include "components/AppHeader.hpp"
 #include "components/ViewModeBlocker.hpp"
@@ -94,6 +95,10 @@ struct App {
     bool                                  prepareForANewDashboardToLoad = false;
     std::shared_ptr<DashboardDescription> dashboardToLoad;
     std::optional<std::string>            deferredDashboardUrl;
+    std::atomic<bool>                     fetchingDashboard = false;
+
+    enum class LaunchStep { startingWebGpu, fetchingDashboard, startingDashboard, running };
+    std::optional<LaunchStep> _reportedLaunchStep;
 
     components::AppHeader header;
 
@@ -151,7 +156,9 @@ struct App {
         fs::path path(url);
 
         auto storageInfo = DashboardStorageInfo::get(path.parent_path().native());
+        fetchingDashboard.store(true, std::memory_order_release);
         DashboardDescription::loadAndThen(restClient, storageInfo, path.filename(), [this, storageInfo](std::shared_ptr<DashboardDescription>&& desc) {
+            fetchingDashboard.store(false, std::memory_order_release);
             if (desc) {
                 loadDashboard(desc);
                 openDashboardPage.addDashboard(storageInfo->path);
@@ -279,6 +286,40 @@ struct App {
 #endif
     }
 
+    [[nodiscard]] LaunchStep launchStep() const {
+        if (deferredDashboardUrl) {
+            return LaunchStep::startingWebGpu;
+        }
+        if (fetchingDashboard.load(std::memory_order_acquire)) {
+            return LaunchStep::fetchingDashboard;
+        }
+        if (dashboard == nullptr) {
+            return LaunchStep::running; // also when loading failed: the page says why
+        }
+        if (!dashboard->isInitialised) {
+            return LaunchStep::startingDashboard;
+        }
+        const gr::lifecycle::State state = dashboard->session.state();
+        return state == gr::lifecycle::State::IDLE || state == gr::lifecycle::State::INITIALISED ? LaunchStep::startingDashboard : LaunchStep::running;
+    }
+
+    void reportLaunch() {
+        const LaunchStep step = launchStep();
+        if (_reportedLaunchStep == LaunchStep::running || _reportedLaunchStep == step) {
+            return;
+        }
+        _reportedLaunchStep = step;
+        switch (step) {
+        case LaunchStep::startingWebGpu: splash::report(0.25f, "starting WebGPU"); break;
+        case LaunchStep::fetchingDashboard: splash::report(0.5f, "loading the dashboard"); break;
+        case LaunchStep::startingDashboard: splash::report(0.75f, std::format("starting {}", dashboard->description->name)); break;
+        case LaunchStep::running:
+            splash::report(1.f, "");
+            splash::dismiss();
+            break;
+        }
+    }
+
     [[nodiscard]] bool drawViewModeBlockerAndCheckExit(float startHeight) const noexcept {
         const ImVec2 viewportSize = ImGui::GetMainViewport()->Size;
         return components::drawViewModeBlocker(ImRect({0.f, startHeight}, {viewportSize.x, viewportSize.y - StatusBarView::height()}));
@@ -307,6 +348,7 @@ struct App {
             const bool withGraph = dashboard && dashboard->isInitialised;
             statusBarView.draw(withGraph ? &dashboard->session : nullptr);
         }
+        reportLaunch();
 
         previousViewMode = mainViewMode;
     }
