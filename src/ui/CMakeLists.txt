@@ -588,6 +588,19 @@ if(EMSCRIPTEN)
   if(COMMAND gr_translate_webgpu_kernels)
     gr_translate_webgpu_kernels(${target_name} STRIP_NAMES)
   endif()
+  # after the kernel translation, which rewrites index.wasm
+  add_custom_command(
+    TARGET ${target_name}
+    POST_BUILD
+    COMMAND
+      ${CMAKE_COMMAND} -DWASM=$<TARGET_FILE_DIR:${target_name}>/${target_name}.wasm
+      -DHTML=$<TARGET_FILE_DIR:${target_name}>/${target_name}.html -P
+      ${CMAKE_CURRENT_SOURCE_DIR}/cmake/StampWasmSize.cmake)
+  set_property(
+    TARGET ${target_name}
+    APPEND
+    PROPERTY LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/shell_minimal.html)
+  configure_file(web/od-splash.js ${EXECUTABLE_OUTPUT_PATH}/od-splash.js COPYONLY)
 
   if(OD_WASM_STATIC_BLOCKLIBS)
     message(STATUS "OD_WASM_STATIC_BLOCKLIBS: linking Gr*Blocks into the main module (no SIDE_MODULE plugins)")
