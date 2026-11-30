@@ -1,8 +1,12 @@
 #ifndef OPENDIGITIZER_UI_COMPONENTS_APP_HEADER_HPP_
 #define OPENDIGITIZER_UI_COMPONENTS_APP_HEADER_HPP_
 
+#include <array>
 #include <chrono>
+#include <cstdint>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 #include <cmrc/cmrc.hpp>
 #include <format>
@@ -18,6 +22,10 @@
 #include <magic_enum.hpp>
 #include <magic_enum_utility.hpp>
 #include <stb_image.h>
+
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
 
 #include "AutoHide.hpp"
 #include "PopupMenu.hpp"
@@ -94,6 +102,12 @@ struct AppHeader {
     ImVec2            logoSize{0.f, 0.f};
     shader::Texture2D imgFairLogo{shader::Texture2D::Options{.minFilter = GL_LINEAR, .magFilter = GL_LINEAR}};
     shader::Texture2D imgFairLogoDark{shader::Texture2D::Options{.minFilter = GL_LINEAR, .magFilter = GL_LINEAR}};
+    struct MenuLogo {
+        ImVec2            size{0.f, 0.f};
+        shader::Texture2D texture{shader::Texture2D::Options{.minFilter = GL_LINEAR, .magFilter = GL_LINEAR}};
+    };
+    std::array<MenuLogo, 2UZ> menuLogos; // menu_logo.svg and menu_logo_dark.svg beside the page, by LookAndFeel::Style
+    bool                      _menuLogosPending = false;
 
     void loadAssets() {
         [[maybe_unused]] bool ret = detail::loadTextureFromFile("assets/fair-logo/FAIR_Logo_rgb_72dpi.png", imgFairLogo, logoSize);
@@ -101,7 +115,65 @@ struct AppHeader {
 
         ret = detail::loadTextureFromFile("assets/fair-logo/FAIR_Logo_rgb_72dpi_dark.png", imgFairLogoDark, logoSize);
         IM_ASSERT(ret);
+        requestMenuLogos();
     }
+
+#ifdef __EMSCRIPTEN__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdollar-in-identifier-extension"
+    // clang-format off
+    void requestMenuLogos() {
+        _menuLogosPending = true;
+        EM_ASM({ (() => {
+            const logos = globalThis.odMenuLogos = { found: null };
+            const height = $0;
+            const rasterise = (name) => fetch(new URL(name, document.baseURI))
+                .then((response) => (response.ok ? response.text() : Promise.reject(new Error(response.statusText))))
+                .then((text) => new Promise((resolve, reject) => {
+                    const box = new DOMParser().parseFromString(text, "image/svg+xml").documentElement.viewBox?.baseVal;
+                    const image = new Image();
+                    image.onload = () => resolve({ image, aspect: box?.height > 0 ? box.width / box.height : image.naturalWidth / image.naturalHeight || 1 });
+                    image.onerror = reject;
+                    image.src = URL.createObjectURL(new Blob([text], { type: "image/svg+xml" }));
+                }))
+                .then(({ image, aspect }) => {
+                    const canvas = document.createElement("canvas");
+                    canvas.width = Math.max(1, Math.round(height * aspect));
+                    canvas.height = height;
+                    const context = canvas.getContext("2d");
+                    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+                    return { width: canvas.width, height, pixels: context.getImageData(0, 0, canvas.width, height).data };
+                })
+                .catch(() => null);
+            Promise.all([rasterise("menu_logo.svg"), rasterise("menu_logo_dark.svg")]).then((found) => { logos.found = found; });
+        })(); }, LookAndFeel::instance().appHeaderLogoRasterHeight);
+    }
+
+    void receiveMenuLogos() {
+        if (!_menuLogosPending || EM_ASM_INT({ return globalThis.odMenuLogos.found === null; })) {
+            return;
+        }
+        _menuLogosPending = false;
+        for (int index = 0; MenuLogo& logo : menuLogos) {
+            const auto width  = static_cast<std::size_t>(EM_ASM_INT({ return globalThis.odMenuLogos.found[$0]?.width ?? 0; }, index));
+            const auto height = static_cast<std::size_t>(EM_ASM_INT({ return globalThis.odMenuLogos.found[$0]?.height ?? 0; }, index));
+            if (width > 0UZ && height > 0UZ) {
+                std::vector<std::uint8_t> rgba(width * height * 4UZ);
+                EM_ASM({ new Uint8Array(wasmMemory.buffer, $1, $2).set(globalThis.odMenuLogos.found[$0].pixels); }, index, rgba.data(), static_cast<int>(rgba.size()));
+                if (logo.texture.upload(width, height, rgba.data())) {
+                    logo.size = ImVec2{static_cast<float>(width), static_cast<float>(height)};
+                }
+            }
+            ++index;
+        }
+        EM_ASM({ delete globalThis.odMenuLogos; });
+    }
+    // clang-format on
+#pragma clang diagnostic pop
+#else
+    void requestMenuLogos() {}
+    void receiveMenuLogos() {}
+#endif
 
     void draw(std::string_view title, ImFont* titleFont, LookAndFeel::Style style) {
         using namespace detail;
@@ -140,8 +212,13 @@ struct AppHeader {
         const bool            showDevMenuButton = devMenuHidden < 1.f;
         const float           clockRightInset   = showDevMenuButton ? ImGui::GetWindowSize().x - devMenuButtonX + ImGui::GetStyle().ItemSpacing.x : ImGui::GetStyle().ItemSpacing.x;
 
-        const ImVec2 localLogoSize = logoSize * (headerHeight / logoSize.y);
-        ImVec2       posBeneathClock;
+        receiveMenuLogos();
+        const MenuLogo& styled        = menuLogos[static_cast<std::size_t>(std::to_underlying(style))];
+        const MenuLogo& light         = menuLogos[static_cast<std::size_t>(std::to_underlying(LookAndFeel::Style::Light))];
+        const MenuLogo* custom        = styled.size.y > 0.f ? &styled : light.size.y > 0.f ? &light : nullptr;
+        const ImVec2    shown         = custom != nullptr ? custom->size : logoSize;
+        const ImVec2    localLogoSize = shown * (headerHeight / shown.y);
+        ImVec2          posBeneathClock;
         if (gAppState.compact) {
             const float spacing    = ImGui::GetStyle().ItemSpacing.x;
             const float titleLeft  = topLeft.x + (editable ? iconButtonSize + LookAndFeel::instance().appHeaderMenuToLogoGap : 0.f) + localLogoSize.x + spacing;
@@ -195,7 +272,7 @@ struct AppHeader {
             imw::StyleColor hoveredStyle(ImGuiCol_ButtonHovered, palette.appHeaderFAIRLogoButtonHovered);
             imw::StyleColor activeStyle(ImGuiCol_ButtonActive, palette.appHeaderFAIRLogoButtonActive);
             imw::StyleVar   noPadding(ImGuiStyleVar_FramePadding, ImVec2{});
-            const auto      imgLogo = (style == LookAndFeel::Style::Light ? imgFairLogo : imgFairLogoDark).id();
+            const auto      imgLogo = (custom != nullptr ? custom->texture : style == LookAndFeel::Style::Dark ? imgFairLogoDark : imgFairLogo).id();
             ImGui::ImageButton("logo", imgLogo, localLogoSize);
         }
 

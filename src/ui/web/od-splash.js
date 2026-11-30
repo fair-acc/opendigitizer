@@ -1,7 +1,7 @@
 // OpenDigitizer's launch screen: a logo, the runtime's download bar, the application's bar and a line of status.
 // Load it after the page's `var Module = {...}` and before the runtime's script. The logo is `app_logo.svg` beside the
-// page, else FAIR's. The application reports through `window.odSplash` (common/SplashScreen.hpp); one that never does
-// sees the screen dismissed once the runtime has started.
+// page (`app_logo_dark.svg` in a dark colour scheme), else FAIR's. The application reports through `window.odSplash`
+// (common/SplashScreen.hpp); one that never does sees the screen dismissed once the runtime has started.
 (() => {
   const kDefaultLogo = `    <svg xmlns="http://www.w3.org/2000/svg" viewBox="60.50 66.00 279.49 243.25" preserveAspectRatio="xMidYMid meet">
     <title>GSI and FAIR</title>
@@ -84,13 +84,19 @@
   const [runtimeBar, applicationBar] = root.querySelectorAll('.bar');
   const status = root.querySelector('.status');
 
-  const appLogo = new Image();
-  appLogo.alt = document.title;
-  appLogo.onload = () => logo.replaceChildren(appLogo);
-  appLogo.onerror = () => {
-    logo.innerHTML = kDefaultLogo;
+  const logoNames = matchMedia('(prefers-color-scheme: dark)').matches ? ['app_logo_dark.svg', 'app_logo.svg'] : ['app_logo.svg'];
+  const showLogo = ([name, ...others]) => {
+    if (name === undefined) {
+      logo.innerHTML = kDefaultLogo;
+      return;
+    }
+    const image = new Image();
+    image.alt = document.title;
+    image.onload = () => logo.replaceChildren(image);
+    image.onerror = () => showLogo(others);
+    image.src = new URL(name, document.baseURI).href;
   };
-  appLogo.src = new URL('app_logo.svg', document.baseURI).href;
+  showLogo(logoNames);
 
   const setBar = (bar, fraction) => {
     bar.classList.remove('indeterminate');

@@ -64,6 +64,15 @@ Running the native digitizer UI
 build/src/ui/opendigitizer-ui
 ```
 
+A web deployment shows its own logos when these lie beside `index.html` and `index.wasm`, with no rebuild:
+
+| file                                  | shown                                           | without it                      |
+| ------------------------------------- | ----------------------------------------------- | ------------------------------- |
+| `app_logo.svg`, `app_logo_dark.svg`   | on the launch screen, in a light or dark scheme | the GSI and FAIR logo           |
+| `menu_logo.svg`, `menu_logo_dark.svg` | in the header, in the light or dark style       | the FAIR logo, as the native UI |
+
+Without a `_dark` file, its light one is shown in both.
+
 ## Sustainable, FAIR, Clean- and Lean- Principles
 
 We are committed to:
