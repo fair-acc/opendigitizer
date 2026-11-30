@@ -84,7 +84,7 @@ struct TestApp : public test::ImGuiTestApp {
             state.host->session.receiveMessages();
             state.toolbar.draw(state.host->session, true);
             {
-                imw::Child editorArea("##editor", ImVec2(0.f, -StatusBarView::height()), false, ImGuiWindowFlags_NoScrollbar);
+                imw::Child editorArea("##editor", ImVec2(0.f, -state.statusBar->height()), false, ImGuiWindowFlags_NoScrollbar);
                 state.editorRect = ImRect(ImGui::GetWindowPos(), ImGui::GetWindowPos() + ImGui::GetWindowSize());
                 state.editor->draw();
             }

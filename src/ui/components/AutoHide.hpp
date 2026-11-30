@@ -26,14 +26,14 @@ struct AutoHide {
         return hidden;
     }
 
-    /// `home`: the screen rectangle of the controls in place (empty: not drawn, unchanged)
-    float update(const ImRect& home) {
+    /// `home`: the screen rectangle of the controls in place (empty: not drawn, unchanged); `held`: in place regardless of the pointer
+    float update(const ImRect& home, bool held = false) {
         if (home.GetWidth() <= 0.f || home.GetHeight() <= 0.f) {
             return hidden;
         }
         ImRect zone = home;
         zone.Expand(LookAndFeel::instance().autoHideRevealDistance);
-        const float result           = advance(zone.Contains(ImGui::GetIO().MousePos), ImGui::GetIO().DeltaTime);
+        const float result           = advance(held || zone.Contains(ImGui::GetIO().MousePos), ImGui::GetIO().DeltaTime);
         const bool  countdownOrSlide = hidden < 1.f && (hidden > 0.f || awaySeconds > 0.f);
         if (countdownOrSlide) {
             globalFramePacer().requestFrame();
