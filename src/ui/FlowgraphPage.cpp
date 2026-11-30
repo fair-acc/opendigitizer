@@ -1302,7 +1302,9 @@ void FlowgraphEditor::drawChangeBlockTypeSubmenu(const UiGraphBlock& block) {
     if (!typeParams.availableParametrizations || typeParams.availableParametrizations->size() <= 1) {
         return;
     }
-    auto typeMenu = ChoiceSubmenu("Change type to...", ChoiceMenuItemLook{.icon = "\u{f0ec}"}, ChoiceMenuFlags::WantsExclusiveFocus);
+    const auto            choiceCount  = static_cast<std::size_t>(std::ranges::count_if(*typeParams.availableParametrizations, [&typeParams](const auto& parametrization) { return parametrization != typeParams.parametrization; }));
+    const ChoiceMenuFlags submenuFlags = choiceCount > LookAndFeel::instance().radialSubmenuMaxChoiceCount ? ChoiceMenuFlags::WantsExclusiveFocus : ChoiceMenuFlags::SupportsRadialMenu;
+    auto                  typeMenu     = ChoiceSubmenu("Change type to...", ChoiceMenuItemLook{.icon = "\u{f0ec}"}, submenuFlags);
     if (!typeMenu) {
         return;
     }

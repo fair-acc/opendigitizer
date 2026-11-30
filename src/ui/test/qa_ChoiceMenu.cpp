@@ -10,11 +10,13 @@
 
 #include <SDL3/SDL.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
 #include <format>
 #include <source_location>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -34,6 +36,22 @@ constexpr const char* kModalSheet       = "modalSheet";
 constexpr const char* kOtherPopup       = "otherPopup";
 constexpr const char* kSliderMenu       = "sliderMenu";
 constexpr const char* kCustomIconAction = "Action with a custom icon";
+
+constexpr const char*                kRadialMenu = "radialMenu";
+constexpr std::array<const char*, 4> kRadialChoices{"Radial action", "Radial toggle", "Radial disabled", "Radial without icon"};
+constexpr const char*                kRadialSubmenu          = "Radial submenu";
+constexpr const char*                kRadialCustomIconToggle = "Radial toggle with a custom icon";
+constexpr const char*                kRadialPoppedOutSubmenu = "Radial popped-out submenu";
+constexpr const char*                kPoppedOutAction        = "Popped-out action";
+constexpr ImVec4                     kRadialCustomIconColor{.2f, .4f, .6f, 1.f};
+constexpr std::array<const char*, 7> kRadialItems{kRadialChoices[0], kRadialChoices[1], kRadialSubmenu, kRadialPoppedOutSubmenu, kRadialChoices[2], kRadialChoices[3], kRadialCustomIconToggle};
+constexpr const char*                kRadialDeeperSubmenu = "Radial deeper submenu";
+constexpr std::array<const char*, 3> kRadialSubmenuItems{"Radial nested action", kRadialDeeperSubmenu, "Radial other nested action"};
+constexpr const char*                kRadialDeepestAction = "Radial deepest action";
+constexpr const char*                kLeaveRadialSubmenu  = "Back";         // the button in the center of a submenu
+constexpr const char*                kFallbackMenu        = "fallbackMenu"; // menu that doesn't SupportsRadialMenu
+constexpr std::array<const char*, 3> kFallbackChoices{"Fallback first", "Fallback second", "Fallback third"};
+constexpr const char*                kFallbackCustomIconToggle = "Fallback toggle with a custom icon";
 
 // a slider with few steps, so a drag of a few pixels does not change its value
 constexpr int         kSliderMin = 0;
@@ -57,7 +75,13 @@ struct SheetObservations {
     bool wasPartlyShown = false; // since the test last reset it
 };
 
-struct TestState {
+struct RadialMenuObservations {
+    bool isOpen       = false;
+    bool isAnimating  = false;
+    bool wasAnimating = false; // since the test last reset it
+};
+
+struct TestState { // NOSONAR too many struct members on a testing struct
     int  actionCount          = 0;
     int  longLabelActionCount = 0;
     int  disabledCount        = 0;
@@ -80,6 +104,23 @@ struct TestState {
     SheetObservations sliderMenu;
     std::string       comboSheetWindowName; // the window of the sheet of the combo box, while it is open
     bool              isOtherPopupOpen = false;
+
+    int                      radialActionCount      = 0;
+    int                      radialDisabledCount    = 0;
+    int                      radialWithoutIconCount = 0;
+    int                      radialNestedCount      = 0;
+    int                      radialDeepestCount     = 0;
+    bool                     isRadialToggled        = false;
+    bool                     isFallbackToggled      = false;
+    bool                     isRadialCustomToggled  = false;
+    bool                     shouldCloseRadialMenu  = false;
+    int                      fallbackActionCount    = 0;
+    int                      poppedOutActionCount   = 0;
+    bool                     isPoppedOutSubmenuOpen = false; // whether its choices were drawn in the last frame
+    RadialMenuObservations   radialMenu;
+    RadialMenuObservations   fallbackMenu;
+    ChoiceMenuIconParameters fallbackCustomIcon{}; // icon drawn for kFallbackCustomIconToggle last frame
+    ChoiceMenuIconParameters radialCustomIcon{};   // icon drawn for kRadialCustomIconToggle last frame
 };
 
 TestState gState;
@@ -237,6 +278,105 @@ void guiFunc(ImGuiTestContext*) {
     }
     observeSheet(gState.sliderMenu, kSliderMenu, gr::od::detail::isPopupAnimating(kSliderMenu));
     gState.isOtherPopupOpen = ImGui::IsPopupOpen(kOtherPopup);
+}
+
+void observeRadialMenu(RadialMenuObservations& observations, const char* popupName) {
+    observations.isOpen      = ImGui::IsPopupOpen(popupName);
+    observations.isAnimating = gr::od::detail::isChoiceMenuAnimating(popupName);
+    observations.wasAnimating |= observations.isAnimating;
+}
+
+constexpr const char* kCheckIcon    = "\u{f00c}";
+constexpr const char* kEllipsisIcon = "\u{f141}";
+constexpr const char* kToggleOnIcon = "\u{f205}";
+constexpr const char* kListUlIcon   = "\u{f0ca}";
+constexpr const char* kBanIcon      = "\u{f05e}";
+
+void drawRadialSubmenuChoices() {
+    if (choiceMenuAction(kRadialSubmenuItems[0], {.icon = kCheckIcon})) {
+        ++gState.radialNestedCount;
+    }
+    if (auto deeperSubmenu = ChoiceSubmenu(kRadialDeeperSubmenu, ChoiceMenuItemLook{.icon = kEllipsisIcon}, ChoiceMenuFlags::SupportsRadialMenu)) {
+        if (choiceMenuAction(kRadialDeepestAction, {.icon = kCheckIcon})) {
+            ++gState.radialDeepestCount;
+        }
+    }
+    if (choiceMenuAction(kRadialSubmenuItems[2], {.icon = kCheckIcon})) {
+        ++gState.radialNestedCount;
+    }
+}
+
+void drawRadialMenuChoices() {
+    if (choiceMenuAction(kRadialChoices[0], {.icon = kCheckIcon})) {
+        ++gState.radialActionCount;
+    }
+    std::ignore = choiceMenuToggle(kRadialChoices[1], &gState.isRadialToggled, {.icon = kToggleOnIcon});
+    if (auto submenu = ChoiceSubmenu(kRadialSubmenu, ChoiceMenuItemLook{.icon = kEllipsisIcon}, ChoiceMenuFlags::SupportsRadialMenu)) {
+        drawRadialSubmenuChoices();
+    }
+    if (auto submenu = ChoiceSubmenu(kRadialPoppedOutSubmenu, ChoiceMenuItemLook{.icon = kListUlIcon}, ChoiceMenuFlags::None)) {
+        gState.isPoppedOutSubmenuOpen = true;
+        if (choiceMenuAction(kPoppedOutAction)) {
+            ++gState.poppedOutActionCount;
+        }
+    }
+    choiceMenuSeparator();
+    {
+        imw::Disabled disabled(true);
+        if (choiceMenuAction(kRadialChoices[2], {.icon = kBanIcon})) {
+            ++gState.radialDisabledCount;
+        }
+    }
+    if (choiceMenuAction(kRadialChoices[3])) {
+        ++gState.radialWithoutIconCount;
+    }
+    if (beginChoiceMenuToggle(kRadialCustomIconToggle, &gState.isRadialCustomToggled, {.color = kRadialCustomIconColor})) {
+        gState.radialCustomIcon = drawRectangleIcon();
+        std::ignore             = endChoiceMenuToggle();
+    }
+}
+
+void drawFallbackMenuChoices() {
+    for (const char* label : kFallbackChoices) {
+        if (choiceMenuAction(label)) {
+            ++gState.fallbackActionCount;
+        }
+    }
+    if (beginChoiceMenuToggle(kFallbackCustomIconToggle, &gState.isFallbackToggled)) {
+        gState.fallbackCustomIcon = drawRectangleIcon();
+        std::ignore               = endChoiceMenuToggle();
+    }
+}
+
+void radialGuiFunc(ImGuiTestContext*) {
+    LookAndFeel& lookAndFeel                 = LookAndFeel::mutableInstance();
+    lookAndFeel.choiceMenuStyle              = ChoiceMenuStyle::Radial;
+    lookAndFeel._isTouchscreenPrimaryPointer = false; // avoid a situation where tests have different results depending on if a touchscreen device is connected or not
+
+    setNextWindowToMainViewport();
+    imw::Window window(kTestWindow, nullptr, kTestWindowFlags);
+
+    if (ImGui::Button("open radial menu")) {
+        ImGui::OpenPopup(kRadialMenu);
+    }
+    if (ImGui::Button("open fallback menu")) {
+        ImGui::OpenPopup(kFallbackMenu);
+    }
+    if (gState.shouldCloseRadialMenu) {
+        closePopup(kRadialMenu);
+        gState.shouldCloseRadialMenu = false;
+    }
+
+    gState.isPoppedOutSubmenuOpen = false;
+    if (auto menu = ChoiceMenu(kRadialMenu, ChoiceMenuFlags::WantsExclusiveFocus | ChoiceMenuFlags::SupportsRadialMenu)) {
+        drawRadialMenuChoices();
+    }
+    observeRadialMenu(gState.radialMenu, kRadialMenu);
+
+    if (auto menu = ChoiceMenu(kFallbackMenu, ChoiceMenuFlags::WantsExclusiveFocus)) {
+        drawFallbackMenuChoices();
+    }
+    observeRadialMenu(gState.fallbackMenu, kFallbackMenu);
 }
 
 [[nodiscard]] std::string testWindowRef() { return std::format("//{}", kTestWindow); }
@@ -753,6 +893,267 @@ void testSheetAndChoiceMenuInViewport(ImGuiTestContext* ctx, ImVec2 viewportSize
     testChoiceMenu(ctx);
 }
 
+[[nodiscard]] std::vector<ImVec2> getCenterpointForEachChoiceMenuItem(ImGuiTestContext* ctx, std::span<const char* const> labels) {
+    std::vector<ImVec2> centers;
+    for (const char* label : labels) {
+        centers.push_back(ctx->ItemInfo(menuItemRef(label).c_str()).RectFull.GetCenter());
+    }
+    return centers;
+}
+
+[[nodiscard]] ImVec2 calculateAverageOfPoints(std::span<const ImVec2> points) {
+    ImVec2 sum{0.f, 0.f};
+    for (const ImVec2& point : points) {
+        sum += point;
+    }
+    return sum / static_cast<float>(points.size());
+}
+
+[[nodiscard]] float distanceBetween(ImVec2 first, ImVec2 second) { return std::hypot(first.x - second.x, first.y - second.y); }
+
+[[nodiscard]] bool areEquallyFarFromTheirMean(std::span<const ImVec2> points) {
+    const ImVec2 averagePoint  = calculateAverageOfPoints(points);
+    const float  firstDistance = distanceBetween(points.front(), averagePoint);
+    return firstDistance > kPixelTolerance && std::ranges::all_of(points, [averagePoint, firstDistance](ImVec2 point) { return isNear(distanceBetween(point, averagePoint), firstDistance); });
+}
+
+[[nodiscard]] bool isInsideOfViewport(const ImRect& rect) {
+    const ImGuiViewport* viewport = ImGui::GetMainViewport();
+    ImRect               viewportRect(viewport->Pos, viewport->Pos + viewport->Size);
+    viewportRect.Expand(kPixelTolerance);
+    return viewportRect.Contains(rect);
+}
+
+void openRadialMenu(ImGuiTestContext* ctx, std::source_location location = std::source_location::current()) {
+    ctx->SetRef(testWindowRef().c_str());
+    ctx->ItemClick("open radial menu");
+    waitUntil(ctx, "the radial menu is open and faded in", [] { return gState.radialMenu.isOpen && !gState.radialMenu.isAnimating; }, location);
+    ctx->SetRef(popupRef(ctx, kRadialMenu).c_str());
+}
+
+void waitUntilRadialMenuIsDoneAnimating(ImGuiTestContext* ctx, std::source_location location = std::source_location::current()) {
+    waitUntil(ctx, "the radial menu is open and does not move", [] { return gState.radialMenu.isOpen && !gState.radialMenu.isAnimating; }, location);
+}
+
+void openRadialSubmenu(ImGuiTestContext* ctx, const char* label, std::source_location location = std::source_location::current()) {
+    ctx->ItemClick(menuItemRef(label).c_str());
+    waitUntilRadialMenuIsDoneAnimating(ctx, location);
+}
+
+void waitUntilRadialMenuClosed(ImGuiTestContext* ctx, std::source_location location = std::source_location::current()) {
+    waitUntil(ctx, "the radial menu is closed", [] { return !gState.radialMenu.isOpen; }, location);
+}
+
+void closeRadialMenu(ImGuiTestContext* ctx) {
+    gState.shouldCloseRadialMenu = true;
+    waitUntilRadialMenuClosed(ctx);
+}
+
+void testRadialMenu(ImGuiTestContext* ctx) { // NOSONAR test function length
+    resizeViewport(ctx, kSquareViewportSize);
+
+    boost::ut::test("radial menu correctly fades in and finishes its animation") = [&] {
+        gState.radialMenu.wasAnimating = false;
+        openRadialMenu(ctx);
+        expect(gState.radialMenu.wasAnimating) << "the radial menu was animating while it opened";
+        closeRadialMenu(ctx);
+    };
+
+    boost::ut::test("radial menu choices are correctly arranged inside the viewport even if the menu is opened near the edge of the viewport") = [&] {
+        openRadialMenu(ctx);
+        expect(areEquallyFarFromTheirMean(getCenterpointForEachChoiceMenuItem(ctx, kRadialItems)));
+        for (const char* label : kRadialItems) {
+            expect(isInsideOfViewport(ctx->ItemInfo(menuItemRef(label).c_str()).RectFull)) << label << " is inside of the viewport";
+        }
+        closeRadialMenu(ctx);
+    };
+
+    boost::ut::test("radial menu with an item that doesn't SupportsRadialMenu so it opens a different type of submenu popup") = [&] {
+        openRadialMenu(ctx);
+        ctx->ItemClick(menuItemRef(kRadialPoppedOutSubmenu).c_str());
+        waitUntil(ctx, "the popped-out submenu is open", [] { return gState.isPoppedOutSubmenuOpen; });
+        expect(gState.radialMenu.isOpen) << "the radial menu stays open";
+
+        const int previousCount = gState.radialActionCount;
+        ctx->MouseMoveToPos(ctx->ItemInfo(menuItemRef(kRadialChoices[0]).c_str()).RectFull.GetCenter());
+        ctx->MouseClick(ImGuiMouseButton_Left);
+        waitUntil(ctx, "the popped-out submenu is closed", [] { return !gState.isPoppedOutSubmenuOpen; });
+        expect(eq(gState.radialActionCount, previousCount)) << "the items of the radial menu cannot be clicked while the submenu is open over it";
+        expect(gState.radialMenu.isOpen) << "the radial menu stays open when the submenu closes";
+        closeRadialMenu(ctx);
+    };
+
+    boost::ut::test("radial menu with an open submenu of a different type is kept open until that submenu is closed") = [&] {
+        openRadialMenu(ctx);
+        ctx->ItemClick(menuItemRef(kRadialPoppedOutSubmenu).c_str());
+        waitUntil(ctx, "the popped-out submenu is open", [] { return gState.isPoppedOutSubmenuOpen; });
+        const ImGuiViewport* viewport = ImGui::GetMainViewport();
+        ctx->MouseMoveToPos(viewport->Pos + viewport->Size - ImVec2{1.f, 1.f}); // move far away from the menu
+        const int previousCount = gState.poppedOutActionCount;
+        ctx->ItemClick(std::format("//$FOCUSED/{}", kPoppedOutAction).c_str()); // check that the radial menu is still active / not closed
+        waitUntil(ctx, "the popped-out submenu is closed", [] { return !gState.isPoppedOutSubmenuOpen; });
+        expect(eq(gState.poppedOutActionCount, previousCount + 1));
+        closeRadialMenu(ctx);
+    };
+
+    boost::ut::test("closePopup() works correctly with radialMenu") = [&] {
+        openRadialMenu(ctx);
+        closeRadialMenu(ctx);
+    };
+
+    boost::ut::test("radial menu close action (with icon)") = [&] {
+        openRadialMenu(ctx);
+        const int previousCount = gState.radialActionCount;
+        ctx->ItemClick(menuItemRef(kRadialChoices[0]).c_str());
+        waitUntilRadialMenuClosed(ctx);
+        expect(eq(gState.radialActionCount, previousCount + 1));
+    };
+
+    boost::ut::test("radial menu close action (no icon)") = [&] {
+        openRadialMenu(ctx);
+        const int previousCount = gState.radialWithoutIconCount;
+        ctx->ItemClick(menuItemRef(kRadialChoices[3]).c_str());
+        waitUntilRadialMenuClosed(ctx);
+        expect(eq(gState.radialWithoutIconCount, previousCount + 1));
+    };
+
+    boost::ut::test("radial menu toggles don't close the menu") = [&] {
+        openRadialMenu(ctx);
+        const bool wasToggled = gState.isRadialToggled;
+        ctx->ItemClick(menuItemRef(kRadialChoices[1]).c_str());
+        expect(gState.isRadialToggled != wasToggled);
+        ctx->ItemClick(menuItemRef(kRadialChoices[1]).c_str());
+        expect(gState.isRadialToggled == wasToggled);
+        expect(gState.radialMenu.isOpen);
+        closeRadialMenu(ctx);
+    };
+
+    boost::ut::test("radial menu custom icon") = [&] {
+        openRadialMenu(ctx);
+        const ImRect item = ctx->ItemInfo(menuItemRef(kRadialCustomIconToggle).c_str()).RectFull;
+        const ImRect icon(gState.radialCustomIcon.min, gState.radialCustomIcon.max);
+        expect(item.Contains(icon)) << "the icon is inside of the item";
+        expect(isNear(icon.GetCenter().x, item.GetCenter().x) && isNear(icon.GetCenter().y, item.GetCenter().y)) << "the icon is in the center of the item";
+        const bool wasToggled = gState.isRadialCustomToggled;
+        ctx->ItemClick(menuItemRef(kRadialCustomIconToggle).c_str());
+        expect(gState.isRadialCustomToggled != wasToggled);
+        closeRadialMenu(ctx);
+    };
+
+    boost::ut::test("radial menu disabled action") = [&] {
+        openRadialMenu(ctx);
+        ctx->ItemClick(menuItemRef(kRadialChoices[2]).c_str());
+        expect(eq(gState.radialDisabledCount, 0));
+        expect(gState.radialMenu.isOpen);
+        closeRadialMenu(ctx);
+    };
+
+    boost::ut::test("radial menu clicking outside the items but within the menu bounds should still close the menu") = [&] {
+        openRadialMenu(ctx);
+        const int previousActionCount      = gState.radialActionCount;
+        const int previousWithoutIconCount = gState.radialWithoutIconCount;
+        ctx->MouseMoveToPos(calculateAverageOfPoints(getCenterpointForEachChoiceMenuItem(ctx, kRadialItems)));
+        ctx->MouseClick(ImGuiMouseButton_Left);
+        waitUntilRadialMenuClosed(ctx);
+        expect(eq(gState.radialActionCount, previousActionCount));
+        expect(eq(gState.radialWithoutIconCount, previousWithoutIconCount));
+    };
+
+    boost::ut::test("radial menu closes on mouse exit") = [&] {
+        openRadialMenu(ctx); // in the top left corner of the viewport
+        const ImGuiViewport* viewport = ImGui::GetMainViewport();
+        ctx->MouseMoveToPos(viewport->Pos + viewport->Size * .75f);
+        waitUntilRadialMenuClosed(ctx);
+    };
+
+    boost::ut::test("radial menu submenu opening on top of the parent menu") = [&] {
+        openRadialMenu(ctx); // in the top left corner of the viewport
+        openRadialSubmenu(ctx, kRadialSubmenu);
+        for (const char* label : kRadialItems) {
+            expect(!ctx->ItemExists(menuItemRef(label).c_str())) << label << " of the menu is not drawn";
+        }
+        const std::vector<ImVec2> centers = getCenterpointForEachChoiceMenuItem(ctx, kRadialSubmenuItems);
+        expect(areEquallyFarFromTheirMean(centers));
+        const ImGuiTestItemInfo leaveButton = ctx->ItemInfo(menuItemRef(kLeaveRadialSubmenu).c_str());
+        expect(isNear(leaveButton.RectFull.GetCenter().x, calculateAverageOfPoints(centers).x) && isNear(leaveButton.RectFull.GetCenter().y, calculateAverageOfPoints(centers).y)) << "exit button should be in the center of the menu";
+        expect(isInsideOfViewport(leaveButton.RectFull)) << "the exit button should be inside the viewport";
+        for (const char* label : kRadialSubmenuItems) {
+            expect(isInsideOfViewport(ctx->ItemInfo(menuItemRef(label).c_str()).RectFull)) << label << " is inside of the viewport";
+        }
+        closeRadialMenu(ctx);
+    };
+
+    boost::ut::test("radial menu returning to parent menu from submenu") = [&] {
+        openRadialMenu(ctx);
+        openRadialSubmenu(ctx, kRadialSubmenu);
+        ctx->ItemClick(menuItemRef(kLeaveRadialSubmenu).c_str());
+        waitUntilRadialMenuIsDoneAnimating(ctx);
+        expect(ctx->ItemExists(menuItemRef(kRadialChoices[0]).c_str())) << "the choices of the menu were drawn";
+        expect(!ctx->ItemExists(menuItemRef(kRadialSubmenuItems[0]).c_str())) << "the choices of the submenu were not drawn";
+        expect(gState.radialMenu.isOpen);
+        closeRadialMenu(ctx);
+    };
+
+    boost::ut::test("radial menu returning to parent nested submenu from more nested submenu") = [&] {
+        openRadialMenu(ctx);
+        openRadialSubmenu(ctx, kRadialSubmenu);
+        openRadialSubmenu(ctx, kRadialDeeperSubmenu);
+        ctx->ItemClick(menuItemRef(kLeaveRadialSubmenu).c_str());
+        waitUntilRadialMenuIsDoneAnimating(ctx);
+        expect(ctx->ItemExists(menuItemRef(kRadialSubmenuItems[0]).c_str())) << "the choices of the submenu were drawn";
+        expect(!ctx->ItemExists(menuItemRef(kRadialDeepestAction).c_str())) << "the choices of the deeper submenu were not drawn";
+        closeRadialMenu(ctx);
+    };
+
+    boost::ut::test("radial menu submenu action closes the entire menu") = [&] {
+        openRadialMenu(ctx);
+        openRadialSubmenu(ctx, kRadialSubmenu);
+        const int previousCount = gState.radialNestedCount;
+        ctx->ItemClick(menuItemRef(kRadialSubmenuItems[0]).c_str());
+        waitUntilRadialMenuClosed(ctx);
+        expect(eq(gState.radialNestedCount, previousCount + 1));
+    };
+
+    boost::ut::test("radial menu doubly nested submenu action closes the entire menu") = [&] {
+        openRadialMenu(ctx);
+        openRadialSubmenu(ctx, kRadialSubmenu);
+        openRadialSubmenu(ctx, kRadialDeeperSubmenu);
+        const int previousCount = gState.radialDeepestCount;
+        ctx->ItemClick(menuItemRef(kRadialDeepestAction).c_str());
+        waitUntilRadialMenuClosed(ctx);
+        expect(eq(gState.radialDeepestCount, previousCount + 1));
+    };
+
+    boost::ut::test("radial menu reopening the menu closes the previous instance even if it is currently in a submenu") = [&] {
+        openRadialMenu(ctx);
+        openRadialSubmenu(ctx, kRadialSubmenu);
+        closeRadialMenu(ctx);
+        openRadialMenu(ctx);
+        expect(!ctx->ItemExists(menuItemRef(kRadialSubmenuItems[0]).c_str()));
+        closeRadialMenu(ctx);
+    };
+
+    boost::ut::test("radial choice menu has all expected items") = [&] {
+        ctx->SetRef(testWindowRef().c_str());
+        ctx->ItemClick("open fallback menu");
+        waitUntil(ctx, "the fallback menu is open and does not move", [] { return gState.fallbackMenu.isOpen && !gState.fallbackMenu.isAnimating; });
+        ctx->SetRef(popupRef(ctx, kFallbackMenu).c_str());
+        const std::vector<ImVec2> centers = getCenterpointForEachChoiceMenuItem(ctx, kFallbackChoices);
+        expect(!areEquallyFarFromTheirMean(centers));
+        for (std::size_t index = 1UZ; index < centers.size(); ++index) {
+            expect(isNear(centers[index].x, centers[0].x) && centers[index].y > centers[index - 1UZ].y) << kFallbackChoices[index] << " is below the choice before it";
+        }
+        expectIconLeftOfChoice(ctx, gState.fallbackCustomIcon, kFallbackCustomIconToggle, kFallbackChoices[0]);
+        const bool wasToggled = gState.isFallbackToggled;
+        ctx->ItemClick(menuItemRef(kFallbackCustomIconToggle).c_str());
+        expect(gState.isFallbackToggled != wasToggled) << "custom icon toggle worked";
+        const int previousCount = gState.fallbackActionCount;
+        ctx->ItemClick(menuItemRef(kFallbackChoices[0]).c_str());
+        waitUntil(ctx, "the fallback menu is closed", [] { return !gState.fallbackMenu.isOpen; });
+        expect(eq(gState.fallbackActionCount, previousCount + 1));
+    };
+}
+
 } // namespace
 
 struct TestApp : public test::ImGuiTestApp {
@@ -770,6 +1171,10 @@ struct TestApp : public test::ImGuiTestApp {
         ImGuiTest* landscapeTest = IM_REGISTER_TEST(engine(), "choicemenu", "landscape");
         landscapeTest->GuiFunc   = guiFunc;
         landscapeTest->TestFunc  = [](ImGuiTestContext* ctx) { testSheetAndChoiceMenuInViewport(ctx, kLandscapeViewportSize); };
+
+        ImGuiTest* radialTest = IM_REGISTER_TEST(engine(), "choicemenu", "radial");
+        radialTest->GuiFunc   = radialGuiFunc;
+        radialTest->TestFunc  = testRadialMenu;
     }
 };
 
