@@ -8,6 +8,7 @@
 #include <crude_json.h>
 #include <cstdint>
 #include <format>
+#include <optional>
 #include <ranges>
 
 #include <gnuradio-4.0/PmtTypeHelpers.hpp>
@@ -16,6 +17,7 @@
 #include "GraphModel.hpp"
 #include "MapUtils.hpp"
 #include "PaneBlocks.hpp"
+#include "common/Clipboard.hpp"
 #include "common/ImguiNodeEditorWrap.hpp"
 #include "common/Imw.hpp"
 
@@ -1712,6 +1714,18 @@ void FlowgraphPage::drawLocalYamlTab() {
         if (auto owner = _editors.front().ownersForRoot()) {
             _graphModel->send(gr::message::Command::Set, owner->scheduler, gr::scheduler::property::kGraphGRC, {{"value", _graphModel->localFlowgraphGrc}});
         }
+    }
+
+    ImGui::SameLine();
+    if (textButton("Copy")) {
+        ImGui::SetClipboardText(_graphModel->localFlowgraphGrc.c_str());
+    }
+    ImGui::SameLine();
+    if (textButton("Paste")) {
+        clipboard::requestPaste();
+    }
+    if (std::optional<std::string> pasted = clipboard::takePasted()) {
+        _graphModel->localFlowgraphGrc = std::move(*pasted);
     }
 
     ImGui::InputTextMultiline("##grc", &_graphModel->localFlowgraphGrc, ImGui::GetContentRegionAvail());

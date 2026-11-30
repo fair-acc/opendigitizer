@@ -398,6 +398,7 @@ struct LookAndFeel {
     float                  comboChevronThickness                   = 2.f;
     float                  comboChevronWidthEms                    = .55f;
     float                  comboTextMaxWidthEms                    = 16.f; // longer values are drawn with an ellipsis
+    float                  comboValuesMargin                       = .05f; // of a combo sized to its widest value
     float                  searchHighlightRounding                 = 0.f;
     float                  selectedLabelRoundingPercentage         = 1.f; // percentage of the label height
     float                  notificationRounding                    = .5f;

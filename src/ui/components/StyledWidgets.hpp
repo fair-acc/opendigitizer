@@ -7,6 +7,8 @@
 
 #include <cstdint>
 #include <optional>
+#include <span>
+#include <string_view>
 #include <tuple>
 
 // replacements of ImGui widgets with styling customisation points, which may call the ImGui defaults depending on the theme;
@@ -49,7 +51,8 @@ SliderAction sliderScalar(const char* label, const SliderScalarParameters& param
 
 /// combo box in the style of SliderScalar: the value sits on the window background inside a thin rounded outline with a line-drawn chevron
 bool                beginCombo(const char* label, const char* previewValue, ImGuiComboFlags flags = 0);
-[[nodiscard]] float comboWidthForText(float textWidth); // of a beginCombo() whose value is textWidth wide, capped at LookAndFeel::comboTextMaxWidthEms
+[[nodiscard]] float comboWidthForValues(std::span<const std::string_view> values); // its widest value plus LookAndFeel::comboValuesMargin
+[[nodiscard]] float comboWidthForText(float textWidth);                            // of a beginCombo() whose value is textWidth wide, capped at LookAndFeel::comboTextMaxWidthEms
 using ComboBox = stdex::c_resource<bool, &beginCombo, &ImGui::EndCombo>;
 
 bool treeNodeEx(const char* label, ImGuiTreeNodeFlags flags = 0);
