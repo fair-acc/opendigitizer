@@ -7,7 +7,9 @@
 #include <imgui_toggle.h>
 #include <imgui_toggle_palette.h>
 
+#include <algorithm>
 #include <cstdint>
+#include <ranges>
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -251,6 +253,11 @@ float toggleSwitchWidth() { return ImGui::GetFrameHeight() * LookAndFeel::instan
 float comboWidthForText(float textWidth) {
     const ImGuiStyle& style = ImGui::GetStyle();
     return ImMin(textWidth, LookAndFeel::instance().comboTextMaxWidthEms * ImGui::GetFontSize()) + comboChevronWidth() + style.ItemInnerSpacing.x + 2.f * style.FramePadding.x;
+}
+
+float comboWidthForValues(std::span<const std::string_view> values) {
+    const float widest = std::ranges::max(values | std::views::transform([](std::string_view value) { return ImGui::CalcTextSize(value.data(), value.data() + value.size()).x; }));
+    return (1.f + LookAndFeel::instance().comboValuesMargin) * comboWidthForText(widest);
 }
 
 bool beginCombo(const char* label, const char* previewValue, ImGuiComboFlags flags) {

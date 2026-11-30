@@ -37,6 +37,15 @@ using gr::log::Level;
 
 constexpr inline const char* kLogPopup = "##statusBarLog";
 
+constexpr inline const char* kGlyphClear = "\u{f2ed}###clearLogs"; // trash-can
+constexpr inline const char* kGlyphCopy  = "\u{f0c5}###copyLog";
+#ifdef __EMSCRIPTEN__
+constexpr inline const char* kGlyphSave = "\u{f019}###saveLogToFile"; // download: the browser downloads it
+#else
+constexpr inline const char* kGlyphSave = "\u{f0c7}###saveLogToFile"; // floppy-disk
+#endif
+constexpr inline const char* kGlyphClose = "\u{f00d}###closeLogPopup"; // xmark
+
 #ifndef __EMSCRIPTEN__
 constexpr inline const char* kSaveLogPopup          = "Save log to file##statusBarLogSave";
 constexpr inline const char* kSaveLogOverwritePopup = "Overwrite file##statusBarLogOverwrite";
@@ -310,29 +319,6 @@ void StatusBarView::drawSavePopup() {
 void StatusBarView::drawLogPopup() {
     pollSaveResult();
 
-    struct ButtonText {
-        const char* data;
-        std::string textOnly;
-
-        constexpr explicit ButtonText(const char* data_) : data(data_) {
-            assert(data != nullptr);
-            std::string_view view(data);
-            const auto       pos = view.find("###");
-            textOnly             = pos == std::string_view::npos ? std::string(view) : std::string(view.substr(0, pos));
-            std::println("Button registered data = {}, caption = {}", data, textOnly);
-        }
-
-        operator const char*() const { return data; }
-        auto width() const { return calcTextButtonSize(textOnly.c_str()).x; }
-    };
-
-    static const ButtonText clearLogsText("Clear logs###clearLogs");
-    static const ButtonText closeText("Close###closeLogPopup");
-    static const ButtonText copySelectedText("Copy selected###copyLog");
-    static const ButtonText copyAllText("Copy all###copyLog");
-    static const ButtonText saveSelectedText("Save selection to file###saveLogToFile");
-    static const ButtonText saveAllText("Save to file###saveLogToFile");
-
     const ImVec2 barTopLeft = ImGui::GetWindowPos();
     const float  barWidth   = ImGui::GetWindowWidth();
     ImGui::SetNextWindowPos(barTopLeft, ImGuiCond_Always, ImVec2(0.f, 1.f));
@@ -349,18 +335,31 @@ void StatusBarView::drawLogPopup() {
     const Records visibleRecords             = filterRecords(records, _levelFilter, _messageFilter);
     _selectedRecords.UserData                = const_cast<Records*>(&visibleRecords);
     _selectedRecords.AdapterIndexToStorageId = selectionIdAt;
-    const bool hasVisibleSelection           = std::any_of(visibleRecords.begin(), visibleRecords.end(), [this](const gr::log::LogRecord& record) { return _selectedRecords.Contains(selectionIdOf(record)); });
+    const auto selected                      = std::ranges::count_if(visibleRecords, [this](const gr::log::LogRecord& record) { return _selectedRecords.Contains(selectionIdOf(record)); });
+    const bool hasVisibleSelection           = selected > 0;
 
-    const float clearWidth            = clearLogsText.width();
-    const float closeWidth            = closeText.width();
-    const float copyWidth             = (hasVisibleSelection ? copySelectedText.width() : copyAllText.width());
-    const float saveWidth             = (hasVisibleSelection ? saveSelectedText.width() : saveAllText.width());
-    const float trailingControlsWidth = clearWidth + copyWidth + saveWidth + closeWidth + 4.f * ImGui::GetStyle().ItemSpacing.x;
+    const ImVec2 glyphButtonSize       = {ImGui::GetFrameHeight(), ImGui::GetFrameHeight()};
+    const float  trailingControlsWidth = 4.f * (glyphButtonSize.x + ImGui::GetStyle().ItemSpacing.x);
+    const auto   glyphButton           = [&glyphButtonSize](const char* label, const std::string& tooltip) {
+        bool clicked = false;
+        {
+            imw::Font glyphs(LookAndFeel::instance().fontIconsSolid);
+            clicked = button(label, glyphButtonSize);
+        }
+        ImGui::SetItemTooltip("%s", tooltip.c_str());
+        return clicked;
+    };
+    const std::string scope = hasVisibleSelection ? std::format("{} selected", selected) : std::string("all");
 
     ImGui::SameLine();
-    ImGui::SetNextItemWidth(10.f * ImGui::GetFontSize());
+    static const std::array kLevelFilterNames = [] {
+        std::array<std::string_view, kLogLevelsComboData.size() + 1UZ> names{levelFilterName(std::nullopt)};
+        std::ranges::transform(kLogLevelsComboData, names.begin() + 1, logLevelName);
+        return names;
+    }();
+    ImGui::SetNextItemWidth(comboWidthForValues(kLevelFilterNames));
     const std::string levelFilterPreview(levelFilterName(_levelFilter));
-    if (ImGui::BeginCombo("##levelFilter", levelFilterPreview.c_str())) {
+    if (auto combo = ComboBox("##levelFilter", levelFilterPreview.c_str(), 0)) {
         if (ImGui::Selectable("All", !_levelFilter)) {
             _levelFilter.reset();
         }
@@ -386,7 +385,7 @@ void StatusBarView::drawLogPopup() {
     {
         imw::Disabled disabledButtons(visibleRecords.size() == 0);
         ImGui::SameLine();
-        if (textButton(clearLogsText)) {
+        if (glyphButton(kGlyphClear, "Clear the log")) {
             logHistory().clear();
             _selectedRecords.Clear();
             triggerNewSelectionID();
@@ -394,19 +393,19 @@ void StatusBarView::drawLogPopup() {
         }
 
         ImGui::SameLine();
-        if (textButton(hasVisibleSelection ? copySelectedText : copyAllText) || ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_C)) {
+        if (glyphButton(kGlyphCopy, std::format("Copy {} (Ctrl+C)", scope)) || ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_C)) {
             ImGui::SetClipboardText(selectedOrAllAsText(visibleRecords, hasVisibleSelection).c_str());
         }
         ImGui::SameLine();
         {
             imw::Disabled _(visibleRecords.size() != 0 && (_saving && _saving->writer.has_value()));
-            if (textButton(hasVisibleSelection ? saveSelectedText : saveAllText)) {
+            if (glyphButton(kGlyphSave, std::format("Save {} to file", scope))) {
                 openSavePopup(selectedOrAllAsText(visibleRecords, hasVisibleSelection));
             }
         }
     }
     ImGui::SameLine();
-    if (textButton(closeText)) {
+    if (glyphButton(kGlyphClose, "Close")) {
         ImGui::CloseCurrentPopup();
     }
 

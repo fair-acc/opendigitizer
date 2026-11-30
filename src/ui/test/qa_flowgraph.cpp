@@ -17,6 +17,8 @@
 #include <gnuradio-4.0/Graph_yaml_importer.hpp>
 #include <gnuradio-4.0/Profiler.hpp>
 #include <gnuradio-4.0/Scheduler.hpp>
+#include <string>
+#include <utility>
 
 #include <gnuradio-4.0/device/DeviceContext.hpp>
 #include <gnuradio-4.0/testing/NullSources.hpp>
@@ -981,6 +983,39 @@ struct TestApp : public test::ImGuiTestApp { // NOSONAR (more methods than autho
 
                 expect(gState->waitUntil(ctx, "the graph model follows", [&] { return arithmeticBlockCount() == 1; })) << "the type chosen in the dialog should be emplaced into the graph\n";
 
+                gState->stopScheduler();
+            };
+        }
+
+        {
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "flowgraph", "The YAML tab copies its text to the clipboard and pastes the clipboard's in its place");
+
+            t->GuiFunc = pageGuiFunc;
+
+            t->TestFunc = [](ImGuiTestContext* ctx) {
+                static std::string testClipboard;
+                ImGuiPlatformIO&   platform      = ImGui::GetPlatformIO();
+                const auto         desktopGetter = std::exchange(platform.Platform_GetClipboardTextFn, [](ImGuiContext*) -> const char* { return testClipboard.c_str(); });
+                const auto         desktopSetter = std::exchange(platform.Platform_SetClipboardTextFn, [](ImGuiContext*, const char* text) { testClipboard = text; });
+
+                gState->reloadFromYamlString(kSimpleGraph);
+                gState->waitForScheduler(ctx);
+                const std::string& grc = gState->dashboard->session.graphModel.localFlowgraphGrc;
+                ctx->SetRef("Test Window");
+                ctx->ItemClick("**/Local - YAML");
+                gState->waitUntil(ctx, "the tab shows the graph's YAML", [&grc] { return grc.contains("blocks:"); });
+
+                ctx->ItemClick("**/Copy");
+                expect(testClipboard == grc) << "Copy puts the tab's YAML on the clipboard";
+
+                constexpr std::string_view kPasted = "blocks: []\n";
+                testClipboard                      = kPasted;
+                ctx->ItemClick("**/Paste");
+                expect(gState->waitUntil(ctx, "the pasted text replaces the tab's", [&grc, kPasted] { return grc == kPasted; })) << "Paste replaces the tab's YAML with the clipboard's text";
+
+                ctx->ItemClick("**/Local");
+                platform.Platform_GetClipboardTextFn = desktopGetter;
+                platform.Platform_SetClipboardTextFn = desktopSetter;
                 gState->stopScheduler();
             };
         }

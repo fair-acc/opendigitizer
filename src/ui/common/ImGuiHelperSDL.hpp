@@ -14,6 +14,7 @@
 #include <implot3d.h>
 #include <misc/cpp/imgui_stdlib.h>
 
+#include "Clipboard.hpp"
 #include "LookAndFeel.hpp"
 
 #include "Events.hpp"
@@ -117,6 +118,8 @@ inline bool initImGui(const std::string& glslVersion) {
     ImPlot3D::CreateContext();
 
     ImGui_ImplSDL3_InitForOpenGL(gWindow, gGLContext);
+
+    clipboard::install();
 
     ImGuiIO& io                  = ImGui::GetIO();
     ImPlot::GetInputMap().Select = ImGuiMouseButton_Left;
