@@ -322,12 +322,13 @@ struct App {
 
     [[nodiscard]] bool drawViewModeBlockerAndCheckExit(float startHeight) const noexcept {
         const ImVec2 viewportSize = ImGui::GetMainViewport()->Size;
-        return components::drawViewModeBlocker(ImRect({0.f, startHeight}, {viewportSize.x, viewportSize.y - StatusBarView::height()}));
+        return components::drawViewModeBlocker(ImRect({0.f, startHeight}, {viewportSize.x, viewportSize.y - statusBarView.height()}));
     }
 
     [[nodiscard]] bool locked() const noexcept { return dashboard != nullptr && !_forcedEditable.value_or(dashboard->editable); }
 
     void drawFrame() {
+        statusBarView.updateShown(ImGui::GetMainViewport()->Pos.y + ImGui::GetMainViewport()->Size.y);
         {
             imw::Window window("Main Window", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoScrollWithMouse);
 
@@ -342,7 +343,7 @@ struct App {
             const float lockedModeBlockerStart = ImGui::GetCursorScreenPos().y;
 
             {
-                imw::Child pageArea("##pageArea", ImVec2(0.f, -StatusBarView::height()), false, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoBackground);
+                imw::Child pageArea("##pageArea", ImVec2(0.f, -statusBarView.height()), false, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoBackground);
                 drawPage(lockedModeBlockerStart);
             }
             const bool withGraph = dashboard && dashboard->isInitialised;

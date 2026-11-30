@@ -76,6 +76,9 @@ TestState* gState = nullptr;
 // DebugLabel keeps 32 characters: keep messages short
 std::string barLabel(ImGuiTestContext* ctx) { return ctx->ItemInfo("**/###statusLine").DebugLabel; }
 
+// it slides in: an item clicked on the way is not where the click lands
+bool barInPlace() { return gState->view._autoHide.hidden <= 0.f; }
+
 std::string testClipboard;
 
 std::uint64_t nowNanos() { return gr::settings::convertTimePointToUint64Ns(std::chrono::system_clock::now()); }
@@ -108,12 +111,13 @@ struct TestApp : public test::ImGuiTestApp {
             {
                 imw::Window window("Host", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
                 state.dashboard->session.receiveMessages();
-                ImGui::Dummy(ImVec2(0.f, ImGui::GetContentRegionAvail().y - StatusBarView::height()));
+                state.view.updateShown(kHostPos.y + kHostSize.y);
+                ImGui::Dummy(ImVec2(0.f, ImGui::GetContentRegionAvail().y - state.view.height()));
                 const bool withGraph = state.dashboard->isInitialised;
                 state.view.draw(withGraph ? &state.dashboard->session : nullptr);
             }
             if (state.viewModeLocked) {
-                std::ignore = components::drawViewModeBlocker(ImRect(kHostPos, kHostPos + kHostSize - ImVec2(0.f, StatusBarView::height())));
+                std::ignore = components::drawViewModeBlocker(ImRect(kHostPos, kHostPos + kHostSize - ImVec2(0.f, state.view.height())));
             }
         };
 
@@ -123,6 +127,9 @@ struct TestApp : public test::ImGuiTestApp {
                 const auto* scheduler = std::get_if<UiGraphBlock::SchedulerBlockInfo>(&state.dashboard->session.graphModel.rootBlock.blockCategoryInfo);
                 return state.dashboard->isInitialised && scheduler && scheduler->childrenLoaded;
             };
+            const ImVec2 nearBottom{kHostPos.x + .5f * kHostSize.x, kHostPos.y + kHostSize.y - .5f * ImGui::GetFrameHeight()};
+            const ImVec2 farFromBottom{kHostPos.x + .5f * kHostSize.x, kHostPos.y + .5f * kHostSize.y};
+            ctx->MouseMoveToPos(nearBottom);
             state.waitUntil(ctx, "the graph is loaded and its status-bar blocks are drawn", [&] { return graphLoaded() && ctx->ItemExists("**/status_a_text"); });
 
             "loading a valid dashboard logs no warning or error, except for the Qt block it cannot show"_test = [&] {
@@ -130,6 +137,29 @@ struct TestApp : public test::ImGuiTestApp {
                     const std::string_view text(record.text, record.textLength);
                     expect(record.level > gr::log::Level::warning || text.contains("ForeignStatusBlock")) << std::format("{}: {}", gr::meta::enumName(record.level).value_or("?"), text);
                 }
+            };
+
+            "without a warning or worse the bar slides out of sight after the auto-hide delay, until the pointer nears the bottom edge"_test = [&] {
+                logHistory().clear();
+                ctx->MouseMoveToPos(farFromBottom);
+                state.waitUntil(ctx, "the bar hides", [ctx] { return !ctx->ItemExists("**/###statusLine"); });
+                expect(eq(state.view.height(), 0.f)) << "a hidden bar reserves nothing";
+                gr::log::info("routine");
+                expect(!ctx->ItemExists("**/###statusLine")) << "an info record keeps it hidden";
+
+                ctx->MouseMoveToPos(nearBottom);
+                state.waitUntil(ctx, "the pointer shows the bar", [ctx] { return ctx->ItemExists("**/###statusLine"); });
+                expect(gt(state.view.height(), 0.f)) << "a shown bar reserves its height";
+
+                ctx->MouseMoveToPos(farFromBottom);
+                gr::log::warning("valve stuck");
+                state.waitUntil(ctx, "a warning shows the bar", [ctx] { return barInPlace() && barLabel(ctx).contains("valve stuck"); });
+                expect(ctx->ItemExists("**/###statusLine")) << "it stays while the warning is in the log";
+
+                logHistory().clear();
+                state.waitUntil(ctx, "clearing the log hides the bar", [ctx] { return !ctx->ItemExists("**/###statusLine"); });
+                ctx->MouseMoveToPos(nearBottom);
+                state.waitUntil(ctx, "the bar is back for the tests below", [ctx] { return ctx->ItemExists("**/###statusLine"); });
             };
 
             "the info dot is lit for five seconds after the latest info or debug record"_test = [] {
@@ -153,7 +183,7 @@ struct TestApp : public test::ImGuiTestApp {
             "a warning logged from a worker thread shows in the bar with its count"_test = [&] {
                 logHistory().clear();
                 std::thread([] { gr::log::warning("pump overheated"); }).join();
-                state.waitUntil(ctx, "the bar shows the warning", [ctx] { return barLabel(ctx).contains("pump overheated"); });
+                state.waitUntil(ctx, "the bar shows the warning", [ctx] { return barInPlace() && barLabel(ctx).contains("pump overheated"); });
                 const std::string label = barLabel(ctx);
                 expect(label.contains("pump overheated")) << label;
                 expect(eq(countOf(gr::log::Level::warning), 1UZ));
@@ -163,7 +193,7 @@ struct TestApp : public test::ImGuiTestApp {
             "a multi-line log message stays on one status-bar line"_test = [&] {
                 logHistory().clear();
                 gr::log::warning("first line\nsecond line");
-                state.waitUntil(ctx, "the bar shows the record", [ctx] { return barLabel(ctx).contains("first line"); });
+                state.waitUntil(ctx, "the bar shows the record", [ctx] { return barInPlace() && barLabel(ctx).contains("first line"); });
                 const ImGuiTestItemInfo line = ctx->ItemInfo("**/###statusLine");
                 expect(!std::string_view(line.DebugLabel).contains("\n")) << line.DebugLabel;
                 expect(std::string_view(line.DebugLabel).contains("first line second line")) << line.DebugLabel;
@@ -175,7 +205,7 @@ struct TestApp : public test::ImGuiTestApp {
                 logHistory().clear();
                 const auto toastsBefore = ImGui::notifications.size();
                 components::Notification::error("bad yaml");
-                state.waitUntil(ctx, "the bar shows the notification", [ctx] { return barLabel(ctx).contains("bad yaml"); });
+                state.waitUntil(ctx, "the bar shows the notification", [ctx] { return barInPlace() && barLabel(ctx).contains("bad yaml"); });
                 expect(barLabel(ctx).contains("bad yaml") && eq(countOf(gr::log::Level::error), 1UZ)) << barLabel(ctx);
                 expect(eq(ImGui::notifications.size(), toastsBefore + 1UZ)) << "a toast is queued too";
             };
@@ -185,7 +215,7 @@ struct TestApp : public test::ImGuiTestApp {
                 logHistory().clear();
                 gr::log::warning("first");
                 gr::log::error("second");
-                state.waitUntil(ctx, "the bar shows the error", [ctx] { return barLabel(ctx).contains("second"); });
+                state.waitUntil(ctx, "the bar shows the error", [ctx] { return barInPlace() && barLabel(ctx).contains("second"); });
                 ctx->ItemClick("**/###statusLine", ImGuiMouseButton_Left, ImGuiTestOpFlags_NoFocusWindow);
                 state.waitUntil(ctx, "the log popup is open", [ctx] { return ctx->ItemExists("**/clearLogs"); });
                 expect(ctx->ItemExists("**/clearLogs")) << fatal << "the log popup is open";
@@ -209,7 +239,7 @@ struct TestApp : public test::ImGuiTestApp {
                 gr::log::warning("alpha");
                 gr::log::warning("beta");
                 gr::log::warning("gamma");
-                state.waitUntil(ctx, "the bar shows the newest warning", [ctx] { return barLabel(ctx).contains("gamma"); });
+                state.waitUntil(ctx, "the bar shows the newest warning", [ctx] { return barInPlace() && barLabel(ctx).contains("gamma"); });
                 ctx->ItemClick("**/###statusLine", ImGuiMouseButton_Left, ImGuiTestOpFlags_NoFocusWindow);
                 state.waitUntil(ctx, "the log popup is open", [ctx] { return ctx->ItemExists("**/###copyLog"); });
                 expect(ctx->ItemExists("**/###copyLog")) << fatal << "the log popup is open";
@@ -255,7 +285,7 @@ struct TestApp : public test::ImGuiTestApp {
                 gr::log::warning("alpha");
                 gr::log::warning("beta");
                 gr::log::warning("gamma");
-                state.waitUntil(ctx, "the bar shows the newest warning", [ctx] { return barLabel(ctx).contains("gamma"); });
+                state.waitUntil(ctx, "the bar shows the newest warning", [ctx] { return barInPlace() && barLabel(ctx).contains("gamma"); });
                 ctx->ItemClick("**/###statusLine", ImGuiMouseButton_Left, ImGuiTestOpFlags_NoFocusWindow);
                 state.waitUntil(ctx, "the log popup is open", [ctx] { return ctx->ItemExists("**/##logTextFilter"); });
                 ctx->ItemInputValue("**/##logTextFilter", "");

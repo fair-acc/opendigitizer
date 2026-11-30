@@ -8,8 +8,10 @@
 #include <ctime>
 #include <format>
 #include <iterator>
+#include <limits>
 #include <string>
 #include <system_error>
+#include <tuple>
 
 #ifndef __EMSCRIPTEN__
 #include <filesystem>
@@ -93,10 +95,20 @@ Records filterRecords(const Records& records, std::optional<Level> levelFilter, 
 
 } // namespace
 
-float StatusBarView::height() noexcept { return ImGui::GetFrameHeightWithSpacing(); }
+float StatusBarView::height() const noexcept { return (1.f - _autoHide.hidden) * ImGui::GetFrameHeightWithSpacing(); }
+
+void StatusBarView::updateShown(float hostBottom) {
+    constexpr float kUnbounded = std::numeric_limits<float>::max();
+    const ImRect    home({-kUnbounded, hostBottom - ImGui::GetFrameHeightWithSpacing()}, {kUnbounded, hostBottom});
+    std::ignore = _autoHide.update(home, logHistory().latestWarningOrWorse().has_value() || _logOpen || _saving.has_value());
+}
 
 void StatusBarView::draw(GraphSession* session) {
-    imw::Child     bar("##StatusBar", ImVec2(ImGui::GetContentRegionAvail().x, ImGui::GetFrameHeight()), false, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+    if (_autoHide.hidden >= 1.f) {
+        return;
+    }
+    // the bar's top part, at the bottom edge: it slides out of sight downwards
+    imw::Child     bar("##StatusBar", ImVec2(ImGui::GetContentRegionAvail().x, (1.f - _autoHide.hidden) * ImGui::GetFrameHeight()), false, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     const ImVec2   pos       = ImGui::GetWindowPos();
     const uint32_t lineColor = ImGui::ColorConvertFloat4ToU32(LookAndFeel::instance().palette().toolbarLineColor);
     ImGui::GetWindowDrawList()->AddLine(pos, ImVec2(pos.x + ImGui::GetWindowWidth(), pos.y), lineColor);
@@ -104,6 +116,7 @@ void StatusBarView::draw(GraphSession* session) {
     const float logAndBlocksWidth = .9f * ImGui::GetContentRegionAvail().x;
     drawLogLine(std::max(1.f, logAndBlocksWidth - _blocksWidth - ImGui::GetStyle().ItemSpacing.x));
     drawLogPopup();
+    _logOpen = ImGui::IsPopupOpen(kLogPopup);
 
     _blocksWidth = 0.f;
     if (session != nullptr && !_blocks.of(*session).empty()) {
@@ -357,7 +370,6 @@ void StatusBarView::drawLogPopup() {
                 _levelFilter = level;
             }
         }
-        ImGui::EndCombo();
     }
 
     ImGui::SameLine();

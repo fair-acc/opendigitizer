@@ -15,6 +15,7 @@
 
 #include "GraphSession.hpp"
 #include "PaneBlocks.hpp"
+#include "components/AutoHide.hpp"
 
 namespace gr::od {
 
@@ -38,11 +39,16 @@ struct StatusBarView {
     int                           _selectionId = 0;
 
     std::optional<SaveData> _saving;
+    bool                    _logOpen = false;
+    components::AutoHide    _autoHide;
 
+    /// slides out of sight like the header's menus unless the log holds a warning or worse, its log is open, or the pointer
+    /// is near `hostBottom`; always shown without a call
+    void updateShown(float hostBottom);
     void draw(GraphSession* session); // nullptr: log only
 
-    [[nodiscard]] static float height() noexcept; // the bar and the item spacing above it, for the host to reserve
-    [[nodiscard]] static bool  isInfoDotLit(std::uint64_t latestInfoOrDebugNanos, std::uint64_t nowNanos) noexcept;
+    [[nodiscard]] float       height() const noexcept; // the bar and the item spacing above it, for the host to reserve
+    [[nodiscard]] static bool isInfoDotLit(std::uint64_t latestInfoOrDebugNanos, std::uint64_t nowNanos) noexcept;
 
     void drawLogLine(float width);
     void drawLogPopup();
