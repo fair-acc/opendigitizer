@@ -349,6 +349,7 @@ struct FlowgraphPage {
     bool showUiControlBlocks = true;
 
     std::function<void(components::BlockControlsPanelContext&, const ImVec2&, const ImVec2&, bool)> requestBlockControlsPanel;
+    std::function<void(std::string)>                                                                requestApplyGraph; // the YAML tab's Apply; unset: the scheduler exchanges its graph in place
 
     Dashboard*    _dashboard             = nullptr;
     UiGraphModel* _graphModel            = nullptr;

@@ -1711,7 +1711,9 @@ void FlowgraphPage::drawLocalYamlTab() {
 
     ImGui::SameLine();
     if (textButton("Apply")) {
-        if (auto owner = _editors.front().ownersForRoot()) {
+        if (requestApplyGraph) {
+            requestApplyGraph(_graphModel->localFlowgraphGrc);
+        } else if (auto owner = _editors.front().ownersForRoot()) {
             _graphModel->send(gr::message::Command::Set, owner->scheduler, gr::scheduler::property::kGraphGRC, {{"value", _graphModel->localFlowgraphGrc}});
         }
     }
