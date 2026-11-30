@@ -1,5 +1,6 @@
 #include "ChoiceMenu.hpp"
 
+#include "RadialMenu.hpp"
 #include "StyledWidgets.hpp"
 
 #include "../common/Imw.hpp"
@@ -17,7 +18,7 @@
 namespace gr::od {
 namespace {
 
-enum class ChoiceMenuKind { Desktop, Sheet };
+enum class ChoiceMenuKind { Desktop, Sheet, Radial };
 
 /// Data stored between beginChoiceMenu(Toggle|Action) and endChoiceMenu(Toggle|Action)
 struct NonRadialChoiceInProgress {
@@ -34,8 +35,9 @@ struct ChoiceMenuFrameState {
     ChoiceMenuKind kind;
     // in Sheet mode we put a gap this big instead of ImGui::Separator, it looks better
     // (this has to be stored because it's derived from a style var that we push to/override during the sheet drawing)
-    float                                    sheetSeparatorHeight = 0.f;
-    std::optional<NonRadialChoiceInProgress> nonRadialChoice      = std::nullopt;
+    float                                    sheetSeparatorHeight  = 0.f;
+    std::optional<NonRadialChoiceInProgress> nonRadialChoice       = std::nullopt;
+    bool                                     isSubmenuOfRadialMenu = false; // a submenu of a radial menu, opened as its own menu over it
 };
 
 [[nodiscard]] std::vector<ChoiceMenuFrameState>& choiceMenusInProgress() {
@@ -48,7 +50,13 @@ struct ChoiceMenuFrameState {
     return choiceMenusInProgress().back();
 }
 
-[[nodiscard]] ChoiceMenuKind choiceMenuKind() { return LookAndFeel::instance().usesSheetPopups() ? ChoiceMenuKind::Sheet : ChoiceMenuKind::Desktop; }
+[[nodiscard]] ChoiceMenuKind choiceMenuKind(ChoiceMenuFlags flags) {
+    const LookAndFeel& lookAndFeel = LookAndFeel::instance();
+    if (lookAndFeel.choiceMenuStyle == ChoiceMenuStyle::Radial && hasFlag(flags, ChoiceMenuFlags::SupportsRadialMenu)) {
+        return ChoiceMenuKind::Radial;
+    }
+    return lookAndFeel.usesSheetPopups() ? ChoiceMenuKind::Sheet : ChoiceMenuKind::Desktop;
+}
 
 bool beginNonRadialMenu(const char* popupID, ChoiceMenuFlags flags, ChoiceMenuFrameState& menu) {
     const PopupFlags popupFlags = hasFlag(flags, ChoiceMenuFlags::WantsExclusiveFocus) ? PopupFlags::WantsExclusiveFocus : PopupFlags::None;
@@ -229,8 +237,8 @@ bool submitSheetToggle(const NonRadialChoiceInProgress& choice) {
 } // namespace
 
 bool beginChoiceMenu(const char* popupID, ChoiceMenuFlags flags) {
-    ChoiceMenuFrameState menu{.kind = choiceMenuKind()};
-    if (!beginNonRadialMenu(popupID, flags, menu)) {
+    ChoiceMenuFrameState menu{.kind = choiceMenuKind(flags)};
+    if (const bool isOpen = menu.kind == ChoiceMenuKind::Radial ? beginRadialMenu(popupID) : beginNonRadialMenu(popupID, flags, menu); !isOpen) {
         return false;
     }
     choiceMenusInProgress().push_back(menu);
@@ -242,6 +250,7 @@ void endChoiceMenu() {
     const ChoiceMenuKind kind = innermostChoiceMenu().kind;
     choiceMenusInProgress().pop_back();
     switch (kind) {
+    case Radial: endRadialMenu(); return;
     case Sheet: ImGui::PopStyleVar(2); break;
     case Desktop: break;
     }
@@ -253,6 +262,7 @@ bool beginChoiceMenuAction(const char* label, const ChoiceMenuItemLook& look) {
     switch (ChoiceMenuFrameState& menu = innermostChoiceMenu(); menu.kind) {
     case Desktop:
     case Sheet: return beginNonRadialChoice(menu, label, nullptr, look);
+    case Radial: return beginRadialMenuAction(label, look);
     }
     std::unreachable();
 }
@@ -262,6 +272,7 @@ bool endChoiceMenuAction() {
     switch (ChoiceMenuFrameState& menu = innermostChoiceMenu(); menu.kind) {
     case Desktop: return endNonRadialChoice(menu, submitDesktopAction);
     case Sheet: return endNonRadialChoice(menu, submitSheetAction);
+    case Radial: return endRadialMenuAction();
     }
     std::unreachable();
 }
@@ -271,6 +282,7 @@ bool beginChoiceMenuToggle(const char* label, bool* isChecked, const ChoiceMenuI
     switch (ChoiceMenuFrameState& menu = innermostChoiceMenu(); menu.kind) {
     case Desktop:
     case Sheet: return beginNonRadialChoice(menu, label, isChecked, look);
+    case Radial: return beginRadialMenuToggle(label, isChecked, look);
     }
     std::unreachable();
 }
@@ -280,6 +292,7 @@ bool endChoiceMenuToggle() {
     switch (ChoiceMenuFrameState& menu = innermostChoiceMenu(); menu.kind) {
     case Desktop: return endNonRadialChoice(menu, submitDesktopToggle);
     case Sheet: return endNonRadialChoice(menu, submitSheetToggle);
+    case Radial: return endRadialMenuToggle();
     }
     std::unreachable();
 }
@@ -289,6 +302,7 @@ ChoiceMenuIconParameters choiceMenuIconParameters() {
     switch (ChoiceMenuFrameState& menu = innermostChoiceMenu(); menu.kind) {
     case Desktop:
     case Sheet: return nonRadialIconParameters(menu);
+    case Radial: return radialMenuIconParameters();
     }
     std::unreachable();
 }
@@ -298,12 +312,37 @@ void drawDefaultChoiceMenuIcon() {
     switch (ChoiceMenuFrameState& menu = innermostChoiceMenu(); menu.kind) {
     case Desktop:
     case Sheet: drawDefaultNonRadialIcon(menu); return;
+    case Radial: drawDefaultRadialMenuIcon(); return;
     }
 }
 
-bool beginChoiceSubmenu(const char* label, const ChoiceMenuItemLook& look, ChoiceMenuFlags) { return beginNonRadialSubmenu(innermostChoiceMenu().kind, label, look); }
+bool beginChoiceSubmenu(const char* label, const ChoiceMenuItemLook& look, ChoiceMenuFlags flags) {
+    if (const ChoiceMenuKind kind = innermostChoiceMenu().kind; kind != ChoiceMenuKind::Radial) {
+        return beginNonRadialSubmenu(kind, label, look);
+    }
+    if (hasFlag(flags, ChoiceMenuFlags::SupportsRadialMenu)) {
+        return beginRadialSubmenu(label, look);
+    }
+    if (radialMenuButton(label, look)) {
+        ImGui::OpenPopup(label);
+    }
+    if (!beginChoiceMenu(label, flags)) {
+        return false;
+    }
+    innermostChoiceMenu().isSubmenuOfRadialMenu = true;
+    return true;
+}
 
-void endChoiceSubmenu() { endMenu(); }
+void endChoiceSubmenu() {
+    const ChoiceMenuFrameState& menu = innermostChoiceMenu();
+    if (menu.isSubmenuOfRadialMenu) {
+        endChoiceMenu();
+    } else if (menu.kind == ChoiceMenuKind::Radial) {
+        endRadialSubmenu();
+    } else {
+        endMenu();
+    }
+}
 
 void choiceMenuSeparator() {
     using enum ChoiceMenuKind;
@@ -317,11 +356,12 @@ void choiceMenuSeparator() {
         ImGui::GetWindowDrawList()->AddLine(ImVec2{rowStart.x, lineY}, ImVec2{rowStart.x + width, lineY}, ImGui::GetColorU32(ImGuiCol_Separator));
         return;
     }
+    case Radial: return; // separators aren't supported by the radial menu
     }
 }
 
 namespace detail {
-bool isChoiceMenuAnimating(const char* popupID) { return isPopupAnimating(popupID); }
+bool isChoiceMenuAnimating(const char* popupID) { return isPopupAnimating(popupID) || isRadialMenuAnimating(popupID); }
 } // namespace detail
 
 } // namespace gr::od
