@@ -7,6 +7,8 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 #include "common/Events.hpp"
@@ -40,6 +42,7 @@
 
 #include <gnuradio-4.0/CircularBuffer.hpp>
 #include <gnuradio-4.0/Message.hpp>
+#include <gnuradio-4.0/YamlPmt.hpp>
 
 #include "common/ViewMode.hpp"
 
@@ -95,7 +98,15 @@ struct App {
     bool                                  prepareForANewDashboardToLoad = false;
     std::shared_ptr<DashboardDescription> dashboardToLoad;
     std::optional<std::string>            deferredDashboardUrl;
-    std::atomic<bool>                     fetchingDashboard = false;
+    std::optional<std::string>            graphToApply; // the flow graph's YAML tab, applied at the next frame's start
+
+    struct AwaitedDashboard {
+        std::shared_ptr<DashboardDescription> description;
+        std::optional<std::string>            grc;
+    };
+    std::optional<AwaitedDashboard> _awaitedDashboard; // loaded once the running dashboard's scheduler has stopped
+    Dashboard*                      _stopRequestedFor = nullptr;
+    std::atomic<bool>               fetchingDashboard = false;
 
     enum class LaunchStep { startingWebGpu, fetchingDashboard, startingDashboard, running };
     std::optional<LaunchStep> _reportedLaunchStep;
@@ -111,33 +122,39 @@ struct App {
 
     void loadEmptyDashboard() { loadDashboard(DashboardDescription::createEmpty("New dashboard")); }
 
-    void loadDashboard(const std::shared_ptr<DashboardDescription>& desc) {
-        auto startedAt = std::chrono::system_clock::now();
+    /// `grc`: the dashboard's .grc as text, else fetched from its storage; with one running, at a later frame, once its
+    /// scheduler has stopped: waiting here would block the browser's main thread, which the scheduler may need to stop
+    void loadDashboard(const std::shared_ptr<DashboardDescription>& desc, std::optional<std::string> grc = std::nullopt) {
+        _awaitedDashboard = AwaitedDashboard{.description = desc, .grc = std::move(grc)};
+        loadAwaitedDashboard();
+    }
 
+    void loadAwaitedDashboard() {
+        if (!_awaitedDashboard) {
+            return;
+        }
         if (dashboard) {
-            while (true) {
-                bool wait = false;
-                if (dashboard->isInUse) {
-                    wait = true;
-                } else if (dashboard->session && dashboard->session.state() != gr::lifecycle::State::STOPPED) {
-                    dashboard->session.stop();
-                    wait = true;
+            if (dashboard->isInUse) {
+                return;
+            }
+            const gr::lifecycle::State state = dashboard->session ? dashboard->session.state() : gr::lifecycle::State::STOPPED;
+            if (state != gr::lifecycle::State::STOPPED && state != gr::lifecycle::State::IDLE && state != gr::lifecycle::State::ERROR) {
+                if (std::exchange(_stopRequestedFor, dashboard.get()) != dashboard.get()) {
+                    dashboard->session.stop(); // once: each request queues a message the scheduler has yet to read
                 }
-
-                if (!wait) {
-                    break;
-                }
-
-                if (std::chrono::system_clock::now() - startedAt > 1s) {
-                    components::Notification::error("Failed to stop current flowgraph, can not load the dashboard.");
-                    return;
-                }
+                return;
             }
         }
+        auto [desc, grc]  = *std::exchange(_awaitedDashboard, std::nullopt);
+        _stopRequestedFor = nullptr;
 
         flowgraphPage.setDashboard(nullptr);
         dashboard = std::make_unique<Dashboard>(restClient, desc);
-        dashboard->load();
+        if (grc) {
+            dashboard->loadAndThen(*grc, [loaded = dashboard.get()](gr::Graph&& graph) { loaded->session.emplaceGraph(std::move(graph)); });
+        } else {
+            dashboard->load();
+        }
         dashboard->requestClose = [this](Dashboard*) { closeDashboard(); };
 
         flowgraphPage.setDashboard(dashboard.get());
@@ -164,6 +181,28 @@ struct App {
                 openDashboardPage.addDashboard(storageInfo->path);
             }
         });
+    }
+
+    /// the dashboard rebuilt around `graphYaml` with its layout, as if loaded from a file: its charts bind the new graph's sinks
+    void applyGraph(std::string_view graphYaml) {
+        auto grc = gr::pmt::yaml::deserialize(graphYaml);
+        if (!grc) {
+            components::Notification::error(std::format("Cannot apply the flow graph: {}:{}", grc.error().message, grc.error().line));
+            return;
+        }
+        if (const auto blocks = grc->get_if<gr::TensorView<gr::pmt::Value>>("blocks")) {
+            gr::Tensor<gr::pmt::Value> withoutCharts;
+            for (const gr::pmt::Value& block : blocks->owned()) {
+                if (!isChartTypeName(block.value_or(gr::property_map{}).value_or<std::string>("id", {}))) {
+                    withoutCharts.emplace_back(block);
+                }
+            }
+            (*grc)["blocks"] = std::move(withoutCharts); // the layout's plots create them
+        }
+        const gr::property_map saved                     = dashboard->serialise().second;
+        (*grc)["dashboard"]                              = saved.find_value("dashboard").value_or(gr::pmt::Value{});
+        const std::shared_ptr<DashboardDescription> desc = dashboard->description;
+        loadDashboard(desc, gr::pmt::yaml::serialize(*grc));
     }
 
     void closeDashboard() {
@@ -203,6 +242,7 @@ struct App {
         openDashboardPage.addDashboard(kBuiltinSamplesSource);
 #endif
 
+        flowgraphPage.requestApplyGraph         = [this](std::string graphYaml) { graphToApply = std::move(graphYaml); };
         flowgraphPage.requestBlockControlsPanel = [&](components::BlockControlsPanelContext& panelContext, const ImVec2& pos, const ImVec2& size, bool horizontalSplit) { components::blockControlsPanel(panelContext, pos, size, horizontalSplit); };
 
         header.requestApplicationSwitchMode = [this](ViewMode mode) { mainViewMode = mode; };
@@ -369,6 +409,10 @@ struct App {
         if (dashboardToLoad) {
             loadDashboard(dashboardToLoad);
             dashboardToLoad = nullptr;
+        }
+        loadAwaitedDashboard();
+        if (graphToApply && dashboard) {
+            applyGraph(*std::exchange(graphToApply, std::nullopt));
         }
         publishWebGpuStateForBrowserTests();
         publishSinksForBrowserTests();
