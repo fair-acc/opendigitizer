@@ -303,7 +303,9 @@ bool beginCombo(const char* label, const char* previewValue, ImGuiComboFlags fla
     }
     if ((flags & ImGuiComboFlags_NoPreview) != 0) {
         if (!usesSheetPopups) {
-            return ImGui::BeginCombo(label, previewValue, flags);
+            const bool isOpen = ImGui::BeginCombo(label, previewValue, flags);
+            detail::resetFontScale();
+            return isOpen;
         }
         previewValue = nullptr;
     }
@@ -313,16 +315,16 @@ bool beginCombo(const char* label, const char* previewValue, ImGuiComboFlags fla
     if ((flags & ImGuiComboFlags_WidthFitPreview) != 0) {
         ImGui::SetNextItemWidth(comboWidthForText(previewValue ? ImGui::CalcTextSize(previewValue, previewEnd).x : 0.f));
     }
-    const ImRect frame    = {window->DC.CursorPos, window->DC.CursorPos + ImVec2(ImGui::CalcItemWidth(), ImGui::GetFrameHeight())};
-    const float  rounding = ImGui::GetFrameHeight() * lookAndFeel.sliderKnobRadiusFrameHeightRatio;
+    const ImRect  frame        = {window->DC.CursorPos, window->DC.CursorPos + ImVec2(ImGui::CalcItemWidth(), ImGui::GetFrameHeight())};
+    const float   rounding     = ImGui::GetFrameHeight() * lookAndFeel.sliderKnobRadiusFrameHeightRatio;
+    const ImGuiID sheetPopupId = comboPopupId(label);
 
     const bool open = [&] {
         if (usesSheetPopups) {
-            const ImGuiID popupId = comboPopupId(label);
             if (openComboTextAndButtonBehavior(label, frame)) {
-                ImGui::OpenPopup(popupId);
+                ImGui::OpenPopup(sheetPopupId);
             }
-            return beginPopupSheetEx(popupId, PopupFlags::WantsExclusiveFocus);
+            return ImGui::IsPopupOpen(sheetPopupId, ImGuiPopupFlags_None);
         }
         // remove everything besides the text and behavior because we draw the rest of the combobox ourselves
         imw::StyleColor    frameBackground(ImGuiCol_FrameBg, ImVec4{});
@@ -333,23 +335,26 @@ bool beginCombo(const char* label, const char* previewValue, ImGuiComboFlags fla
         imw::StyleFloatVar popupRounding(ImGuiStyleVar_PopupRounding, rounding);
         return ImGui::BeginCombo(label, nullptr, (flags & ~ImGuiComboFlags_WidthFitPreview) | ImGuiComboFlags_NoArrowButton);
     }();
-    if (!open && !ImGui::IsItemVisible()) {
-        return false;
-    }
-    const bool  hovered      = !open && ImGui::IsItemHovered();
-    const ImU32 outlineColor = open ? ImGui::GetColorU32(ImGuiCol_Button) : hovered ? ImGui::GetColorU32(ImGuiCol_ButtonHovered) : ImGui::GetColorU32(lookAndFeel.palette().widgetTrackInactive);
-    const float outlineInset = lookAndFeel.comboOutlineThickness / 2.f;
-    window->DrawList->AddRect(frame.Min + ImVec2(outlineInset, outlineInset), frame.Max - ImVec2(outlineInset, outlineInset), outlineColor, rounding, ImDrawFlags_None, lookAndFeel.comboOutlineThickness);
+    if (open || ImGui::IsItemVisible()) {
+        const bool  hovered      = !open && ImGui::IsItemHovered();
+        const ImU32 outlineColor = open ? ImGui::GetColorU32(ImGuiCol_Button) : hovered ? ImGui::GetColorU32(ImGuiCol_ButtonHovered) : ImGui::GetColorU32(lookAndFeel.palette().widgetTrackInactive);
+        const float outlineInset = lookAndFeel.comboOutlineThickness / 2.f;
+        window->DrawList->AddRect(frame.Min + ImVec2(outlineInset, outlineInset), frame.Max - ImVec2(outlineInset, outlineInset), outlineColor, rounding, ImDrawFlags_None, lookAndFeel.comboOutlineThickness);
 
-    const float  chevronHalfWidth = comboChevronWidth() / 2.f;
-    const ImVec2 chevronCenter    = {frame.Max.x - style.FramePadding.x - chevronHalfWidth, frame.GetCenter().y};
-    const ImVec2 chevron[]        = {chevronCenter + ImVec2(-chevronHalfWidth, -chevronHalfWidth / 2.f), chevronCenter + ImVec2(0.f, chevronHalfWidth / 2.f), chevronCenter + ImVec2(chevronHalfWidth, -chevronHalfWidth / 2.f)};
-    window->DrawList->AddPolyline(chevron, IM_COUNTOF(chevron), ImGui::GetColorU32(ImGuiCol_Button), ImDrawFlags_None, lookAndFeel.comboChevronThickness);
+        const float  chevronHalfWidth = comboChevronWidth() / 2.f;
+        const ImVec2 chevronCenter    = {frame.Max.x - style.FramePadding.x - chevronHalfWidth, frame.GetCenter().y};
+        const ImVec2 chevron[]        = {chevronCenter + ImVec2(-chevronHalfWidth, -chevronHalfWidth / 2.f), chevronCenter + ImVec2(0.f, chevronHalfWidth / 2.f), chevronCenter + ImVec2(chevronHalfWidth, -chevronHalfWidth / 2.f)};
+        window->DrawList->AddPolyline(chevron, IM_COUNTOF(chevron), ImGui::GetColorU32(ImGuiCol_Button), ImDrawFlags_None, lookAndFeel.comboChevronThickness);
 
-    if (previewValue) {
-        const float valueMaxX = chevronCenter.x - chevronHalfWidth - style.ItemInnerSpacing.x;
-        ImGui::RenderTextEllipsis(window->DrawList, frame.Min + style.FramePadding, ImVec2(valueMaxX, frame.Max.y), valueMaxX, previewValue, previewEnd, nullptr);
+        if (previewValue) {
+            const float valueMaxX = chevronCenter.x - chevronHalfWidth - style.ItemInnerSpacing.x;
+            ImGui::RenderTextEllipsis(window->DrawList, frame.Min + style.FramePadding, ImVec2(valueMaxX, frame.Max.y), valueMaxX, previewValue, previewEnd, nullptr);
+        }
     }
+    if (usesSheetPopups) {
+        return beginPopupSheetEx(sheetPopupId, PopupFlags::WantsExclusiveFocus);
+    }
+    detail::resetFontScale();
     return open;
 }
 
@@ -358,6 +363,7 @@ void endCombo() {
         endPopupSheet();
     } else {
         ImGui::EndCombo();
+        detail::resetFontScale();
     }
 }
 
@@ -406,7 +412,10 @@ bool selectable(const char* label, bool selected, ImGuiSelectableFlags flags, co
     imw::StyleColor hovered(ImGuiCol_HeaderHovered, selectableBackgroundColor(selected, true, false));
     imw::StyleColor held(ImGuiCol_HeaderActive, selectableBackgroundColor(selected, true, true));
     imw::StyleColor text(ImGuiCol_Text, selectableTextColor(selected));
-    const bool      isClicked     = ImGui::Selectable(label, selected, flags, size);
+    const bool      needsSheetPopupHeight = size.y == 0.f && isCurrentWindowSheetContents();
+    const ImVec2    textAlign             = ImGui::GetStyle().SelectableTextAlign;
+    imw::StyleVar   verticallyCenteredLabel(ImGuiStyleVar_SelectableTextAlign, needsSheetPopupHeight ? ImVec2{textAlign.x, .5f} : textAlign);
+    const bool      isClicked     = ImGui::Selectable(label, selected, flags, needsSheetPopupHeight ? ImVec2{size.x, sheetRowHeight()} : size);
     const bool      isAutoClosing = (flags & ImGuiSelectableFlags_NoAutoClosePopups) == 0 && (ImGui::GetItemFlags() & ImGuiItemFlags_AutoClosePopups) != 0;
     if (isClicked && isAutoClosing && isCurrentWindowSheetContents()) {
         closeCurrentPopupSheet();
@@ -415,6 +424,12 @@ bool selectable(const char* label, bool selected, ImGuiSelectableFlags flags, co
 }
 
 bool menuItem(const char* label, const char* shortcut, bool selected, bool enabled) {
+    if (isCurrentWindowSheetContents()) {
+        // sheets are for mobile and need custom styling, and they do not use the imgui Menu machinery,
+        // so just fall back to selectable which works fine and is correctly styled
+        imw::Disabled disabled(!enabled);
+        return selectable(label, selected);
+    }
     const bool isClicked     = ImGui::MenuItem(label, shortcut, selected, enabled);
     const bool isAutoClosing = (ImGui::GetItemFlags() & ImGuiItemFlags_AutoClosePopups) != 0;
     if (isClicked && isAutoClosing && isCurrentWindowSheetContents()) {
@@ -432,6 +447,7 @@ namespace {
 bool beginDesktopPopup(const char* id, const PopupOptions& options) {
     const bool isCloseRequested = detail::takePopupCloseRequest(ImGui::GetID(id));
     const bool isOpen           = hasFlag(options.flags, PopupFlags::Modal) ? ImGui::BeginPopupModal(id, nullptr, options.desktopWindowFlags | ImGuiWindowFlags_NoTitleBar) : ImGui::BeginPopup(id, options.desktopWindowFlags);
+    detail::resetFontScale();
     if (isOpen && isCloseRequested) {
         ImGui::CloseCurrentPopup();
     }
@@ -453,6 +469,7 @@ void endPopup() {
         endPopupSheet();
     } else {
         ImGui::EndPopup();
+        detail::resetFontScale();
     }
 }
 
@@ -470,7 +487,9 @@ bool beginMenu(const char* label) {
     if (LookAndFeel::instance().usesSheetPopups()) {
         return beginPopupSheetMenu(label, isEnabled);
     }
-    return ImGui::BeginMenu(label, isEnabled);
+    const bool isOpen = ImGui::BeginMenu(label, isEnabled);
+    detail::resetFontScale();
+    return isOpen;
 }
 
 void endMenu() {
@@ -478,6 +497,7 @@ void endMenu() {
         endPopupSheetMenu();
     } else {
         ImGui::EndMenu();
+        detail::resetFontScale();
     }
 }
 
@@ -520,6 +540,27 @@ bool takePopupCloseRequest(ImGuiID popupId) {
     const bool    isCloseRequested = storage.GetBool(storageId, false);
     storage.SetBool(storageId, false);
     return isCloseRequested;
+}
+
+namespace {
+void setFontScaleMain(float scale) {
+    ImGuiStyle& style = ImGui::GetStyle();
+    if (style.FontScaleMain == scale) {
+        return;
+    }
+    style.FontScaleMain = scale;
+    ImGui::UpdateCurrentFontSize(0.f);
+}
+} // namespace
+
+void usePopupFontScale() { setFontScaleMain(1.f); }
+
+void resetFontScale() {
+    if (ImGui::GetCurrentContext()->BeginPopupStack.empty()) {
+        setFontScaleMain(LookAndFeel::instance().contentFontScale());
+    } else {
+        usePopupFontScale();
+    }
 }
 } // namespace detail
 

@@ -424,7 +424,7 @@ void LookAndFeel::updateFormFactor(ImVec2 viewportSize) {
     }
     gAppState.compact               = shortSide < (gAppState.compact ? compactLeaveShortSide : compactEnterShortSide);
     gAppState.portrait              = viewportSize.y > viewportSize.x;
-    ImGui::GetStyle().FontScaleMain = gAppState.compact ? compactFontScale : 1.f;
+    ImGui::GetStyle().FontScaleMain = contentFontScale();
 }
 
 [[nodiscard]] float LookAndFeel::mainWindowIconButtonSize() const noexcept { return kFontSizes[FontSizeBig] * 1.7f; }

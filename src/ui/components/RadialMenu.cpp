@@ -389,6 +389,7 @@ bool beginRadialMenu(const char* popupID) {
     if (!isOpen) {
         return false;
     }
+    detail::resetFontScale();
     if (isCloseRequested) {
         ImGui::CloseCurrentPopup();
     }
@@ -432,6 +433,7 @@ void endRadialMenu() {
     advanceTransition(storage, menu.popupId, menu.deepestOpenSubmenuDepth);
     radialMenuInProgress().reset();
     ImGui::EndPopup();
+    detail::resetFontScale();
 }
 
 bool beginRadialMenuAction(const char* label, const RadialMenuItemLook& look) { return beginItem(label, look, nullptr); }

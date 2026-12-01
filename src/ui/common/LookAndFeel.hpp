@@ -447,6 +447,8 @@ struct LookAndFeel {
     float                  sheetHandlePillThicknessEms              = .3f;
     float                  sheetHandlePillAlpha                     = .4f; // multiplied with the alpha of ImGuiCol_Text
     float                  sheetRowHeightFrameHeightRatio           = 1.5f;
+    float                  sheetRowMinHeightMillimeters             = 7.6f;              // this is only relevant for emscripten since there is a standard dpi based on css px
+    float                  mobileBrowserPixelsPerMillimeter         = 160.f / 25.4f;     // mobile browsers *usually* have css px at 1/160 inch (25.4 to convert to mm)
     ImVec2                 sheetMinContentSizeEms                   = ImVec2{16.f, 3.f}; // the x component for a sheet on the right edge, y for the bottom edge
     float                  sheetAnimationDurationSeconds            = .25f;
     float                  colorPickerWidthFrameHeightRatio         = 12.f; // default value is taken from ImGui::ColorEdit4() which uses 12*FrameHeight
@@ -509,6 +511,9 @@ struct LookAndFeel {
     /// this should be called every frame to detect whether to use mobile styles
     void readTouchscreenDevices();
     void updateFormFactor(ImVec2 viewportSize);
+    /// Desired size of fonts for things like charts and the signal legend which need to fit on smaller screens
+    /// This smaller size may result in zooming being needed to look at the affected elements.
+    [[nodiscard]] float contentFontScale() const noexcept { return gAppState.compact ? compactFontScale : 1.f; }
 };
 
 } // namespace gr::od

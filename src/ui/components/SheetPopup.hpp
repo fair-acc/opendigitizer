@@ -38,6 +38,10 @@ void closeCurrentPopupSheet();
 bool beginPopupSheetMenu(const char* label, bool isEnabled);
 void endPopupSheetMenu();
 
+/// @returns how tall a selectable/menuitem in a sheet menu should be. this is useful to account for mobile
+/// physical button sizes, since the sheet popup is explicitly for mobile targets
+[[nodiscard]] float sheetRowHeight();
+
 // this namespace is exposed for tests to use
 namespace detail {
 inline constexpr const char* kSheetBackButtonLabel  = "\u{f060}##sheetBack";  // arrow-left
