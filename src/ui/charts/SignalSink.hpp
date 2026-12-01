@@ -398,15 +398,15 @@ struct SignalSink {
         std::visit([standardDeviation](auto& errors) { errors.push_back(static_cast<typename std::remove_cvref_t<decltype(errors)>::value_type>(standardDeviation)); }, _yErrors);
     }
 
-    /// rebases the provisional history onto the first valid trigger
-    void shiftTimes(double seconds) {
+    /// re-dates every held sample and tag, t → map(t); `map` must keep the order
+    void remapTimes(std::invocable<double> auto map) {
         for (std::size_t i = 0UZ, n = _xValues.size(); i < n; ++i) {
             const double utcSeconds = _xValues.front();
             _xValues.pop_front();
-            _xValues.push_back(utcSeconds + seconds);
+            _xValues.push_back(map(utcSeconds));
         }
         for (DatedMap& tag : _tags) {
-            tag.utcSeconds += seconds;
+            tag.utcSeconds = map(tag.utcSeconds);
         }
     }
 

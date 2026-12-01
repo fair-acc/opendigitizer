@@ -227,6 +227,40 @@ int main() {
         expect(eq(sink.signalSink()->totalSampleCount(), std::size_t{kSamples}));
     };
 
+    // a host clock stamps a trigger when it handles it: one handled late is followed by one that is early by the sample count
+    "a streaming sink dates its samples and tags in order: a late trigger leaves a gap, an early one spreads the samples since the previous one"_test = [] {
+        gr::testing::GraphFixture<> graph;
+        auto&                       source = graph.emplace<gr::testing::TagSource<float>>({{"n_samples_max", gr::Size_t{800U}}, {"mark_tag", false}, {"sample_rate", 1000.f}});
+        // ground truth by construction, at 1 kHz: sample 100 at 1 s; 300 at 1.25 s, 50 ms after its count; 500 at 1.42 s, 30 ms
+        // before it; 600's trigger is earlier than the previous one and rejected; from 650 on the rate is 2 kHz
+        for (const auto& [index, seconds] : std::array{std::pair{100UZ, 1.0}, std::pair{300UZ, 1.25}, std::pair{500UZ, 1.42}, std::pair{600UZ, 1.3}}) {
+            gr::property_map trigger;
+            gr::tag::put(trigger, gr::tag::kTriggerName, std::string("CMD_BP_START"));
+            gr::tag::put(trigger, gr::tag::kTriggerTime, static_cast<std::uint64_t>(std::llround(seconds * 1e9)));
+            source._tags.push_back({index, std::move(trigger)});
+        }
+        gr::property_map rate;
+        gr::tag::put(rate, gr::tag::kSampleRate, 2000.f);
+        source._tags.push_back({650UZ, std::move(rate)});
+        auto& sink = graph.emplace<ImPlotSink<float>>({{"required_size", gr::Size_t{1000U}}});
+        expect(graph.connect<"out", "in">(source, sink).has_value());
+        expect(graph.run().has_value());
+
+        const auto guard = sink.signalSink()->dataGuard();
+        const auto x     = sink.signalSink()->samples().x;
+        expect(eq(x.size(), 800UZ) >> fatal);
+        expect(std::ranges::adjacent_find(x, std::greater_equal{}) == x.end()) << "strictly increasing";
+        expect(approx(x[100], 1.0, 1e-6) && approx(x[99], 0.999, 1e-6)) << "the provisional history rebased onto the first trigger";
+        expect(approx(x[300], 1.25, 1e-6) && approx(x[299], 1.199, 1e-6)) << "a trigger 50 ms late by the sample count leaves a 50 ms gap";
+        expect(approx(x[500], 1.42, 1e-6) && approx(x[499], 1.25 + (0.17 * 199.0 / 200.0), 1e-6)) << "a trigger 30 ms early: the 200 samples since the previous one span its 170 ms";
+        expect(approx(x[649], 1.569, 1e-6) && approx(x[650], 1.57, 1e-6) && approx(x[651], 1.5705, 1e-6)) << "a new sample rate counts from the next sample";
+
+        std::vector<std::pair<double, bool>> tags; // time, fishy
+        sink.signalSink()->forEachTag([&](double t, const gr::property_map& map) { tags.emplace_back(t, map.contains(std::pmr::string(charts::tags::kFishyTagKey))); });
+        expect(std::ranges::is_sorted(tags, {}, &std::pair<double, bool>::first)) << "the tags in time order";
+        expect(std::ranges::count_if(tags, [&](const auto& entry) { return entry.second && approx(entry.first, x[600], 1e-6); }) == 1) << "the rejected trigger at its own sample";
+    };
+
     // ground truth by construction: the source counts 0, 1, 2, …; 5000 of them into a sink of 8192, then a chart asks 3000
     "a chart's request shrinks the sink to its newest samples and leaves required_size alone"_test = [] {
         gr::testing::GraphFixture<> graph;
