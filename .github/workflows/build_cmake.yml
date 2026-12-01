@@ -133,7 +133,11 @@ jobs:
           key: ${{ runner.os }}-ccache-${{ matrix.preset }}-${{ github.sha }}
 
       - name: Install Xvfb
-        run: sudo apt-get install -y xvfb || true
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/picoscope* || true
+          sudo apt-get update
+          sudo apt-get install -y xvfb || true
+          command -v Xvfb
 
       - name: execute tests
         timeout-minutes: 10
