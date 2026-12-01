@@ -233,8 +233,9 @@ blocks:
       abscissa_unit: Hz
       signal_quantity: magnitude
       signal_unit: dB
-  # the 2 Hz + 5 Hz sum with Gaussian noise (σ = 1), each sample paired with that σ, low-pass filtered at 20 Hz: GR4's
-  # BasicFilter propagates the uncertainty (≈ 1 · √(2 · 20 Hz / 1 kHz) ≈ 0.2), which the chart draws as error bars and surface
+  # the 2 Hz + 5 Hz sum with Gaussian noise (σ = 1), each sample paired with that σ, low-pass filtered at 20 Hz; the chart
+  # draws the uncertainty GR4's BasicFilter reports as error bars and surface: the input's spread about the filtered value
+  # (≈ 1), not the filtered value's own (≈ 1 · √(2 · 20 Hz / 1 kHz) ≈ 0.2)
   - id: gr::basic::SignalGenerator<float32>
     parameters:
       name: noiseSource

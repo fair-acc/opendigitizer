@@ -491,6 +491,12 @@ struct ErrorDrawing {
 /// the current plot's width in pixel columns
 [[nodiscard]] inline std::size_t plotColumns() { return static_cast<std::size_t>(std::max(ImPlot::GetPlotSize().x, 0.f)); }
 
+/// the pixel columns from x `first` to `last` in the current plot: more than the plot's own when zoomed in
+[[nodiscard]] inline std::size_t spannedColumns(double first, double last) {
+    const double pixels = std::abs(static_cast<double>(ImPlot::PlotToPixels(last, 0.0).x) - static_cast<double>(ImPlot::PlotToPixels(first, 0.0).x));
+    return std::isfinite(pixels) ? static_cast<std::size_t>(std::clamp(std::ceil(pixels), 1.0, 1e9)) : plotColumns(); // a log axis' 0
+}
+
 /// `colour` fades by the look's errorBarAlpha
 inline void plotErrorBars(const char* label, std::span<const double> x, std::span<const double> y, std::span<const double> error, ImVec4 colour, float lineWidth, ImPlotErrorBarsFlags flags = 0) {
     colour.w *= LookAndFeel::instance().chartStyle.errorBarAlpha;
@@ -707,7 +713,7 @@ inline void drawCanvasAxes(const std::array<AxisPlacement, ImAxis_COUNT>& placem
                 continue;
             }
             ImVec2 corner;
-            corner[along]  = at[along] - .5f * tick.LabelSize[along];
+            corner[along]  = std::clamp(at[along] - (.5f * tick.LabelSize[along]), area.Min[along], std::max(area.Min[along], area.Max[along] - tick.LabelSize[along])); // whole at the plot's ends
             corner[across] = edge + inward * offset - (inward < 0.f ? tick.LabelSize[across] : 0.f);
             drawList.AddText(corner, axis.ColorTxt, ticker.GetText(t));
             extent = std::max(extent, tick.LabelSize[across]);

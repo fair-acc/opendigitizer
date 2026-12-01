@@ -201,7 +201,7 @@ struct YYChart : gr::Block<YYChart, gr::Drawable<gr::UICategory::Content, "ImGui
         std::string signalLabel = plotLabel(*sinkPtr);
         if (error_style.value != ErrorStyle::none && ctx.window.hasErrors()) { // a time plot of one signal: as XYChart draws it
             const SampleWindow shown = ctx.window.newest(dataCount);
-            const auto         band  = axis::errorBand(shown.x, SampleWindow::doubles(shown.y, shown.size()), SampleWindow::doubles(shown.yError, shown.size()), axis::plotColumns());
+            const auto         band  = axis::errorBand(shown.x, SampleWindow::doubles(shown.y, shown.size()), SampleWindow::doubles(shown.yError, shown.size()), axis::spannedColumns(shown.x.front(), shown.x.back()));
             axis::drawErrorBand(band, error_style.value, sinkColor(sinkPtr->color()), seriesLineWidth(*sinkPtr), sinkPtr->uniqueName());
         }
 
