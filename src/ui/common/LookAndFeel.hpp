@@ -190,7 +190,7 @@ struct ChartStyle {
     float  canvasAxisColumnGap    = 6.f; // px between two canvas axes on one edge
     float  menuAxisLimitDragWidth = 70.f;
     float  menuAxisComboWidth     = 80.f;
-    float  menuSettingWidgetWidth = 120.f;
+    float  menuSettingWidgetWidth = 140.f;
     float  historyDepthDragWidth  = 60.f;
     float  historyDepthComboWidth = 65.f;
     int    colormapPreviewSteps   = 32;
