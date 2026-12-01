@@ -1419,6 +1419,7 @@ struct Chart {
 
     double                                  _lastCapacityRefreshTime = 0.0;
     double                                  _pendingResizeTime       = 0.0;             // 0 = no pending resize
+    std::optional<dnd::Payload>             _pendingDrop;                               // applied by the next prologue
     std::atomic<bool>                       _renderResetPending{false};                 // GR4 runs reset() on a scheduler thread; GL and draw state belong to the render thread
     HistoryUnit                             _historyDisplayUnit = HistoryUnit::seconds; // UI-only, not persisted
     std::optional<ImAxis>                   _hoveredAxisForMenu;
@@ -1903,16 +1904,23 @@ struct Chart {
         self.setAndStage({{std::pmr::string("data_sinks"), std::move(sinks)}});
     }
 
+    /// null for a sink the chart cannot draw or draws already
+    template<typename Self>
+    [[nodiscard]] std::shared_ptr<SignalSink> droppableSink(this const Self& self, const dnd::Payload& payload) {
+        auto sink = SinkRegistry::instance().getSink(payload.sinkUniqueName);
+        if (!sink || !detail::isCompatible(sink->signalKind(), Self::kSupportedSignals) || findSinkReference(*sink).empty() || std::ranges::contains(self._signalSinks, sink)) {
+            return nullptr;
+        }
+        return sink;
+    }
+
     template<typename Self>
     [[nodiscard]] bool onSinkAddedFromDnd(this Self& self, const dnd::Payload& payload) {
-        auto sink = SinkRegistry::instance().getSink(payload.sinkUniqueName);
-        if (!sink || !detail::isCompatible(sink->signalKind(), Self::kSupportedSignals)) {
+        auto sink = self.droppableSink(payload);
+        if (!sink) {
             return false;
         }
         const std::string sinkName = findSinkReference(*sink);
-        if (sinkName.empty()) {
-            return false;
-        }
         if (!std::ranges::contains(self.data_sinks.value, sinkName)) {
             self.data_sinks.value.push_back(sinkName);
             self.persistDataSinks();
@@ -1926,8 +1934,13 @@ struct Chart {
                 }
             }
         };
-        fitAutoAxes(AxisKind::X, self.x_auto_scale);
-        fitAutoAxes(AxisKind::Y, self.y_auto_scale);
+        if constexpr (requires {
+                          self.x_auto_scale;
+                          self.y_auto_scale;
+                      }) {
+            fitAutoAxes(AxisKind::X, self.x_auto_scale);
+            fitAutoAxes(AxisKind::Y, self.y_auto_scale);
+        }
         return true;
     }
 
@@ -1965,13 +1978,11 @@ struct Chart {
         if (ImPlot::BeginDragDropTargetPlot()) {
             gr::on_scope_exit _([] { ImPlot::EndDragDropTarget(); });
 
-            if (!ImGui::AcceptDragDropPayload(payloadType) || !payloadResult.payload || !payloadResult.payload->isValid()) {
+            if (!ImGui::AcceptDragDropPayload(payloadType) || !payloadResult.payload || !payloadResult.payload->isValid() || !self.droppableSink(*payloadResult.payload)) {
                 return false;
             }
-
-            if (!self.onSinkAddedFromDnd(*payloadResult.payload)) {
-                return false;
-            }
+            // a chart draws holding its sinks' locks, and adding a sink locks it: the next prologue adds it, holding none
+            self._pendingDrop = *payloadResult.payload;
 
             if (payloadResult.payload->hasSource()) {
                 dnd::gState.accepted = true;
@@ -2328,6 +2339,9 @@ struct Chart {
             std::ignore = self.settings().applyStagedParameters();
         }
         self.removeSinkDraggedAway();
+        if (const auto drop = std::exchange(self._pendingDrop, std::nullopt)) {
+            std::ignore = self.onSinkAddedFromDnd(*drop);
+        }
         self.syncSinksIfNeeded(self.data_sinks.value);
         self.refreshCapacityIfNeeded();
 
