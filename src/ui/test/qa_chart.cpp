@@ -46,6 +46,7 @@ using namespace boost::ut;
 
 struct TestState : public test::TestDashboardRunner {
     std::shared_ptr<DashboardPage> dashboardPage;
+    DashboardPage::Mode            pageMode = DashboardPage::Mode::View; // Interaction: the legend's signals can be dragged
 };
 
 TestState* gState = nullptr;
@@ -54,9 +55,7 @@ struct TestApp : public test::ImGuiTestApp {
     using test::ImGuiTestApp::ImGuiTestApp;
 
     void registerTests() override {
-        ImGuiTest* t = IM_REGISTER_TEST(engine(), "chart_dashboard", "DashboardPage::drawPlot");
-
-        t->GuiFunc = [](ImGuiTestContext*) {
+        const auto drawDashboard = [](ImGuiTestContext*) {
             imw::Window window("Test Window", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoSavedSettings);
 
             ImGui::SetWindowPos({0, 0});
@@ -71,10 +70,13 @@ struct TestApp : public test::ImGuiTestApp {
                     gState->dashboardPage = std::make_shared<DashboardPage>();
                     gState->dashboardPage->setDashboard(*gState->dashboard);
                 }
-                gState->dashboardPage->draw();
+                gState->dashboardPage->draw(gState->pageMode);
                 ut::expect(!gState->dashboard->uiWindows.empty());
             }
         };
+
+        ImGuiTest* t = IM_REGISTER_TEST(engine(), "chart_dashboard", "DashboardPage::drawPlot");
+        t->GuiFunc   = drawDashboard;
 
         t->TestFunc = [](ImGuiTestContext* ctx) {
             gState->reload(cmrc::ui_test_assets::get_filesystem(), "examples/qa_chart.grc");
@@ -406,6 +408,37 @@ struct TestApp : public test::ImGuiTestApp {
                 captureScreenshot(*ctx);
             };
 #endif
+        };
+
+        ImGuiTest* drop = IM_REGISTER_TEST(engine(), "chart_drop", "a signal dropped onto a chart");
+        drop->GuiFunc   = drawDashboard;
+        drop->TestFunc  = [](ImGuiTestContext* ctx) {
+            "a signal dropped onto the YYChart that draws it changes nothing, and the UI does not lock its sink a second time"_test = [ctx] {
+                gState->dashboardPage.reset();
+                gState->pageMode = DashboardPage::Mode::Interaction;
+                gState->reload(cmrc::ui_test_assets::get_filesystem(), "examples/qa_yy_scatter.grc");
+                gState->waitForScheduler(ctx);
+                const auto yy = [] { return gState->chart<const charts::YYChart>("YYChart"); };
+                expect(gState->waitUntil(ctx, "200 markers drawn", [&] { return yy() != nullptr && yy()->drawnMarkers() == 200UZ; }));
+                // the correlation's X axis is named after its X signal, cosine
+                const ImPlotPlot* plot = test::ImGuiTestApp::findPlot([](const ImPlotPlot& candidate) { return candidate.Axes[ImAxis_X1].HasLabel() && std::string_view(candidate.GetAxisLabel(candidate.Axes[ImAxis_X1])).starts_with("cosine"); });
+                expect(fatal(plot != nullptr)) << "the YYChart's plot";
+                const ImVec2 target = plot->PlotRect.GetCenter();
+
+                ctx->SetRef("Test Window");
+                ctx->MouseMove("**/cosine"); // the signal legend's entry
+                ctx->MouseDown(ImGuiMouseButton_Left);
+                ctx->MouseMoveToPos(target);
+                const ImGuiPayload* dragged = ImGui::GetDragDropPayload();
+                expect(fatal(dragged != nullptr && dragged->IsDataType(charts::dnd::kPayloadType))) << "the signal is dragged over the chart";
+                ctx->MouseUp(ImGuiMouseButton_Left);
+                expect(gState->waitUntil(ctx, "the drop is handled", [] { return ImGui::GetDragDropPayload() == nullptr; }));
+                expect(gState->waitUntil(ctx, "the YYChart draws its 200 markers again", [&] { return yy() != nullptr && yy()->drawnMarkers() == 200UZ; }));
+
+                expect(eq(yy()->signalSinks().size(), 2UZ)) << "the dropped signal was drawn already";
+                expect(yy()->data_sinks.value == std::vector<std::string>{"cosineSink", "sineSink"});
+                gState->pageMode = DashboardPage::Mode::View;
+            };
         };
     }
 };
