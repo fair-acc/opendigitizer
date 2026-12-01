@@ -1,6 +1,7 @@
 #include "ChoiceMenu.hpp"
 
 #include "RadialMenu.hpp"
+#include "SheetPopup.hpp"
 #include "StyledWidgets.hpp"
 
 #include "../common/Imw.hpp"
@@ -70,8 +71,6 @@ bool beginNonRadialMenu(const char* popupID, ChoiceMenuFlags flags, ChoiceMenuFr
     }
     return true;
 }
-
-[[nodiscard]] float sheetRowHeight() { return ImGui::GetFrameHeight() * LookAndFeel::instance().sheetRowHeightFrameHeightRatio; }
 
 [[nodiscard]] ImVec4 lookTextColor(const ChoiceMenuItemLook& look) { //
     return look.color.value_or(ImGui::GetStyleColorVec4(ImGuiCol_Text));

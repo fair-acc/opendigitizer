@@ -110,6 +110,13 @@ namespace detail {
 
 /// Whether closePopup() was called for the popup since it was last begun. Clears the request
 [[nodiscard]] bool takePopupCloseRequest(ImGuiID popupId);
+
+/// Sets the imgui font scale to whatever is intended for the current context. This is different depending on whether
+/// it is called from inside a popup or not, so it should be called when entering and leaving popup scope.
+void resetFontScale();
+
+/// Set the font scale to the scale that popups use, regardless of whether a popup is currently active
+void usePopupFontScale();
 } // namespace detail
 
 } // namespace gr::od

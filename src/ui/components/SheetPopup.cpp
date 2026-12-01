@@ -486,7 +486,7 @@ inline constexpr const char* kChevronRightIcon = "\u{f054}";
 /// @returns true if the row was clicked, false otherwise
 [[nodiscard]] bool drawSheetMenuRow(const char* label, bool isEnabled) {
     const LookAndFeel& lookAndFeel = LookAndFeel::instance();
-    const float        rowHeight   = ImGui::GetFrameHeight() * lookAndFeel.sheetRowHeightFrameHeightRatio;
+    const float        rowHeight   = sheetRowHeight();
     const float        spacing     = ImGui::GetStyle().ItemInnerSpacing.x;
     imw::Disabled      disabled(!isEnabled);
     imw::StyleVar      verticallyCentredLabel(ImGuiStyleVar_SelectableTextAlign, ImVec2{0.f, .5f});
@@ -510,6 +510,7 @@ inline constexpr const char* kChevronRightIcon = "\u{f054}";
 bool beginPopupSheet(const char* id, PopupFlags flags) { return beginPopupSheetEx(ImGui::GetID(id), flags); }
 
 bool beginPopupSheetEx(ImGuiID popupId, PopupFlags flags) {
+    detail::usePopupFontScale(); // before calculating sizes, make sure to use expected font scale for a popup
     ImGuiStorage&              storage  = *ImGui::GetStateStorage();
     const std::vector<ImGuiID> path     = getPathToCurrentlyOpenPage(storage, popupId);
     const std::span            pathSpan = path;
@@ -521,6 +522,7 @@ bool beginPopupSheetEx(ImGuiID popupId, PopupFlags flags) {
 
     bool backButtonPressed = false;
     if (!beginSheetPopup(popupId, contentLength, path.empty() ? nullptr : &backButtonPressed, flags)) {
+        detail::resetFontScale();
         truncatePagePath(storage, popupId, 0UZ);
         writeTopPageSwipeState(storage, popupId, kOpenPageSwipeState);
         return false;
@@ -542,6 +544,7 @@ void endPopupSheet() {
     ImGui::EndChild();
     closePagesNotDrawnThisFrame(*sheet);
     ImGui::EndPopup();
+    detail::resetFontScale();
 }
 
 bool beginPopupSheetMenu(const char* label, bool isEnabled) {
@@ -581,6 +584,16 @@ void endPopupSheetMenu() {
     parentPageLayouts().pop_back();
     if (ImGui::GetStateStorage()->GetBool(isPageHiddenStorageId(), false)) {
         pushHiddenPageClipRect();
+    }
+}
+
+float sheetRowHeight() {
+    const LookAndFeel& lookAndFeel          = LookAndFeel::instance();
+    const float        frameHeightRowHeight = ImGui::GetFrameHeight() * lookAndFeel.sheetRowHeightFrameHeightRatio;
+    if constexpr (LookAndFeel::kIsDesktop) {
+        return frameHeightRowHeight;
+    } else {
+        return std::max(frameHeightRowHeight, lookAndFeel.sheetRowMinHeightMillimeters * lookAndFeel.mobileBrowserPixelsPerMillimeter);
     }
 }
 
