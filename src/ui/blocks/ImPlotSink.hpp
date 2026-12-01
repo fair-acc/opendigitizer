@@ -133,6 +133,8 @@ struct ImPlotSink : gr::Block<ImPlotSink<T>, gr::Drawable<gr::UICategory::Conten
     double      _samplePeriod          = 1.0 / static_cast<double>(sample_rate);
     std::size_t _samplesSinceTrigger   = 0UZ;
 
+    [[nodiscard]] double nextSampleTime() const noexcept { return _xUtcOffset + (static_cast<double>(_samplesSinceTrigger) * _samplePeriod); }
+
     std::shared_ptr<SignalSink>  _sink;
     std::shared_ptr<SignalSink>  _imaginarySink;
     std::optional<ManagedColour> _imaginaryColour; // its own, so the two traces differ
@@ -194,7 +196,11 @@ struct ImPlotSink : gr::Block<ImPlotSink<T>, gr::Drawable<gr::UICategory::Conten
             }
             color = _colour.colour();
         }
-        _samplePeriod = 1.0 / static_cast<double>(sample_rate);
+        if (const double period = 1.0 / static_cast<double>(sample_rate); period != _samplePeriod) {
+            _xUtcOffset          = nextSampleTime(); // the samples so far keep the rate they were dated at
+            _samplesSinceTrigger = 0UZ;
+            _samplePeriod        = period;
+        }
 
         {
             const auto guards = lockSignals();
@@ -368,10 +374,15 @@ struct ImPlotSink : gr::Block<ImPlotSink<T>, gr::Drawable<gr::UICategory::Conten
 
                 if ((triggerTimeNs > 0U || tagEventTime > 0.0) && (firstTrigger || tagEventTime > _xUtcOffset)) {
                     if constexpr (kIsStreaming) {
+                        const double counted = nextSampleTime();
                         if (firstTrigger) {
                             // the provisional history rebased so that the next sample starts at the first valid trigger time
-                            const double shift = tagEventTime - (_xUtcOffset + static_cast<double>(_samplesSinceTrigger) * _samplePeriod);
-                            forEachSignal([shift](SignalSink& signal) { signal.shiftTimes(shift); });
+                            forEachSignal([shift = tagEventTime - counted](SignalSink& signal) { signal.remapTimes([shift](double t) { return t + shift; }); });
+                        } else if (tagEventTime < counted) {
+                            // an early trigger, e.g. a host clock's stamp after a late one: the samples since the previous one spread up to it
+                            const double from  = _xUtcOffset;
+                            const double scale = (tagEventTime - from) / (counted - from);
+                            forEachSignal([from, scale](SignalSink& signal) { signal.remapTimes([from, scale](double t) { return t < from ? t : from + ((t - from) * scale); }); });
                         }
                         _xUtcOffset            = tagEventTime;
                         _samplesSinceTrigger   = 0UZ;
@@ -383,7 +394,7 @@ struct ImPlotSink : gr::Block<ImPlotSink<T>, gr::Drawable<gr::UICategory::Conten
 
                 if (plot_tags && kIsStreaming) {
                     forEachSignal([&](SignalSink& signal) {
-                        gr::property_map& kept = signal.pushTag(_xUtcOffset, tagMap);
+                        gr::property_map& kept = signal.pushTag(nextSampleTime(), tagMap);
                         if (!tagOK) {
                             kept[std::pmr::string(kFishyTagKey)] = true;
                         }
@@ -393,13 +404,13 @@ struct ImPlotSink : gr::Block<ImPlotSink<T>, gr::Drawable<gr::UICategory::Conten
 
             // surface dropped-sample tags at the current position so the gap is visible in the plot
             if (plot_tags && kIsStreaming && tagMap.contains(gr::tag::kNDroppedSamples)) {
-                forEachSignal([&](SignalSink& signal) { signal.pushTag(_xUtcOffset + static_cast<double>(_samplesSinceTrigger) * _samplePeriod, tagMap); });
+                forEachSignal([&](SignalSink& signal) { signal.pushTag(nextSampleTime(), tagMap); });
             }
         }
 
         for (const auto& sample : input) {
             if constexpr (kIsStreaming) {
-                const double utcSeconds = _xUtcOffset + static_cast<double>(_samplesSinceTrigger) * _samplePeriod;
+                const double utcSeconds = nextSampleTime();
                 if constexpr (kIsComplexStream && kHasErrors) {
                     _sink->pushSample(utcSeconds, sample.value.real(), sample.uncertainty.real());
                     _imaginarySink->pushSample(utcSeconds, sample.value.imag(), sample.uncertainty.imag());
