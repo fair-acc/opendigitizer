@@ -1,0 +1,21 @@
+--- a/implot.cpp
++++ b/implot.cpp
+@@ -2711,7 +2711,8 @@
+                 const float datum = ax.Datum1 + (opp ? (-gp.Style.LabelPadding.y -txt_height -tk.Level * (txt_height + gp.Style.LabelPadding.y))
+                                                      : gp.Style.LabelPadding.y + tk.Level * (txt_height + gp.Style.LabelPadding.y));
+                 if (tk.ShowLabel && tk.PixelPos >= plot.PlotRect.Min.x - 1 && tk.PixelPos <= plot.PlotRect.Max.x + 1) {
+-                    ImVec2 start(tk.PixelPos - 0.5f * tk.LabelSize.x, datum);
++                    // a label at the plot's end stays whole inside the frame, beside its tick instead of centred on it
++                    ImVec2 start(ImClamp(tk.PixelPos - 0.5f * tk.LabelSize.x, plot.FrameRect.Min.x, ImMax(plot.FrameRect.Min.x, plot.FrameRect.Max.x - tk.LabelSize.x)), datum);
+                     DrawList.AddText(start, ax.ColorTxt, tkr.GetText(j));
+                 }
+             }
+@@ -2748,7 +2749,7 @@
+                 const ImPlotTick& tk = tkr.Ticks[j];
+                 const float datum = ax.Datum1 + (opp ? gp.Style.LabelPadding.x : (-gp.Style.LabelPadding.x - tk.LabelSize.x));
+                 if (tk.ShowLabel && tk.PixelPos >= plot.PlotRect.Min.y - 1 && tk.PixelPos <= plot.PlotRect.Max.y + 1) {
+-                    ImVec2 start(datum, tk.PixelPos - 0.5f * tk.LabelSize.y);
++                    ImVec2 start(datum, ImClamp(tk.PixelPos - 0.5f * tk.LabelSize.y, plot.FrameRect.Min.y, ImMax(plot.FrameRect.Min.y, plot.FrameRect.Max.y - tk.LabelSize.y)));
+                     DrawList.AddText(start, ax.ColorTxt, tkr.GetText(j));
+                 }
+             }

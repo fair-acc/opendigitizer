@@ -14,7 +14,8 @@ FetchContent_Declare(
   GIT_TAG v0.17 # latest as of 2024-11-30
   PATCH_COMMAND
     git checkout -- . && git apply ${CMAKE_CURRENT_LIST_DIR}/patches/implot-imgui-1.92.6-compatibility.patch
-    ${CMAKE_CURRENT_LIST_DIR}/patches/implot-tags-inside-plot.patch EXCLUDE_FROM_ALL SYSTEM)
+    ${CMAKE_CURRENT_LIST_DIR}/patches/implot-tags-inside-plot.patch
+    ${CMAKE_CURRENT_LIST_DIR}/patches/implot-tick-labels-inside-frame.patch EXCLUDE_FROM_ALL SYSTEM)
 
 FetchContent_Declare(
   implot3d

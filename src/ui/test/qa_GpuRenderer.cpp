@@ -40,6 +40,13 @@ struct TestState {
     std::unique_ptr<XYChart>    comboSparse;
     std::unique_ptr<XYChart>    sparseWithoutBand;
 
+    std::shared_ptr<SignalSink> denseErrorSink;
+    std::unique_ptr<XYChart>    zoomedIn;
+    std::unique_ptr<XYChart>    zoomedInWithoutBand;
+
+    std::shared_ptr<SignalSink> stepErrorSink;
+    std::unique_ptr<XYChart>    newestBars;
+
     std::shared_ptr<SignalSink>          surfaceSink;
     std::unique_ptr<charts::SurfacePlot> surface;
 
@@ -260,6 +267,35 @@ struct TestApp : public test::ImGuiTestApp {
             };
         };
 
+        ImGuiTest* newest = IM_REGISTER_TEST(engine(), "gpurenderer", "bars_newest_fit");
+        newest->GuiFunc   = [](ImGuiTestContext*) { drawChart("NewestBars", kGpuPos, *gState->newestBars); };
+        newest->TestFunc  = [](ImGuiTestContext* ctx) {
+            // ground truth by construction: the newest 50 of 4000 points lie at -0.3 ± 0.8, the 3950 before them at 3
+            "an auto-fitted Y axis takes in the whole bars of the points a chart shows, not the points before them"_test = [&] {
+                const auto yRange = [] {
+                    const ImPlotPlot* plot = test::ImGuiTestApp::findPlot([](const ImPlotPlot& candidate) { return candidate.TitleOffset != -1 && std::string_view(candidate.GetTitle()) == "newest bars"; });
+                    return plot != nullptr ? std::optional(plot->Axes[ImAxis_Y1].Range) : std::nullopt;
+                };
+                expect(test::waitUntil(ctx, "the chart has fitted its axes", [&] { return yRange().has_value() && yRange()->Min < 0.0; }));
+                const ImPlotRange range = yRange().value_or(ImPlotRange{});
+                expect(range.Min <= -1.1 && range.Max >= 0.5) << std::format("the bars' ends, -1.1 and 0.5, inside {} … {}", range.Min, range.Max);
+                expect(range.Max < 1.0) << std::format("the older points at 3 outside {} … {}", range.Min, range.Max);
+            };
+        };
+
+        ImGuiTest* zoomed = IM_REGISTER_TEST(engine(), "gpurenderer", "combo_zoomed_in");
+        zoomed->GuiFunc   = [](ImGuiTestContext*) {
+            drawChart("ZoomedIn", kGpuPos, *gState->zoomedIn);
+            drawChart("ZoomedInWithoutBand", kCpuPos, *gState->zoomedInWithoutBand);
+        };
+        zoomed->TestFunc = [](ImGuiTestContext* ctx) {
+            // ground truth by construction: 4000 points, more than the plot's 640 px columns, of which a fixed X range shows 10,
+            // about 60 px apart: binned by the plot's columns over all 4000, one bar would stand for 7 points and two would show
+            "a chart zoomed in bins its uncertainties by the pixel columns it shows: one bar per visible point"_test = [&] { //
+                expectTinted(ctx, "zoomed in", [](std::size_t with, std::size_t without) { return with > without + 10UZ * 200UZ && with < without + kPlotPixels / 10UZ; });
+            };
+        };
+
         ImGuiTest* surface = IM_REGISTER_TEST(engine(), "gpurenderer", "surface_mesh");
         surface->GuiFunc   = [](ImGuiTestContext*) { drawChart("Surface", kGpuPos, *gState->surface); };
         surface->TestFunc  = [](ImGuiTestContext* ctx) {
@@ -349,6 +385,32 @@ int main(int argc, char* argv[]) {
     state.comboSparse       = errorChart("combo sparse", "error_sparse", charts::ErrorStyle::combo);
     state.sparseWithoutBand = errorChart("sparse without band", "error_sparse", charts::ErrorStyle::none);
 
+    state.denseErrorSink                 = uncertainSink("error_dense", 4096UZ);
+    state.denseErrorSink->metadata.color = 0x00C000;
+    for (std::size_t i = 0UZ; i < 4000UZ; ++i) {
+        state.denseErrorSink->pushSample(1e-3 * static_cast<double>(i), 0.f, 1.f);
+    }
+    std::ignore           = charts::SinkRegistry::instance().registerSink(state.denseErrorSink);
+    const auto zoomedInTo = [&](std::string name, charts::ErrorStyle style) { // x from 0 at the oldest point: points 0 to 9
+        auto chart                = errorChart(std::move(name), "error_dense", style);
+        chart->n_history.value    = 4000U;
+        chart->x_auto_scale.value = {false, true, true};
+        chart->x_min.value[0]     = -0.5e-3;
+        chart->x_max.value[0]     = 9.5e-3;
+        return chart;
+    };
+    state.zoomedIn            = zoomedInTo("zoomed in", charts::ErrorStyle::combo);
+    state.zoomedInWithoutBand = zoomedInTo("zoomed in without band", charts::ErrorStyle::none);
+
+    state.stepErrorSink                 = uncertainSink("error_step", 4096UZ);
+    state.stepErrorSink->metadata.color = 0x00C000;
+    for (std::size_t i = 0UZ; i < 4000UZ; ++i) {
+        state.stepErrorSink->pushSample(1e-3 * static_cast<double>(i), i < 3950UZ ? 3.f : -0.3f, 0.8f);
+    }
+    std::ignore                       = charts::SinkRegistry::instance().registerSink(state.stepErrorSink);
+    state.newestBars                  = errorChart("newest bars", "error_step", charts::ErrorStyle::bars);
+    state.newestBars->n_history.value = 50U;
+
     state.surfaceSink = test::makeTestDataSetSink("surface", 16UZ);
     for (std::size_t row = 0UZ; row < 8UZ; ++row) {
         gr::DataSet<float> spectrum;
@@ -402,6 +464,9 @@ int main(int argc, char* argv[]) {
     state.comboDense.reset();
     state.comboSparse.reset();
     state.sparseWithoutBand.reset();
+    state.zoomedIn.reset();
+    state.newestBars.reset();
+    state.zoomedInWithoutBand.reset();
     state.surface.reset();
     state.withBars.reset();
     state.withoutBars.reset();
@@ -409,6 +474,8 @@ int main(int argc, char* argv[]) {
     std::ignore = charts::SinkRegistry::instance().unregisterSink("yy_y");
     std::ignore = charts::SinkRegistry::instance().unregisterSink("error_band");
     std::ignore = charts::SinkRegistry::instance().unregisterSink("error_sparse");
+    std::ignore = charts::SinkRegistry::instance().unregisterSink("error_dense");
+    std::ignore = charts::SinkRegistry::instance().unregisterSink("error_step");
     std::ignore = charts::SinkRegistry::instance().unregisterSink("surface");
     std::ignore = charts::SinkRegistry::instance().unregisterSink("gpu_line");
     gState      = nullptr;

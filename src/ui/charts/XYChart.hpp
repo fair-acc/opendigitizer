@@ -53,6 +53,7 @@ struct XYChart : gr::Block<XYChart, gr::Drawable<gr::UICategory::Content, "ImGui
         std::vector<double> x; // window X, pre-transformed for the active axis scale (double: absolute timestamps lose precision as float)
         std::vector<double> y;
         std::size_t         sourceCount = 0UZ; // the samples the window was built from, before reduceToColumns
+        std::size_t         columns     = 0UZ; // the pixel columns the window spanned then
         double              lastRefresh = 0.0;
         axis::ErrorBand     errors; // in the window's transformed x; empty without uncertainties
     };
@@ -248,32 +249,31 @@ struct XYChart : gr::Block<XYChart, gr::Drawable<gr::UICategory::Content, "ImGui
             return;
         }
 
-        std::size_t dataCount = std::min(totalCount, static_cast<std::size_t>(n_history.value));
-        std::size_t offset    = totalCount - dataCount;
+        const std::size_t dataCount = std::min(totalCount, static_cast<std::size_t>(n_history.value));
 
         const AxisScale xAxisScale = _xCategories[0].has_value() ? _xCategories[0]->scale : AxisScale::Linear;
 
         // the displayed window is rebuilt at most update_rate times/s instead of from the live ring buffer at each redraw,
         // so the trace advances at a steady cadence rather than with the mouse or redraw rate
-        StreamSnapshot& snap            = _streamSnapshots[std::string(sink.uniqueName())];
-        const double    now             = ImGui::GetTime();
-        const double    refreshInterval = update_rate.value > 0.f ? 1.0 / static_cast<double>(update_rate.value) : 0.0;
-        const bool      refreshDue      = snap.sourceCount != dataCount || (now - snap.lastRefresh) >= refreshInterval;
-        const auto      columns         = axis::plotColumns();
-        const bool      drawErrors      = error_style.value != ErrorStyle::none && sink.hasErrors();
+        StreamSnapshot&    snap            = _streamSnapshots[std::string(sink.uniqueName())];
+        const double       now             = ImGui::GetTime();
+        const double       refreshInterval = update_rate.value > 0.f ? 1.0 / static_cast<double>(update_rate.value) : 0.0;
+        const SampleWindow shown           = sink.samples().newest(dataCount);
+        const double       shift           = xOffset(xAxisScale, shown.x.front(), shown.x.back());
+        const auto         columns         = axis::spannedColumns(shown.x.front() - shift, shown.x.back() - shift);
+        const bool         zoomed          = columns > snap.columns + (snap.columns / 8UZ) || columns + (columns / 8UZ) < snap.columns; // not a pixel of auto-fit jitter
+        const bool         refreshDue      = snap.sourceCount != dataCount || (now - snap.lastRefresh) >= refreshInterval || zoomed;
+        const bool         drawErrors      = error_style.value != ErrorStyle::none && sink.hasErrors();
+        const auto         shiftedX        = [&] { return shown.x | std::views::transform([shift](double t) { return t - shift; }) | std::ranges::to<std::vector>(); };
         if (drawErrors && (refreshDue || snap.errors.x.empty())) {
-            const SampleWindow window = sink.samples().newest(dataCount);
-            const double       shift  = xOffset(xAxisScale, window.x.front(), window.x.back());
-            const auto         x      = window.x | std::views::transform([shift](double t) { return t - shift; }) | std::ranges::to<std::vector>();
-            snap.errors               = axis::errorBand(x, SampleWindow::doubles(window.y, window.size()), SampleWindow::doubles(window.yError, window.size()), columns);
+            snap.errors = axis::errorBand(shiftedX(), SampleWindow::doubles(shown.y, shown.size()), SampleWindow::doubles(shown.yError, shown.size()), columns);
         }
         if (drawErrors) { // under the line, whichever path draws it
             axis::drawErrorBand(snap.errors, error_style.value, sinkColor(sink.color()), seriesLineWidth(sink), sink.uniqueName());
         }
         if (dataCount == 1UZ) { // a line through one sample draws nothing, e.g. a value published once until it is changed
-            const SampleWindow window = sink.samples();
-            const double       x      = window.x[offset] - xOffset(xAxisScale, window.x[offset], window.x[offset]);
-            const double       y      = window.yAt(offset);
+            const double x = shown.x.front() - shift;
+            const double y = shown.yAt(0UZ);
             ImPlot::SetNextMarkerStyle(ImPlotMarker_Circle, LookAndFeel::instance().chartStyle.scatterNewestMarkerSize, sinkColor(sink.color()), IMPLOT_AUTO, sinkColor(sink.color()));
             ImPlot::PlotScatter(plotLabel(sink).c_str(), &x, &y, 1);
             return;
@@ -288,6 +288,7 @@ struct XYChart : gr::Block<XYChart, gr::Drawable<gr::UICategory::Content, "ImGui
                 line.refresh(sink, static_cast<std::size_t>(n_history.value), xAxisScale);
                 snap.x.clear();
                 snap.sourceCount = dataCount;
+                snap.columns     = columns;
                 snap.lastRefresh = now;
             }
             line.lastDrawnFrame = ImGui::GetFrameCount();
@@ -297,16 +298,11 @@ struct XYChart : gr::Block<XYChart, gr::Drawable<gr::UICategory::Content, "ImGui
             }
         }
         if (refreshDue || snap.x.empty()) {
-            const SampleWindow window = sink.samples();
-            const double       shift  = xOffset(xAxisScale, window.x[offset], window.x[offset + dataCount - 1]);
-            snap.x.resize(dataCount);
-            snap.y.resize(dataCount);
-            for (std::size_t i = 0; i < dataCount; ++i) {
-                snap.x[i] = window.x[offset + i] - shift;
-                snap.y[i] = window.yAt(offset + i);
-            }
+            snap.x = shiftedX();
+            snap.y = SampleWindow::doubles(shown.y, shown.size());
             axis::reduceToColumns(snap.x, snap.y, columns);
             snap.sourceCount = dataCount;
+            snap.columns     = columns;
             snap.lastRefresh = now;
         }
 
@@ -376,7 +372,7 @@ struct XYChart : gr::Block<XYChart, gr::Drawable<gr::UICategory::Content, "ImGui
         const auto x     = SampleWindow::doubles(std::span(dataSet.axis_values[0]), n);
         const auto y     = SampleWindow::doubles(values, n);
         const auto sigma = SampleWindow::doubles(std::span(errors.signals).subspan(row * n, n), n);
-        const auto band  = axis::errorBand(x, y, sigma, axis::plotColumns());
+        const auto band  = axis::errorBand(x, y, sigma, axis::spannedColumns(x.front(), x.back()));
         axis::drawErrorBand(band, error_style.value, colour, seriesLineWidth(sink), sink.uniqueName());
         if (axis::errorDrawing(band, error_style.value).bars && band.perPoint && !errors.axes.empty() && errors.axes[0].size() == n) {
             axis::plotErrorBars(std::format("##{}_x_error_bars", sink.uniqueName()).c_str(), x, y, SampleWindow::doubles(std::span(errors.axes[0]), n), colour, seriesLineWidth(sink), ImPlotErrorBarsFlags_Horizontal);
