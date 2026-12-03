@@ -350,6 +350,38 @@ struct AppHeader {
                         ImGui::GetIO().FontDefault = LookAndFeel::instance().fontNormal();
                     },
                     LookAndFeel::instance().fontIconsSolidBig, "switch between prototype and production mode", palette.devMenuButton, palette.popupMenuButtonIcon);
+
+                constexpr const char* kGraphPreviewDockIcon   = "\u{f150}";
+                constexpr const char* kGraphPreviewInlineIcon = "\u{f1fe}";
+                constexpr const char* kNoGraphPreviewsIcon    = "\u{f070}";
+                const auto            graphPreviewStyleIcon   = [](GraphPreviewStyle graphPreviewStyle) {
+                    using enum GraphPreviewStyle;
+                    switch (graphPreviewStyle) {
+                    case Disabled: return kNoGraphPreviewsIcon;
+                    case Inline: return kGraphPreviewInlineIcon;
+                    case BottomDock: return kGraphPreviewDockIcon;
+                    }
+                    std::unreachable();
+                };
+                const auto graphPreviewStyleToolTip = [](GraphPreviewStyle graphPreviewStyle) {
+                    using enum GraphPreviewStyle;
+                    switch (graphPreviewStyle) {
+                    case Disabled: return "disable graph previews";
+                    case Inline: return "show graph previews inline";
+                    case BottomDock: return "show graph previews in a dock";
+                    }
+                    std::unreachable();
+                };
+                const auto nextGraphPreviewStyle = magic_enum::enum_next_value_circular(LookAndFeel::instance().flowgraph.graphPreviewStyle);
+                rightMenu.addButton(
+                    graphPreviewStyleIcon(nextGraphPreviewStyle),
+                    [graphPreviewStyleIcon, graphPreviewStyleToolTip](MenuButton& button) {
+                        auto& configuredStyle = LookAndFeel::mutableInstance().flowgraph.graphPreviewStyle;
+                        configuredStyle       = magic_enum::enum_next_value_circular(configuredStyle);
+                        button.label          = graphPreviewStyleIcon(magic_enum::enum_next_value_circular(configuredStyle));
+                        button.toolTip        = graphPreviewStyleToolTip(magic_enum::enum_next_value_circular(configuredStyle));
+                    },
+                    LookAndFeel::instance().fontIconsSolidBig, graphPreviewStyleToolTip(nextGraphPreviewStyle), palette.devMenuButton, palette.popupMenuButtonIcon);
             }
 
             if (LookAndFeel::instance().kIsDesktop) {
