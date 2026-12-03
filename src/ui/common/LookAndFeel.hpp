@@ -263,6 +263,8 @@ struct OpenDashboardPageStyle {
     float  addSourcePopupWidth                     = 600.f;
 };
 
+enum class GraphPreviewStyle { Disabled, Inline, BottomDock };
+
 struct LookAndFeel {
     enum class Style { Light, Dark };
     enum class Theme { Classic, Advanced };
@@ -340,6 +342,8 @@ struct LookAndFeel {
         float exportAreaHoverFadeSeconds = .4f;
         float exportAreaFadeInSeconds    = 1.f;
         float exportAreaFadeInSpeedup    = 4.f; // while a pin is held
+
+        GraphPreviewStyle graphPreviewStyle = GraphPreviewStyle::Disabled;
 
         bool canvasBackground = true;
         bool canvasGrid       = true;
