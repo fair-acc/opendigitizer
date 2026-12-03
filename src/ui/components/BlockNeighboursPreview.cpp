@@ -64,6 +64,16 @@ std::set<UiGraphPort*> portsForBlock(UiGraphBlock& block, UiGraphModel& model, g
     }) | std::ranges::to<std::set>();
 }
 
+std::set<UiGraphBlock*> neighbourBlocks(const UiGraphModel& model, const UiGraphBlock& block, gr::PortDirection direction) {
+    const bool upstream                        = direction == gr::PortDirection::INPUT;
+    const auto isConnectedEdgeInGivenDirection = [&block, upstream](const UiGraphEdge& edge) { //
+        return edge.edgeSourcePort && edge.edgeDestinationPort && (upstream ? edge.edgeDestinationPort : edge.edgeSourcePort)->ownerBlock == &block;
+    };
+    const auto edgeToNeighborBlock = [upstream](const UiGraphEdge& edge) { return (upstream ? edge.edgeSourcePort : edge.edgeDestinationPort)->ownerBlock; };
+    const auto isNotHiddenBlock    = [](const UiGraphBlock* neighbour) { return !neighbour->isHidden(); };
+    return model.rootBlock.childEdges | std::views::filter(isConnectedEdgeInGivenDirection) | std::views::transform(edgeToNeighborBlock) | std::views::filter(isNotHiddenBlock) | std::ranges::to<std::set>();
+}
+
 void blockNeighboursPreview(BlockControlsPanelContext& context, ImVec2 availableSize) {
     // drawn by hand: ax::NodeEditor would need private API to disable interaction, panning (which crashed) and zoom (which was flaky)
 
@@ -83,11 +93,16 @@ void blockNeighboursPreview(BlockControlsPanelContext& context, ImVec2 available
 
     ScaleFont font(0.7f);
 
-    auto leftEdges  = context.graphModel->rootBlock.childEdges | std::views::filter([&context](const auto& edge) { return edge.edgeSourcePort && edge.edgeDestinationPort && edge.edgeDestinationPort->ownerBlock == context.selectedBlock(); });
-    auto rightEdges = context.graphModel->rootBlock.childEdges | std::views::filter([&context](const auto& edge) { return edge.edgeSourcePort && edge.edgeDestinationPort && edge.edgeSourcePort->ownerBlock == context.selectedBlock(); });
-
-    auto leftBlocks  = leftEdges | std::views::transform([](const auto& edge) { return edge.edgeSourcePort->ownerBlock; }) | std::ranges::to<std::set>();
-    auto rightBlocks = rightEdges | std::views::transform([](const auto& edge) { return edge.edgeDestinationPort->ownerBlock; }) | std::ranges::to<std::set>();
+    const auto leftBlocks  = neighbourBlocks(*context.graphModel, *context.selectedBlock(), gr::PortDirection::INPUT);
+    const auto rightBlocks = neighbourBlocks(*context.graphModel, *context.selectedBlock(), gr::PortDirection::OUTPUT);
+    const auto isLeftEdge  = [&leftBlocks, &context](const auto& edge) { //
+        return edge.edgeSourcePort && edge.edgeDestinationPort && edge.edgeDestinationPort->ownerBlock == context.selectedBlock() && leftBlocks.contains(edge.edgeSourcePort->ownerBlock);
+    };
+    const auto isRightEdge = [&rightBlocks, &context](const auto& edge) { //
+        return edge.edgeSourcePort && edge.edgeDestinationPort && edge.edgeSourcePort->ownerBlock == context.selectedBlock() && rightBlocks.contains(edge.edgeDestinationPort->ownerBlock);
+    };
+    auto leftEdges  = context.graphModel->rootBlock.childEdges | std::views::filter(isLeftEdge);
+    auto rightEdges = context.graphModel->rootBlock.childEdges | std::views::filter(isRightEdge);
 
     auto maxBlockTextSize = [](auto blocks) {
         float maxWidth = 0.0f;
