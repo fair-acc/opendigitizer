@@ -68,6 +68,7 @@ Palette classicPalette(LookAndFeel::Style style) {
         .flowgraphUiControlUnlinkPressed       = rgba(0xFF8A80),
         .flowgraphNodeMenuButtonHovered        = dark ? rgba(0xFFFFFF, 0x20) : rgba(0x000000, 0x14),
         .flowgraphNodeMenuButtonActive         = dark ? rgba(0xFFFFFF, 0x33) : rgba(0x000000, 0x26),
+        .flowgraphGraphPreviewBg               = dark ? rgba(0x2A2A2A) : rgba(0xF7F8FA),
 
         .flowgraphBoundingBoxExteriorSelection               = rgba(0x8684F5, 0x33),
         .flowgraphBoundingBoxExteriorSelectionOutline        = rgba(0x806AF7),
@@ -204,6 +205,7 @@ Palette spectrumPalette(LookAndFeel::Style style) {
         .flowgraphUiControlUnlinkPressed       = rgba(c.red700),
         .flowgraphNodeMenuButtonHovered        = dark ? rgba(c.gray400) : rgba(c.gray200),
         .flowgraphNodeMenuButtonActive         = dark ? rgba(c.gray500) : rgba(c.gray300),
+        .flowgraphGraphPreviewBg               = dark ? rgba(c.gray100) : rgba(c.gray75),
 
         .flowgraphBoundingBoxExteriorSelection               = rgba(c.blue400, 0x22),
         .flowgraphBoundingBoxExteriorSelectionOutline        = rgba(c.blue500),

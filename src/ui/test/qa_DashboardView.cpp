@@ -6,11 +6,13 @@
 #include <boost/ut.hpp>
 
 #include <gnuradio-4.0/BlockRegistry.hpp>
+#include <gnuradio-4.0/meta/utils.hpp>
 
 #include "../common/LookAndFeel.hpp"
 #include <Dashboard.hpp>
 #include <DashboardPage.hpp>
 #include <DashboardView.hpp>
+#include <GraphPreview.hpp>
 #include <charts/XYChart.hpp>
 #include <components/AutoHide.hpp>
 #include <components/SheetPopup.hpp>
@@ -510,6 +512,60 @@ struct TestApp : public test::ImGuiTestApp {
                     sink   = source ? findBlock([source](const UiGraphBlock& block) { return block.isPlotSink() && block.blockName == registeredUniqueName(source->blockUniqueName) + "_sink"; }) : nullptr;
                 }
                 expect(sink->blockTypeName == "opendigitizer::ImPlotSink<float32>") << sink->blockTypeName;
+            };
+            gState->page.reset();
+        };
+
+        ImGuiTest* graphPreviewTest = IM_REGISTER_TEST(engine(), "dashboardview", "graph previews add no chart windows and no signals to the dashboard");
+        graphPreviewTest->GuiFunc   = pageTest->GuiFunc;
+        graphPreviewTest->TestFunc  = [](ImGuiTestContext* ctx) { // NOSONAR test lambda length
+            "the hidden sink of a graph preview is no signal, legend entry or saved source, and its chart no chart window or saved plot"_test = [ctx] {
+                auto& graphModel = gState->dashboard->session.graphModel;
+                gState->waitUntil(ctx, "the six plot sinks are known", [&graphModel] { return graphModel.recursiveGatherPlotSinks().size() >= 6UZ; });
+                test::waitForStableCharts(ctx, *gState->dashboard);
+
+                const auto originalTheme             = LookAndFeel::instance().theme;
+                LookAndFeel::mutableInstance().theme = LookAndFeel::Theme::Advanced;
+                gr::on_scope_exit restoreTheme       = [originalTheme] { LookAndFeel::mutableInstance().theme = originalTheme; };
+
+                const UiGraphBlock* target = graphModel.recursiveFindBlockByName("SignalGenerator1").block;
+                expect(target != nullptr) << fatal;
+                const std::size_t windowsBefore = gState->dashboard->uiWindows.size();
+                const std::size_t sinksBefore   = graphModel.recursiveGatherPlotSinks().size();
+                const auto        savedPlots    = [] { return gState->dashboard->serialise().second.value_or<gr::property_map>("dashboard", {}).value_or<gr::Tensor<gr::pmt::Value>>("plots", {}).size(); };
+                const std::size_t plotsBefore   = savedPlots();
+
+                GraphPreviews graphPreviews;
+                graphPreviews.pushNewPreview(graphModel, target->blockUniqueName);
+                expect(eq(graphPreviews.previews.size(), 1UZ)) << fatal << "a signal generator has a previewable output port";
+                const GraphPreview& preview = graphPreviews.previews.front();
+                gState->waitUntil(ctx, "the preview's sink is emplaced and connected", [&graphPreviews, &graphModel, &preview] {
+                    graphPreviews.update(graphModel, *gState->dashboard->pluginLoader);
+                    return preview.chart != nullptr;
+                });
+                gState->waitUntil(ctx, "the dashboard has bound its chart windows to the graph with the preview", [&graphModel] { return gState->dashboard->boundChartsTopology == graphModel.topologyGeneration; });
+
+                const UiGraphBlock* hiddenSink = findGraphPreviewBlock(gatherAllGraphPreviewBlocks(graphModel), preview.id, GraphPreviewBlockRole::Sink);
+                expect(hiddenSink != nullptr) << fatal;
+                const std::string hiddenSinkName = hiddenSink->blockName;
+                expect(eq(gState->dashboard->uiWindows.size(), windowsBefore)) << "no chart window for the preview's chart";
+                expect(eq(graphModel.recursiveGatherPlotSinks().size(), sinksBefore)) << "the hidden sink is no signal of the dashboard";
+                expect(!ctx->ItemExists(std::format("**/{}", hiddenSinkName).c_str())) << "the legend lists no hidden sink";
+
+                const gr::property_map   savedDashboard = gState->dashboard->serialise().second.value_or<gr::property_map>("dashboard", {});
+                std::vector<std::string> savedSources;
+                for (const gr::pmt::Value& entry : savedDashboard.value_or<gr::Tensor<gr::pmt::Value>>("sources", {})) {
+                    savedSources.push_back(entry.value_or(gr::property_map{}).value_or<std::string>("name", {}));
+                }
+                expect(!std::ranges::contains(savedSources, hiddenSinkName)) << "the hidden sink is no saved source";
+                expect(eq(savedPlots(), plotsBefore)) << "the preview's chart is no saved plot";
+
+                const std::uint64_t previewId = preview.id;
+                graphPreviews.close(previewId);
+                gState->waitUntil(ctx, "the closed preview's hidden sink is removed", [&graphPreviews, &graphModel, previewId] {
+                    graphPreviews.update(graphModel, *gState->dashboard->pluginLoader);
+                    return findGraphPreviewBlock(gatherAllGraphPreviewBlocks(graphModel), previewId, GraphPreviewBlockRole::Sink) == nullptr;
+                });
             };
             gState->page.reset();
         };

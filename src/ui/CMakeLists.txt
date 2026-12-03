@@ -528,6 +528,8 @@ add_library(
   FlowgraphLayout.hpp
   FlowgraphPage.cpp
   FlowgraphPage.hpp
+  GraphPreview.cpp
+  GraphPreview.hpp
   common/ImguiNodeEditorWrap.hpp
   components/UiControlInteractionComponents.cpp
   components/UiControlInteractionComponents.hpp
