@@ -2,6 +2,7 @@
 
 #include "Dashboard.hpp"
 #include "GraphModel.hpp"
+#include "GraphPreview.hpp"
 
 #include "components/Block.hpp"
 #include "components/ComputeDomainTag.hpp"
@@ -97,6 +98,8 @@ struct FlowgraphEditor {
     std::function<void(UiGraphBlock*)> requestGraphEdit;
 
     std::function<void(const UiGraphBlock&, float)> drawUiControlWidget;
+
+    GraphPreviews* graphPreviews = nullptr;
 
     ax::NodeEditor::Config _editorConfig;
     std::string            _editorName;
@@ -259,6 +262,10 @@ struct FlowgraphEditor {
 
     void requestPortExportChange(const UiGraphPort& port, const char* portDirection, bool exported);
 
+    [[nodiscard]] bool hasGraphPreviews() const { return graphPreviews != nullptr && areGraphPreviewsEnabled(); }
+
+    void selectBlock(UiGraphBlock& block);
+
     /// what to draw after the graph, above it
     [[nodiscard]] std::optional<components::BlockDragConnectOverlay> drawGraph(const ImVec2& size);
     NodeDrawResult                                                   drawNode(                                                         //
@@ -364,6 +371,7 @@ struct FlowgraphPage {
     bool          _currentTabIsFlowGraph = false;
 
     std::deque<FlowgraphEditor> _editors;
+    GraphPreviews               _graphPreviews;
 
     std::unique_ptr<SignalSelector> _remoteSignalSelector;
     NewBlockSelector                _newBlockSelector;
