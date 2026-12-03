@@ -15,6 +15,7 @@
 
 #include <functional>
 #include <optional>
+#include <span>
 #include <unordered_map>
 #include <vector>
 
@@ -273,7 +274,8 @@ struct FlowgraphEditor {
         const UiGraphModel::ControlledPropertyMap&             controlledProperties, //
         std::span<const UiGraphPort* const>                    inputPorts,           //
         std::span<const UiGraphPort* const>                    outputPorts,          //
-        std::optional<components::PropertyConnectionIndicator> connectionPreview);
+        std::optional<components::PropertyConnectionIndicator> connectionPreview,    //
+        std::span<const ax::NodeEditor::NodeId>                movableNodes);
 
     void updatePinDrag(BoundingBox boundingBox, ImVec4 linkColor);
 

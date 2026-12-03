@@ -2708,6 +2708,32 @@ connections:
                 };
             };
         }
+
+        {
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "graphpreview", "test gr::od::Node overlap resolution in conjunction with inline graph previews");
+            t->GuiFunc   = pageGuiFunc;
+
+            t->TestFunc = [](ImGuiTestContext* ctx) {
+                const auto    restoreSettings   = enableGraphPreviewsUntilTestEnds();
+                auto&         editor            = loadGraphPreviewGraph(ctx);
+                UiGraphBlock& sourceBlock       = rootChild("previewSource");
+                UiGraphBlock& secondSourceBlock = rootChild("previewSecondSource");
+                const auto    nodeRect          = [&editor](const UiGraphBlock& block) { return getBlockRegionCanvasSpace(editor, &block); };
+
+                constexpr float kVeryFarAwayX = 10'000.f; // to keep the blocks relevant to this test from being involved with other blocks' layouts
+                const float     heightBefore  = nodeRect(sourceBlock).GetHeight();
+                const float     belowY        = heightBefore + 1.f;
+                const auto      isAt          = [](float coordinate, float expected) { return std::abs(coordinate - expected) < .5f; };
+                sourceBlock.storedXY          = UiGraphBlock::StoredXY{kVeryFarAwayX, 0.f};
+                secondSourceBlock.storedXY    = UiGraphBlock::StoredXY{kVeryFarAwayX, belowY};
+                gState->waitUntil(ctx, "blocks size and position have updated", [&] { return isAt(nodeRect(sourceBlock).Min.x, kVeryFarAwayX) && isAt(nodeRect(secondSourceBlock).Min.y, belowY); });
+
+                editor.selectBlock(sourceBlock);
+                gState->waitUntil(ctx, "the block which became overlapped gets pushed out of the way", [&] { return !isAt(nodeRect(secondSourceBlock).Min.x, kVeryFarAwayX) || !isAt(nodeRect(secondSourceBlock).Min.y, belowY); });
+                expect(nodeRect(sourceBlock).GetHeight() > heightBefore) << "the inline preview caused the block to expand";
+                expect(!nodeRect(sourceBlock).Overlaps(nodeRect(secondSourceBlock)));
+            };
+        }
     }
 };
 

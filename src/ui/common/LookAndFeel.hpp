@@ -9,6 +9,7 @@
 #include <imgui.h>
 #include <implot.h>
 
+#include "../FlowgraphLayout.hpp"
 #include "AppState.hpp"
 
 enum class ChoiceMenuStyle {
@@ -329,6 +330,15 @@ struct LookAndFeel {
         float uiControlDragHandleRadius            = 5.f;
         float uiControlDragHandleHoveredRadius     = 6.f;
         float unplacedBlockGap                     = 32.f; // px
+
+        flowgraph_layout::Options layoutOptions{
+            .horizontalNodeSpacing      = 120.f,
+            .verticalNodeSpacing        = 32.f,
+            .verticalComponentSpacing   = 80.f,
+            .padding                    = 16.f,
+            .crossingMinimizationSweeps = 4UZ,
+            .coordinateAssignmentSweeps = 8UZ,
+        };
 
         float  previewBlockInnerPadding = 5.f; // per side
         float  previewBlockHeight       = 35.f;

@@ -533,6 +533,8 @@ add_library(
   common/ImguiNodeEditorWrap.hpp
   components/UiControlInteractionComponents.cpp
   components/UiControlInteractionComponents.hpp
+  components/Node.cpp
+  components/Node.hpp
   components/NewBlockSelector.cpp
   components/NewBlockSelector.hpp
   components/NewBlockSelectorFuzzySearch.cpp
