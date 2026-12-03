@@ -37,6 +37,9 @@ template<typename TBlock>
 [[nodiscard]] bool isPlotSinkTypeName(std::string_view typeName);
 [[nodiscard]] bool isDataSetPlotSinkTypeName(std::string_view typeName);
 
+/// if this key is present in ui_constraints then the UI should ignore it
+inline constexpr std::string_view kHiddenBlockUiConstraintsKey = "hidden";
+
 struct UiGraphModel;
 struct UiGraphBlock;
 
@@ -211,6 +214,7 @@ struct UiGraphBlock {
 
     [[nodiscard]] bool           isPlotSink() const { return isPlotSinkTypeName(blockTypeName); }
     [[nodiscard]] bool           isChart() const { return isChartTypeName(blockTypeName); }
+    [[nodiscard]] bool           isHidden() const;
     [[nodiscard]] bool           isUiControl() const;
     [[nodiscard]] bool           isViewOnlyUiControl() const;
     [[nodiscard]] bool           usesTargetMap() const { return blockSettings.contains("target_map"); }
