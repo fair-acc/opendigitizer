@@ -598,7 +598,7 @@ FlowgraphEditor::NodeDrawResult FlowgraphEditor::drawNode(                      
         }
     }
 
-    if (const GraphPreview* preview = hasGraphPreviews() ? graphPreviews->findByTarget(block.blockUniqueName) : nullptr) {
+    if (const GraphPreview* preview = hasGraphPreviews() && effectiveGraphPreviewStyle() == GraphPreviewStyle::Inline ? graphPreviews->findByTarget(block.blockUniqueName) : nullptr) {
         const ImVec2 inlineSize   = LookAndFeel::instance().flowgraph.graphPreviewInlineSize;
         const float  contentWidth = blockSize.x - nodeEditorStyle.NodePadding.x - nodeEditorStyle.NodePadding.z;
         drawGraphPreview(*preview, ImVec2{std::max(inlineSize.x, contentWidth), inlineSize.y});
@@ -679,6 +679,32 @@ void FlowgraphEditor::selectBlock(UiGraphBlock& block) {
     _editPaneContext.closeTime = std::chrono::system_clock::now() + LookAndFeel::instance().editPaneCloseDelay;
     if (hasGraphPreviews()) {
         graphPreviews->select(*_graphModel, block.blockUniqueName);
+    }
+}
+
+void FlowgraphEditor::drawGraphPreviewDock(ImVec2 screenTopLeft, ImVec2 size) {
+    ImGui::SetCursorScreenPos(screenTopLeft);
+    imw::Child dock(kGraphPreviewDockWindowId, size, ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+    if (!dock) {
+        return;
+    }
+
+    const ImVec2 padding      = ImGui::GetStyle().WindowPadding;
+    const float  spacing      = ImGui::GetStyle().ItemSpacing.x;
+    const auto   previewCount = static_cast<float>(std::max(graphPreviews->occupiedCount(), 1UZ));
+    const ImVec2 available    = ImGui::GetWindowSize() - padding * 2.f;
+    const ImVec2 previewSize{std::max(0.f, (available.x - spacing * (previewCount - 1.f)) / previewCount), std::max(0.f, available.y)};
+    const ImVec2 origin      = ImGui::GetWindowPos() + padding;
+    const float  titleHeight = ImGui::GetTextLineHeightWithSpacing();
+
+    float offsetX = 0.f;
+    for (const GraphPreview& preview : graphPreviews->occupiedPreviews()) {
+        const ImVec2 slotTopLeft = origin + ImVec2{offsetX, 0.f};
+        offsetX += previewSize.x + spacing;
+        ImGui::SetCursorScreenPos(slotTopLeft);
+        drawGraphPreviewTitle(*_graphModel, preview, previewSize.x);
+        ImGui::SetCursorScreenPos(slotTopLeft + ImVec2{0.f, titleHeight});
+        drawGraphPreview(preview, ImVec2{previewSize.x, std::max(0.f, previewSize.y - titleHeight)});
     }
 }
 
@@ -1745,8 +1771,15 @@ void FlowgraphPage::drawUiControlWidget(const UiGraphBlock& control, float maxWi
 }
 
 void FlowgraphPage::drawNodeEditorTab() {
-    auto contentSize    = ImGui::GetContentRegionAvail();
-    auto contentTopLeft = ImGui::GetCursorPos();
+    auto         contentSize          = ImGui::GetContentRegionAvail();
+    auto         contentTopLeft       = ImGui::GetCursorPos();
+    const ImVec2 contentScreenTopLeft = ImGui::GetCursorScreenPos();
+
+    if (currentEditor().showsGraphPreviewDock()) {
+        const float graphPreviewDockHeight = std::min(LookAndFeel::instance().flowgraph.graphPreviewDockHeight, contentSize.y);
+        contentSize.y -= graphPreviewDockHeight;
+        currentEditor().drawGraphPreviewDock(contentScreenTopLeft + ImVec2{0.f, contentSize.y}, ImVec2{contentSize.x, graphPreviewDockHeight});
+    }
 
     std::size_t level = 0UZ;
     for (auto& editor : _editors) {

@@ -264,8 +264,11 @@ struct FlowgraphEditor {
     void requestPortExportChange(const UiGraphPort& port, const char* portDirection, bool exported);
 
     [[nodiscard]] bool hasGraphPreviews() const { return graphPreviews != nullptr && areGraphPreviewsEnabled(); }
+    [[nodiscard]] bool showsGraphPreviewDock() const { return hasGraphPreviews() && effectiveGraphPreviewStyle() == GraphPreviewStyle::BottomDock && graphPreviews->occupiedCount() > 0UZ; }
 
     void selectBlock(UiGraphBlock& block);
+
+    void drawGraphPreviewDock(ImVec2 screenTopLeft, ImVec2 size);
 
     /// what to draw after the graph, above it
     [[nodiscard]] std::optional<components::BlockDragConnectOverlay> drawGraph(const ImVec2& size);

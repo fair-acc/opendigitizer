@@ -599,10 +599,14 @@ struct TestApp : public test::ImGuiTestApp { // NOSONAR (more methods than autho
         auto&      lookAndFeel                  = LookAndFeel::mutableInstance();
         const auto style                        = lookAndFeel.flowgraph.graphPreviewStyle;
         const auto maxCount                     = lookAndFeel.flowgraph.graphPreviewMaxCount;
+        const auto compactEnterShortSide        = lookAndFeel.compactEnterShortSide;
+        const auto compactLeaveShortSide        = lookAndFeel.compactLeaveShortSide;
         lookAndFeel.flowgraph.graphPreviewStyle = GraphPreviewStyle::Inline;
-        return gr::on_scope_exit([&lookAndFeel, style, maxCount] {
+        return gr::on_scope_exit([&lookAndFeel, style, maxCount, compactEnterShortSide, compactLeaveShortSide] {
             lookAndFeel.flowgraph.graphPreviewStyle    = style;
             lookAndFeel.flowgraph.graphPreviewMaxCount = maxCount;
+            lookAndFeel.compactEnterShortSide          = compactEnterShortSide;
+            lookAndFeel.compactLeaveShortSide          = compactLeaveShortSide;
             gState->stopScheduler();
         });
     }
@@ -654,6 +658,10 @@ struct TestApp : public test::ImGuiTestApp { // NOSONAR (more methods than autho
 
     static void waitUntilGraphPreviewBlocksAreRemoved(ImGuiTestContext* ctx, std::uint64_t previewId, std::source_location location = std::source_location::current()) {
         gState->waitUntil(ctx, std::format("the hidden blocks of graph preview {} are removed", previewId), [previewId] { return graphPreviewBlock(previewId, GraphPreviewBlockRole::Sink) == nullptr; }, location);
+    }
+
+    [[nodiscard]] static bool isGraphPreviewDockShown() {
+        return std::ranges::any_of(GImGui->Windows, [](const ImGuiWindow* window) { return window->LastFrameActive == GImGui->FrameCount && std::string_view(window->Name).contains(kGraphPreviewDockWindowId); });
     }
 
     void registerTests() override { // NOSONAR (cognitive complexity)
@@ -2714,11 +2722,12 @@ connections:
             t->GuiFunc   = pageGuiFunc;
 
             t->TestFunc = [](ImGuiTestContext* ctx) {
-                const auto    restoreSettings   = enableGraphPreviewsUntilTestEnds();
-                auto&         editor            = loadGraphPreviewGraph(ctx);
-                UiGraphBlock& sourceBlock       = rootChild("previewSource");
-                UiGraphBlock& secondSourceBlock = rootChild("previewSecondSource");
-                const auto    nodeRect          = [&editor](const UiGraphBlock& block) { return getBlockRegionCanvasSpace(editor, &block); };
+                const auto restoreSettings                                 = enableGraphPreviewsUntilTestEnds();
+                LookAndFeel::mutableInstance().flowgraph.graphPreviewStyle = GraphPreviewStyle::Inline;
+                auto&         editor                                       = loadGraphPreviewGraph(ctx);
+                UiGraphBlock& sourceBlock                                  = rootChild("previewSource");
+                UiGraphBlock& secondSourceBlock                            = rootChild("previewSecondSource");
+                const auto    nodeRect                                     = [&editor](const UiGraphBlock& block) { return getBlockRegionCanvasSpace(editor, &block); };
 
                 constexpr float kVeryFarAwayX = 10'000.f; // to keep the blocks relevant to this test from being involved with other blocks' layouts
                 const float     heightBefore  = nodeRect(sourceBlock).GetHeight();
@@ -2732,6 +2741,27 @@ connections:
                 gState->waitUntil(ctx, "the block which became overlapped gets pushed out of the way", [&] { return !isAt(nodeRect(secondSourceBlock).Min.x, kVeryFarAwayX) || !isAt(nodeRect(secondSourceBlock).Min.y, belowY); });
                 expect(nodeRect(sourceBlock).GetHeight() > heightBefore) << "the inline preview caused the block to expand";
                 expect(!nodeRect(sourceBlock).Overlaps(nodeRect(secondSourceBlock)));
+            };
+        }
+
+        {
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "graphpreview", "compact mode uses inline graph preview mode, regardless of setting");
+            t->GuiFunc   = pageGuiFunc;
+
+            t->TestFunc = [](ImGuiTestContext* ctx) {
+                const auto restoreSettings                                 = enableGraphPreviewsUntilTestEnds();
+                LookAndFeel::mutableInstance().flowgraph.graphPreviewStyle = GraphPreviewStyle::BottomDock;
+                auto&         editor                                       = loadGraphPreviewGraph(ctx);
+                UiGraphBlock& source                                       = rootChild("previewSource");
+                editor.selectBlock(source);
+                waitUntilGraphPreviewIsConnected(ctx, graphPreviewIdOfTarget(source));
+
+                gState->waitUntil(ctx, "the dock is visible", [] { return isGraphPreviewDockShown(); });
+                LookAndFeel::mutableInstance().compactEnterShortSide = std::numeric_limits<float>::max();
+                LookAndFeel::mutableInstance().compactLeaveShortSide = std::numeric_limits<float>::max();
+                gState->waitUntil(ctx, "no more dock", [] { return !isGraphPreviewDockShown(); });
+                expect(gAppState.compact);
+                expect(effectiveGraphPreviewStyle() == GraphPreviewStyle::Inline);
             };
         }
     }
