@@ -598,7 +598,7 @@ FlowgraphEditor::NodeDrawResult FlowgraphEditor::drawNode(                      
         }
     }
 
-    if (const GraphPreview* preview = hasGraphPreviews() ? graphPreviews->findByTarget(block.blockUniqueName) : nullptr) {
+    if (const GraphPreview* preview = hasGraphPreviews() && effectiveGraphPreviewStyle() == AdvancedModeGraphPreviewStyle::Inline ? graphPreviews->findByTarget(block.blockUniqueName) : nullptr) {
         const ImVec2 inlineSize   = LookAndFeel::instance().flowgraph.graphPreviewInlineSize;
         const float  contentWidth = blockSize.x - nodeEditorStyle.NodePadding.x - nodeEditorStyle.NodePadding.z;
         drawGraphPreview(*preview, ImVec2{std::max(inlineSize.x, contentWidth), inlineSize.y});
@@ -679,6 +679,29 @@ void FlowgraphEditor::selectBlock(UiGraphBlock& block) {
     _editPaneContext.closeTime = std::chrono::system_clock::now() + LookAndFeel::instance().editPaneCloseDelay;
     if (hasGraphPreviews() && !graphPreviews->sendToFront(block.blockUniqueName)) {
         graphPreviews->pushNewPreview(*_graphModel, block.blockUniqueName);
+    }
+}
+
+void FlowgraphEditor::drawGraphPreviewDock(ImVec2 screenTopLeft, ImVec2 size) {
+    ImGui::SetCursorScreenPos(screenTopLeft);
+    imw::Child dock(kGraphPreviewDockWindowId, size, ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+    if (!dock) {
+        return;
+    }
+
+    const auto&  flowgraphLookAndFeel = LookAndFeel::instance().flowgraph;
+    const ImVec2 padding              = ImGui::GetStyle().WindowPadding;
+    const float  spacing              = ImGui::GetStyle().ItemSpacing.x;
+    const auto   slotCount            = static_cast<float>(std::max(flowgraphLookAndFeel.graphPreviewMaxCount, 1UZ));
+    const ImVec2 available            = ImGui::GetWindowSize() - padding * 2.f;
+    const ImVec2 previewSize{std::max(0.f, (available.x - spacing * (slotCount - 1.f)) / slotCount), std::max(0.f, available.y)};
+    const ImVec2 origin = ImGui::GetWindowPos() + padding;
+
+    float offsetX = 0.f;
+    for (const GraphPreview& preview : graphPreviews->previews) {
+        ImGui::SetCursorScreenPos(origin + ImVec2{offsetX, 0.f});
+        offsetX += previewSize.x + spacing;
+        drawGraphPreview(preview, previewSize);
     }
 }
 
@@ -1068,7 +1091,11 @@ void FlowgraphEditor::draw(const ImVec2& contentTopLeft, const ImVec2& contentSi
     const float halfSplitterWidth = splitterWidth / 2.f;
     const float ratio             = components::splitter(_splitter, contentSize, horizontalSplit, splitterWidth, LookAndFeel::instance().splitterDefaultRatio, !_editPaneContext.selectedBlock());
 
-    const auto clicked = drawButtons(contentScreenTopLeft, contentSize,
+    const bool   showGraphPreviewDock   = hasGraphPreviews() && effectiveGraphPreviewStyle() == AdvancedModeGraphPreviewStyle::BottomDock && !graphPreviews->previews.empty();
+    const float  graphPreviewDockHeight = showGraphPreviewDock ? std::min(LookAndFeel::instance().flowgraph.graphPreviewDockHeight, contentSize.y) : 0.f;
+    const ImVec2 canvasSize{contentSize.x, contentSize.y - graphPreviewDockHeight};
+
+    const auto clicked = drawButtons(contentScreenTopLeft, canvasSize,
         {
             .openNewBlockDialog       = showEditorControls && openNewBlockSelectorCallback,
             .openNewSubGraphDialog    = showEditorControls && openNewSubGraphSelectorCallback,
@@ -1184,10 +1211,16 @@ void FlowgraphEditor::draw(const ImVec2& contentTopLeft, const ImVec2& contentSi
         }
     }
 
+    if (showGraphPreviewDock) {
+        const float dockWidth = horizontalSplit ? contentSize.x * (1.f - ratio) : contentSize.x;
+        drawGraphPreviewDock(contentScreenTopLeft + ImVec2{0.f, canvasSize.y}, ImVec2{dockWidth, graphPreviewDockHeight});
+        ImGui::SetCursorScreenPos(contentScreenTopLeft);
+    }
+
     // before the graph: hovering its options may request highlighting blocks
     drawUiControlPopups();
 
-    if (const auto dragConnectOverlay = drawGraph(contentSize)) {
+    if (const auto dragConnectOverlay = drawGraph(canvasSize)) {
         dragConnectOverlay->draw();
     }
 

@@ -357,7 +357,8 @@ struct LookAndFeel {
         AdvancedModeGraphPreviewStyle advancedModeGraphPreviewStyle = AdvancedModeGraphPreviewStyle::Inline;
         std::size_t                   graphPreviewMaxCount          = 3UZ;
         ImVec2                        graphPreviewInlineSize{240.f, 100.f};
-        float                         graphPreviewRounding = 4.f;
+        float                         graphPreviewDockHeight = 150.f;
+        float                         graphPreviewRounding   = 4.f;
 
         bool canvasBackground = true;
         bool canvasGrid       = true;

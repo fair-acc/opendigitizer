@@ -2,6 +2,7 @@
 #define OPENDIGITIZER_UI_GRAPHPREVIEW_HPP
 
 #include "GraphModel.hpp"
+#include "common/LookAndFeel.hpp"
 
 #include <imgui.h>
 
@@ -30,6 +31,8 @@ inline constexpr std::string_view kGraphPreviewRoleUiConstraintsKey        = "gr
 inline constexpr std::string_view kGraphPreviewSourceBlockUiConstraintsKey = "graph_preview_source_block";
 inline constexpr std::string_view kGraphPreviewSourcePortUiConstraintsKey  = "graph_preview_source_port";
 
+inline constexpr const char* kGraphPreviewDockWindowId = "##graphPreviewDock";
+
 namespace detail {
 
 /// this struct describes the hidden blocks and edges which need to exist to display a graph preview
@@ -55,6 +58,7 @@ struct GraphPreviewNeededBlockDescription {
 /// find the first port of the given block which can be previewed (it should have a preview-able datatype)
 [[nodiscard]] const UiGraphPort*               findFirstValidPortForGraphPreview(const UiGraphBlock& block);
 [[nodiscard]] bool                             areGraphPreviewsEnabled();
+[[nodiscard]] AdvancedModeGraphPreviewStyle    effectiveGraphPreviewStyle(); // disable bottom dock display when in compact mode
 [[nodiscard]] std::optional<std::uint64_t>     getGraphPreviewIdOfHiddenBlock(const UiGraphBlock& hiddenBlock);
 [[nodiscard]] std::vector<const UiGraphBlock*> gatherAllGraphPreviewBlocks(UiGraphModel& graphModel);
 [[nodiscard]] const UiGraphBlock*              findGraphPreviewBlock(std::span<const UiGraphBlock* const> hiddenBlocks, std::uint64_t previewId, GraphPreviewBlockRole role);

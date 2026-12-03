@@ -160,6 +160,8 @@ const UiGraphPort* findFirstValidPortForGraphPreview(const UiGraphBlock& block) 
 
 bool areGraphPreviewsEnabled() { return LookAndFeel::instance().theme == LookAndFeel::Theme::Advanced; }
 
+AdvancedModeGraphPreviewStyle effectiveGraphPreviewStyle() { return gAppState.compact ? AdvancedModeGraphPreviewStyle::Inline : LookAndFeel::instance().flowgraph.advancedModeGraphPreviewStyle; }
+
 std::optional<std::uint64_t> getGraphPreviewIdOfHiddenBlock(const UiGraphBlock& hiddenBlock) {
     const auto id = gr::getProperty<std::uint64_t>(hiddenBlock.blockSettings, "ui_constraints", kGraphPreviewIdUiConstraintsKey);
     return id ? std::optional(*id) : std::nullopt;

@@ -267,6 +267,8 @@ struct FlowgraphEditor {
 
     void selectBlock(UiGraphBlock& block);
 
+    void drawGraphPreviewDock(ImVec2 screenTopLeft, ImVec2 size);
+
     /// what to draw after the graph, above it
     [[nodiscard]] std::optional<components::BlockDragConnectOverlay> drawGraph(const ImVec2& size);
     NodeDrawResult                                                   drawNode(                                                         //
