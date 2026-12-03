@@ -41,6 +41,8 @@ bool gr::od::isDataSetPlotSinkTypeName(std::string_view typeName) {
     return type != plotSinkTypes().end() && type->second;
 }
 
+bool UiGraphBlock::isHidden() const { return gr::getProperty<bool>(blockSettings, "ui_constraints", kHiddenBlockUiConstraintsKey).value_or(false); }
+
 UiGraphBlock::~UiGraphBlock() {
     if (ownerGraph) {
         ownerGraph->blockDestructionCount++;
@@ -737,7 +739,7 @@ std::vector<UiGraphModel::BlockPointerPropertyNamePair> UiGraphModel::resolveCon
     std::vector<BlockPointerPropertyNamePair> result;
     for (const TargetEntry& entry : targetMap.entries()) {
         recursiveForEachBlock([&control, &entry, &result](const FindBlockResult& element) {
-            const bool identified = element.block != &control && entry.relationshipToTarget(element.block->blockName, entry.propertyName) != TargetRelationship::NotTargeting && !element.block->propertyTypeName(entry.propertyName).empty();
+            const bool identified = element.block != &control && !element.block->isHidden() && entry.relationshipToTarget(element.block->blockName, entry.propertyName) != TargetRelationship::NotTargeting && !element.block->propertyTypeName(entry.propertyName).empty();
             if (identified) {
                 result.push_back({.block = element.block, .property = entry.propertyName});
             }
@@ -808,7 +810,7 @@ void UiGraphModel::removeUiControlConnection(const std::string& controlUniqueNam
 std::vector<UiGraphBlock*> UiGraphModel::recursiveGatherPlotSinks() {
     std::vector<UiGraphBlock*> output;
     recursiveForEachBlock([&output](const FindBlockResult& element) {
-        if (element.block->isPlotSink()) {
+        if (element.block->isPlotSink() && !element.block->isHidden()) {
             output.push_back(element.block);
         }
         return VisitorResult::Recurse;
@@ -909,7 +911,7 @@ std::string UiGraphBlock::propertyTypeName(std::string_view property) const {
 }
 
 bool UiGraphBlock::isConnectableProperty(std::string_view property, std::string_view compatibleTypeMap) const {
-    if (isChart() || property == "description" || property.contains("::")) {
+    if (isChart() || isHidden() || property == "description" || property.contains("::")) {
         return false;
     }
     const std::string typeName = propertyTypeName(property);
