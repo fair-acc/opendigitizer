@@ -78,7 +78,7 @@ void drawChart(const char* name, ImVec2 pos, auto& chart) {
     ImGui::SetNextWindowPos(pos);
     ImGui::SetNextWindowSize(kChartSize);
     imw::Window window(name, nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
-    std::ignore = chart.draw(charts::chartDrawConfig(charts::ChartMode::View));
+    std::ignore = chart.draw(charts::makeChartDrawConfigMap(charts::ChartMode::View));
 }
 
 void push(std::size_t to) {

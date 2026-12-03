@@ -1,0 +1,135 @@
+#ifndef OPENDIGITIZER_UI_GRAPHPREVIEW_HPP
+#define OPENDIGITIZER_UI_GRAPHPREVIEW_HPP
+
+#include "GraphModel.hpp"
+
+#include <imgui.h>
+
+#include <algorithm>
+#include <chrono>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <ranges>
+#include <set>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace gr {
+class PluginLoader;
+}
+
+namespace gr::od {
+
+/// this describes the ways graph previews can display signals. this should not be confused with a chart *type* which refers to things like XYChart, SpectrumPlot, etc.
+enum class GraphPreviewChartKind { Time };
+
+enum class GraphPreviewBlockRole { Sink };
+
+inline constexpr std::string_view kGraphPreviewIdUiConstraintsKey          = "graph_preview";
+inline constexpr std::string_view kGraphPreviewRoleUiConstraintsKey        = "graph_preview_role";
+inline constexpr std::string_view kGraphPreviewSourceBlockUiConstraintsKey = "graph_preview_source_block";
+inline constexpr std::string_view kGraphPreviewSourcePortUiConstraintsKey  = "graph_preview_source_port";
+
+namespace detail {
+
+/// this struct describes the hidden blocks and edges which need to exist to display a graph preview
+struct GraphPreviewNeededBlockDescription {
+    std::string sinkBlockType;
+    bool        hasImaginarySink = false;
+
+    void makeEmplaceRequests(UiGraphModel& graphModel, const UiGraphBlock& target, const UiGraphPort& source, std::uint64_t graphPreviewId, const std::string& sinkName) const;
+
+    /// figure out what blocks and edgees need to exist for a given chart kind on the given port
+    /// @returns null if the given chart mode cannot display the output signal type of the given source port
+    [[nodiscard]] static std::optional<GraphPreviewNeededBlockDescription> create(GraphPreviewChartKind kind, std::string_view sourcePortType);
+};
+
+[[nodiscard]] std::string_view chartTypeForPreviewChartKind(GraphPreviewChartKind kind);
+
+} // namespace detail
+
+/// tries to get the output port
+/// @returns nullptr if no such port is found (it may have no connections)
+[[nodiscard]] const UiGraphPort* findOutputPortForPreviewOfPort(const UiGraphPort& port);
+
+/// find the first port of the given block which can be previewed (it should have a preview-able datatype)
+[[nodiscard]] const UiGraphPort*               findFirstValidPortForGraphPreview(const UiGraphBlock& block);
+[[nodiscard]] bool                             areGraphPreviewsEnabled();
+[[nodiscard]] std::optional<std::uint64_t>     getGraphPreviewIdOfHiddenBlock(const UiGraphBlock& hiddenBlock);
+[[nodiscard]] std::vector<const UiGraphBlock*> gatherAllGraphPreviewBlocks(UiGraphModel& graphModel);
+[[nodiscard]] const UiGraphBlock*              findGraphPreviewBlock(std::span<const UiGraphBlock* const> hiddenBlocks, std::uint64_t previewId, GraphPreviewBlockRole role);
+
+struct GraphPreview {
+    std::string                           targetBlockUniqueName;
+    GraphPreviewChartKind                 chartKind = GraphPreviewChartKind::Time;
+    std::uint64_t                         id        = 0;
+    std::chrono::steady_clock::time_point lastSelectedTime;
+    std::shared_ptr<gr::BlockModel>       chart; // if this his nullptr it indicates that we are waiting for the graph blocks we requested to be emplaced
+};
+
+namespace detail {
+[[nodiscard]] inline auto occupiedGraphPreviews(auto& previewSlots) {
+    return previewSlots | std::views::filter([](const std::optional<GraphPreview>& slot) { return slot.has_value(); }) | std::views::transform([](auto& slot) -> auto& { return *slot; });
+}
+} // namespace detail
+
+struct GraphPreviews {
+    /// one slot per preview that can exist at once, a preview keeps its slot until it is closed or replaced
+    std::vector<std::optional<GraphPreview>> previews;
+    std::set<std::string, std::less<>>       requestedRemovals; // list of things we have requested to remove, used to prevent spamming kRemoveBlock requests
+    std::uint64_t                            lastPreviewId = 0;
+
+    /// marks the preview of the given block as the most recently selected one. if the block has no preview yet then this requests the hidden blocks of a new preview, placed in an empty slot or else in the slot of the least recently selected preview.
+    /// does nothing if the block does not have any port that can be previewed
+    void select(UiGraphModel& graphModel, std::string_view targetBlockUniqueName);
+
+    void close(std::uint64_t previewId) {
+        if (const auto slot = findSlotById(previewId); slot != previews.end()) {
+            slot->reset();
+        }
+    }
+
+    void closeAll() { std::ranges::fill(previews, std::nullopt); }
+
+    [[nodiscard]] auto occupiedPreviews() { return detail::occupiedGraphPreviews(previews); }
+    [[nodiscard]] auto occupiedPreviews() const { return detail::occupiedGraphPreviews(previews); }
+
+    [[nodiscard]] std::size_t occupiedCount() const { return static_cast<std::size_t>(std::ranges::distance(occupiedPreviews())); }
+
+    void update(UiGraphModel& graphModel, gr::PluginLoader& pluginLoader) {
+        if (graphModel.requestedFullUpdate || graphModel.rootBlock.blockUniqueName.empty()) {
+            // we don't have complete information about the graph in this case
+            return;
+        }
+
+        for (std::optional<GraphPreview>& slot : previews) {
+            if (slot && !graphModel.recursiveFindBlockByUniqueName(slot->targetBlockUniqueName)) {
+                slot.reset();
+            }
+        }
+
+        const std::vector<const UiGraphBlock*> hiddenBlocks = gatherAllGraphPreviewBlocks(graphModel);
+        createAndDestroyPreviewBlocksIfPreviewablePortChanged(graphModel, hiddenBlocks);
+        updatePreviewsIfHiddenBlockEmplaceRequestsSucceeded(graphModel, pluginLoader, hiddenBlocks);
+        removeUnusedGraphPreviewBlocks(graphModel, hiddenBlocks);
+    }
+
+    void createAndDestroyPreviewBlocksIfPreviewablePortChanged(UiGraphModel& graphModel, std::span<const UiGraphBlock* const> hiddenBlocks);
+    void updatePreviewsIfHiddenBlockEmplaceRequestsSucceeded(UiGraphModel& graphModel, gr::PluginLoader& pluginLoader, std::span<const UiGraphBlock* const> hiddenBlocks);
+    void removeUnusedGraphPreviewBlocks(UiGraphModel& graphModel, std::span<const UiGraphBlock* const> hiddenBlocks);
+
+    [[nodiscard]] const GraphPreview* findByTarget(std::string_view targetBlockUniqueName) const;
+    [[nodiscard]] const GraphPreview* findById(std::uint64_t previewId) const;
+
+private:
+    [[nodiscard]] std::vector<std::optional<GraphPreview>>::iterator findSlotById(std::uint64_t previewId);
+};
+
+void drawGraphPreview(const GraphPreview& preview, ImVec2 size);
+
+} // namespace gr::od
+
+#endif

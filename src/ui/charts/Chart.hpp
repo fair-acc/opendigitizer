@@ -1177,9 +1177,28 @@ inline void drawRemoveChartMenuItem(std::string_view uniqueName) {
 
 enum class ChartMode : std::uint8_t { View, Interaction, Layout };
 
-inline constexpr std::string_view kChartModeKey = "chartMode";
+inline constexpr std::string_view kChartModeKey   = "chartMode";
+inline constexpr std::string_view kChartWidthKey  = "chartWidth";
+inline constexpr std::string_view kChartHeightKey = "chartHeight";
 
-[[nodiscard]] inline gr::property_map chartDrawConfig(ChartMode mode) { return {{std::pmr::string(kChartModeKey), std::string(gr::meta::enumName(mode).value_or(""))}}; }
+/// @param size: if this is null then the chart will use the available content area
+[[nodiscard]] inline gr::property_map makeChartDrawConfigMap(ChartMode mode, std::optional<ImVec2> size = std::nullopt) {
+    gr::property_map config{{std::pmr::string(kChartModeKey), std::string(gr::meta::enumName(mode).value_or(""))}};
+    if (size) {
+        config.insert_or_assign(std::pmr::string(kChartWidthKey), size->x);
+        config.insert_or_assign(std::pmr::string(kChartHeightKey), size->y);
+    }
+    return config;
+}
+
+[[nodiscard]] inline std::optional<ImVec2> chartSizeFrom(const gr::property_map& config) {
+    const auto width  = gr::getProperty<float>(config, kChartWidthKey);
+    const auto height = gr::getProperty<float>(config, kChartHeightKey);
+    if (!width || !height) {
+        return std::nullopt;
+    }
+    return ImVec2{*width, *height};
+}
 
 [[nodiscard]] inline ChartMode chartModeFrom(const gr::property_map& config) {
     const auto it = config.find(kChartModeKey);
@@ -2352,7 +2371,7 @@ struct Chart {
         }
 
         float  layoutOffset = layoutMode ? LookAndFeel::instance().dashboardStyle.layoutModeChartInset : 0.f;
-        ImVec2 plotSize     = ImGui::GetContentRegionAvail() - ImVec2(2 * layoutOffset, 2 * layoutOffset);
+        ImVec2 plotSize     = chartSizeFrom(config).value_or(ImGui::GetContentRegionAvail()) - ImVec2(2 * layoutOffset, 2 * layoutOffset);
         float  legendShown  = 1.f;
         if (effectiveShowLegend && LookAndFeel::instance().autoHideLegends) {
             const ImGuiIO& io     = ImGui::GetIO();

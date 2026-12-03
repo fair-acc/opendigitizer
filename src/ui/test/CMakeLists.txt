@@ -101,6 +101,7 @@ if(ENABLE_IMGUI_TEST_ENGINE)
     examples/fg_dipole_intensity_ramp.grc
     examples/qa_chart.grc
     examples/qa_image_chart.grc
+    examples/qa_graph_preview.grc
     examples/qa_grouping.grc
     examples/qa_layout.grc
     examples/qa_many_signals.grc
