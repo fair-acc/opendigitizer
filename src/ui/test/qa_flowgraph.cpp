@@ -599,10 +599,14 @@ struct TestApp : public test::ImGuiTestApp { // NOSONAR (more methods than autho
         auto&      lookAndFeel                  = LookAndFeel::mutableInstance();
         const auto style                        = lookAndFeel.flowgraph.graphPreviewStyle;
         const auto maxCount                     = lookAndFeel.flowgraph.graphPreviewMaxCount;
+        const auto compactEnterShortSide        = lookAndFeel.compactEnterShortSide;
+        const auto compactLeaveShortSide        = lookAndFeel.compactLeaveShortSide;
         lookAndFeel.flowgraph.graphPreviewStyle = GraphPreviewStyle::Inline;
-        return gr::on_scope_exit([&lookAndFeel, style, maxCount] {
+        return gr::on_scope_exit([&lookAndFeel, style, maxCount, compactEnterShortSide, compactLeaveShortSide] {
             lookAndFeel.flowgraph.graphPreviewStyle    = style;
             lookAndFeel.flowgraph.graphPreviewMaxCount = maxCount;
+            lookAndFeel.compactEnterShortSide          = compactEnterShortSide;
+            lookAndFeel.compactLeaveShortSide          = compactLeaveShortSide;
             gState->stopScheduler();
         });
     }
@@ -654,6 +658,10 @@ struct TestApp : public test::ImGuiTestApp { // NOSONAR (more methods than autho
 
     static void waitUntilGraphPreviewBlocksAreRemoved(ImGuiTestContext* ctx, std::uint64_t previewId, std::source_location location = std::source_location::current()) {
         gState->waitUntil(ctx, std::format("the hidden blocks of graph preview {} are removed", previewId), [previewId] { return graphPreviewBlock(previewId, GraphPreviewBlockRole::Sink) == nullptr; }, location);
+    }
+
+    [[nodiscard]] static bool isGraphPreviewDockShown() {
+        return std::ranges::any_of(GImGui->Windows, [](const ImGuiWindow* window) { return window->LastFrameActive == GImGui->FrameCount && std::string_view(window->Name).contains(kGraphPreviewDockWindowId); });
     }
 
     void registerTests() override { // NOSONAR (cognitive complexity)
@@ -2706,6 +2714,27 @@ connections:
                     gState->waitUntil(ctx, "the preview is dropped", [&previewOfTwoInputSink] { return previewOfTwoInputSink() == nullptr; });
                     waitUntilGraphPreviewBlocksAreRemoved(ctx, previewId);
                 };
+            };
+        }
+
+        {
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "graphpreview", "compact mode uses inline graph preview mode, regardless of setting");
+            t->GuiFunc   = pageGuiFunc;
+
+            t->TestFunc = [](ImGuiTestContext* ctx) {
+                const auto restoreSettings                                 = enableGraphPreviewsUntilTestEnds();
+                LookAndFeel::mutableInstance().flowgraph.graphPreviewStyle = GraphPreviewStyle::BottomDock;
+                auto&         editor                                       = loadGraphPreviewGraph(ctx);
+                UiGraphBlock& source                                       = rootChild("previewSource");
+                editor.selectBlock(source);
+                waitUntilGraphPreviewIsConnected(ctx, graphPreviewIdOfTarget(source));
+
+                gState->waitUntil(ctx, "the dock is visible", [] { return isGraphPreviewDockShown(); });
+                LookAndFeel::mutableInstance().compactEnterShortSide = std::numeric_limits<float>::max();
+                LookAndFeel::mutableInstance().compactLeaveShortSide = std::numeric_limits<float>::max();
+                gState->waitUntil(ctx, "no more dock", [] { return !isGraphPreviewDockShown(); });
+                expect(gAppState.compact);
+                expect(effectiveGraphPreviewStyle() == GraphPreviewStyle::Inline);
             };
         }
     }

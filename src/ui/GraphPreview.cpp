@@ -158,7 +158,12 @@ const UiGraphPort* findFirstValidPortForGraphPreview(const UiGraphBlock& block) 
     return input == block._inputPorts.end() ? nullptr : std::to_address(input);
 }
 
-bool areGraphPreviewsEnabled() { return LookAndFeel::instance().flowgraph.graphPreviewStyle != GraphPreviewStyle::Disabled; }
+bool areGraphPreviewsEnabled() { return effectiveGraphPreviewStyle() != GraphPreviewStyle::Disabled; }
+
+GraphPreviewStyle effectiveGraphPreviewStyle() {
+    const GraphPreviewStyle configuredStyle = LookAndFeel::instance().flowgraph.graphPreviewStyle;
+    return gAppState.compact && configuredStyle == GraphPreviewStyle::BottomDock ? GraphPreviewStyle::Inline : configuredStyle;
+}
 
 std::optional<std::uint64_t> getGraphPreviewIdOfHiddenBlock(const UiGraphBlock& hiddenBlock) {
     const auto id = gr::getProperty<std::uint64_t>(hiddenBlock.blockSettings, "ui_constraints", kGraphPreviewIdUiConstraintsKey);
@@ -280,6 +285,19 @@ void drawGraphPreview(const GraphPreview& preview, ImVec2 size) {
     }
     ImGui::SetCursorScreenPos(rect.Min);
     ImGui::Dummy(size);
+}
+
+void drawGraphPreviewTitle(UiGraphModel& graphModel, const GraphPreview& preview, float width) {
+    const UiGraphBlock* target = graphModel.recursiveFindBlockByUniqueName(preview.targetBlockUniqueName).block;
+    if (target == nullptr) {
+        return;
+    }
+    const ImVec2 topLeft   = ImGui::GetCursorScreenPos();
+    const float  textWidth = ImGui::CalcTextSize(target->blockName.c_str()).x;
+    ImGui::PushClipRect(topLeft, topLeft + ImVec2{width, ImGui::GetTextLineHeight()}, true);
+    ImGui::SetCursorScreenPos(ImVec2{topLeft.x + std::max(0.f, (width - textWidth) * .5f), topLeft.y});
+    ImGui::TextUnformatted(target->blockName.c_str());
+    ImGui::PopClipRect();
 }
 
 } // namespace gr::od
