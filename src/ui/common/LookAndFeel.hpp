@@ -263,6 +263,8 @@ struct OpenDashboardPageStyle {
     float  addSourcePopupWidth                     = 600.f;
 };
 
+enum class AdvancedModeGraphPreviewStyle { Inline, BottomDock };
+
 struct LookAndFeel {
     enum class Style { Light, Dark };
     enum class Theme { Classic, Advanced };
@@ -340,6 +342,8 @@ struct LookAndFeel {
         float exportAreaHoverFadeSeconds = .4f;
         float exportAreaFadeInSeconds    = 1.f;
         float exportAreaFadeInSpeedup    = 4.f; // while a pin is held
+
+        AdvancedModeGraphPreviewStyle advancedModeGraphPreviewStyle = AdvancedModeGraphPreviewStyle::Inline;
 
         bool canvasBackground = true;
         bool canvasGrid       = true;
@@ -495,13 +499,13 @@ struct LookAndFeel {
     static LookAndFeel&       mutableInstance();
     static const LookAndFeel& instance();
 
-    static std::uint8_t  getColorAlphaU8(ImVec4 Palette::*color) { return std::clamp(static_cast<std::uint8_t>((instance().palette().*color).w * 255.f), std::uint8_t{0x00}, std::uint8_t{0xFF}); }
-    static std::uint32_t getColorU32ImGui(ImVec4 Palette::*color) {
+    static std::uint8_t  getColorAlphaU8(ImVec4 Palette::* color) { return std::clamp(static_cast<std::uint8_t>((instance().palette().*color).w * 255.f), std::uint8_t{0x00}, std::uint8_t{0xFF}); }
+    static std::uint32_t getColorU32ImGui(ImVec4 Palette::* color) {
         const auto vec4 = instance().palette().*color;
         const auto rgba = float4ToRGBA(vec4);
         return rgbToImGuiABGR(rgba >> 8, static_cast<std::uint8_t>(vec4.w * 0xFF));
     }
-    static std::uint32_t getColorU32Opaque(ImVec4 Palette::*color) {
+    static std::uint32_t getColorU32Opaque(ImVec4 Palette::* color) {
         const auto vec4 = instance().palette().*color;
         return float4ToRGBA({vec4.x, vec4.y, vec4.z, 1.f}) >> 8;
     }
