@@ -26,15 +26,15 @@ struct Edge {
 };
 
 struct Options {
-    float       horizontalNodeSpacing      = 120.f;
-    float       verticalNodeSpacing        = 32.f;
-    float       verticalComponentSpacing   = 80.f;
-    float       padding                    = 16.f;
-    std::size_t crossingMinimizationSweeps = 4UZ;
-    std::size_t coordinateAssignmentSweeps = 8UZ;
+    float       horizontalNodeSpacing;
+    float       verticalNodeSpacing;
+    float       verticalComponentSpacing;
+    float       padding;
+    std::size_t crossingMinimizationSweeps;
+    std::size_t coordinateAssignmentSweeps;
 };
 
-[[nodiscard]] std::vector<Position> compute(const std::vector<Size>& nodeSizes, const std::vector<Edge>& edges, const Options& options = {});
+[[nodiscard]] std::vector<Position> compute(const std::vector<Size>& nodeSizes, const std::vector<Edge>& edges, const Options& options);
 
 struct WrappedRows {
     std::vector<Position> offsets;       // each block's top left point as an offset from the overall region's top left

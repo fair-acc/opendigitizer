@@ -16,6 +16,15 @@ using namespace flowgraph_layout;
 
 namespace {
 
+constexpr Options kLayoutOptions{
+    .horizontalNodeSpacing      = 120.f,
+    .verticalNodeSpacing        = 32.f,
+    .verticalComponentSpacing   = 80.f,
+    .padding                    = 16.f,
+    .crossingMinimizationSweeps = 4UZ,
+    .coordinateAssignmentSweeps = 8UZ,
+};
+
 void expectValidLayout(const std::vector<Size>& sizes, const std::vector<Position>& positions) {
     expect(eq(positions.size(), sizes.size())) << fatal;
     for (const auto& position : positions) {
@@ -40,7 +49,7 @@ const boost::ut::suite<"FlowgraphLayout"> layoutTests = [] {
         // the initial order A/B and C/D crosses A -> D with B -> C
         const std::vector<Edge> edges = {{Source, A, 30.f, 30.f}, {Source, B, 30.f, 30.f}, {A, D, 30.f, 30.f}, {B, C, 30.f, 30.f}};
 
-        const auto positions = compute(sizes, edges);
+        const auto positions = compute(sizes, edges, kLayoutOptions);
         expectValidLayout(sizes, positions);
 
         for (const auto& edge : edges) {
@@ -57,7 +66,7 @@ const boost::ut::suite<"FlowgraphLayout"> layoutTests = [] {
         const std::vector<Size> sizes(3UZ, {100.f, 60.f});
         const std::vector<Edge> edges = {{A, B, 30.f, 30.f}, {B, C, 30.f, 30.f}, {C, A, 30.f, 30.f}};
 
-        expectValidLayout(sizes, compute(sizes, edges));
+        expectValidLayout(sizes, compute(sizes, edges, kLayoutOptions));
     };
 
     "disconnected graphs"_test = [] {
@@ -65,7 +74,7 @@ const boost::ut::suite<"FlowgraphLayout"> layoutTests = [] {
         const std::vector<Size> sizes = {{100.f, 60.f}, {140.f, 100.f}, {120.f, 80.f}, {100.f, 60.f}};
         const std::vector<Edge> edges = {{A, B, 30.f, 30.f}, {C, D, 30.f, 30.f}};
 
-        const auto positions = compute(sizes, edges);
+        const auto positions = compute(sizes, edges, kLayoutOptions);
         expectValidLayout(sizes, positions);
 
         for (const auto& edge : edges) {

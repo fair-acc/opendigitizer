@@ -1,6 +1,8 @@
 #include "FlowgraphPage.hpp"
+
 #include "FlowgraphLayout.hpp"
 #include "common/ProcessorGlyphs.hpp"
+#include "components/Node.hpp"
 
 #include <algorithm>
 #include <array>
@@ -499,16 +501,17 @@ FlowgraphEditor::NodeDrawResult FlowgraphEditor::drawNode(                      
     const UiGraphModel::ControlledPropertyMap&             controlledProperties, //
     std::span<const UiGraphPort* const>                    inputPorts,           //
     std::span<const UiGraphPort* const>                    outputPorts,          //
-    std::optional<components::PropertyConnectionIndicator> connectionPreview     //
+    std::optional<components::PropertyConnectionIndicator> connectionPreview,    //
+    std::span<const ax::NodeEditor::NodeId>                movableNodes          //
 ) {
-    const auto             blockId        = ax::NodeEditor::NodeId(std::addressof(block));
-    const auto             isGroup        = block.isScheduler() || block.isGraph();
-    const auto             computeDomain  = blockComputeDomain(block);
-    const auto             deviceColour   = runningDeviceColour(block, computeDomain);
-    const ImVec4           borderColor    = deviceColour.value_or(ax::NodeEditor::GetStyle().Colors[ax::NodeEditor::StyleColor_NodeBorder]);
-    const auto             borderWidthVar = imw::node_editor::StyleFloatVar(ax::NodeEditor::StyleVar_NodeBorderWidth, isGroup ? LookAndFeel::instance().flowgraph.subgraphBorderWidth : ax::NodeEditor::GetStyle().NodeBorderWidth);
-    const auto             borderColorVar = imw::node_editor::StyleColor(ax::NodeEditor::StyleColor_NodeBorder, borderColor);
-    imw::node_editor::Node node(blockId);
+    const auto   blockId        = ax::NodeEditor::NodeId(std::addressof(block));
+    const auto   isGroup        = block.isScheduler() || block.isGraph();
+    const auto   computeDomain  = blockComputeDomain(block);
+    const auto   deviceColour   = runningDeviceColour(block, computeDomain);
+    const ImVec4 borderColor    = deviceColour.value_or(ax::NodeEditor::GetStyle().Colors[ax::NodeEditor::StyleColor_NodeBorder]);
+    const auto   borderWidthVar = imw::node_editor::StyleFloatVar(ax::NodeEditor::StyleVar_NodeBorderWidth, isGroup ? LookAndFeel::instance().flowgraph.subgraphBorderWidth : ax::NodeEditor::GetStyle().NodeBorderWidth);
+    const auto   borderColorVar = imw::node_editor::StyleColor(ax::NodeEditor::StyleColor_NodeBorder, borderColor);
+    Node         node(blockId, movableNodes);
     if (deviceColour) {
         _deviceColours.insert_or_assign(std::addressof(block), *deviceColour);
     }
@@ -848,6 +851,8 @@ std::optional<components::BlockDragConnectOverlay> FlowgraphEditor::drawGraph(co
         addRectangleToBoundingBox(blockPosition - labelsSize, ax::NodeEditor::GetNodeSize(ax::NodeEditor::NodeId(&block)) + labelsSize);
     };
 
+    const std::vector<ax::NodeEditor::NodeId> movableNodes = graphBlocks | std::views::transform([](UiGraphBlock* block) { return ax::NodeEditor::NodeId(block); }) | std::ranges::to<std::vector>();
+
     std::vector<ax::NodeEditor::NodeId> filteredOutNodes;
 
     filteredOutNodes.reserve(_filterBlock ? graphBlocks.size() : 0);
@@ -876,7 +881,7 @@ std::optional<components::BlockDragConnectOverlay> FlowgraphEditor::drawGraph(co
                                                             })
                                                                     : std::nullopt;
         const bool isUiControlConnectionTarget = pendingMultiSelect || isCompatibleWithDragSource(*block);
-        const auto blockPosition               = this->drawNode(*block, controlledProperties, inputPorts, outputPorts, connectionPreview);
+        const auto blockPosition               = this->drawNode(*block, controlledProperties, inputPorts, outputPorts, connectionPreview, movableNodes);
         const auto blockSize                   = ax::NodeEditor::GetNodeSize(blockId);
 
         // pins drawn after the node ends: drawn inside, they would grow the node, which places the output pins, so it would grow every frame
@@ -1422,7 +1427,7 @@ void FlowgraphEditor::sortNodes(UiGraphBlock* rootBlock) const {
         });
     }
 
-    const auto positions = flowgraph_layout::compute(nodeSizes, layoutEdges);
+    const auto positions = flowgraph_layout::compute(nodeSizes, layoutEdges, LookAndFeel::instance().flowgraph.layoutOptions);
 
     for (std::size_t i = 0UZ; i < blocks.size(); ++i) {
         ax::NodeEditor::SetNodePosition(ax::NodeEditor::NodeId(blocks[i]), ImVec2(positions[i].x + components::uiControlConnectionLabelsWidth(*_graphModel, *blocks[i]), positions[i].y));
