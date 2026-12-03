@@ -50,7 +50,7 @@ using namespace std::string_literals;
 
 namespace {
 [[nodiscard]] std::vector<UiGraphBlock*> nodeBlocks(const UiGraphBlock& root) {
-    return root.childBlocks | std::views::filter([](const auto& child) { return !child->isChart() && !child->isUiControl(); }) | std::views::transform([](const auto& child) { return child.get(); }) | std::ranges::to<std::vector>();
+    return root.childBlocks | std::views::filter([](const auto& child) { return !child->isChart() && !child->isUiControl() && !child->isHidden(); }) | std::views::transform([](const auto& child) { return child.get(); }) | std::ranges::to<std::vector>();
 }
 
 // UI control blocks only exist in the root graph
@@ -966,6 +966,9 @@ std::optional<components::BlockDragConnectOverlay> FlowgraphEditor::drawGraph(co
         return found == _deviceColours.end() ? std::nullopt : std::optional(found->second);
     };
     for (auto& edge : graphEdges) {
+        if (edge.edgeSourcePort->ownerBlock->isHidden() || edge.edgeDestinationPort->ownerBlock->isHidden()) {
+            continue;
+        }
         const auto sourceBlockId      = ax::NodeEditor::NodeId(edge.edgeSourcePort->ownerBlock);
         const auto destinationBlockId = ax::NodeEditor::NodeId(edge.edgeDestinationPort->ownerBlock);
         if (!std::any_of(filteredOutNodes.begin(), filteredOutNodes.end(), [&](const ax::NodeEditor::NodeId& nodeId) { //
@@ -1581,6 +1584,9 @@ void FlowgraphEditor::exportAllUnusedPorts() {
     const auto* exportTarget = exportPortTargetBlock();
 
     for (const auto& block : rootBlock->childBlocks) {
+        if (block->isHidden()) {
+            continue;
+        }
         auto exportUnconnected = [this, exportTarget, &block, &edges](const std::vector<UiGraphPort>& ports, const std::string& direction) {
             for (const auto& port : ports) {
                 if (isPortConnected(port, edges)) {
