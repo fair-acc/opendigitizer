@@ -2,6 +2,7 @@
 #define OPENDIGITIZER_UI_GRAPHPREVIEW_HPP
 
 #include "GraphModel.hpp"
+#include "common/LookAndFeel.hpp"
 
 #include <imgui.h>
 
@@ -32,6 +33,8 @@ inline constexpr std::string_view kGraphPreviewIdUiConstraintsKey          = "gr
 inline constexpr std::string_view kGraphPreviewRoleUiConstraintsKey        = "graph_preview_role";
 inline constexpr std::string_view kGraphPreviewSourceBlockUiConstraintsKey = "graph_preview_source_block";
 inline constexpr std::string_view kGraphPreviewSourcePortUiConstraintsKey  = "graph_preview_source_port";
+
+inline constexpr const char* kGraphPreviewDockWindowId = "##graphPreviewDock";
 
 namespace detail {
 
@@ -65,6 +68,7 @@ struct GraphPreviewNeededBlockDescription {
 [[nodiscard]] std::vector<const UiGraphPort*> findPortsForGraphPreview(const UiGraphBlock& block);
 
 [[nodiscard]] bool                             areGraphPreviewsEnabled();
+[[nodiscard]] GraphPreviewStyle                effectiveGraphPreviewStyle();
 [[nodiscard]] std::optional<std::uint64_t>     getGraphPreviewIdOfHiddenBlock(const UiGraphBlock& hiddenBlock);
 [[nodiscard]] std::vector<const UiGraphBlock*> gatherAllGraphPreviewBlocks(UiGraphModel& graphModel);
 [[nodiscard]] std::vector<const UiGraphBlock*> findGraphPreviewBlocks(std::span<const UiGraphBlock* const> hiddenBlocks, std::uint64_t previewId, GraphPreviewBlockRole role);
@@ -79,7 +83,8 @@ struct GraphPreview {
     std::chrono::steady_clock::time_point lastSelectedTime;
     std::shared_ptr<gr::BlockModel>       chart; // if this is nullptr it indicates that we are waiting for the graph blocks we requested to be emplaced
 
-    void draw(ImVec2 size) const;
+    /// draws the chart, above a row with the name of the previewed block unless the preview is inline
+    void draw(UiGraphModel& graphModel, ImVec2 size, GraphPreviewStyle style) const;
 };
 
 struct GraphPreviews {

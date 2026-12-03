@@ -174,6 +174,12 @@ void requestEdgesToGraphPreviewBlocksFromPort(UiGraphModel& graphModel, const Ui
     return GraphPreview{.targetBlockUniqueName = target->blockUniqueName, .chartKind = chartKind, .id = previewId, .lastSelectedTime = lastSelectedTime, .chart = nullptr};
 }
 
+void drawCenteredEllipsizedText(std::string_view text, float minX, float maxX, float rowTop) {
+    const ImVec2 textSize = ImGui::CalcTextSize(text.data(), text.data() + text.size());
+    const ImVec2 textMin{std::max(minX, (minX + maxX - textSize.x) * .5f), rowTop + ImGui::GetStyle().FramePadding.y};
+    ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(), textMin, ImVec2{maxX, textMin.y + textSize.y}, maxX, text.data(), text.data() + text.size(), &textSize);
+}
+
 } // namespace
 
 void detail::GraphPreviewNeededBlockDescription::makeEmplaceRequests(UiGraphModel& graphModel, const UiGraphBlock& target, const UiGraphPort& source, std::uint64_t graphPreviewId, std::string_view sinkName) const {
@@ -243,7 +249,12 @@ std::vector<const UiGraphPort*> findPortsForGraphPreview(const UiGraphBlock& blo
     return {first, std::to_address(input)};
 }
 
-bool areGraphPreviewsEnabled() { return LookAndFeel::instance().flowgraph.graphPreviewStyle != GraphPreviewStyle::Disabled; }
+bool areGraphPreviewsEnabled() { return effectiveGraphPreviewStyle() != GraphPreviewStyle::Disabled; }
+
+GraphPreviewStyle effectiveGraphPreviewStyle() {
+    const GraphPreviewStyle configuredStyle = LookAndFeel::instance().flowgraph.graphPreviewStyle;
+    return gAppState.compact && configuredStyle == GraphPreviewStyle::BottomDock ? GraphPreviewStyle::Inline : configuredStyle;
+}
 
 std::optional<std::uint64_t> getGraphPreviewIdOfHiddenBlock(const UiGraphBlock& hiddenBlock) {
     const auto id = gr::getProperty<std::uint64_t>(hiddenBlock.blockSettings, "ui_constraints", kGraphPreviewIdUiConstraintsKey);
@@ -338,12 +349,13 @@ void GraphPreviews::removeUnusedGraphPreviewBlocks(UiGraphModel& graphModel, std
     std::erase_if(_requestedRemovals, [&graphModel](const std::string& uniqueName) { return !graphModel.recursiveFindBlockByUniqueName(uniqueName); });
 }
 
-void GraphPreview::draw(ImVec2 size) const {
-    const auto&  lookAndFeel = LookAndFeel::instance();
-    const auto&  palette     = lookAndFeel.palette();
-    const float  rounding    = lookAndFeel.flowgraph.graphPreviewRounding;
-    const ImVec2 topLeft     = ImGui::GetCursorScreenPos();
-    const ImRect rect(topLeft, topLeft + size);
+void GraphPreview::draw(UiGraphModel& graphModel, ImVec2 size, GraphPreviewStyle style) const {
+    const auto&  lookAndFeel    = LookAndFeel::instance();
+    const auto&  palette        = lookAndFeel.palette();
+    const float  rounding       = lookAndFeel.flowgraph.graphPreviewRounding;
+    const ImVec2 topLeft        = ImGui::GetCursorScreenPos();
+    const float  titleRowHeight = style == GraphPreviewStyle::Inline ? 0.f : ImGui::GetFrameHeight(); // an inline preview is drawn inside the node of its block, which already shows the block name
+    const ImRect rect(topLeft, topLeft + ImVec2{size.x, std::max(0.f, size.y - titleRowHeight)});
     const ImVec2 inset{rounding, rounding};
     const ImRect chartRect(rect.Min + inset, rect.Max - inset);
     auto*        drawList = ImGui::GetWindowDrawList();
@@ -354,6 +366,9 @@ void GraphPreview::draw(ImVec2 size) const {
         ImGui::PushClipRect(rect.Min, rect.Max, true);
         std::ignore = chart->draw(charts::makeChartDrawConfig(charts::ChartMode::View, chartRect.GetSize()));
         ImGui::PopClipRect();
+    }
+    if (const UiGraphBlock* target = style == GraphPreviewStyle::Inline ? nullptr : graphModel.recursiveFindBlockByUniqueName(targetBlockUniqueName).block) {
+        drawCenteredEllipsizedText(target->blockName, chartRect.Min.x, chartRect.Max.x, rect.Max.y);
     }
     ImGui::SetCursorScreenPos(topLeft);
     ImGui::Dummy(size);
