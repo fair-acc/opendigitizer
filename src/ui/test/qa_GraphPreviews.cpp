@@ -1,0 +1,464 @@
+#include "App.hpp"
+#include "FlowgraphTestApp.hpp"
+
+#include <GraphPreview.hpp>
+#include <common/LookAndFeel.hpp>
+
+#include "blocks/Arithmetic.hpp"
+#include "blocks/ImPlotSink.hpp"
+#include "charts/XYChart.hpp"
+
+#include <boost/ut.hpp>
+
+#include <gnuradio-4.0/Scheduler.hpp>
+#include <gnuradio-4.0/YamlPmt.hpp>
+
+#include <algorithm>
+#include <array>
+#include <format>
+#include <limits>
+#include <ranges>
+#include <set>
+#include <span>
+#include <string>
+#include <vector>
+
+#include <Dashboard.hpp>
+#include <DashboardBlocks.hpp>
+
+using namespace test;
+
+struct TestApp : public FlowgraphTestApp {
+    using FlowgraphTestApp::FlowgraphTestApp;
+
+    static GraphPreviews& graphPreviews() { return gState->flowgraphPage._graphPreviews; }
+
+    /// the returned guard restores the look and feel and stops the scheduler when the test ends
+    [[nodiscard]] static auto enableGraphPreviewsUntilTestEnds() {
+        auto&      lookAndFeel                  = LookAndFeel::mutableInstance();
+        const auto style                        = lookAndFeel.flowgraph.graphPreviewStyle;
+        const auto maxCount                     = lookAndFeel.flowgraph.graphPreviewMaxCount;
+        lookAndFeel.flowgraph.graphPreviewStyle = GraphPreviewStyle::Inline;
+        return gr::on_scope_exit([&lookAndFeel, style, maxCount] {
+            lookAndFeel.flowgraph.graphPreviewStyle    = style;
+            lookAndFeel.flowgraph.graphPreviewMaxCount = maxCount;
+            gState->stopScheduler();
+        });
+    }
+
+    static FlowgraphEditor& loadGraphPreviewGraph(ImGuiTestContext* ctx) {
+        gState->reload(cmrc::ui_test_assets::get_filesystem(), "examples/qa_graph_preview.grc", "graphpreview");
+        gState->waitForScheduler(ctx);
+        gState->waitUntil(ctx, "the graph has blocks", [] { return gState->hasBlocks(); });
+        ctx->SetRef("Test Window");
+        auto& editor = gState->flowgraphPage.currentEditor();
+        waitForSettledView(ctx, editor);
+        return editor;
+    }
+
+    [[nodiscard]] static UiGraphBlock& rootChild(std::string_view blockName) {
+        UiGraphBlock* block = findRootChildByName(blockName);
+        expect(block != nullptr) << fatal << blockName << " not found";
+        return *block;
+    }
+
+    [[nodiscard]] static const UiGraphEdge* incomingEdgeOf(const UiGraphBlock& block) {
+        if (!block.parentBlock) {
+            return nullptr;
+        }
+        const auto edge = std::ranges::find_if(block.parentBlock->childEdges, [&block](const UiGraphEdge& candidate) { return candidate.edgeDestinationPort && candidate.edgeDestinationPort->ownerBlock == &block; });
+        return edge == block.parentBlock->childEdges.end() ? nullptr : std::to_address(edge);
+    }
+
+    [[nodiscard]] static const UiGraphPort& sourcePortOfIncomingEdgeOfBlock(const UiGraphBlock* block) {
+        const UiGraphEdge* edge = block != nullptr ? incomingEdgeOf(*block) : nullptr;
+        if (edge == nullptr || edge->edgeSourcePort == nullptr) {
+            expect(false) << fatal << "the block has an incoming edge from a port";
+            std::unreachable();
+        }
+        return *edge->edgeSourcePort;
+    }
+
+    /// the first hidden block with the given role, which is the only one if the preview shows a single signal
+    [[nodiscard]] static const UiGraphBlock* graphPreviewBlock(std::uint64_t previewId, GraphPreviewBlockRole role) {
+        const std::vector<const UiGraphBlock*> blocks = findGraphPreviewBlocks(gatherAllGraphPreviewBlocks(graphModel()), previewId, role);
+        return blocks.empty() ? nullptr : blocks.front();
+    }
+
+    [[nodiscard]] static std::vector<const UiGraphBlock*> graphPreviewSinks(std::uint64_t previewId) { return findGraphPreviewBlocks(gatherAllGraphPreviewBlocks(graphModel()), previewId, GraphPreviewBlockRole::Sink); }
+
+    [[nodiscard]] static const UiGraphBlock* graphPreviewBlock(std::uint64_t previewId, GraphPreviewBlockRole role, const UiGraphPort& source) { return findGraphPreviewBlock(gatherAllGraphPreviewBlocks(graphModel()), previewId, role, source); }
+
+    [[nodiscard]] static std::uint64_t graphPreviewIdOfTarget(const UiGraphBlock& target) {
+        const GraphPreview* preview = graphPreviews().findPreviewOfBlock(target.blockUniqueName);
+        expect(preview != nullptr) << fatal << "no graph preview of " << target.blockName;
+        return preview->id;
+    }
+
+    /// the preview's hidden blocks are emplaced and connected: it has a chart, and every hidden block of it has an incoming edge
+    static void waitUntilGraphPreviewIsConnected(ImGuiTestContext* ctx, std::uint64_t previewId, std::source_location location = std::source_location::current()) {
+        gState->waitUntil(
+            ctx, std::format("the hidden blocks of graph preview {} are connected", previewId),
+            [previewId] {
+                const GraphPreview*                    preview      = graphPreviews().findPreviewWithId(previewId);
+                const std::vector<const UiGraphBlock*> hiddenBlocks = gatherAllGraphPreviewBlocks(graphModel()) | std::views::filter([previewId](const UiGraphBlock* block) { return getGraphPreviewIdOfHiddenBlock(*block) == previewId; }) | std::ranges::to<std::vector>();
+                return preview != nullptr && preview->chart != nullptr && !hiddenBlocks.empty() && std::ranges::all_of(hiddenBlocks, [](const UiGraphBlock* block) { return incomingEdgeOf(*block) != nullptr; });
+            },
+            location);
+    }
+
+    static void waitUntilGraphPreviewSinksAreConnected(ImGuiTestContext* ctx, std::uint64_t previewId, std::size_t sinkCount, std::source_location location = std::source_location::current()) {
+        gState->waitUntil(
+            ctx, std::format("the {} hidden sinks of graph preview {} are connected", sinkCount, previewId),
+            [previewId, sinkCount] {
+                const GraphPreview*                    preview = graphPreviews().findPreviewWithId(previewId);
+                const std::vector<const UiGraphBlock*> sinks   = graphPreviewSinks(previewId);
+                return preview != nullptr && preview->chart != nullptr && sinks.size() == sinkCount && std::ranges::all_of(sinks, [](const UiGraphBlock* sink) { return incomingEdgeOf(*sink) != nullptr; });
+            },
+            location);
+    }
+
+    static void waitUntilGraphPreviewBlocksAreRemoved(ImGuiTestContext* ctx, std::uint64_t previewId, std::source_location location = std::source_location::current()) {
+        gState->waitUntil(ctx, std::format("the hidden blocks of graph preview {} are removed", previewId), [previewId] { return graphPreviewBlock(previewId, GraphPreviewBlockRole::Sink) == nullptr; }, location);
+    }
+
+    void registerTests() override { // NOSONAR (cognitive complexity)
+        {
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "graphpreview", "Selecting a block previews its signal with hidden blocks which the flowgraph and other charts leave alone");
+            t->GuiFunc   = pageGuiFunc;
+
+            t->TestFunc = [](ImGuiTestContext* ctx) { // NOSONAR test lambda length
+                const auto    restoreSettings = enableGraphPreviewsUntilTestEnds();
+                auto&         editor          = loadGraphPreviewGraph(ctx);
+                UiGraphBlock& source          = rootChild("previewSource");
+
+                editor.selectBlock(source);
+                expect(eq(graphPreviews().previewCount(), 1UZ)) << fatal << "selecting a block with a previewable port adds a preview";
+                const std::uint64_t previewId = graphPreviewIdOfTarget(source);
+                waitUntilGraphPreviewIsConnected(ctx, previewId);
+
+                const GraphPreview  preview = *graphPreviews().findPreviewWithId(previewId);
+                const UiGraphBlock* sink    = graphPreviewBlock(previewId, GraphPreviewBlockRole::Sink);
+                const UiGraphEdge*  edge    = incomingEdgeOf(*sink);
+
+                "the preview's sink is fed by the first output port of the selected block"_test = [&] {
+                    expect(sink->isHidden());
+                    expect(edge->edgeSourcePort == findFirstValidPortForGraphPreview(source));
+                    expect(edge->edgeSourcePort->portDirection == gr::PortDirection::OUTPUT);
+                };
+
+                "the flowgraph draws neither the hidden blocks nor their edges"_test = [&] {
+                    ctx->Yield(); // one frame drawn with the hidden blocks in the graph model
+                    auto* editorContext = imw::node_editor::toEditorContextInternal(editor._editorPtr);
+                    expect(editorContext->FindNode(ax::NodeEditor::NodeId(sink)) == nullptr) << "no node for the hidden sink";
+                    expect(editorContext->FindLink(ax::NodeEditor::LinkId(edge)) == nullptr) << "no link to the hidden sink";
+                    expect(editorContext->FindNode(ax::NodeEditor::NodeId(&source)) != nullptr) << "the previewed block has its node";
+                };
+
+                "the preview's chart draws only the preview's sink"_test = [&] {
+                    expect(grc_compat::getBlockSinkNames(preview.chart.get()) == std::vector<std::string>{sink->blockName});
+                    const auto& chart = *static_cast<const charts::XYChart*>(preview.chart->raw());
+                    gState->waitUntil(ctx, "the drawn chart binds the preview's sink", [&chart] { return chart.signalSinkCount() == 1UZ; });
+                    expect(eq(chart.signalSinks().front()->name(), std::string_view(sink->blockName)));
+                };
+
+                "no other chart can find the preview's sink by the user's signal name"_test = [&] {
+                    const auto sinksOfUserSignal = charts::SinkRegistry::instance().findSinks([](const SignalSink& candidate) { return candidate.name() == "previewSignal" || candidate.signalName() == "previewSignal"; });
+                    expect(eq(sinksOfUserSignal.size(), 1UZ)) << "the user's signal names only the user's sink";
+                };
+            };
+        }
+
+        {
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "graphpreview", "An input port is previewed with the output port which feeds it");
+            t->GuiFunc   = pageGuiFunc;
+
+            t->TestFunc = [](ImGuiTestContext* ctx) {
+                const auto          restoreSettings = enableGraphPreviewsUntilTestEnds();
+                auto&               editor          = loadGraphPreviewGraph(ctx);
+                UiGraphBlock&       userSink        = rootChild("previewUserSink");
+                const UiGraphBlock& source          = rootChild("previewSource");
+
+                editor.selectBlock(userSink);
+                const std::uint64_t previewId = graphPreviewIdOfTarget(userSink);
+                waitUntilGraphPreviewIsConnected(ctx, previewId);
+                expect(findFirstValidPortForGraphPreview(userSink)->portDirection == gr::PortDirection::INPUT);
+                expect(sourcePortOfIncomingEdgeOfBlock(graphPreviewBlock(previewId, GraphPreviewBlockRole::Sink)).ownerBlock == &source);
+            };
+        }
+
+        {
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "graphpreview", "A preview of an output port also shows the signal of the first input port of the same type, in the same chart");
+            t->GuiFunc   = pageGuiFunc;
+
+            t->TestFunc = [](ImGuiTestContext* ctx) { // NOSONAR test lambda length
+                using enum GraphPreviewBlockRole;
+                const auto restoreSettings = enableGraphPreviewsUntilTestEnds();
+                auto&      editor          = loadGraphPreviewGraph(ctx);
+
+                editor.selectBlock(rootChild("previewCopy"));
+                const std::uint64_t timeId = graphPreviewIdOfTarget(rootChild("previewCopy"));
+                waitUntilGraphPreviewSinksAreConnected(ctx, timeId, 2UZ);
+
+                // looked up again after every wait, as an update of the graph model may replace the ports of a block
+                const auto previewedPorts = [] {
+                    std::vector<const UiGraphPort*> ports = findPortsForGraphPreview(rootChild("previewCopy"));
+                    expect(eq(ports.size(), 2UZ)) << fatal;
+                    return ports;
+                };
+                const auto sinkOfPreviewedPort = [](std::uint64_t previewId, const UiGraphPort& port) { return graphPreviewBlock(previewId, Sink, *findOutputPortForPreviewOfPort(port)); };
+
+                "the output port and the input port of the same type are previewed"_test = [&] {
+                    using enum gr::PortDirection;
+                    const std::vector<const UiGraphPort*> ports = previewedPorts();
+                    expect(ports[0UZ]->portDirection == OUTPUT);
+                    expect(ports[1UZ]->portDirection == INPUT);
+                    expect(eq(ports[0UZ]->portType, ports[1UZ]->portType));
+                };
+
+                "each previewed port feeds its own sink, the input port through the output port which feeds it, and the chart shows both"_test = [&] {
+                    const std::vector<const UiGraphPort*> ports      = previewedPorts();
+                    const UiGraphBlock*                   outputSink = sinkOfPreviewedPort(timeId, *ports[0UZ]);
+                    const UiGraphBlock*                   inputSink  = sinkOfPreviewedPort(timeId, *ports[1UZ]);
+                    expect(outputSink != nullptr && inputSink != nullptr) << fatal;
+                    expect(&sourcePortOfIncomingEdgeOfBlock(outputSink) == ports[0UZ]);
+                    expect(eq(sourcePortOfIncomingEdgeOfBlock(inputSink).ownerBlock->blockName, std::string("previewSource")));
+                    expect(inputSink->blockName.starts_with("previewCopy input preview")) << inputSink->blockName;
+                    expect(grc_compat::getBlockSinkNames(graphPreviews().findPreviewWithId(timeId)->chart.get()) == std::vector<std::string>{outputSink->blockName, inputSink->blockName});
+                };
+
+            };
+        }
+
+        {
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "graphpreview", "A preview shows a single port unless an input port of the same type as the previewed output port has a signal");
+            t->GuiFunc   = pageGuiFunc;
+
+            t->TestFunc = [](ImGuiTestContext* ctx) { // NOSONAR test lambda length
+                const auto        restoreSettings  = enableGraphPreviewsUntilTestEnds();
+                auto&             editor           = loadGraphPreviewGraph(ctx);
+                const std::string unfedCopyName    = rootChild("previewUnfedCopy").blockUniqueName;
+                const std::string secondSourceName = rootChild("previewSecondSource").blockUniqueName;
+
+                "an input port of another type is not previewed with the output port"_test = [&] {
+                    UiGraphBlock& source = rootChild("previewSource");
+                    expect(eq(findPortsForGraphPreview(source).size(), 1UZ));
+                    editor.selectBlock(source);
+                    const std::uint64_t previewId = graphPreviewIdOfTarget(source);
+                    waitUntilGraphPreviewSinksAreConnected(ctx, previewId, 1UZ);
+                };
+
+                std::uint64_t unfedId                                                   = 0;
+                "an input port of the same type without a source is not previewed"_test = [&] {
+                    UiGraphBlock& unfedCopy = rootChild("previewUnfedCopy");
+                    expect(eq(findPortsForGraphPreview(unfedCopy).size(), 1UZ));
+                    editor.selectBlock(unfedCopy);
+                    unfedId = graphPreviewIdOfTarget(unfedCopy);
+                    waitUntilGraphPreviewSinksAreConnected(ctx, unfedId, 1UZ);
+                };
+
+                "connecting the input port adds its signal to the preview"_test = [&] {
+                    const auto owners = editor.ownersForRoot();
+                    expect(owners.has_value()) << fatal;
+                    gr::property_map edgeData = emplaceEdgeData(secondSourceName, "out", unfedCopyName, "in");
+                    edgeData.insert_or_assign(std::pmr::string("_targetGraph"), owners->graph);
+                    graphModel().sendMessage(makeMessage(gr::message::Command::Set, owners->scheduler, std::string(gr::scheduler::property::kEmplaceEdge), std::move(edgeData)));
+                    gState->waitUntil(ctx, "the preview is recreated", [&unfedCopyName, unfedId] {
+                        const GraphPreview* preview = graphPreviews().findPreviewOfBlock(unfedCopyName);
+                        return preview != nullptr && preview->id != unfedId;
+                    });
+                    const std::uint64_t fedId = graphPreviews().findPreviewOfBlock(unfedCopyName)->id;
+                    waitUntilGraphPreviewSinksAreConnected(ctx, fedId, 2UZ);
+                    waitUntilGraphPreviewBlocksAreRemoved(ctx, unfedId);
+                };
+            };
+        }
+
+        {
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "graphpreview", "The previews of the most recently selected blocks are kept, each in a fixed slot");
+            t->GuiFunc   = pageGuiFunc;
+
+            t->TestFunc = [](ImGuiTestContext* ctx) { // NOSONAR test lambda length
+                const auto            restoreSettings                         = enableGraphPreviewsUntilTestEnds();
+                constexpr std::size_t kMaxCount                               = 2UZ;
+                LookAndFeel::mutableInstance().flowgraph.graphPreviewMaxCount = kMaxCount;
+                auto&         editor                                          = loadGraphPreviewGraph(ctx);
+                UiGraphBlock& first                                           = rootChild("previewSource");
+                UiGraphBlock& second                                          = rootChild("previewSecondSource");
+                UiGraphBlock& third                                           = rootChild("previewComplexSource");
+                const auto    targets                                         = [] { return graphPreviews().previewPool | std::views::transform([](const std::optional<GraphPreview>& slot) { return slot ? slot->targetBlockUniqueName : std::string(); }) | std::ranges::to<std::vector>(); };
+
+                editor.selectBlock(first);
+                const std::uint64_t firstId = graphPreviewIdOfTarget(first);
+                editor.selectBlock(second);
+                const std::uint64_t secondId = graphPreviewIdOfTarget(second);
+                expect(targets() == std::vector{first.blockUniqueName, second.blockUniqueName}) << "new previews fill the empty slots in order";
+                waitUntilGraphPreviewIsConnected(ctx, firstId);
+                waitUntilGraphPreviewIsConnected(ctx, secondId);
+
+                "a preview beyond the maximum count replaces the least recently selected one, and its hidden blocks"_test = [&] {
+                    editor.selectBlock(third);
+                    expect(eq(graphPreviews().previewPool.size(), kMaxCount));
+                    expect(targets() == std::vector{third.blockUniqueName, second.blockUniqueName});
+                    waitUntilGraphPreviewBlocksAreRemoved(ctx, firstId);
+                };
+
+                "selecting a block which has a preview keeps it in its slot, with the same hidden blocks"_test = [&] {
+                    const UiGraphBlock* sinkBefore = graphPreviewBlock(secondId, GraphPreviewBlockRole::Sink);
+                    editor.selectBlock(second);
+                    expect(targets() == std::vector{third.blockUniqueName, second.blockUniqueName});
+                    expect(eq(graphPreviewIdOfTarget(second), secondId));
+                    ctx->Yield();
+                    expect(graphPreviewBlock(secondId, GraphPreviewBlockRole::Sink) == sinkBefore);
+                };
+
+                "selecting a block which has a preview makes another preview the least recently selected one"_test = [&] {
+                    editor.selectBlock(first);
+                    expect(targets() == std::vector{first.blockUniqueName, second.blockUniqueName});
+                };
+
+                "a block without a previewable port gets no preview"_test = [&] {
+                    editor.selectBlock(rootChild("previewUnconnectedSink"));
+                    expect(targets() == std::vector{first.blockUniqueName, second.blockUniqueName});
+                };
+
+                "the hidden blocks of a preview closed before they arrive are removed when they arrive"_test = [&] {
+                    UiGraphBlock& userSink = rootChild("previewUserSink");
+                    gState->clearMessages();
+                    editor.selectBlock(userSink);
+                    const std::uint64_t closedId = graphPreviewIdOfTarget(userSink);
+                    graphPreviews().close(closedId);
+                    // the sink may arrive and be removed between two checks of the graph model: the replies record both
+                    const auto emplacedSinkOfClosedPreview = [closedId] {
+                        const auto isEmplacedSink = [closedId](const gr::Message& reply) { //
+                            return reply.endpoint == gr::scheduler::property::kBlockEmplaced && reply.data.has_value() && gr::getProperty<std::uint64_t>(*reply.data, "parameters", "ui_constraints", kGraphPreviewIdUiConstraintsKey) == closedId;
+                        };
+                        const auto reply = std::ranges::find_if(gState->collectedMessages, isEmplacedSink);
+                        return reply == gState->collectedMessages.end() ? std::string() : reply->data->value_or<std::string>("unique_name", {});
+                    };
+                    gState->waitUntil(ctx, "the sink of the closed preview arrived and was removed", [&emplacedSinkOfClosedPreview] {
+                        const std::string sink = emplacedSinkOfClosedPreview();
+                        return !sink.empty() && std::ranges::any_of(gState->collectedMessages, [&sink](const gr::Message& reply) { return reply.endpoint == gr::scheduler::property::kBlockRemoved && reply.data.has_value() && reply.data->value_or<std::string>("uniqueName", {}) == sink; });
+                    });
+                };
+            };
+        }
+
+        {
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "graphpreview", "A preview follows the port which its block previews, and is dropped when the block has none");
+            t->GuiFunc   = pageGuiFunc;
+
+            t->TestFunc = [](ImGuiTestContext* ctx) { // NOSONAR test lambda length
+                const auto        restoreSettings  = enableGraphPreviewsUntilTestEnds();
+                auto&             editor           = loadGraphPreviewGraph(ctx);
+                UiGraphBlock&     twoInputSink     = rootChild("previewTwoInputSink");
+                UiGraphBlock&     firstSource      = rootChild("previewSource");
+                const std::string twoInputSinkName = twoInputSink.blockUniqueName;
+                const std::string firstSourceName  = firstSource.blockUniqueName;
+                const std::string firstSourcePort  = findFirstValidPortForGraphPreview(firstSource)->portName;
+                const std::string secondSourceName = rootChild("previewSecondSource").blockUniqueName;
+
+                const auto previewOfTwoInputSink  = [&twoInputSinkName] { return graphPreviews().findPreviewOfBlock(twoInputSinkName); };
+                const auto waitUntilPreviewedFrom = [ctx, &previewOfTwoInputSink](const std::string& sourceName) {
+                    gState->waitUntil(ctx, std::format("the preview shows the signal of {}", sourceName), [&previewOfTwoInputSink, &sourceName] {
+                        const GraphPreview* preview = previewOfTwoInputSink();
+                        const UiGraphBlock* sink    = preview != nullptr ? graphPreviewBlock(preview->id, GraphPreviewBlockRole::Sink) : nullptr;
+                        const UiGraphEdge*  edge    = sink != nullptr ? incomingEdgeOf(*sink) : nullptr;
+                        return preview != nullptr && preview->chart != nullptr && edge != nullptr && edge->edgeSourcePort->ownerBlock->blockUniqueName == sourceName;
+                    });
+                    return previewOfTwoInputSink()->id;
+                };
+
+                editor.selectBlock(twoInputSink);
+                const std::uint64_t secondInputId = waitUntilPreviewedFrom(secondSourceName);
+
+                "an edge to an earlier input port moves the preview to it"_test = [&] {
+                    const auto owners = editor.ownersForRoot();
+                    expect(owners.has_value()) << fatal;
+                    gr::property_map edgeData = emplaceEdgeData(firstSourceName, firstSourcePort, twoInputSinkName, "first");
+                    edgeData.insert_or_assign(std::pmr::string("_targetGraph"), owners->graph);
+                    graphModel().sendMessage(makeMessage(gr::message::Command::Set, owners->scheduler, std::string(gr::scheduler::property::kEmplaceEdge), std::move(edgeData)));
+                    expect(waitUntilPreviewedFrom(firstSourceName) != secondInputId) << "a new preview id";
+                    waitUntilGraphPreviewBlocksAreRemoved(ctx, secondInputId);
+                };
+
+                "deleting the block which feeds the previewed port moves the preview to the next port with a source"_test = [&] {
+                    const std::uint64_t firstInputId = previewOfTwoInputSink()->id;
+                    editor.requestBlockDeletion(firstSourceName);
+                    std::ignore = waitUntilPreviewedFrom(secondSourceName);
+                    waitUntilGraphPreviewBlocksAreRemoved(ctx, firstInputId);
+                };
+
+                "deleting the block which feeds the last port with a source drops the preview"_test = [&] {
+                    const std::uint64_t previewId = previewOfTwoInputSink()->id;
+                    editor.requestBlockDeletion(secondSourceName);
+                    gState->waitUntil(ctx, "the preview is dropped", [&previewOfTwoInputSink] { return previewOfTwoInputSink() == nullptr; });
+                    waitUntilGraphPreviewBlocksAreRemoved(ctx, previewId);
+                };
+            };
+        }
+    }
+};
+
+namespace gr::od::test {
+
+/// a graph preview of it shows its first input port which has a source
+struct TwoInputSink : gr::Block<TwoInputSink> {
+    using Description = gr::Doc<"testing sink with two optional inputs and no output">;
+
+    gr::PortIn<float, gr::Optional> first;
+    gr::PortIn<float, gr::Optional> second;
+
+    GR_MAKE_REFLECTABLE(TwoInputSink, first, second);
+
+    [[nodiscard]] gr::work::Status processBulk(gr::InputSpanLike auto& firstInput, gr::InputSpanLike auto& secondInput) {
+        std::ignore = firstInput.consume(firstInput.size());
+        std::ignore = secondInput.consume(secondInput.size());
+        return gr::work::Status::OK;
+    }
+};
+
+} // namespace gr::od::test
+
+namespace {
+template<typename Registry>
+void registerTestBlocks(Registry& registry) {
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wunused-variable"
+    registerWithIdPrefix<Arithmetic, float, double>(registry, kOpendigitizerIdPrefix);
+    registerWithIdPrefix<ImPlotSink, float, gr::DataSet<float>>(registry, kOpendigitizerIdPrefix);
+    registerWithIdPrefix<test::TwoInputSink>(registry, kOpendigitizerIdPrefix);
+#pragma GCC diagnostic pop
+}
+} // namespace
+
+int main(int argc, char* argv[]) {
+    auto options             = test::TestOptions::fromArgs(argc, argv);
+    options.screenshotPrefix = "graphpreview";
+
+    gr::BlockRegistry&     registry          = gr::globalBlockRegistry();
+    gr::SchedulerRegistry& schedulerRegistry = gr::globalSchedulerRegistry();
+
+    registerAppBlocks(registry);
+    registerTestBlocks(registry);
+    registerDashboardBlocks(registry);
+
+    "GraphPreviewNeededBlockDescription::create() offers each chart kind only for the signals it can show"_test = [] {
+        using namespace gr::od::detail;
+        using enum GraphPreviewChartKind;
+        const auto timeOfFloat = GraphPreviewNeededBlockDescription::create(Time, "float32");
+        expect(timeOfFloat.has_value()) << fatal;
+        expect(!timeOfFloat->hasImaginarySink);
+        expect(GraphPreviewNeededBlockDescription::create(Time, "complex<float32>")->hasImaginarySink) << "the time view shows both parts";
+
+        expect(GraphPreviewNeededBlockDescription::create(Time, "gr::DataSet<float32>").has_value());
+        expect(!GraphPreviewNeededBlockDescription::create(Time, gr::meta::type_name<gr::property_map_view>()).has_value()) << "events are no signal";
+        expect(!GraphPreviewNeededBlockDescription::create(Time, "an unknown type").has_value());
+    };
+
+    // qa_subgraph.grc uses the singlethreaded simple scheduler
+    schedulerRegistry.insert<gr::scheduler::Simple<gr::scheduler::ExecutionPolicy::singleThreaded>>();
+
+    TestApp app(options);
+    return runTestsWithFlowgraphTestState(app);
+}

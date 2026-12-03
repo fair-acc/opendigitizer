@@ -126,6 +126,7 @@ if(ENABLE_IMGUI_TEST_ENGINE)
     examples/fg_dipole_intensity_ramp.grc
     examples/qa_chart.grc
     examples/qa_image_chart.grc
+    examples/qa_graph_preview.grc
     examples/qa_grouping.grc
     examples/qa_layout.grc
     examples/qa_many_signals.grc
@@ -233,6 +234,7 @@ if(ENABLE_IMGUI_TEST_ENGINE)
   add_imgui_test(qa_ZoomablePlot)
   add_imgui_test(qa_SignalColours)
   add_imgui_test(qa_flowgraph)
+  add_imgui_test(qa_GraphPreviews)
   add_imgui_test(qa_GraphModel)
   add_imgui_test(qa_StyledWidgets)
   add_imgui_test(qa_ChoiceMenu)

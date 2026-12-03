@@ -24,6 +24,7 @@ const std::vector<KeyInfo>& sortedKeys() {
             {"colors.flowgraph.boundingBoxHover", ValueKind::colour},
             {"colors.flowgraph.boundingBoxOutline", ValueKind::colour},
             {"colors.flowgraph.boundingBoxOutlineHover", ValueKind::colour},
+            {"colors.flowgraph.graphPreviewBackground", ValueKind::colour},
             {"colors.flowgraph.grid", ValueKind::colour},
             {"colors.flowgraph.gpu", ValueKind::colour},
             {"colors.flowgraph.tpu", ValueKind::colour},

@@ -29,6 +29,7 @@
 #endif
 
 #include "AutoHide.hpp"
+#include "OverlayButton.hpp"
 #include "PopupMenu.hpp"
 
 CMRC_DECLARE(ui_assets);
@@ -41,14 +42,6 @@ inline void textRight(const std::string_view text, float rightInset) {
     auto textWidth   = ImGui::CalcTextSize(text.data(), text.data() + text.size()).x;
     ImGui::SetCursorPosX(windowWidth - textWidth - rightInset);
     ImGui::Text("%s", text.data());
-}
-
-/// This enables the size of an item to be accessed from tests, which is useful for making sure layouts behave correctly at different sizes
-inline void markItemRectForTesting(const char* label, const ImRect& rect) {
-    ImGuiContext& g  = *ImGui::GetCurrentContext(); // IMGUI_TEST_ENGINE_ITEM_INFO macro uses this variable
-    const ImGuiID id = ImGui::GetID(label);
-    ImGui::ItemAdd(rect, id, nullptr, ImGuiItemFlags_NoNav);
-    IMGUI_TEST_ENGINE_ITEM_INFO(id, label, g.LastItemData.StatusFlags);
 }
 
 /// @returns the screenspace rect occupied by the text, or an empty rect if there was not enough space to draw even the ellipsis

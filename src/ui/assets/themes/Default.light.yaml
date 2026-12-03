@@ -50,6 +50,7 @@ colors:
     boundingBoxHover: "@blue.400/#44"
     boundingBoxOutline: "@blue.500"
     boundingBoxOutlineHover: "@blue.700"
+    graphPreviewBackground: "@gray.75"
     grid: "@gray.400/#80"
     linkHighlighted: "@orange.500"
     linkHover: "@blue.400"

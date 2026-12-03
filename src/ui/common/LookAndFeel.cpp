@@ -117,6 +117,7 @@ constexpr auto kColourBindings = std::to_array<ColourBinding>({
     {"colors.flowgraph.uiControlUnlinkPressed", &Palette::flowgraphUiControlUnlinkPressed},
     {"colors.flowgraph.nodeMenuButtonHover", &Palette::flowgraphNodeMenuButtonHovered},
     {"colors.flowgraph.nodeMenuButtonActive", &Palette::flowgraphNodeMenuButtonActive},
+    {"colors.flowgraph.graphPreviewBackground", &Palette::flowgraphGraphPreviewBg},
     {"colors.flowgraph.boundingBox", &Palette::flowgraphBoundingBoxExteriorSelection},
     {"colors.flowgraph.boundingBoxOutline", &Palette::flowgraphBoundingBoxExteriorSelectionOutline},
     {"colors.flowgraph.boundingBoxHover", &Palette::flowgraphBoundingBoxExteriorSelectionHovered},

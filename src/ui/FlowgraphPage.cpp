@@ -590,6 +590,12 @@ FlowgraphEditor::NodeDrawResult FlowgraphEditor::drawNode(                      
         }
     }
 
+    if (const GraphPreview* preview = hasGraphPreviews() ? graphPreviews->findPreviewOfBlock(block.blockUniqueName) : nullptr) {
+        const ImVec2 inlineSize   = LookAndFeel::instance().flowgraph.graphPreviewInlineSize;
+        const float  contentWidth = blockSize.x - nodeEditorStyle.NodePadding.x - nodeEditorStyle.NodePadding.z;
+        preview->draw(ImVec2{std::max(inlineSize.x, contentWidth), inlineSize.y});
+    }
+
     if (const float missingHeight = blockScreenPosition.y + minimumBlockSize.y - ImGui::GetCursorScreenPos().y; missingHeight > 0.f) {
         ImGui::Dummy(ImVec2{0.f, missingHeight});
     }
@@ -652,6 +658,19 @@ void FlowgraphEditor::drawUiControlPopups() {
     }
     if (_modifyUiConnectionsPopup && !_modifyUiConnectionsPopup->draw(_graphModel)) {
         _modifyUiConnectionsPopup.reset();
+    }
+}
+
+void FlowgraphEditor::selectBlock(UiGraphBlock& block) {
+    const auto ownerNames = ownersFor(block);
+    if (!ownerNames) {
+        return;
+    }
+    _editPaneContext.targetGraph = ownerNames->graph;
+    _editPaneContext.setSelectedBlock(std::addressof(block), _graphModel);
+    _editPaneContext.closeTime = std::chrono::system_clock::now() + LookAndFeel::instance().editPaneCloseDelay;
+    if (hasGraphPreviews()) {
+        graphPreviews->select(*_graphModel, block.blockUniqueName);
     }
 }
 
@@ -1173,10 +1192,8 @@ void FlowgraphEditor::draw(const ImVec2& contentTopLeft, const ImVec2& contentSi
 
         if (!block) {
             _editPaneContext.setSelectedBlock(nullptr, nullptr);
-        } else if (auto ownerNames = ownersFor(*block)) {
-            _editPaneContext.targetGraph = ownerNames->graph;
-            _editPaneContext.setSelectedBlock(block, _graphModel);
-            _editPaneContext.closeTime = std::chrono::system_clock::now() + LookAndFeel::instance().editPaneCloseDelay;
+        } else {
+            selectBlock(*block);
         }
     }
 
@@ -1613,7 +1630,10 @@ void sendEmplaceBlockMessage(UiGraphModel& graphModel, const SchedulerGraphPair&
 
 FlowgraphPage::~FlowgraphPage() = default;
 
-void FlowgraphPage::reset() { _editors.clear(); }
+void FlowgraphPage::reset() {
+    _editors.clear();
+    _graphPreviews.closeAll();
+}
 
 void FlowgraphPage::pushEditor(std::string name, UiGraphModel& graphModel, UiGraphBlock* rootBlock) {
     assert(rootBlock && "An editor needs to have a root block defined");
@@ -1629,6 +1649,8 @@ void FlowgraphPage::pushEditor(std::string name, UiGraphModel& graphModel, UiGra
     editor.requestGraphEdit = [&](UiGraphBlock* block) { pushEditor(block->blockUniqueName, graphModel, block); };
 
     editor.drawUiControlWidget = [this](const UiGraphBlock& control, float maxWidth) { drawUiControlWidget(control, maxWidth); };
+
+    editor.graphPreviews = std::addressof(_graphPreviews);
 
     // owned by the editor: the reference stays valid
     editor.openNewBlockSelectorCallback = [this, &editor](UiGraphModel* /*_graphModel*/) {
@@ -1778,6 +1800,10 @@ void FlowgraphPage::draw() noexcept {
     if (_graphModel == nullptr) {
         return;
     }
+    if (_dashboard != nullptr) {
+        _graphPreviews.update(*_graphModel, *_dashboard->pluginLoader);
+    }
+
     if (!showEditorControls) {
         drawLocalNodeEditor();
         return;

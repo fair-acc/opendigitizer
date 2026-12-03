@@ -104,6 +104,7 @@ struct Palette {
     ImVec4 flowgraphUiControlUnlinkPressed;
     ImVec4 flowgraphNodeMenuButtonHovered;
     ImVec4 flowgraphNodeMenuButtonActive;
+    ImVec4 flowgraphGraphPreviewBg;
 
     ImVec4 flowgraphBoundingBoxExteriorSelection;
     ImVec4 flowgraphBoundingBoxExteriorSelectionOutline;
@@ -359,7 +360,10 @@ struct LookAndFeel {
         float exportAreaFadeInSeconds    = 1.f;
         float exportAreaFadeInSpeedup    = 4.f; // while a pin is held
 
-        GraphPreviewStyle graphPreviewStyle = GraphPreviewStyle::Disabled;
+        GraphPreviewStyle graphPreviewStyle    = GraphPreviewStyle::Disabled;
+        std::size_t       graphPreviewMaxCount = 3UZ;
+        ImVec2            graphPreviewInlineSize{240.f, 100.f};
+        float             graphPreviewRounding = 4.f;
 
         bool canvasBackground = true;
         bool canvasGrid       = true;
