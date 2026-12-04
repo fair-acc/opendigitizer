@@ -4,15 +4,20 @@
 #include "charts/BlockTypes.hpp"
 #include "charts/Chart.hpp"
 #include "charts/SignalSink.hpp"
+#include "charts/WaterfallPlot.hpp"
 #include "charts/XYChart.hpp"
+#include "charts/YYChart.hpp"
 #include "common/Imw.hpp"
 #include "components/DataTypeStyle.hpp"
+#include "components/StyledWidgets.hpp"
 
 #include <gnuradio-4.0/PmtTypeHelpers.hpp>
 #include <gnuradio-4.0/Scheduler.hpp>
 #include <gnuradio-4.0/meta/utils.hpp>
 
 #include <imgui_internal.h>
+#include <magic_enum.hpp>
+#include <magic_enum_utility.hpp>
 
 #include <algorithm>
 #include <cassert>
@@ -38,6 +43,18 @@ void sendToScheduler(UiGraphModel& graphModel, const BlockOwners& owners, std::s
     graphModel.sendMessage(makeMessage(gr::message::Command::Set, owners.schedulerUniqueName, std::move(endpoint), std::move(data)));
 }
 
+/// @returns the value type of the type of the output port of the spectrum FFT block depending on the type of the input port
+/// (so the output port of the spectrum is std::format("gr::DataSet<{}>", getSpectrumFFTOutputDatasetValueType(...))
+[[nodiscard]] std::optional<std::string_view> getSpectrumFFTOutputDatasetValueType(std::string_view portType) {
+    if (portType == "float32" || portType == "complex<float32>") {
+        return "float32";
+    }
+    if (portType == "float64" || portType == "complex<float64>") {
+        return "float64";
+    }
+    return std::nullopt;
+}
+
 [[nodiscard]] std::string plotSinkType(std::string_view valueType) { return std::format("{}ImPlotSink<{}>", kOpendigitizerIdPrefix, valueType); }
 
 [[nodiscard]] gr::property_map hiddenBlockConstraints(std::uint64_t previewId, GraphPreviewBlockRole role, const UiGraphPort& source) {
@@ -61,6 +78,13 @@ void sendToScheduler(UiGraphModel& graphModel, const BlockOwners& owners, std::s
     return gr::property_map{{std::pmr::string("axes"), gr::Tensor<gr::pmt::Value>(gr::data_from, {makeAxisParameters("X"), makeAxisParameters("Y")})}};
 }
 
+[[nodiscard]] gr::property_map chartSettingsForPreview(GraphPreviewChartKind chartKind) {
+    if (chartKind == GraphPreviewChartKind::Complex) {
+        return gr::property_map{{"scatter", true}};
+    }
+    return gr::property_map{};
+}
+
 [[nodiscard]] std::optional<GraphPreviewBlockRole> getGraphPreviewRoleForBlock(const UiGraphBlock& block) {
     const auto role = gr::getProperty<std::string>(block.blockSettings, "ui_constraints", kGraphPreviewRoleUiConstraintsKey);
     return role ? gr::meta::parseEnum<GraphPreviewBlockRole>(*role) : std::nullopt;
@@ -74,12 +98,17 @@ void sendToScheduler(UiGraphModel& graphModel, const BlockOwners& owners, std::s
     return port ? findOutputPortForPreviewOfPort(*port) : nullptr;
 }
 
+[[nodiscard]] std::optional<detail::GraphPreviewNeededBlockDescription> blocksNeededForPreview(UiGraphModel& graphModel, std::string_view targetBlockUniqueName, GraphPreviewChartKind chartKind) {
+    const UiGraphPort* source = getPreviewSourcePortForGraphPreviewTarget(graphModel, targetBlockUniqueName);
+    return source ? detail::GraphPreviewNeededBlockDescription::create(chartKind, source->portType) : std::nullopt;
+}
+
 [[nodiscard]] std::shared_ptr<gr::BlockModel> makeGraphPreviewChart(gr::PluginLoader& pluginLoader, std::uint64_t previewId, GraphPreviewChartKind mode, const std::string& sinkName, bool hasImaginarySink) {
     std::vector<std::string> sinkNames{sinkName};
     if (hasImaginarySink) {
         sinkNames.push_back(std::format("{}{}", sinkName, kImaginaryPartSuffix));
     }
-    gr::property_map properties;
+    gr::property_map properties           = chartSettingsForPreview(mode);
     properties["chart_name"]              = std::format("graph preview {}", previewId);
     properties["data_sinks"]              = grc_compat::sinkNamesTensor(sinkNames);
     properties["ui_constraints"]          = makeUiConstraintsForGraphPreviewChart();
@@ -103,6 +132,83 @@ void sendToScheduler(UiGraphModel& graphModel, const BlockOwners& owners, std::s
     const std::string sinkName = graphModel.nameRegistry.ensureNameIsUnique(std::format("{} preview", target->blockName));
     description->makeEmplaceRequests(graphModel, *target, *source, previewId, sinkName);
     return GraphPreview{.targetBlockUniqueName = target->blockUniqueName, .chartKind = mode, .id = previewId, .lastSelectedTime = lastSelectedTime, .chart = nullptr};
+}
+
+[[nodiscard]] std::string chartKindName(GraphPreviewChartKind chartKind) { return std::string(gr::meta::enumName(chartKind).value_or("")); }
+
+constexpr std::string_view kArrowLeftIcon               = "\u{f060}";
+constexpr std::string_view kArrowRightIcon              = "\u{f061}";
+constexpr std::string_view kPreviousChartKindButtonIcon = kArrowLeftIcon;
+constexpr std::string_view kNextChartKindButtonIcon     = kArrowRightIcon;
+
+constexpr std::ptrdiff_t kPreviousChartKindDirection = -1;
+constexpr std::ptrdiff_t kNextChartKindDirection     = 1;
+
+/// cycle the chart kind enum from the preview's current chart kind, skipping chart kinds which cannot display the previewed port
+/// @returns null if no other chart kind can display the previewed port
+[[nodiscard]] std::optional<GraphPreviewChartKind> cycleChartKindEnum(UiGraphModel& graphModel, const GraphPreview& preview, std::ptrdiff_t direction) {
+    for (GraphPreviewChartKind chartKind = magic_enum::enum_next_value_circular(preview.chartKind, direction); chartKind != preview.chartKind; chartKind = magic_enum::enum_next_value_circular(chartKind, direction)) {
+        if (blocksNeededForPreview(graphModel, preview.targetBlockUniqueName, chartKind).has_value()) {
+            return chartKind;
+        }
+    }
+    return std::nullopt;
+}
+
+[[nodiscard]] float widestChartKindNameWidth() {
+    return std::ranges::max(magic_enum::enum_values<GraphPreviewChartKind>() | std::views::transform([](GraphPreviewChartKind chartKind) { return ImGui::CalcTextSize(chartKindName(chartKind).c_str()).x; }));
+}
+
+/// Draw a button showing the name of @p chartKind followed by @p icon, with the name ellipsized if it does not fit
+bool drawChartKindButton(const std::string& label, GraphPreviewChartKind chartKind, std::string_view icon, ImVec2 size) {
+    const bool        pressed = button(label.c_str(), size);
+    const ImRect      buttonRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
+    const ImGuiStyle& style = ImGui::GetStyle();
+
+    ImFont*     iconFont  = LookAndFeel::instance().fontIconsSolid;
+    const float fontSize  = ImGui::GetFontSize();
+    const float iconWidth = iconFont->CalcTextSizeA(fontSize, FLT_MAX, 0.f, icon.data(), icon.data() + icon.size()).x;
+    const float iconLeft  = buttonRect.Max.x - style.FramePadding.x - iconWidth;
+    const float iconTop   = buttonRect.GetCenter().y - imw::calcGlyphBounds(iconFont, fontSize, icon).GetCenter().y;
+    const float nameMaxX  = iconLeft - style.ItemInnerSpacing.x;
+    const auto  clipRect  = ImVec4{buttonRect.Min.x, buttonRect.Min.y, buttonRect.Max.x, buttonRect.Max.y};
+    auto*       drawList  = ImGui::GetWindowDrawList();
+
+    const imw::StyleColor nameColor(ImGuiCol_Text, buttonContentsColor());
+    const std::string     name = chartKindName(chartKind);
+    ImGui::RenderTextEllipsis(drawList, buttonRect.Min + style.FramePadding, ImVec2{nameMaxX, buttonRect.Max.y}, nameMaxX, name.c_str(), nullptr, nullptr);
+    drawList->AddText(iconFont, fontSize, ImVec2{iconLeft, iconTop}, ImGui::GetColorU32(ImGuiCol_Text), icon.data(), icon.data() + icon.size(), 0.f, &clipRect);
+    return pressed;
+}
+
+void drawCenteredText(std::string_view text, float minX, float maxX, float top) {
+    ImGui::SetCursorScreenPos(ImVec2{(minX + maxX - ImGui::CalcTextSize(text.data(), text.data() + text.size()).x) * .5f, top});
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted(text.data(), text.data() + text.size());
+}
+
+/// draw the name of the current chart type plus two buttons to go to the next and the previous type
+/// @returns the chart kind the user switched to, if any
+[[nodiscard]] std::optional<GraphPreviewChartKind> drawChartKindCarousel(UiGraphModel& graphModel, const GraphPreview& preview, ImVec2 topLeft, float maxX) {
+    const float nameAreaWidth = widestChartKindNameWidth() + 2.f * ImGui::GetStyle().ItemSpacing.x;
+    const auto  buttonSize    = ImVec2{std::max(0.f, (maxX - topLeft.x - nameAreaWidth) * .5f), ImGui::GetFrameHeight()};
+
+    drawCenteredText(chartKindName(preview.chartKind), topLeft.x, maxX, topLeft.y);
+
+    std::optional<GraphPreviewChartKind> requestedChartKind;
+    if (const auto previous = cycleChartKindEnum(graphModel, preview, kPreviousChartKindDirection)) {
+        ImGui::SetCursorScreenPos(topLeft);
+        if (drawChartKindButton(detail::graphPreviewPreviousChartKindButtonLabel(preview.id), *previous, kPreviousChartKindButtonIcon, buttonSize)) {
+            requestedChartKind = previous;
+        }
+    }
+    if (const auto next = cycleChartKindEnum(graphModel, preview, kNextChartKindDirection)) {
+        ImGui::SetCursorScreenPos(ImVec2{maxX - buttonSize.x, topLeft.y});
+        if (drawChartKindButton(detail::graphPreviewNextChartKindButtonLabel(preview.id), *next, kNextChartKindButtonIcon, buttonSize)) {
+            requestedChartKind = next;
+        }
+    }
+    return requestedChartKind;
 }
 
 void addItemNoBehavior(const std::string& label, const ImRect& rect) {
@@ -136,9 +242,21 @@ std::string detail::graphPreviewAreaLabel(std::uint64_t previewId) { return std:
 
 std::string detail::graphPreviewCloseButtonLabel(std::uint64_t previewId) { return std::format("{}##closeGraphPreview{}", kXmarkIcon, previewId); }
 
+std::string detail::graphPreviewPreviousChartKindButtonLabel(std::uint64_t previewId) { return std::format("##previousGraphPreviewChartKind{}", previewId); }
+
+std::string detail::graphPreviewNextChartKindButtonLabel(std::uint64_t previewId) { return std::format("##nextGraphPreviewChartKind{}", previewId); }
+
 void detail::GraphPreviewNeededBlockDescription::makeEmplaceRequests(UiGraphModel& graphModel, const UiGraphBlock& target, const UiGraphPort& source, std::uint64_t graphPreviewId, const std::string& sinkName) const {
     assert(target.parentBlock != nullptr);
     const BlockOwners targetOwners = graphAsGraphOwners(*target.parentBlock);
+    if (fftBlockType) {
+        const gr::property_map fftProperties{
+            {"name", graphModel.nameRegistry.ensureNameIsUnique(std::format("{} preview fft", target.blockName))},
+            {"disconnect_on_done", false},
+            {"ui_constraints", hiddenBlockConstraints(graphPreviewId, GraphPreviewBlockRole::Fft, source)},
+        };
+        sendToScheduler(graphModel, targetOwners, std::string(gr::scheduler::property::kEmplaceBlock), {{"type", *fftBlockType}, {"properties", fftProperties}});
+    }
     sendToScheduler(graphModel, targetOwners, std::string(gr::scheduler::property::kEmplaceBlock), //
         {{"type", sinkBlockType}, {"properties", gr::property_map{{"name", sinkName}, {"signal_name", sinkName}, {"ui_constraints", hiddenBlockConstraints(graphPreviewId, GraphPreviewBlockRole::Sink, source)}}}});
 }
@@ -151,15 +269,37 @@ std::optional<detail::GraphPreviewNeededBlockDescription> detail::GraphPreviewNe
         return std::nullopt;
     }
 
+    using enum GraphPreviewChartKind;
     switch (mode) {
-    case GraphPreviewChartKind::Time: return GraphPreviewNeededBlockDescription{.sinkBlockType = sinkType, .hasImaginarySink = isComplexStream};
+    case Time: return GraphPreviewNeededBlockDescription{.fftBlockType = std::nullopt, .sinkBlockType = sinkType, .hasImaginarySink = isComplexStream};
+    case Frequency:
+    case Spectrogram: {
+        const auto spectrumType = getSpectrumFFTOutputDatasetValueType(sourcePortType);
+        if (!spectrumType) {
+            return std::nullopt;
+        }
+        return GraphPreviewNeededBlockDescription{
+            .fftBlockType     = std::format("gr::blocks::fft::FFT<{}, gr::DataSet<{}>>", sourcePortType, *spectrumType),
+            .sinkBlockType    = plotSinkType(std::format("gr::DataSet<{}>", *spectrumType)),
+            .hasImaginarySink = false,
+        };
+    }
+    case Complex:
+        if (!isComplexStream) {
+            return std::nullopt;
+        }
+        return GraphPreviewNeededBlockDescription{.fftBlockType = std::nullopt, .sinkBlockType = sinkType, .hasImaginarySink = true};
     }
     std::unreachable();
 }
 
 std::string_view detail::chartTypeForPreviewChartKind(GraphPreviewChartKind mode) {
+    using enum GraphPreviewChartKind;
     switch (mode) {
-    case GraphPreviewChartKind::Time: return registeredId<charts::XYChart>();
+    case Time:
+    case Frequency: return registeredId<charts::XYChart>();
+    case Spectrogram: return registeredId<charts::WaterfallPlot>();
+    case Complex: return registeredId<charts::YYChart>();
     }
     std::unreachable();
 }
@@ -239,6 +379,20 @@ void GraphPreviews::select(UiGraphModel& graphModel, std::string_view targetBloc
     *targetSlot           = std::move(preview); // update() removes the hidden blocks of a replaced preview
 }
 
+void GraphPreviews::setChartKind(UiGraphModel& graphModel, std::uint64_t previewId, GraphPreviewChartKind chartKind) {
+    const auto slot = findSlotById(previewId);
+    if (slot == previews.end() || (*slot)->chartKind == chartKind) {
+        return;
+    }
+    GraphPreview& preview   = **slot;
+    auto          recreated = requestGraphPreview(graphModel, preview.targetBlockUniqueName, chartKind, lastPreviewId + 1UZ, preview.lastSelectedTime);
+    if (!recreated) {
+        return;
+    }
+    lastPreviewId = recreated->id;
+    preview       = std::move(*recreated); // we can just overwrite the preview here since it is considered closed and will be cleaned up by removeUnusedGraphPreviewBlocks()
+}
+
 void GraphPreviews::createAndDestroyPreviewBlocksIfPreviewablePortChanged(UiGraphModel& graphModel, std::span<const UiGraphBlock* const> hiddenBlocks) {
     for (std::optional<GraphPreview>& slot : previews) {
         if (!slot) {
@@ -250,8 +404,10 @@ void GraphPreviews::createAndDestroyPreviewBlocksIfPreviewablePortChanged(UiGrap
         if (sink == nullptr || (source != nullptr && wasHiddenBlockIntendedToPreviewPort(*sink, *source))) {
             continue;
         }
-        auto recreated = requestGraphPreview(graphModel, preview.targetBlockUniqueName, preview.chartKind, lastPreviewId + 1UZ, preview.lastSelectedTime);
+        const GraphPreviewChartKind chartKind = source != nullptr && detail::GraphPreviewNeededBlockDescription::create(preview.chartKind, source->portType) ? preview.chartKind : GraphPreviewChartKind::Time;
+        auto                        recreated = requestGraphPreview(graphModel, preview.targetBlockUniqueName, chartKind, lastPreviewId + 1UZ, preview.lastSelectedTime);
         if (recreated) {
+            assert(recreated->id >= lastPreviewId);
             lastPreviewId = recreated->id;
         }
         slot = std::move(recreated); // we can just overwrite the preview here since it is considered closed and will be cleaned up by removeUnusedGraphPreviewBlocks()
@@ -266,7 +422,17 @@ void GraphPreviews::updatePreviewsIfHiddenBlockEmplaceRequestsSucceeded(UiGraphM
         if (!sink || !sink->parentBlock || !description) {
             continue;
         }
-        sendToScheduler(graphModel, graphAsGraphOwners(*sink->parentBlock), std::string(gr::scheduler::property::kEmplaceEdge), emplaceEdgeData(source->ownerBlock->blockUniqueName, source->portName, sink->blockUniqueName, "in"));
+        const UiGraphBlock* fft = description->fftBlockType ? findGraphPreviewBlock(hiddenBlocks, preview.id, GraphPreviewBlockRole::Fft) : nullptr;
+        if (description->fftBlockType && !fft) {
+            continue;
+        }
+        const BlockOwners owners = graphAsGraphOwners(*sink->parentBlock);
+        if (fft) {
+            sendToScheduler(graphModel, owners, std::string(gr::scheduler::property::kEmplaceEdge), emplaceEdgeData(source->ownerBlock->blockUniqueName, source->portName, fft->blockUniqueName, "in"));
+            sendToScheduler(graphModel, owners, std::string(gr::scheduler::property::kEmplaceEdge), emplaceEdgeData(fft->blockUniqueName, "out", sink->blockUniqueName, "in"));
+        } else {
+            sendToScheduler(graphModel, owners, std::string(gr::scheduler::property::kEmplaceEdge), emplaceEdgeData(source->ownerBlock->blockUniqueName, source->portName, sink->blockUniqueName, "in"));
+        }
         preview.chart = makeGraphPreviewChart(pluginLoader, preview.id, preview.chartKind, sink->blockName, description->hasImaginarySink);
     }
 }
@@ -298,41 +464,44 @@ std::vector<std::optional<GraphPreview>>::iterator GraphPreviews::findSlotById(s
     return std::ranges::find_if(previews, [previewId](const std::optional<GraphPreview>& slot) { return slot && slot->id == previewId; });
 }
 
-GraphPreviewInteraction drawGraphPreview(const GraphPreview& preview, ImVec2 size, bool highlighted) {
-    const auto&  lookAndFeel = LookAndFeel::instance();
-    const auto&  palette     = lookAndFeel.palette();
-    const float  rounding    = lookAndFeel.flowgraph.graphPreviewRounding;
-    const ImRect rect(ImGui::GetCursorScreenPos(), ImGui::GetCursorScreenPos() + size);
+GraphPreviewInteraction drawGraphPreview(UiGraphModel& graphModel, const GraphPreview& preview, ImVec2 size) {
+    const auto&  lookAndFeel    = LookAndFeel::instance();
+    const auto&  palette        = lookAndFeel.palette();
+    const float  rounding       = lookAndFeel.flowgraph.graphPreviewRounding;
+    const ImVec2 topLeft        = ImGui::GetCursorScreenPos();
+    const float  carouselHeight = ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.y;
+    const ImRect previewRect(topLeft, topLeft + size);
+    const ImRect chartBackgroundRect(topLeft, topLeft + ImVec2{size.x, std::max(0.f, size.y - carouselHeight)});
+    const ImVec2 inset{rounding, rounding};
+    const ImRect chartRect(chartBackgroundRect.Min + inset, chartBackgroundRect.Max - inset);
     auto*        drawList = ImGui::GetWindowDrawList();
-    drawList->AddRectFilled(rect.Min, rect.Max, ImGui::GetColorU32(palette.flowgraphGraphPreviewBg), rounding);
+    drawList->AddRectFilled(chartBackgroundRect.Min, chartBackgroundRect.Max, ImGui::GetColorU32(palette.flowgraphGraphPreviewBg), rounding);
 
     if (preview.chart) {
-        const ImVec2 inset{rounding, rounding};
-        ImGui::SetCursorScreenPos(rect.Min + inset);
-        ImGui::PushClipRect(rect.Min, rect.Max, true);
-        std::ignore = preview.chart->draw(charts::makeChartDrawConfigMap(charts::ChartMode::View, size - inset * 2.f));
+        ImGui::SetCursorScreenPos(chartRect.Min);
+        ImGui::PushClipRect(chartBackgroundRect.Min, chartBackgroundRect.Max, true);
+        std::ignore = preview.chart->draw(charts::makeChartDrawConfigMap(charts::ChartMode::View, chartRect.GetSize()));
         ImGui::PopClipRect();
     }
-    addItemNoBehavior(gr::od::detail::graphPreviewAreaLabel(preview.id), rect);
-
-    if (highlighted) {
-        drawList->AddRect(rect.Min, rect.Max, ImGui::GetColorU32(palette.flowgraphGraphPreviewTarget), rounding, ImDrawFlags_None, lookAndFeel.flowgraph.highlightThickness);
-    }
+    addItemNoBehavior(gr::od::detail::graphPreviewAreaLabel(preview.id), chartBackgroundRect);
 
     const bool windowHovered  = ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
-    const bool previewHovered = windowHovered && ImGui::IsMouseHoveringRect(rect.Min, rect.Max);
+    const bool chartHovered   = windowHovered && ImGui::IsMouseHoveringRect(chartBackgroundRect.Min, chartBackgroundRect.Max);
+    const bool previewHovered = windowHovered && ImGui::IsMouseHoveringRect(previewRect.Min, previewRect.Max);
 
     GraphPreviewInteraction interaction;
     bool                    closeButtonHovered = false;
     if (previewHovered) {
-        interaction.closeClicked = drawGraphPreviewCloseButton(preview.id, rect);
+        interaction.closeClicked = drawGraphPreviewCloseButton(preview.id, chartBackgroundRect);
         closeButtonHovered       = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
     }
-    ImGui::SetCursorScreenPos(rect.Min);
-    ImGui::Dummy(size);
+    interaction.requestedChartKind = drawChartKindCarousel(graphModel, preview, ImVec2{chartRect.Min.x, chartBackgroundRect.Max.y + ImGui::GetStyle().ItemSpacing.y}, chartRect.Max.x);
+    ImGui::SetCursorScreenPos(previewRect.Min);
+    ImGui::Dummy(previewRect.GetSize());
 
-    interaction.hovered       = !interaction.closeClicked && previewHovered;
-    interaction.doubleClicked = !closeButtonHovered && previewHovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left);
+    interaction.hovered              = !interaction.closeClicked && previewHovered;
+    interaction.doubleClicked        = !closeButtonHovered && chartHovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left);
+    interaction.contextMenuRequested = interaction.hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Right);
     return interaction;
 }
 
@@ -348,5 +517,7 @@ void drawGraphPreviewTitle(UiGraphModel& graphModel, const GraphPreview& preview
     ImGui::TextUnformatted(target->blockName.c_str());
     ImGui::PopClipRect();
 }
+
+bool drawGraphPreviewChoiceMenuItems(const GraphPreview& /*preview*/) { return choiceMenuAction(kGraphPreviewCloseMenuItem); }
 
 } // namespace gr::od

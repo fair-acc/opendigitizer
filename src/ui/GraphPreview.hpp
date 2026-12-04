@@ -25,23 +25,28 @@ class PluginLoader;
 namespace gr::od {
 
 /// this describes the ways graph previews can display signals. this should not be confused with a chart *type* which refers to things like XYChart, SpectrumPlot, etc.
-enum class GraphPreviewChartKind { Time };
+enum class GraphPreviewChartKind { Time, Frequency, Spectrogram, Complex };
 
-enum class GraphPreviewBlockRole { Sink };
+enum class GraphPreviewBlockRole { Fft, Sink };
 
 inline constexpr std::string_view kGraphPreviewIdUiConstraintsKey          = "graph_preview";
 inline constexpr std::string_view kGraphPreviewRoleUiConstraintsKey        = "graph_preview_role";
 inline constexpr std::string_view kGraphPreviewSourceBlockUiConstraintsKey = "graph_preview_source_block";
 inline constexpr std::string_view kGraphPreviewSourcePortUiConstraintsKey  = "graph_preview_source_port";
 
-inline constexpr const char* kGraphPreviewDockWindowId = "##graphPreviewDock";
+inline constexpr const char* kGraphPreviewContextMenuId = "graph_preview_ctx_menu";
+inline constexpr const char* kGraphPreviewCloseMenuItem = "Close preview";
+inline constexpr const char* kGraphPreviewDockWindowId  = "##graphPreviewDock";
 
 namespace detail {
 
 /// this struct describes the hidden blocks and edges which need to exist to display a graph preview
 struct GraphPreviewNeededBlockDescription {
-    std::string sinkBlockType;
-    bool        hasImaginarySink = false;
+    std::optional<std::string> fftBlockType; // between the previewed port and the sink
+    std::string                sinkBlockType;
+    bool                       hasImaginarySink = false;
+
+    bool operator==(const GraphPreviewNeededBlockDescription&) const = default;
 
     void makeEmplaceRequests(UiGraphModel& graphModel, const UiGraphBlock& target, const UiGraphPort& source, std::uint64_t graphPreviewId, const std::string& sinkName) const;
 
@@ -54,6 +59,9 @@ struct GraphPreviewNeededBlockDescription {
 
 [[nodiscard]] std::string graphPreviewAreaLabel(std::uint64_t previewId);
 [[nodiscard]] std::string graphPreviewCloseButtonLabel(std::uint64_t previewId);
+
+[[nodiscard]] std::string graphPreviewPreviousChartKindButtonLabel(std::uint64_t previewId);
+[[nodiscard]] std::string graphPreviewNextChartKindButtonLabel(std::uint64_t previewId);
 } // namespace detail
 
 /// tries to get the output port
@@ -105,6 +113,8 @@ struct GraphPreviews {
 
     [[nodiscard]] std::size_t occupiedCount() const { return static_cast<std::size_t>(std::ranges::distance(occupiedPreviews())); }
 
+    void setChartKind(UiGraphModel& graphModel, std::uint64_t previewId, GraphPreviewChartKind chartKind);
+
     void update(UiGraphModel& graphModel, gr::PluginLoader& pluginLoader) {
         if (graphModel.requestedFullUpdate || graphModel.rootBlock.blockUniqueName.empty()) {
             // we don't have complete information about the graph in this case
@@ -135,19 +145,25 @@ private:
 };
 
 struct GraphPreviewInteraction {
-    bool hovered       = false;
-    bool doubleClicked = false;
-    bool closeClicked  = false;
+    bool                                 hovered              = false;
+    bool                                 doubleClicked        = false;
+    bool                                 contextMenuRequested = false;
+    bool                                 closeClicked         = false;
+    std::optional<GraphPreviewChartKind> requestedChartKind;
 
-    [[nodiscard]] bool requestsAction() const { return doubleClicked || closeClicked; }
+    [[nodiscard]] bool pressedButton() const { return closeClicked || requestedChartKind.has_value(); }
+    [[nodiscard]] bool requestsAction() const { return doubleClicked || contextMenuRequested || pressedButton(); }
 };
 
+/// draws the chart with a row of buttons below it which cycle through the chart kinds that can display the previewed port.
 /// hovering the preview shows a close button in the top right corner of the chart
-/// @param highlighted: if true then the graph is outlined in the same way as its target block when the graph is hovered
-[[nodiscard]] GraphPreviewInteraction drawGraphPreview(const GraphPreview& preview, ImVec2 size, bool highlighted);
+[[nodiscard]] GraphPreviewInteraction drawGraphPreview(UiGraphModel& graphModel, const GraphPreview& preview, ImVec2 size);
 
 /// draw the previewed block name as horizontally centered text within @param width
 void drawGraphPreviewTitle(UiGraphModel& graphModel, const GraphPreview& preview, float width);
+
+/// @returns true if the user chose to close the preview
+[[nodiscard]] bool drawGraphPreviewChoiceMenuItems(const GraphPreview& preview);
 
 } // namespace gr::od
 

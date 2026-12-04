@@ -602,7 +602,7 @@ FlowgraphEditor::NodeDrawResult FlowgraphEditor::drawNode(                      
     if (const GraphPreview* preview = hasGraphPreviews() && effectiveGraphPreviewStyle() == GraphPreviewStyle::Inline ? graphPreviews->findByTarget(block.blockUniqueName) : nullptr) {
         const ImVec2 inlineSize   = LookAndFeel::instance().flowgraph.graphPreviewInlineSize;
         const float  contentWidth = blockSize.x - nodeEditorStyle.NodePadding.x - nodeEditorStyle.NodePadding.z;
-        const auto   interaction  = drawGraphPreview(*preview, ImVec2{std::max(inlineSize.x, contentWidth), inlineSize.y}, /*highlighted*/ false);
+        const auto   interaction  = drawGraphPreview(*_graphModel, *preview, ImVec2{std::max(inlineSize.x, contentWidth), inlineSize.y});
         if (interaction.requestsAction()) {
             graphPreviewEvent = GraphPreviewEvent{.previewId = preview->id, .interaction = interaction};
         }
@@ -703,10 +703,11 @@ FlowgraphEditor::GraphPreviewDockResult FlowgraphEditor::drawGraphPreviewDock(Im
         return result;
     }
 
-    const ImVec2 padding      = ImGui::GetStyle().WindowPadding;
-    const float  spacing      = ImGui::GetStyle().ItemSpacing.x;
-    const auto   previewCount = static_cast<float>(std::max(graphPreviews->occupiedCount(), 1UZ));
-    const ImVec2 available    = ImGui::GetWindowSize() - padding * 2.f;
+    const auto&  flowgraphLookAndFeel = LookAndFeel::instance().flowgraph;
+    const ImVec2 padding              = ImGui::GetStyle().WindowPadding;
+    const float  spacing              = ImGui::GetStyle().ItemSpacing.x;
+    const auto   previewCount         = static_cast<float>(std::max(graphPreviews->occupiedCount(), 1UZ));
+    const ImVec2 available            = ImGui::GetWindowSize() - padding * 2.f;
     const ImVec2 previewSize{std::max(0.f, (available.x - spacing * (previewCount - 1.f)) / previewCount), std::max(0.f, available.y)};
     const ImVec2 origin      = ImGui::GetWindowPos() + padding;
     const float  titleHeight = ImGui::GetTextLineHeightWithSpacing();
@@ -718,7 +719,10 @@ FlowgraphEditor::GraphPreviewDockResult FlowgraphEditor::drawGraphPreviewDock(Im
         ImGui::SetCursorScreenPos(slotTopLeft);
         drawGraphPreviewTitle(*_graphModel, preview, previewSize.x);
         ImGui::SetCursorScreenPos(slotTopLeft + ImVec2{0.f, titleHeight});
-        const auto interaction = drawGraphPreview(preview, ImVec2{previewSize.x, std::max(0.f, previewSize.y - titleHeight)}, isBlockHovered(preview.targetBlockUniqueName));
+        const auto interaction = drawGraphPreview(*_graphModel, preview, ImVec2{previewSize.x, std::max(0.f, previewSize.y - titleHeight)});
+        if (isBlockHovered(preview.targetBlockUniqueName)) {
+            ImGui::GetWindowDrawList()->AddRect(slotTopLeft, slotTopLeft + previewSize, LookAndFeel::getColorU32ImGui(&Palette::flowgraphGraphPreviewTarget), flowgraphLookAndFeel.graphPreviewRounding, ImDrawFlags_None, flowgraphLookAndFeel.highlightThickness);
+        }
         if (interaction.hovered) {
             result.hoveredTargetBlockUniqueName = preview.targetBlockUniqueName;
         }
@@ -742,6 +746,28 @@ void FlowgraphEditor::handleGraphPreviewEvent(const GraphPreviewEvent& event) {
     if (event.interaction.closeClicked) {
         graphPreviews->close(event.previewId);
         return;
+    }
+    if (event.interaction.requestedChartKind) {
+        graphPreviews->setChartKind(*_graphModel, event.previewId, *event.interaction.requestedChartKind);
+    }
+    if (event.interaction.contextMenuRequested) {
+        _graphPreviewContextMenuId = event.previewId;
+        ImGui::OpenPopup(kGraphPreviewContextMenuId);
+    }
+}
+
+void FlowgraphEditor::drawGraphPreviewContextMenu() {
+    auto menu = gr::od::ChoiceMenu(std::format("{}", kGraphPreviewContextMenuId).c_str(), ChoiceMenuFlags::None);
+    if (!menu) {
+        return;
+    }
+    const GraphPreview* preview = hasGraphPreviews() ? graphPreviews->findById(_graphPreviewContextMenuId) : nullptr;
+    if (preview == nullptr) {
+        closeCurrentPopup(); // the preview was removed while its menu was open
+        return;
+    }
+    if (drawGraphPreviewChoiceMenuItems(*preview)) {
+        graphPreviews->close(preview->id);
     }
 }
 
@@ -1273,12 +1299,13 @@ void FlowgraphEditor::draw(const ImVec2& contentTopLeft, const ImVec2& contentSi
         handleGraphPreviewEvent(*graphPreviewEvent);
     }
 
-    const bool blockMenuButtonPressed = _blockContextMenuRequest != nullptr;
+    const bool blockMenuButtonPressed    = _blockContextMenuRequest != nullptr;
+    const bool graphPreviewButtonPressed = graphPreviewEvent && graphPreviewEvent->interaction.pressedButton();
 
     const auto mouseDrag         = ImLengthSqr(ImGui::GetMouseDragDelta(ImGuiMouseButton_Right));
     const auto backgroundClicked = ax::NodeEditor::GetBackgroundClickButtonIndex();
 
-    if (!blockMenuButtonPressed && ImGui::IsMouseReleased(ImGuiMouseButton_Left) && mouseDrag < 200 && ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem)) {
+    if (!blockMenuButtonPressed && !graphPreviewButtonPressed && ImGui::IsMouseReleased(ImGuiMouseButton_Left) && mouseDrag < 200 && ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem)) {
         auto n     = ax::NodeEditor::GetHoveredNode();
         auto block = n.AsPointer<UiGraphBlock>();
 
@@ -1295,7 +1322,7 @@ void FlowgraphEditor::draw(const ImVec2& contentTopLeft, const ImVec2& contentSi
         if (block && (block->isGraph() || block->isScheduler()) && !graphPreviewRequested(&GraphPreviewInteraction::doubleClicked)) {
             requestGraphEdit(block);
         }
-    } else if (ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
+    } else if (ImGui::IsMouseClicked(ImGuiMouseButton_Right) && !graphPreviewRequested(&GraphPreviewInteraction::contextMenuRequested)) {
         auto n     = ax::NodeEditor::GetHoveredNode();
         auto block = n.AsPointer<UiGraphBlock>();
         if (block) {
@@ -1325,6 +1352,7 @@ void FlowgraphEditor::draw(const ImVec2& contentTopLeft, const ImVec2& contentSi
     }
 
     drawBlockContextMenu();
+    drawGraphPreviewContextMenu();
 
     if (_pendingGroupBlocksRequest) {
         if (openGroupBlocksSelectorCallback) {

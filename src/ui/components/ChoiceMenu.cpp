@@ -315,6 +315,11 @@ void drawDefaultChoiceMenuIcon() {
     }
 }
 
+const char* choiceMenuSelectableIcon(bool isSelected) {
+    auto& lookAndFeel = LookAndFeel::instance();
+    return isSelected ? lookAndFeel.selectedMenuItemIcon : lookAndFeel.deselectedMenuItemIcon;
+}
+
 bool beginChoiceSubmenu(const char* label, const ChoiceMenuItemLook& look, ChoiceMenuFlags flags) {
     if (const ChoiceMenuKind kind = innermostChoiceMenu().kind; kind != ChoiceMenuKind::Radial) {
         return beginNonRadialSubmenu(kind, label, look);

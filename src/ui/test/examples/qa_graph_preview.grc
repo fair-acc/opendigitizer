@@ -22,13 +22,19 @@ blocks:
       signal_type: Sin
   - id: gr::blocks::fft::FFT<float32>
     parameters:
-      name: previewComplexSource
+      name: previewFft
   - id: opendigitizer::ImPlotSink<float32>
     parameters:
       name: previewUnconnectedSink
   - id: opendigitizer::test::TwoInputSink
     parameters:
       name: previewTwoInputSink
+  - id: gr::basic::SignalGenerator<complex<float32>>
+    parameters:
+      name: previewComplexSignalSource
+      frequency: 1
+      sample_rate: 4096
+      signal_type: Sin
 connections:
   - [previewClock, 0, previewSource, 0]
   - [previewSource, 0, previewUserSink, 0]
