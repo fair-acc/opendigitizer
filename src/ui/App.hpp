@@ -383,6 +383,7 @@ struct App {
                     .editable  = header.editable,
                 });
                 ImGui::SetCursorScreenPos(content.Min);
+                imw::Group contentColumn; // the line after the toolbar starts at the group's left edge, not the window's
                 drawToolbarAndPage(content.Max.y, content);
             } else {
                 header.draw(title, LookAndFeel::instance().fontLarge(), LookAndFeel::instance().style);

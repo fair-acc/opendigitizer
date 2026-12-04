@@ -163,6 +163,19 @@ struct TestApp : test::ImGuiTestApp {
                 capture(ctx);
             };
 
+            "a dashboard with a toolbar keeps its page right of the left band"_test = [&] {
+                ctx->ItemClick("LcarsAppFrame/##dashboardsTab");
+                const Dashboard* previous         = app.dashboard.get();
+                app.prepareForANewDashboardToLoad = true;
+                app.loadDashboard("example://builtin-samples/UIControlledSines");
+                test::waitUntil(ctx, "the new dashboard is shown", [&app, previous] { return app.dashboard.get() != previous && app.loadedDashboard == app.dashboard.get() && app.mainViewMode == ViewMode::INTERACTION; });
+                test::waitUntil(ctx, "the toolbar is shown", [ctx] { return ctx->WindowInfo("##Toolbar", ImGuiTestOpFlags_NoError).Window != nullptr; });
+                const float leftBandRight = ctx->ItemInfo("LcarsAppFrame/##chartsTab").RectFull.Max.x;
+                expect(ge(ctx->WindowInfo("##Toolbar").Window->Pos.x, leftBandRight)) << "the toolbar is right of the left band";
+                expect(ge(ctx->WindowInfo("##pageArea").Window->Pos.x, leftBandRight)) << "the page is right of the left band";
+                capture(ctx);
+            };
+
             ctx->SetRef("");
             gState->app->closeDashboard();
             gState->app.reset();
