@@ -98,7 +98,12 @@ struct Palette {
     ImVec4 flowgraphUiControlUnlinkPressed;
     ImVec4 flowgraphNodeMenuButtonHovered;
     ImVec4 flowgraphNodeMenuButtonActive;
+    ImVec4 flowgraphGraphPreviewTarget;
     ImVec4 flowgraphGraphPreviewBg;
+    ImVec4 flowgraphGraphPreviewCloseButton;
+    ImVec4 flowgraphGraphPreviewCloseButtonHovered;
+    ImVec4 flowgraphGraphPreviewCloseButtonActive;
+    ImVec4 flowgraphGraphPreviewCloseButtonIcon;
 
     ImVec4 flowgraphBoundingBoxExteriorSelection;
     ImVec4 flowgraphBoundingBoxExteriorSelectionOutline;
