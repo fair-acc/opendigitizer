@@ -103,11 +103,7 @@ void sendToScheduler(UiGraphModel& graphModel, const BlockOwners& owners, std::s
     return source ? detail::GraphPreviewNeededBlockDescription::create(chartKind, source->portType) : std::nullopt;
 }
 
-[[nodiscard]] std::shared_ptr<gr::BlockModel> makeGraphPreviewChart(gr::PluginLoader& pluginLoader, std::uint64_t previewId, GraphPreviewChartKind mode, const std::string& sinkName, bool hasImaginarySink) {
-    std::vector<std::string> sinkNames{sinkName};
-    if (hasImaginarySink) {
-        sinkNames.push_back(std::format("{}{}", sinkName, kImaginaryPartSuffix));
-    }
+[[nodiscard]] std::shared_ptr<gr::BlockModel> makeGraphPreviewChart(gr::PluginLoader& pluginLoader, std::uint64_t previewId, GraphPreviewChartKind mode, const std::vector<std::string>& sinkNames) {
     gr::property_map properties           = chartSettingsForPreview(mode);
     properties["chart_name"]              = std::format("graph preview {}", previewId);
     properties["data_sinks"]              = grc_compat::sinkNamesTensor(sinkNames);
@@ -379,13 +375,21 @@ void GraphPreviews::select(UiGraphModel& graphModel, std::string_view targetBloc
     *targetSlot           = std::move(preview); // update() removes the hidden blocks of a replaced preview
 }
 
-void GraphPreviews::setChartKind(UiGraphModel& graphModel, std::uint64_t previewId, GraphPreviewChartKind chartKind) {
+void GraphPreviews::setChartKind(UiGraphModel& graphModel, std::uint64_t previewId, GraphPreviewChartKind desiredChartKind) {
     const auto slot = findSlotById(previewId);
-    if (slot == previews.end() || (*slot)->chartKind == chartKind) {
+    if (slot == previews.end() || (*slot)->chartKind == desiredChartKind) {
         return;
     }
-    GraphPreview& preview   = **slot;
-    auto          recreated = requestGraphPreview(graphModel, preview.targetBlockUniqueName, chartKind, lastPreviewId + 1UZ, preview.lastSelectedTime);
+    GraphPreview& preview                         = **slot;
+    const auto    blocksNeededForDesiredChartKind = blocksNeededForPreview(graphModel, preview.targetBlockUniqueName, desiredChartKind);
+    if (!blocksNeededForDesiredChartKind) {
+        return;
+    }
+    if (blocksNeededForDesiredChartKind == blocksNeededForPreview(graphModel, preview.targetBlockUniqueName, preview.chartKind)) {
+        preview.chartKind = desiredChartKind; // we get this later with replaceChartsIfChartKindChanged()
+        return;
+    }
+    auto recreated = requestGraphPreview(graphModel, preview.targetBlockUniqueName, desiredChartKind, lastPreviewId + 1UZ, preview.lastSelectedTime);
     if (!recreated) {
         return;
     }
@@ -433,7 +437,19 @@ void GraphPreviews::updatePreviewsIfHiddenBlockEmplaceRequestsSucceeded(UiGraphM
         } else {
             sendToScheduler(graphModel, owners, std::string(gr::scheduler::property::kEmplaceEdge), emplaceEdgeData(source->ownerBlock->blockUniqueName, source->portName, sink->blockUniqueName, "in"));
         }
-        preview.chart = makeGraphPreviewChart(pluginLoader, preview.id, preview.chartKind, sink->blockName, description->hasImaginarySink);
+        std::vector<std::string> sinkNames{sink->blockName};
+        if (description->hasImaginarySink) {
+            sinkNames.push_back(std::format("{}{}", sink->blockName, kImaginaryPartSuffix));
+        }
+        preview.chart = makeGraphPreviewChart(pluginLoader, preview.id, preview.chartKind, sinkNames);
+    }
+}
+
+void GraphPreviews::replaceChartsIfChartKindChanged(gr::PluginLoader& pluginLoader) {
+    for (GraphPreview& preview : occupiedPreviews()) {
+        if (preview.chart && registeredId(preview.chart->typeName()) != detail::chartTypeForPreviewChartKind(preview.chartKind)) {
+            preview.chart = makeGraphPreviewChart(pluginLoader, preview.id, preview.chartKind, grc_compat::getBlockSinkNames(preview.chart.get()));
+        }
     }
 }
 

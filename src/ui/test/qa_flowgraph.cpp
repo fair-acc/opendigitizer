@@ -2763,17 +2763,22 @@ connections:
                     waitUntilGraphPreviewBlocksAreRemoved(ctx, timeId);
                 };
 
-                std::uint64_t nextSpectrogramId                    = 0;
                 "next switches from Frequency to Spectrogram"_test = [&] {
+                    const std::string                     sinkUniqueName = graphPreviewBlock(frequencyId, GraphPreviewBlockRole::Sink)->blockUniqueName;
+                    const std::shared_ptr<gr::BlockModel> frequencyChart = graphPreviews().findById(frequencyId)->chart;
                     clickNextChartKindButton(frequencyId);
-                    nextSpectrogramId = graphPreviewIdOfTarget(source);
-                    expect(graphPreviews().findById(nextSpectrogramId)->chartKind == GraphPreviewChartKind::Spectrogram) << fatal;
-                    waitUntilGraphPreviewIsConnected(ctx, nextSpectrogramId, /*withFft*/ true);
+                    expect(graphPreviews().findById(frequencyId) != nullptr) << fatal << "same preview ID indicates that the optimization where blocks don't have to be reinstantiated is working";
+                    expect(graphPreviews().findById(frequencyId)->chartKind == GraphPreviewChartKind::Spectrogram);
+                    gState->waitUntil(ctx, "chart gets replaced", [frequencyId, &frequencyChart] { return graphPreviews().findById(frequencyId)->chart != frequencyChart; });
+                    const GraphPreview& preview = *graphPreviews().findById(frequencyId);
+                    expect(preview.chart->typeName().contains("WaterfallPlot"));
+                    expect(grc_compat::getBlockSinkNames(preview.chart.get()) == grc_compat::getBlockSinkNames(frequencyChart.get()));
+                    expect(eq(graphPreviewBlock(frequencyId, GraphPreviewBlockRole::Sink)->blockUniqueName, sinkUniqueName));
                 };
 
                 std::uint64_t wrappedTimeId                                                    = 0;
                 "float signal should have Time -> Frequency -> Spectrogram (next button)"_test = [&] {
-                    clickNextChartKindButton(nextSpectrogramId);
+                    clickNextChartKindButton(frequencyId);
                     wrappedTimeId = graphPreviewIdOfTarget(source);
                     expect(graphPreviews().findById(wrappedTimeId)->chartKind == GraphPreviewChartKind::Time) << fatal;
                     waitUntilGraphPreviewIsConnected(ctx, wrappedTimeId, false);
