@@ -360,6 +360,7 @@ struct LookAndFeel {
 
         AdvancedModeGraphPreviewStyle advancedModeGraphPreviewStyle = AdvancedModeGraphPreviewStyle::Inline;
         std::size_t                   graphPreviewMaxCount          = 3UZ;
+        std::chrono::seconds          graphPreviewRemovalDelay{30};
         ImVec2                        graphPreviewInlineSize{240.f, 100.f};
         float                         graphPreviewDockHeight                    = 150.f;
         float                         graphPreviewRounding                      = 4.f;
