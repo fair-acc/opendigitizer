@@ -192,23 +192,37 @@ struct AppHeader {
     void receiveMenuLogos() {}
 #endif
 
+    struct ClockTexts {
+        std::string local; // date and time
+        std::string utc;   // time only
+    };
+
+    [[nodiscard]] static ClockTexts currentClockTexts() {
+        const auto    now     = std::chrono::round<std::chrono::seconds>(std::chrono::system_clock::now());
+        const auto    timeT   = std::chrono::system_clock::to_time_t(now);
+        const std::tm localTm = *std::localtime(&timeT);
+        const std::tm utcTm   = *std::gmtime(&timeT);
+        return ClockTexts{
+            .local = std::format("{:04}-{:02}-{:02} {:02}:{:02}:{:02} (LOC)", localTm.tm_year + 1900, localTm.tm_mon + 1, localTm.tm_mday, localTm.tm_hour, localTm.tm_min, localTm.tm_sec),
+            .utc   = std::format("{:02}:{:02}:{:02} (UTC)", utcTm.tm_hour, utcTm.tm_min, utcTm.tm_sec),
+        };
+    }
+
+    /// the height of the header: the clock's two text lines are its tallest item
+    [[nodiscard]] static float height() { return 2.f * ImGui::GetTextLineHeight() + ImGui::GetStyle().ItemSpacing.y; }
+
     void draw(std::string_view title, ImFont* titleFont, LookAndFeel::Style style) {
         using namespace detail;
         imw::ChangeStrId idScope(kIdScope);
         const auto       lastItemRect = [] { return ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax()); };
 
-        const auto  now           = std::chrono::round<std::chrono::seconds>(std::chrono::system_clock::now());
-        const auto  timeT         = std::chrono::system_clock::to_time_t(now);
-        std::tm     localTm       = *std::localtime(&timeT);
-        std::tm     utcTm         = *std::gmtime(&timeT);
-        std::string localClock    = std::format("{:04}-{:02}-{:02} {:02}:{:02}:{:02} (LOC)", localTm.tm_year + 1900, localTm.tm_mon + 1, localTm.tm_mday, localTm.tm_hour, localTm.tm_min, localTm.tm_sec);
-        std::string utcClock      = std::format("{:02}:{:02}:{:02} (UTC)", utcTm.tm_hour, utcTm.tm_min, utcTm.tm_sec);
-        const auto  utcStringSize = ImGui::CalcTextSize(utcClock.c_str());
+        const auto [localClock, utcClock] = currentClockTexts();
+        const auto utcStringSize          = ImGui::CalcTextSize(utcClock.c_str());
 
         const auto& palette = LookAndFeel::instance().palette();
 
         const auto  topLeft            = ImGui::GetCursorPos();
-        const float headerHeight       = 2.f * ImGui::GetTextLineHeight() + ImGui::GetStyle().ItemSpacing.y; // the clock's two text lines are the tallest item
+        const float headerHeight       = height();
         const auto  verticallyCentredY = [&](float itemHeight) { return topLeft.y + .5f * (headerHeight - itemHeight); };
 
         ImFont*     headerIconFont = LookAndFeel::instance().fontIconsSolidLarge;
@@ -309,108 +323,114 @@ struct AppHeader {
 
         // showDevMenuButton first: IsItemHovered() must refer to the dev menu button, not another header item
         if (showDevMenuButton && (devMenuButtonPushed || ImGui::IsItemHovered())) {
-            using enum WindowMode;
-
-            {
-                rightMenu.addButton(
-                    gAppState.windowMode == FULLSCREEN ? "\uF066" : "\uF065",
-                    [&rightMenu](MenuButton& button) {
-                        gAppState.windowMode = gAppState.windowMode == FULLSCREEN ? RESTORED : FULLSCREEN;
-                        button.label         = gAppState.windowMode == FULLSCREEN ? "\uF066" : "\uF065";
-                        rightMenu.forceClose();
-                    },
-                    LookAndFeel::instance().fontIconsSolidLarge, "toggle between fullscreen and windowed mode", palette.devMenuButton, palette.popupMenuButtonIcon);
-            }
-
-            {
-                using enum LookAndFeel::Style;
-                rightMenu.addButton((LookAndFeel::instance().style == Light) ? "" : "",
-                    [this](MenuButton& button) {
-                        const bool isDarkMode = LookAndFeel::instance().style == Dark;
-                        requestApplicationSwitchStyle(isDarkMode ? Light : Dark);
-                        button.label   = isDarkMode ? "" : "";
-                        button.toolTip = isDarkMode ? "switch to dark mode" : "switch to light mode";
-                    },
-                    LookAndFeel::instance().fontIconsSolidBig, LookAndFeel::instance().style == Dark ? "switch to light mode" : "switch to dark mode", palette.devMenuButton, palette.popupMenuButtonIcon);
-
-                rightMenu.addButton(
-                    "\uF1FC",
-                    [this](MenuButton& button) {
-                        const auto next = magic_enum::enum_next_value_circular(LookAndFeel::instance().theme);
-                        requestApplicationSwitchTheme(next);
-                        button.toolTip = std::format("switch to the {} theme", gr::meta::enumName(magic_enum::enum_next_value_circular(next)).value_or(""));
-                    },
-                    LookAndFeel::instance().fontIconsSolidBig, std::format("switch to the {} theme", gr::meta::enumName(magic_enum::enum_next_value_circular(LookAndFeel::instance().theme)).value_or("")), palette.devMenuButton, palette.popupMenuButtonIcon);
-
-                rightMenu.addButton(
-                    gAppState.prototypeMode ? "" : "",
-                    [](MenuButton& button) {
-                        gAppState.prototypeMode    = !gAppState.prototypeMode;
-                        button.label               = gAppState.prototypeMode ? "" : "";
-                        ImGui::GetIO().FontDefault = LookAndFeel::instance().fontNormal();
-                    },
-                    LookAndFeel::instance().fontIconsSolidBig, "switch between prototype and production mode", palette.devMenuButton, palette.popupMenuButtonIcon);
-
-                constexpr const char* kGraphPreviewDockIcon    = "\u{f150}";
-                constexpr const char* kGraphPreviewInlineIcon  = "\u{f1fe}";
-                const auto            otherGraphPreviewStyle   = [](AdvancedModeGraphPreviewStyle graphPreviewStyle) { return graphPreviewStyle == AdvancedModeGraphPreviewStyle::Inline ? AdvancedModeGraphPreviewStyle::BottomDock : AdvancedModeGraphPreviewStyle::Inline; };
-                const auto            graphPreviewStyleIcon    = [](AdvancedModeGraphPreviewStyle graphPreviewStyle) { return graphPreviewStyle == AdvancedModeGraphPreviewStyle::BottomDock ? kGraphPreviewDockIcon : kGraphPreviewInlineIcon; };
-                const auto            graphPreviewStyleToolTip = [](AdvancedModeGraphPreviewStyle graphPreviewStyle) { return graphPreviewStyle == AdvancedModeGraphPreviewStyle::BottomDock ? "show graph previews in a dock" : "show graph previews inline"; };
-                const auto            nextGraphPreviewStyle    = otherGraphPreviewStyle(LookAndFeel::instance().flowgraph.advancedModeGraphPreviewStyle);
-                rightMenu.addButton(
-                    graphPreviewStyleIcon(nextGraphPreviewStyle),
-                    [otherGraphPreviewStyle, graphPreviewStyleIcon, graphPreviewStyleToolTip](MenuButton& button) {
-                        auto& configuredStyle = LookAndFeel::mutableInstance().flowgraph.advancedModeGraphPreviewStyle;
-                        configuredStyle       = otherGraphPreviewStyle(configuredStyle);
-                        button.label          = graphPreviewStyleIcon(otherGraphPreviewStyle(configuredStyle));
-                        button.toolTip        = graphPreviewStyleToolTip(otherGraphPreviewStyle(configuredStyle));
-                    },
-                    LookAndFeel::instance().fontIconsSolidBig, graphPreviewStyleToolTip(nextGraphPreviewStyle), palette.devMenuButton, palette.popupMenuButtonIcon);
-            }
-
-            if (LookAndFeel::instance().kIsDesktop) {
-                rightMenu.addButton("", []() { gAppState.windowMode = MINIMISED; }, LookAndFeel::instance().fontIconsSolidBig, "minimise window", palette.devMenuButton, palette.popupMenuButtonIcon);
-                rightMenu.addButton(
-                    gAppState.windowMode == RESTORED ? "" : "",
-                    [&rightMenu](MenuButton& button) {
-                        gAppState.windowMode = gAppState.windowMode == MAXIMISED ? RESTORED : MAXIMISED;
-                        button.label         = gAppState.windowMode == RESTORED ? "" : "";
-                        button.toolTip       = gAppState.windowMode == MAXIMISED ? "restore window" : "maximise window";
-                        rightMenu.forceClose();
-                    },
-                    LookAndFeel::instance().fontIconsSolidBig, gAppState.windowMode == MAXIMISED ? "restore window" : "maximise window", palette.devMenuButton, palette.popupMenuButtonIcon);
-            }
-
-            {
-#ifdef __EMSCRIPTEN__
-                constexpr bool kNewLine = false;
-#else
-                constexpr bool kNewLine = true;
-#endif
-                rightMenu.addButton<false, kNewLine>(
-                    "",
-                    [](MenuButton& button) {
-                        TouchHandler<>::diagnostics = !TouchHandler<>::diagnostics;
-                        button.font                 = TouchHandler<>::diagnostics ? LookAndFeel::instance().fontIconsBig : LookAndFeel::instance().fontIconsSolidBig;
-                        button.toolTip              = TouchHandler<>::diagnostics ? "disable extra touch diagnostics" : "enable extra touch diagnostics";
-                    },
-                    TouchHandler<>::diagnostics ? LookAndFeel::instance().fontIconsBig : LookAndFeel::instance().fontIconsSolidBig, TouchHandler<>::diagnostics ? "disable extra touch diagnostics" : "enable extra touch diagnostics", palette.devMenuButton, palette.popupMenuButtonIcon);
-            }
-
-            if (LookAndFeel::instance().kIsDesktop) {
-                rightMenu.addButton(
-                    "",
-                    [this, &rightMenu]() {
-                        std::print("requesting exit\n");
-                        requestApplicationStop();
-                        rightMenu.forceClose();
-                    },
-                    LookAndFeel::instance().fontIconsBig, "close app", palette.devMenuQuitButton, palette.popupMenuButtonIcon);
-            }
+            addDeveloperMenuButtons(rightMenu);
         }
 
         posBeneathClock.x = 0.f;
         ImGui::SetCursorPos(posBeneathClock);
+    }
+
+    /// the buttons of the developer menu, which opens from the item drawn last
+    void addDeveloperMenuButtons(RadialCircularMenu<2>& rightMenu) {
+        const auto& palette = LookAndFeel::instance().palette();
+        using enum WindowMode;
+
+        {
+            rightMenu.addButton(
+                gAppState.windowMode == FULLSCREEN ? "\uF066" : "\uF065",
+                [&rightMenu](MenuButton& button) {
+                    gAppState.windowMode = gAppState.windowMode == FULLSCREEN ? RESTORED : FULLSCREEN;
+                    button.label         = gAppState.windowMode == FULLSCREEN ? "\uF066" : "\uF065";
+                    rightMenu.forceClose();
+                },
+                LookAndFeel::instance().fontIconsSolidLarge, "toggle between fullscreen and windowed mode", palette.devMenuButton, palette.popupMenuButtonIcon);
+        }
+
+        {
+            using enum LookAndFeel::Style;
+            rightMenu.addButton((LookAndFeel::instance().style == Light) ? "" : "",
+                [this](MenuButton& button) {
+                    const bool isDarkMode = LookAndFeel::instance().style == Dark;
+                    requestApplicationSwitchStyle(isDarkMode ? Light : Dark);
+                    button.label   = isDarkMode ? "" : "";
+                    button.toolTip = isDarkMode ? "switch to dark mode" : "switch to light mode";
+                },
+                LookAndFeel::instance().fontIconsSolidBig, LookAndFeel::instance().style == Dark ? "switch to light mode" : "switch to dark mode", palette.devMenuButton, palette.popupMenuButtonIcon);
+
+            rightMenu.addButton(
+                "\uF1FC",
+                [this](MenuButton& button) {
+                    const auto next = magic_enum::enum_next_value_circular(LookAndFeel::instance().theme);
+                    requestApplicationSwitchTheme(next);
+                    button.toolTip = std::format("switch to the {} theme", gr::meta::enumName(magic_enum::enum_next_value_circular(next)).value_or(""));
+                },
+                LookAndFeel::instance().fontIconsSolidBig, std::format("switch to the {} theme", gr::meta::enumName(magic_enum::enum_next_value_circular(LookAndFeel::instance().theme)).value_or("")), palette.devMenuButton, palette.popupMenuButtonIcon);
+
+            rightMenu.addButton(
+                gAppState.prototypeMode ? "" : "",
+                [](MenuButton& button) {
+                    gAppState.prototypeMode    = !gAppState.prototypeMode;
+                    button.label               = gAppState.prototypeMode ? "" : "";
+                    ImGui::GetIO().FontDefault = LookAndFeel::instance().fontNormal();
+                },
+                LookAndFeel::instance().fontIconsSolidBig, "switch between prototype and production mode", palette.devMenuButton, palette.popupMenuButtonIcon);
+
+            constexpr const char* kGraphPreviewDockIcon    = "\u{f150}";
+            constexpr const char* kGraphPreviewInlineIcon  = "\u{f1fe}";
+            const auto            otherGraphPreviewStyle   = [](AdvancedModeGraphPreviewStyle graphPreviewStyle) { return graphPreviewStyle == AdvancedModeGraphPreviewStyle::Inline ? AdvancedModeGraphPreviewStyle::BottomDock : AdvancedModeGraphPreviewStyle::Inline; };
+            const auto            graphPreviewStyleIcon    = [](AdvancedModeGraphPreviewStyle graphPreviewStyle) { return graphPreviewStyle == AdvancedModeGraphPreviewStyle::BottomDock ? kGraphPreviewDockIcon : kGraphPreviewInlineIcon; };
+            const auto            graphPreviewStyleToolTip = [](AdvancedModeGraphPreviewStyle graphPreviewStyle) { return graphPreviewStyle == AdvancedModeGraphPreviewStyle::BottomDock ? "show graph previews in a dock" : "show graph previews inline"; };
+            const auto            nextGraphPreviewStyle    = otherGraphPreviewStyle(LookAndFeel::instance().flowgraph.advancedModeGraphPreviewStyle);
+            rightMenu.addButton(
+                graphPreviewStyleIcon(nextGraphPreviewStyle),
+                [otherGraphPreviewStyle, graphPreviewStyleIcon, graphPreviewStyleToolTip](MenuButton& button) {
+                    auto& configuredStyle = LookAndFeel::mutableInstance().flowgraph.advancedModeGraphPreviewStyle;
+                    configuredStyle       = otherGraphPreviewStyle(configuredStyle);
+                    button.label          = graphPreviewStyleIcon(otherGraphPreviewStyle(configuredStyle));
+                    button.toolTip        = graphPreviewStyleToolTip(otherGraphPreviewStyle(configuredStyle));
+                },
+                LookAndFeel::instance().fontIconsSolidBig, graphPreviewStyleToolTip(nextGraphPreviewStyle), palette.devMenuButton, palette.popupMenuButtonIcon);
+        }
+
+        if (LookAndFeel::instance().kIsDesktop) {
+            rightMenu.addButton("", []() { gAppState.windowMode = MINIMISED; }, LookAndFeel::instance().fontIconsSolidBig, "minimise window", palette.devMenuButton, palette.popupMenuButtonIcon);
+            rightMenu.addButton(
+                gAppState.windowMode == RESTORED ? "" : "",
+                [&rightMenu](MenuButton& button) {
+                    gAppState.windowMode = gAppState.windowMode == MAXIMISED ? RESTORED : MAXIMISED;
+                    button.label         = gAppState.windowMode == RESTORED ? "" : "";
+                    button.toolTip       = gAppState.windowMode == MAXIMISED ? "restore window" : "maximise window";
+                    rightMenu.forceClose();
+                },
+                LookAndFeel::instance().fontIconsSolidBig, gAppState.windowMode == MAXIMISED ? "restore window" : "maximise window", palette.devMenuButton, palette.popupMenuButtonIcon);
+        }
+
+        {
+#ifdef __EMSCRIPTEN__
+            constexpr bool kNewLine = false;
+#else
+            constexpr bool kNewLine = true;
+#endif
+            rightMenu.addButton<false, kNewLine>(
+                "",
+                [](MenuButton& button) {
+                    TouchHandler<>::diagnostics = !TouchHandler<>::diagnostics;
+                    button.font                 = TouchHandler<>::diagnostics ? LookAndFeel::instance().fontIconsBig : LookAndFeel::instance().fontIconsSolidBig;
+                    button.toolTip              = TouchHandler<>::diagnostics ? "disable extra touch diagnostics" : "enable extra touch diagnostics";
+                },
+                TouchHandler<>::diagnostics ? LookAndFeel::instance().fontIconsBig : LookAndFeel::instance().fontIconsSolidBig, TouchHandler<>::diagnostics ? "disable extra touch diagnostics" : "enable extra touch diagnostics", palette.devMenuButton, palette.popupMenuButtonIcon);
+        }
+
+        if (LookAndFeel::instance().kIsDesktop) {
+            rightMenu.addButton(
+                "",
+                [this, &rightMenu]() {
+                    std::print("requesting exit\n");
+                    requestApplicationStop();
+                    rightMenu.forceClose();
+                },
+                LookAndFeel::instance().fontIconsBig, "close app", palette.devMenuQuitButton, palette.popupMenuButtonIcon);
+        }
     }
 };
 

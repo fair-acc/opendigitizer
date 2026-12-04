@@ -155,6 +155,21 @@ struct Palette {
     ImVec4 chartTagDroppedSamples;
 };
 
+/// colours of the LCARS theme's frames: the bands drawn around popups, nodes, graph previews and the application, see
+/// components/Lcars.hpp
+struct LcarsPalette {
+    ImVec4 frame;          // most segments
+    ImVec4 frameAlternate; // segments which set themselves apart from the neighbouring frame segments
+    ImVec4 frameAccent;
+    ImVec4 tab; // a segment which is a button
+    ImVec4 tabHovered;
+    ImVec4 tabActive; // while the mouse button is held on it
+    ImVec4 tabSelected;
+    ImVec4 segmentText; // labels on segments
+    ImVec4 title;       // text inside a gap of a band
+    ImVec4 logLevelDotSocket;
+};
+
 // from https://github.com/adobe/imgui imgui_spectrum.h
 struct SpectrumSchemeKeywordColors {
     std::uint32_t gray50, gray75, gray100, gray200, gray300, gray400, gray500, gray600, gray700, gray800, gray900;
@@ -273,7 +288,52 @@ enum class AdvancedModeGraphPreviewStyle { Inline, BottomDock };
 
 struct LookAndFeel {
     enum class Style { Light, Dark };
-    enum class Theme { Classic, Advanced };
+    enum class Theme { Classic, Advanced, Lcars };
+
+    /// sizes of the LCARS theme's frames, see components/Lcars.hpp. A frame's vertical bands are its sides, its
+    /// horizontal bands its edges
+    struct Lcars {
+        float segmentGap           = 4.f;  // between two neighbouring segments of a band
+        float titleHorizontalScale = .62f; // the title's glyphs are narrowed to this fraction of their width
+        float labelHorizontalScale = .85f; // of the labels on segments
+
+        float appElbowExtensionTopBandRatio = 1.f;  // how far an elbow segment reaches beyond the inner corner, relative to the top band
+        float appOuterRoundingTopBandRatio  = 1.5f; // of the top band's height
+        float appInnerRoundingTopBandRatio  = .5f;
+        float appSideTabIconLabelGapEms     = .4f;
+        float appTitleSideGapEms            = .5f;  // between the title and the segments left and right of it
+        float appTopBandFillerMinWidthEms   = 4.f;  // the segment right of the title
+        float appBottomBandHeightFrameRatio = 1.2f; // of the frame height
+        float appBandToContentGap           = 6.f;
+        float logLevelDotSocketScale        = 1.6f; // the dark circle behind a log level dot, relative to the dot
+
+        float popupSideThickness         = 16.f;
+        float popupEdgeThickness         = 5.f;
+        float popupOuterRounding         = 18.f;
+        float popupInnerRounding         = 6.f;
+        float popupMiddleSegmentFraction = .12f; // of the popup's height, between the top and the bottom segment
+
+        float graphPreviewSideThickness         = 6.f;
+        float graphPreviewEdgeThickness         = 2.f;
+        float graphPreviewOuterRounding         = 8.f;
+        float graphPreviewInnerRounding         = 4.f;
+        float graphPreviewMiddleSegmentFraction = .3f; // of the preview's width, between the left and the right segment
+
+        float nodeSideThickness = 12.f;
+        float nodeEdgeThickness = 4.f;
+        float nodeOuterRounding = 16.f;
+        float nodeInnerRounding = 5.f;
+        float nodeInnerPadding  = 8.f; // between the frame and the node's contents
+        float nodePortGap       = 3.f; // between a port and the side segments above and below it
+
+        float panelSideThickness    = 16.f;
+        float panelBottomThickness  = 6.f;
+        float panelOuterRounding    = 24.f;
+        float panelInnerRounding    = 8.f;
+        float panelElbowExtension   = 24.f; // how far the elbow segments reach beyond the inner corner
+        float panelTabMinWidthEms   = 5.f;
+        float panelTabsToContentGap = 6.f;
+    };
 
     struct Flowgraph {
         float  pinWidth      = 16;
@@ -453,6 +513,7 @@ struct LookAndFeel {
     float                  plotTooltipStillDistance = 10.f;
     double                 maxFrameRate             = 60.; // Hz
     Flowgraph              flowgraph;
+    Lcars                  lcars;
     ChartStyle             chartStyle;
     DashboardStyle         dashboardStyle;
     OpenDashboardPageStyle openDashboardPageStyle;
@@ -497,7 +558,9 @@ struct LookAndFeel {
     LookAndFeel() {}
 
     [[nodiscard]] const Palette&                     palette() const noexcept;
-    [[nodiscard]] const SpectrumSchemeKeywordColors& spectrumColours() const noexcept; // for the current style, also while theme is Classic
+    [[nodiscard]] const SpectrumSchemeKeywordColors& spectrumColours() const noexcept; // for the current style; the LCARS colours while theme is Lcars, Spectrum's otherwise
+    [[nodiscard]] const LcarsPalette&                lcarsPalette() const noexcept;    // for the current style, also while theme is not Lcars
+    [[nodiscard]] bool                               isLcars() const noexcept { return theme == Theme::Lcars; }
     [[nodiscard]] float                              mainWindowIconButtonSize() const noexcept;
 
     /// whether popups that can be drawn as a sheet, like Popup and Menu, are drawn as one

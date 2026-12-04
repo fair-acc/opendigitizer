@@ -2,6 +2,7 @@
 
 #include "../common/Imw.hpp"
 #include "../common/LookAndFeel.hpp"
+#include "Lcars.hpp"
 #include "SheetPopup.hpp"
 #include "SwipeGesture.hpp"
 
@@ -403,7 +404,8 @@ void endCombo() {
 bool treeNodeEx(const char* label, ImGuiTreeNodeFlags flags) {
     switch (LookAndFeel::instance().theme) {
     case LookAndFeel::Theme::Classic: return ImGui::TreeNodeEx(label, flags);
-    case LookAndFeel::Theme::Advanced: return spectrumTreeNodeEx(label, flags);
+    case LookAndFeel::Theme::Advanced:
+    case LookAndFeel::Theme::Lcars: return spectrumTreeNodeEx(label, flags);
     }
     std::unreachable();
 }
@@ -432,7 +434,7 @@ ImVec2 calcTextButtonSize(const char* label) {
 }
 
 ImVec4 selectableBackgroundColor(bool selected, bool hovered, bool held) {
-    if (selected && LookAndFeel::instance().theme == LookAndFeel::Theme::Advanced) {
+    if (selected && LookAndFeel::instance().theme != LookAndFeel::Theme::Classic) {
         return spectrumSelectedColor(hovered, held);
     }
     return ImGui::GetStyleColorVec4((held && hovered) ? ImGuiCol_HeaderActive : hovered ? ImGuiCol_HeaderHovered : ImGuiCol_Header);
@@ -479,7 +481,7 @@ namespace {
 
 bool beginDesktopPopup(const char* id, const PopupOptions& options) {
     const bool isCloseRequested = detail::takePopupCloseRequest(ImGui::GetID(id));
-    const bool isOpen           = hasFlag(options.flags, PopupFlags::Modal) ? ImGui::BeginPopupModal(id, nullptr, options.desktopWindowFlags | ImGuiWindowFlags_NoTitleBar) : ImGui::BeginPopup(id, options.desktopWindowFlags);
+    const bool isOpen           = lcars::beginFramedPopup([id, &options] { return hasFlag(options.flags, PopupFlags::Modal) ? ImGui::BeginPopupModal(id, nullptr, options.desktopWindowFlags | ImGuiWindowFlags_NoTitleBar) : ImGui::BeginPopup(id, options.desktopWindowFlags); });
     detail::resetFontScale();
     if (isOpen && isCloseRequested) {
         ImGui::CloseCurrentPopup();

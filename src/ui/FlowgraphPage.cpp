@@ -37,6 +37,7 @@
 #include "components/ChoiceMenu.hpp"
 #include "components/ComputeDomainTag.hpp"
 #include "components/DataTypeStyle.hpp"
+#include "components/Lcars.hpp"
 #include "components/OverlayButton.hpp"
 #include "components/Splitter.hpp"
 #include "components/StyledWidgets.hpp"
@@ -253,6 +254,54 @@ PinDrawInfo calculatePinDrawInfo(const std::optional<std::string>& displayName, 
     const float tabX     = isInput ? (anchorX + fg.exportedTabOverlap - tabW) : (anchorX - fg.exportedTabOverlap);
 
     return {.topLeft = {tabX, tabY}, .size = {tabW, tabH}, .font = font, .fontSize = fontSize};
+}
+
+/// in the LCARS theme inside a frame, which shows the highlight
+GraphPreviewInteraction drawDockedGraphPreview(const GraphPreview& preview, const ImRect& slot, bool highlighted) {
+    if (!LookAndFeel::instance().isLcars()) {
+        ImGui::SetCursorScreenPos(slot.Min);
+        return drawGraphPreview(preview, slot.GetSize(), highlighted, /*withCloseButton*/ true);
+    }
+    const std::optional<ImU32> highlightColor = highlighted ? std::optional(lcars::colorU32(&LcarsPalette::tabHovered)) : std::nullopt;
+    const lcars::Frame         frame          = lcars::graphPreviewFrame(slot);
+    lcars::drawGraphPreviewFrame(ImGui::GetWindowDrawList(), frame, highlightColor, ImGui::GetColorU32(LookAndFeel::instance().palette().flowgraphGraphPreviewBg));
+    const ImRect inside = frame.inner();
+    ImGui::SetCursorScreenPos(inside.Min);
+    return drawGraphPreview(preview, inside.GetSize(), /*highlighted*/ false, /*withCloseButton*/ true);
+}
+
+/// the vertical extent of each of the ports drawn on one side of a block
+std::vector<std::pair<float, float>> pinSpansY(std::span<const UiGraphPort* const> ports, const UiGraphBlock* exportTarget, float anchorX, float blockTopY, float pinAreaHeight, bool isInput) {
+    std::vector<std::pair<float, float>> spans;
+    spans.reserve(ports.size());
+    for (std::size_t i = 0; i < ports.size(); ++i) {
+        const auto info = calculatePinDrawInfo(exportedPortShortenedDisplayName(ports[i], exportTarget), i, ports.size(), anchorX, blockTopY, pinAreaHeight, isInput);
+        spans.emplace_back(info.topLeft.y, info.topLeft.y + info.size.y);
+    }
+    return spans;
+}
+
+/// the LCARS frame of a node, whose side bands leave room for the ports
+void drawLcarsNodeFrame(ImDrawList* drawList, const ImRect& node, std::span<const std::pair<float, float>> inputPinSpans, std::span<const std::pair<float, float>> outputPinSpans, ImU32 color) {
+    const auto&        lcarsSizes = LookAndFeel::instance().lcars;
+    const lcars::Frame frame{
+        .outer         = node,
+        .bands         = lcars::Bands{.left = lcarsSizes.nodeSideThickness, .top = lcarsSizes.nodeEdgeThickness, .right = lcarsSizes.nodeSideThickness, .bottom = lcarsSizes.nodeEdgeThickness},
+        .outerRounding = lcarsSizes.nodeOuterRounding,
+        .innerRounding = lcarsSizes.nodeInnerRounding,
+    };
+    std::vector<lcars::Segment> segments;
+    // the left side is cut where the input ports are, the right side where the output ports are; each reaches across the
+    // edges up to the other side, where they overlap in one colour: the canvas zooms them apart where they only touch
+    const float leftSideEnd    = node.Max.x - lcarsSizes.nodeSideThickness;
+    const float rightSideStart = node.Min.x + lcarsSizes.nodeSideThickness;
+    for (const ImRect& region : lcars::regionsBetweenGaps(node.Min.x, leftSideEnd, node.Min.y, node.Max.y, inputPinSpans, lcarsSizes.nodePortGap)) {
+        segments.push_back(lcars::Segment{.region = region, .color = color});
+    }
+    for (const ImRect& region : lcars::regionsBetweenGaps(rightSideStart, node.Max.x, node.Min.y, node.Max.y, outputPinSpans, lcarsSizes.nodePortGap)) {
+        segments.push_back(lcars::Segment{.region = region, .color = color});
+    }
+    lcars::drawFrame(drawList, frame, segments, ImGui::GetColorU32(LookAndFeel::instance().palette().flowgraphNodeBg));
 }
 
 // NavigateTo widens the rect by half of this fraction of its larger dimension per side
@@ -712,9 +761,9 @@ FlowgraphEditor::GraphPreviewDockResult FlowgraphEditor::drawGraphPreviewDock(Im
 
     float offsetX = 0.f;
     for (const GraphPreview& preview : graphPreviews->previews) {
-        ImGui::SetCursorScreenPos(origin + ImVec2{offsetX, 0.f});
+        const ImVec2 slotTopLeft = origin + ImVec2{offsetX, 0.f};
         offsetX += previewSize.x + spacing;
-        const auto interaction = drawGraphPreview(preview, previewSize, isBlockHovered(preview.targetBlockUniqueName), /*withCloseButton*/ true);
+        const auto interaction = drawDockedGraphPreview(preview, ImRect{slotTopLeft, slotTopLeft + previewSize}, isBlockHovered(preview.targetBlockUniqueName));
         if (interaction.hovered) {
             result.hoveredTargetBlockUniqueName = preview.targetBlockUniqueName;
         }
@@ -1026,6 +1075,16 @@ std::optional<FlowgraphEditor::GraphPreviewDrawResult> FlowgraphEditor::drawGrap
 
     const auto blockDrawResult = this->drawNode(block, controlledProperties, inputPorts, outputPorts, context.pendingMultiSelectConnectionIndicator(block), context.movableNodes);
     const auto blockSize       = ax::NodeEditor::GetNodeSize(blockId);
+
+    if (LookAndFeel::instance().isLcars()) {
+        const float  blockTopY    = blockDrawResult.topLeft.y - ax::NodeEditor::GetStyle().NodePadding.y;
+        const ImVec2 nodePosition = ax::NodeEditor::GetNodePosition(blockId);
+        const auto   deviceColour = _deviceColours.find(&block);
+        const ImU32  frameColor   = deviceColour != _deviceColours.end() ? ImGui::GetColorU32(deviceColour->second) : lcars::colorU32(block.isScheduler() || block.isGraph() ? &LcarsPalette::frameAlternate : &LcarsPalette::frame);
+        drawLcarsNodeFrame(ax::NodeEditor::GetNodeBackgroundDrawList(blockId), ImRect{nodePosition, nodePosition + blockSize},      //
+            pinSpansY(inputPorts, context.exportTarget, blockDrawResult.topLeft.x, blockTopY, blockDrawResult.pinAreaHeight, true), //
+            pinSpansY(outputPorts, context.exportTarget, blockDrawResult.topLeft.x + blockSize.x, blockTopY, blockDrawResult.pinAreaHeight, false), frameColor);
+    }
 
     const std::optional<GraphPreviewDrawResult>& inlineGraphPreview        = blockDrawResult.graphPreviewDrawResult;
     const bool                                   graphPreviewHoveredInDock = !context.graphPreviewHoveredTarget.empty() && block.blockUniqueName == context.graphPreviewHoveredTarget;

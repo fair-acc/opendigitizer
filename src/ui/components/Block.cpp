@@ -2,7 +2,11 @@
 #include "BlockNeighboursPreview.hpp"
 
 #include <algorithm>
+#include <array>
 #include <format>
+#include <span>
+#include <utility>
+#include <vector>
 
 #include <gnuradio-4.0/PmtTypeHelpers.hpp>
 #include <gnuradio-4.0/Scheduler.hpp>
@@ -13,6 +17,7 @@
 #include "../common/LookAndFeel.hpp"
 #include "Dialog.hpp"
 #include "Keypad.hpp"
+#include "Lcars.hpp"
 #include "SliderAndSpinner.hpp"
 #include "StyledWidgets.hpp"
 
@@ -284,6 +289,87 @@ static void blockContextComboBox(UiGraphBlock* block) {
     }
 }
 
+[[nodiscard]] static bool hasVisibleSettings(const UiGraphBlock& block) {
+    return std::ranges::any_of(block.blockSettings, [&block](const auto& setting) {
+        auto it = block.blockSettingsMetaInformation.find(std::string(setting.first));
+        return it != block.blockSettingsMetaInformation.end() && it->second.isVisible;
+    });
+}
+
+namespace {
+
+struct SettingsTabDescription {
+    const char*                            id;
+    const char*                            label;
+    BlockControlsPanelContext::SettingsTab tab;
+};
+
+constexpr std::array kSettingsTabs{
+    SettingsTabDescription{.id = "##settingsTab", .label = "SETTINGS", .tab = BlockControlsPanelContext::SettingsTab::Visible},
+    SettingsTabDescription{.id = "##moreSettingsTab", .label = "MORE...", .tab = BlockControlsPanelContext::SettingsTab::More},
+};
+
+[[nodiscard]] float lcarsSettingsTabWidth(const char* label) {
+    const auto& sizes = LookAndFeel::instance().lcars;
+    return std::max(lcars::calcCondensedTextSize(label, ImGui::GetFontSize(), sizes.labelHorizontalScale).x + 2.f * ImGui::GetStyle().FramePadding.x, sizes.panelTabMinWidthEms * ImGui::GetFontSize());
+}
+
+/// the LCARS frame around the current window, which holds the panel: a band along the top, down the left side and along
+/// the bottom, with a tab segment for each tab of the settings in the top band
+/// @returns the screen rectangle inside the frame
+ImRect drawLcarsPanelFrame(BlockControlsPanelContext& panelContext, bool withSettingsTabs) {
+    const auto&        sizes = LookAndFeel::instance().lcars;
+    const ImRect       window{ImGui::GetWindowPos(), ImGui::GetWindowPos() + ImGui::GetWindowSize()};
+    const ImRect       outer{window.Min + ImGui::GetStyle().WindowPadding, window.Max - ImGui::GetStyle().WindowPadding};
+    const float        topBand    = ImGui::GetFrameHeight();
+    const float        gap        = sizes.segmentGap;
+    const float        elbowRight = outer.Min.x + sizes.panelSideThickness + sizes.panelInnerRounding; // the cut just after the band curves
+    const lcars::Frame frame{
+        .outer         = outer,
+        .bands         = lcars::Bands{.left = sizes.panelSideThickness, .top = topBand, .right = 0.f, .bottom = sizes.panelBottomThickness},
+        .outerRounding = sizes.panelOuterRounding,
+        .innerRounding = sizes.panelInnerRounding,
+    };
+    const ImRect topElbow{outer.Min, ImVec2{elbowRight, outer.Min.y + topBand + sizes.panelInnerRounding + sizes.panelElbowExtension}};
+    const ImRect bottomElbow{ImVec2{outer.Min.x, outer.Max.y - sizes.panelBottomThickness - sizes.panelInnerRounding - sizes.panelElbowExtension}, ImVec2{elbowRight, outer.Max.y}};
+
+    std::vector<lcars::Segment>                 segments;
+    std::vector<std::pair<ImRect, const char*>> labels;
+    float                                       tabLeft = elbowRight + gap;
+    for (const SettingsTabDescription& description : std::span<const SettingsTabDescription>(kSettingsTabs).first(withSettingsTabs ? kSettingsTabs.size() : 0UZ)) {
+        const ImRect region = lcars::pixelAligned(ImRect{ImVec2{tabLeft, outer.Min.y}, ImVec2{tabLeft + lcarsSettingsTabWidth(description.label), outer.Min.y + topBand}});
+        const auto   tab    = lcars::segmentButton(description.id, region, panelContext.lcarsSettingsTab == description.tab);
+        if (tab.clicked) {
+            panelContext.lcarsSettingsTab = description.tab;
+        }
+        segments.push_back(lcars::Segment{.region = region, .color = tab.color});
+        labels.emplace_back(region, description.label);
+        tabLeft = region.Max.x + gap;
+    }
+
+    const ImU32 frameColor          = lcars::colorU32(&LcarsPalette::frame);
+    const ImU32 frameAlternateColor = lcars::colorU32(&LcarsPalette::frameAlternate);
+    segments.push_back(lcars::Segment{.region = lcars::pixelAligned(topElbow), .color = frameColor});
+    segments.push_back(lcars::Segment{.region = lcars::pixelAligned(ImRect{ImVec2{outer.Min.x, topElbow.Max.y + gap}, ImVec2{outer.Min.x + sizes.panelSideThickness, bottomElbow.Min.y - gap}}), .color = frameAlternateColor});
+    segments.push_back(lcars::Segment{.region = lcars::pixelAligned(bottomElbow), .color = frameColor});
+    if (tabLeft < outer.Max.x) {
+        segments.push_back(lcars::Segment{.region = lcars::pixelAligned(ImRect{ImVec2{tabLeft, outer.Min.y}, ImVec2{outer.Max.x, outer.Min.y + topBand}}), .color = frameAlternateColor, .roundedEnd = true});
+    }
+    segments.push_back(lcars::Segment{.region = lcars::pixelAligned(ImRect{ImVec2{elbowRight + gap, outer.Max.y - sizes.panelBottomThickness}, outer.Max}), .color = frameAlternateColor, .roundedEnd = true});
+
+    ImDrawList* drawList = ImGui::GetWindowDrawList();
+    drawList->PushClipRect(window.Min, window.Max, false);
+    lcars::drawFrame(drawList, frame, segments, ImGui::GetColorU32(ImGuiCol_WindowBg));
+    for (const auto& [region, label] : labels) {
+        lcars::drawLabel(drawList, region, label, lcars::colorU32(&LcarsPalette::segmentText), ImVec2{1.f, .5f});
+    }
+    drawList->PopClipRect();
+
+    return ImRect{ImVec2{outer.Min.x + sizes.panelSideThickness + sizes.panelTabsToContentGap, outer.Min.y + topBand + sizes.panelTabsToContentGap}, ImVec2{outer.Max.x, outer.Max.y - sizes.panelBottomThickness - sizes.panelTabsToContentGap}};
+}
+
+} // namespace
+
 static void blockControlsPanelImpl(BlockControlsPanelContext& panelContext, bool verticalLayout) {
     // guaranteed to be non-null by check in blockControlsPanel()
     UiGraphBlock* block = panelContext.selectedBlock();
@@ -351,7 +437,6 @@ void blockControlsPanel(BlockControlsPanelContext& panelContext, const ImVec2& p
         return;
     }
 
-    auto size = frameSize;
     if (panelContext.closeTime < std::chrono::system_clock::now()) {
         panelContext.close();
         return;
@@ -359,25 +444,36 @@ void blockControlsPanel(BlockControlsPanelContext& panelContext, const ImVec2& p
 
     ImGui::SetNextWindowPos(pos, ImGuiCond_Always);
     ImGui::SetNextWindowSize(frameSize);
-    imw::Window window("BlockControlsPanel", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoDocking);
+    const bool         isLcars = LookAndFeel::instance().isLcars();
+    imw::StyleFloatVar borderSize(ImGuiStyleVar_WindowBorderSize, isLcars ? 0.f : ImGui::GetStyle().WindowBorderSize); // the LCARS frame is the border
+    imw::Window        window("BlockControlsPanel", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoDocking);
 
-    size = ImGui::GetContentRegionAvail();
-
-    if (ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) || InputKeypad::isVisible() || panelContext.modifyConnectionsDialog || panelContext.jumpToControlPopup) {
+    if (ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem | ImGuiHoveredFlags_ChildWindows) || InputKeypad::isVisible() || panelContext.modifyConnectionsDialog || panelContext.jumpToControlPopup) {
         panelContext.resetTime();
     }
 
-    auto duration = float(std::chrono::duration_cast<std::chrono::milliseconds>(panelContext.closeTime - std::chrono::system_clock::now()).count()) / float(std::chrono::duration_cast<std::chrono::milliseconds>(LookAndFeel::instance().editPaneCloseDelay).count());
-    {
+    const auto drawCloseCountdown = [&panelContext] {
+        const auto      duration = float(std::chrono::duration_cast<std::chrono::milliseconds>(panelContext.closeTime - std::chrono::system_clock::now()).count()) / float(std::chrono::duration_cast<std::chrono::milliseconds>(LookAndFeel::instance().editPaneCloseDelay).count());
         imw::StyleColor color(ImGuiCol_PlotHistogram, ImGui::GetStyle().Colors[ImGuiCol_Button]);
-        ImGui::ProgressBar(1.f - duration, {size.x, LookAndFeel::instance().editPaneCloseBarHeight});
-    }
+        ImGui::ProgressBar(1.f - duration, {ImGui::GetContentRegionAvail().x, LookAndFeel::instance().editPaneCloseBarHeight});
+    };
 
-    imw::TabBar tabBar("blockControlsPanel##", ImGuiTabBarFlags_None);
-
-    const ImGuiTabItemFlags selectedBlockFlags = std::exchange(panelContext.wantsSelectedBlockTab, false) ? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None;
-    if (auto item = imw::TabItem("Selected Block", nullptr, selectedBlockFlags)) {
+    if (isLcars) {
+        // one tab only, "Selected Block": the frame takes the place of the tab bar
+        const ImRect inside = drawLcarsPanelFrame(panelContext, hasVisibleSettings(*panelContext.selectedBlock()));
+        ImGui::SetCursorScreenPos(inside.Min);
+        imw::Child content("##lcarsPanelContent", inside.GetSize(), ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoScrollbar);
+        drawCloseCountdown();
         blockControlsPanelImpl(panelContext, verticalLayout);
+    } else {
+        drawCloseCountdown();
+
+        imw::TabBar tabBar("blockControlsPanel##", ImGuiTabBarFlags_None);
+
+        const ImGuiTabItemFlags selectedBlockFlags = std::exchange(panelContext.wantsSelectedBlockTab, false) ? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None;
+        if (auto item = imw::TabItem("Selected Block", nullptr, selectedBlockFlags)) {
+            blockControlsPanelImpl(panelContext, verticalLayout);
+        }
     }
 
     if (panelContext.modifyConnectionsDialog && !panelContext.modifyConnectionsDialog->draw(panelContext.graphModel)) {
@@ -588,12 +684,9 @@ void blockSettingsControls(BlockControlsPanelContext& panelContext, UiGraphBlock
         }
     };
 
-    bool hasVisibleSettings = std::ranges::any_of(block->blockSettings, [&](const auto& kv) {
-        auto it = block->blockSettingsMetaInformation.find(std::string(kv.first));
-        return it != block->blockSettingsMetaInformation.end() && it->second.isVisible;
-    });
-
-    if (hasVisibleSettings) {
+    if (hasVisibleSettings(*block) && LookAndFeel::instance().isLcars()) {
+        drawSettingsTable(panelContext.lcarsSettingsTab == BlockControlsPanelContext::SettingsTab::Visible); // the panel's frame draws the tabs
+    } else if (hasVisibleSettings(*block)) {
         imw::TabBar tabBar("settings_tabs", 0);
         if (auto tab = imw::TabItem("Settings", nullptr, 0)) {
             drawSettingsTable(true);

@@ -262,8 +262,16 @@ struct FlowgraphEditor {
         const auto& flowgraphLookAndFeel = LookAndFeel::instance().flowgraph;
         const auto& palette              = LookAndFeel::instance().palette();
 
-        auto& style           = ax::NodeEditor::GetStyle();
-        style.NodePadding     = ImVec4{flowgraphLookAndFeel.nodePadding, flowgraphLookAndFeel.nodePadding, flowgraphLookAndFeel.nodePadding, flowgraphLookAndFeel.nodePadding};
+        auto& style = ax::NodeEditor::GetStyle();
+        if (LookAndFeel::instance().isLcars()) {
+            // the frame lies inside the padding
+            const auto& sizes = LookAndFeel::instance().lcars;
+            const float sides = sizes.nodeSideThickness + sizes.nodeInnerPadding;
+            const float edges = sizes.nodeEdgeThickness + sizes.nodeInnerPadding;
+            style.NodePadding = ImVec4{sides, edges, sides, edges};
+        } else {
+            style.NodePadding = ImVec4{flowgraphLookAndFeel.nodePadding, flowgraphLookAndFeel.nodePadding, flowgraphLookAndFeel.nodePadding, flowgraphLookAndFeel.nodePadding};
+        }
         style.NodeRounding    = flowgraphLookAndFeel.nodeRounding;
         style.NodeBorderWidth = flowgraphLookAndFeel.nodeBorderWidth;
         style.PinRounding     = flowgraphLookAndFeel.imguiNodeEditorPortRounding;
@@ -273,7 +281,7 @@ struct FlowgraphEditor {
         using enum ax::NodeEditor::StyleColor;
         style.Colors[StyleColor_Bg]                  = canvasBackgroundColor().value_or(ImVec4{});
         style.Colors[StyleColor_Grid]                = flowgraphLookAndFeel.canvasGrid ? palette.flowgraphGrid : ImVec4{};
-        style.Colors[StyleColor_NodeBg]              = palette.flowgraphNodeBg;
+        style.Colors[StyleColor_NodeBg]              = LookAndFeel::instance().isLcars() ? ImVec4{} : palette.flowgraphNodeBg; // the LCARS frame fills the node, and leaves its gaps transparent
         style.Colors[StyleColor_NodeBorder]          = palette.flowgraphNodeBorder;
         style.Colors[StyleColor_HovNodeBorder]       = palette.flowgraphNodeBorderHovered;
         style.Colors[StyleColor_SelNodeBorder]       = palette.flowgraphNodeBorderSelected;

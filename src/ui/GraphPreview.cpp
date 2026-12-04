@@ -245,7 +245,7 @@ const UiGraphPort* findFirstValidPortForGraphPreview(const UiGraphBlock& block) 
     return input == block._inputPorts.end() ? nullptr : std::to_address(input);
 }
 
-bool areGraphPreviewsEnabled() { return LookAndFeel::instance().theme == LookAndFeel::Theme::Advanced; }
+bool areGraphPreviewsEnabled() { return LookAndFeel::instance().theme != LookAndFeel::Theme::Classic; }
 
 AdvancedModeGraphPreviewStyle effectiveGraphPreviewStyle() { return gAppState.compact ? AdvancedModeGraphPreviewStyle::Inline : LookAndFeel::instance().flowgraph.advancedModeGraphPreviewStyle; }
 

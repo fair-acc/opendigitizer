@@ -324,6 +324,8 @@ add_library(
   components/InputTextCompletion.hpp
   components/Keypad.cpp
   components/Keypad.hpp
+  components/Lcars.cpp
+  components/Lcars.hpp
   components/PopupMenu.hpp
   components/RadialMenu.cpp
   components/RadialMenu.hpp
@@ -548,6 +550,8 @@ add_library(
   ${target_name}lib STATIC
   App.hpp
   AppBlocks.cpp
+  LcarsAppFrame.cpp
+  LcarsAppFrame.hpp
   OAuthSession.cpp
   OAuthSession.hpp
   OpenDashboardPage.cpp

@@ -172,11 +172,93 @@ constexpr SpectrumSchemeKeywordColors kSpectrumDark{
     .magenta500 = 0xE2499D,
 };
 
-const SpectrumSchemeKeywordColors& spectrumRamp(LookAndFeel::Style style) { return style == LookAndFeel::Style::Dark ? kSpectrumDark : kSpectrumLight; }
+// Spectrum's ramp in the LCARS colours: grays are tinted purple, blue (the accent) is pastel orange
+constexpr SpectrumSchemeKeywordColors kLcarsLight{
+    .gray50     = 0xFCFAFF,
+    .gray75     = 0xF7F3FD,
+    .gray100    = 0xF1ECF9,
+    .gray200    = 0xE5DEF2,
+    .gray300    = 0xD8CEEA,
+    .gray400    = 0xBDB1D7,
+    .gray500    = 0xA194BF,
+    .gray600    = 0x7E70A0,
+    .gray700    = 0x605282,
+    .gray800    = 0x3A2E59,
+    .gray900    = 0x1A1231,
+    .blue400    = 0xE88B2C,
+    .blue500    = 0xDB7B1B,
+    .blue600    = 0xC96C11,
+    .blue700    = 0xB55F0B,
+    .red500     = 0xCC3B3B,
+    .red700     = 0xA82424,
+    .orange500  = 0xB88A00,
+    .green500   = 0x2E9466,
+    .magenta500 = 0xA650B8,
+};
 
-Palette spectrumPalette(LookAndFeel::Style style) {
+constexpr SpectrumSchemeKeywordColors kLcarsDark{
+    .gray50     = 0x0B0918,
+    .gray75     = 0x0F0C20,
+    .gray100    = 0x130F28,
+    .gray200    = 0x1D1838,
+    .gray300    = 0x282247,
+    .gray400    = 0x3A3260,
+    .gray500    = 0x4F4678,
+    .gray600    = 0x6E6599,
+    .gray700    = 0x958DBF,
+    .gray800    = 0xDCD6F5,
+    .gray900    = 0xFFFFFF,
+    .blue400    = 0xF7A04B,
+    .blue500    = 0xFFAD5C,
+    .blue600    = 0xFFBA75,
+    .blue700    = 0xFFC78F,
+    .red500     = 0xF0645F,
+    .red700     = 0xFF8A85,
+    .orange500  = 0xFFD25C,
+    .green500   = 0x5CCB8B,
+    .magenta500 = 0xD585E0,
+};
+
+const SpectrumSchemeKeywordColors& spectrumRamp(LookAndFeel::Theme theme, LookAndFeel::Style style) {
+    const bool dark = style == LookAndFeel::Style::Dark;
+    if (theme == LookAndFeel::Theme::Lcars) {
+        return dark ? kLcarsDark : kLcarsLight;
+    }
+    return dark ? kSpectrumDark : kSpectrumLight;
+}
+
+LcarsPalette makeLcarsPalette(LookAndFeel::Style style) {
+    if (style == LookAndFeel::Style::Dark) {
+        return LcarsPalette{
+            .frame             = rgba(0x8F8CF2),
+            .frameAlternate    = rgba(0xCC99CC),
+            .frameAccent       = rgba(0xFFAA4D),
+            .tab               = rgba(0x8F8CF2),
+            .tabHovered        = rgba(0xBDB9FF),
+            .tabActive         = rgba(0xFFD2A0),
+            .tabSelected       = rgba(0xFFAA4D),
+            .segmentText       = rgba(kLcarsDark.gray50),
+            .title             = rgba(0xFFAA4D),
+            .logLevelDotSocket = rgba(kLcarsDark.gray50),
+        };
+    }
+    return LcarsPalette{
+        .frame             = rgba(0x6B66D9),
+        .frameAlternate    = rgba(0xA9659F),
+        .frameAccent       = rgba(0xDB7B1B),
+        .tab               = rgba(0x6B66D9),
+        .tabHovered        = rgba(0x8F8BEA),
+        .tabActive         = rgba(0xF0A860),
+        .tabSelected       = rgba(0xDB7B1B),
+        .segmentText       = rgba(kLcarsLight.gray50),
+        .title             = rgba(0xD9741A),
+        .logLevelDotSocket = rgba(kLcarsLight.gray900),
+    };
+}
+
+Palette spectrumPalette(LookAndFeel::Theme theme, LookAndFeel::Style style) {
     const bool                         dark = style == LookAndFeel::Style::Dark;
-    const SpectrumSchemeKeywordColors& c    = spectrumRamp(style);
+    const SpectrumSchemeKeywordColors& c    = spectrumRamp(theme, style);
     const ImVec4                       white{1.f, 1.f, 1.f, 1.f};
     return Palette{
         .gridLines = rgba(c.gray400),
@@ -267,9 +349,9 @@ Palette spectrumPalette(LookAndFeel::Style style) {
     };
 }
 
-void applySpectrumColours(ImGuiStyle& imStyle, LookAndFeel::Style style) {
+void applySpectrumColours(ImGuiStyle& imStyle, LookAndFeel::Theme theme, LookAndFeel::Style style) {
     const bool                         dark             = style == LookAndFeel::Style::Dark;
-    const SpectrumSchemeKeywordColors& c                = spectrumRamp(style);
+    const SpectrumSchemeKeywordColors& c                = spectrumRamp(theme, style);
     ImVec4*                            col              = imStyle.Colors;
     const ImVec4                       highlight        = rgba(c.blue400, 0x55);
     const ImVec4                       hoveredHighlight = rgba(c.blue400, 0x88);
@@ -338,8 +420,8 @@ void applySpectrumColours(ImGuiStyle& imStyle, LookAndFeel::Style style) {
     col[ImGuiCol_ModalWindowDimBg]          = {0.f, 0.f, 0.f, dark ? .6f : .4f};
 }
 
-void applySpectrumPlotColours(ImPlotStyle& plotStyle, LookAndFeel::Style style) {
-    const SpectrumSchemeKeywordColors& c   = spectrumRamp(style);
+void applySpectrumPlotColours(ImPlotStyle& plotStyle, LookAndFeel::Theme theme, LookAndFeel::Style style) {
+    const SpectrumSchemeKeywordColors& c   = spectrumRamp(theme, style);
     ImVec4*                            col = plotStyle.Colors;
 
     col[ImPlotCol_PlotBorder]   = rgba(c.gray300);
@@ -354,18 +436,53 @@ void applySpectrumPlotColours(ImPlotStyle& plotStyle, LookAndFeel::Style style) 
     col[ImPlotCol_Selection]    = rgba(c.blue500);
     col[ImPlotCol_Crosshairs]   = rgba(c.gray800, 0x80);
 }
+Palette lcarsThemePalette(LookAndFeel::Style style) {
+    const SpectrumSchemeKeywordColors& c       = spectrumRamp(LookAndFeel::Theme::Lcars, style);
+    const LcarsPalette                 lcars   = makeLcarsPalette(style);
+    Palette                            palette = spectrumPalette(LookAndFeel::Theme::Lcars, style);
+    // the menu buttons are filled with the accent colour: icons in the background colour stay legible on it
+    palette.popupMenuButtonIcon = rgba(c.gray50);
+    palette.headerMenuButton    = lcars.tab;
+    palette.devMenuButton       = lcars.tab;
+    palette.flowgraphNodeBg     = rgba(c.gray75);
+    palette.flowgraphNodeBorder = lcars.frame;
+    return palette;
+}
+
+/// ImGui's colours which the LCARS theme draws differently from Spectrum, on top of applySpectrumColours()
+void applyLcarsColours(ImGuiStyle& imStyle, LookAndFeel::Style style) {
+    const SpectrumSchemeKeywordColors& c     = spectrumRamp(LookAndFeel::Theme::Lcars, style);
+    const LcarsPalette                 lcars = makeLcarsPalette(style);
+    ImVec4*                            col   = imStyle.Colors;
+
+    // ImGui draws its tabs' labels in ImGuiCol_Text: they keep dark backgrounds, with the LCARS colours in the overline
+    col[ImGuiCol_Border]                    = rgba(c.gray400);
+    col[ImGuiCol_TabSelectedOverline]       = lcars.tabSelected;
+    col[ImGuiCol_TabDimmedSelectedOverline] = lcars.tab;
+    col[ImGuiCol_SeparatorHovered]          = lcars.tabHovered;
+    col[ImGuiCol_SeparatorActive]           = lcars.tabSelected;
+}
 } // namespace
 
-const SpectrumSchemeKeywordColors& LookAndFeel::spectrumColours() const noexcept { return spectrumRamp(style); }
+const SpectrumSchemeKeywordColors& LookAndFeel::spectrumColours() const noexcept { return spectrumRamp(theme, style); }
+
+const LcarsPalette& LookAndFeel::lcarsPalette() const noexcept {
+    static const LcarsPalette light = makeLcarsPalette(Style::Light);
+    static const LcarsPalette dark  = makeLcarsPalette(Style::Dark);
+    return style == Style::Light ? light : dark;
+}
 
 const Palette& LookAndFeel::palette() const noexcept {
     static const Palette classicLight  = classicPalette(Style::Light);
     static const Palette classicDark   = classicPalette(Style::Dark);
-    static const Palette spectrumLight = spectrumPalette(Style::Light);
-    static const Palette spectrumDark  = spectrumPalette(Style::Dark);
+    static const Palette spectrumLight = spectrumPalette(Theme::Advanced, Style::Light);
+    static const Palette spectrumDark  = spectrumPalette(Theme::Advanced, Style::Dark);
+    static const Palette lcarsLight    = lcarsThemePalette(Style::Light);
+    static const Palette lcarsDark     = lcarsThemePalette(Style::Dark);
     switch (theme) {
     case Theme::Classic: return style == Style::Light ? classicLight : classicDark;
     case Theme::Advanced: return style == Style::Light ? spectrumLight : spectrumDark;
+    case Theme::Lcars: return style == Style::Light ? lcarsLight : lcarsDark;
     }
     std::unreachable();
 }
@@ -402,21 +519,32 @@ void LookAndFeel::applyTheme() {
     if (classic) {
         style == Style::Dark ? ImGui::StyleColorsDark(&im) : ImGui::StyleColorsLight(&im);
     } else {
-        applySpectrumColours(im, style);
+        applySpectrumColours(im, theme, style);
+    }
+    if (isLcars()) {
+        applyLcarsColours(im, style);
+        // pill shaped frames, like the ends of the frames' bands
+        im.FrameRounding     = .5f * (im.FontSizeBase + 2.f * im.FramePadding.y);
+        im.GrabRounding      = im.FrameRounding;
+        im.ScrollbarRounding = .5f * im.ScrollbarSize;
+        im.TabRounding       = lcars.panelInnerRounding;
+        im.WindowRounding    = lcars.panelInnerRounding;
+        im.ChildRounding     = lcars.panelInnerRounding;
     }
     im.Colors[ImGuiCol_WindowBg].w = 1.f;
 
     ImPlotStyle& plot = ImPlot::GetStyle();
     ImPlot::StyleColorsAuto(&plot);
     if (!classic) {
-        applySpectrumPlotColours(plot, style);
+        applySpectrumPlotColours(plot, theme, style);
     }
     // dark style: the plot frame would match a button
     plot.Colors[ImPlotCol_FrameBg] = im.Colors[ImGuiCol_WindowBg];
 
     const Flowgraph& fgDefaults      = lookAndFeelDefaults.flowgraph;
-    flowgraph.nodeBorderWidth        = pick(fgDefaults.nodeBorderWidth, 1.f);
-    flowgraph.subgraphBorderWidth    = pick(fgDefaults.subgraphBorderWidth, 2.f);
+    flowgraph.nodeBorderWidth        = isLcars() ? 0.f : pick(fgDefaults.nodeBorderWidth, 1.f); // the frame outlines LCARS nodes
+    flowgraph.nodeRounding           = isLcars() ? lcars.nodeOuterRounding : fgDefaults.nodeRounding;
+    flowgraph.subgraphBorderWidth    = isLcars() ? 0.f : pick(fgDefaults.subgraphBorderWidth, 2.f);
     flowgraph.previewBorderThickness = pick(fgDefaults.previewBorderThickness, 1.f);
     keypadRounding                   = pick(lookAndFeelDefaults.keypadRounding, 4.f);
     popupMenuButtonRounding          = pick(lookAndFeelDefaults.popupMenuButtonRounding, 4.f);

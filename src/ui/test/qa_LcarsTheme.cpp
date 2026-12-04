@@ -1,0 +1,188 @@
+#include "App.hpp"
+#include "DashboardBlocks.hpp"
+#include "ImGuiTestApp.hpp"
+#include "TestDashboardRunner.hpp"
+
+#include <boost/ut.hpp>
+
+#include <components/Lcars.hpp>
+#include <components/StyledWidgets.hpp>
+
+#include <cmrc/cmrc.hpp>
+
+#include <algorithm>
+#include <format>
+#include <memory>
+#include <ranges>
+#include <string>
+
+CMRC_DECLARE(sample_dashboards);
+
+using namespace gr::od;
+using namespace boost::ut;
+
+namespace {
+
+constexpr const char* kTestPopupWindow = "LCARS popup test";
+constexpr const char* kTestPopup       = "lcarsTestPopup";
+constexpr const char* kTestPopupText   = "inside the frame";
+constexpr ImVec2      kScreenSize{1600.f, 1000.f};
+
+struct TestState : test::TestDashboardRunner {
+    std::unique_ptr<App> app;
+    bool                 openTestPopup = false;
+    ImRect               testPopupWindow;
+    ImRect               testPopupText;
+};
+
+TestState* gState = nullptr;
+
+void drawTestPopup() {
+    ImGui::SetNextWindowPos(ImVec2{kScreenSize.x * .5f, kScreenSize.y * .5f});
+    imw::Window window(kTestPopupWindow, nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoBackground);
+    if (std::exchange(gState->openTestPopup, false)) {
+        ImGui::OpenPopup(kTestPopup);
+    }
+    if (auto popup = Popup(kTestPopup, PopupOptions{.flags = PopupFlags::None})) {
+        ImGui::TextUnformatted(kTestPopupText);
+        gState->testPopupText   = ImRect{ImGui::GetItemRectMin(), ImGui::GetItemRectMax()};
+        gState->testPopupWindow = ImRect{ImGui::GetWindowPos(), ImGui::GetWindowPos() + ImGui::GetWindowSize()};
+    }
+}
+
+[[nodiscard]] bool hasVisibleSetting(const UiGraphBlock& block) {
+    return std::ranges::any_of(block.blockSettingsMetaInformation, [](const auto& entry) { return entry.second.isVisible; });
+}
+
+/// a block of the editor's graph with settings in both tabs of the block panel and an output port to preview
+[[nodiscard]] UiGraphBlock* findBlockWithVisibleSettings(const FlowgraphEditor& editor) {
+    UiGraphBlock* root = editor.rootBlock();
+    if (root == nullptr) {
+        return nullptr;
+    }
+    for (auto& child : root->childBlocks) {
+        if (!child->isHidden() && hasVisibleSetting(*child) && !child->outputPorts().empty()) {
+            return child.get();
+        }
+    }
+    return nullptr;
+}
+
+void capture(ImGuiTestContext* ctx) { test::ImGuiTestApp::captureScreenshot(*ctx); }
+
+[[nodiscard]] bool isTopmostPopupShown() {
+    const ImGuiContext& context = *ImGui::GetCurrentContext();
+    return !context.OpenPopupStack.empty() && context.OpenPopupStack.back().Window != nullptr && !context.OpenPopupStack.back().Window->Hidden;
+}
+
+} // namespace
+
+struct TestApp : test::ImGuiTestApp {
+    using test::ImGuiTestApp::ImGuiTestApp;
+
+    void registerTests() override {
+        ImGuiTest* t = IM_REGISTER_TEST(engine(), "lcars_theme", "the LCARS theme frames the application, the popups, the block panel and the nodes");
+        t->GuiFunc   = [](ImGuiTestContext*) {
+            if (!gState->app) {
+                return;
+            }
+            ImGui::SetNextWindowPos(ImGui::GetMainViewport()->Pos);
+            ImGui::SetNextWindowSize(ImGui::GetMainViewport()->Size);
+            gState->app->drawFrame();
+            drawTestPopup();
+        };
+        t->TestFunc = [](ImGuiTestContext* ctx) { // NOSONAR test lambda length
+            test::resizeViewport(ctx, kScreenSize);
+            gState->reload(cmrc::sample_dashboards::get_filesystem(), "assets/sampleDashboards/DemoDashboard.grc", "DemoDashboard");
+            gState->waitForScheduler(ctx);
+
+            const LookAndFeel::Style testStyle = LookAndFeel::instance().style; // the App takes the style of the settings
+            gState->app                        = std::make_unique<App>();
+            App& app                           = *gState->app;
+            app.setStyle(testStyle);
+            app.setTheme(LookAndFeel::Theme::Lcars);
+            app.header.requestApplicationSwitchMode                                = [](ViewMode mode) { gState->app->mainViewMode = mode; };
+            app.flowgraphPage.requestBlockControlsPanel                            = [](components::BlockControlsPanelContext& panelContext, const ImVec2& pos, const ImVec2& size, bool verticalLayout) { components::blockControlsPanel(panelContext, pos, size, verticalLayout); };
+            LookAndFeel::mutableInstance().flowgraph.advancedModeGraphPreviewStyle = AdvancedModeGraphPreviewStyle::BottomDock;
+            app.dashboard                                                          = std::move(gState->dashboard);
+            app.flowgraphPage.setDashboard(app.dashboard.get());
+            test::waitUntil(ctx, "the dashboard page shows the dashboard", [&app] { return app.dashboardPage != nullptr; });
+            ctx->SetRef("//Main Window");
+            capture(ctx);
+
+            "the page tabs in the left band switch the page"_test = [&] {
+                ctx->ItemClick("LcarsAppFrame/##flowgraphTab");
+                expect(app.mainViewMode == ViewMode::FLOWGRAPH) << "the flowgraph tab shows the flowgraph";
+                ctx->ItemClick("LcarsAppFrame/##dashboardsTab");
+                expect(app.mainViewMode == ViewMode::OPEN_SAVE_DASHBOARD) << "the dashboards tab shows the dashboards";
+                ctx->ItemClick("LcarsAppFrame/##chartsTab");
+                expect(app.mainViewMode == ViewMode::INTERACTION) << "the charts tab shows the charts";
+            };
+
+            "the log level segment opens the log popup inside a frame"_test = [&] {
+                ctx->ItemClick("LcarsAppFrame/##StatusBar/##logLevels");
+                test::waitUntil(ctx, "the log popup is open", [&app] { return app.statusBarView._logOpen; });
+                capture(ctx);
+                ctx->MouseMoveToPos(ImVec2{kScreenSize.x * .5f, 1.f}); // the top band, outside the popup
+                ctx->MouseClick(ImGuiMouseButton_Left);
+                test::waitUntil(ctx, "the log popup is closed", [&app] { return !app.statusBarView._logOpen; });
+            };
+
+            "a popup draws its contents inside its frame"_test = [&] {
+                gState->openTestPopup = true;
+                test::waitUntil(ctx, "the test popup is shown, sized to its contents", [] { return isTopmostPopupShown() && gState->testPopupWindow.GetArea() > 0.f; });
+                const auto& sizes = LookAndFeel::instance().lcars;
+                expect(ge(gState->testPopupText.Min.x, gState->testPopupWindow.Min.x + sizes.popupSideThickness)) << "the text is right of the left band";
+                expect(le(gState->testPopupText.Max.x, gState->testPopupWindow.Max.x - sizes.popupSideThickness)) << "the text is left of the right band";
+                expect(ge(gState->testPopupText.Min.y, gState->testPopupWindow.Min.y + sizes.popupEdgeThickness)) << "the text is below the top band";
+                capture(ctx);
+                ctx->MouseMoveToPos(ImVec2{kScreenSize.x * .5f, 1.f});
+                ctx->MouseClick(ImGuiMouseButton_Left);
+            };
+
+            "the block panel's tab segments switch between its settings"_test = [&] {
+                ctx->ItemClick("LcarsAppFrame/##flowgraphTab");
+                test::waitUntil(ctx, "the flowgraph editor exists", [&app] { return app.flowgraphPage.editorCount() > 0UZ; });
+                FlowgraphEditor& editor = app.flowgraphPage.currentEditor();
+                UiGraphBlock*    block  = nullptr;
+                test::waitUntil(ctx, "the meta information of a block's settings is known", [&editor, &block] {
+                    block = findBlockWithVisibleSettings(editor);
+                    return block != nullptr;
+                });
+                editor.selectBlock(*block);
+                editor._editPaneContext.closeTime = std::chrono::system_clock::now() + std::chrono::hours(1);
+                test::waitUntil(ctx, "the block panel has finished opening", [&editor] { return editor._splitter.animState == components::SplitterState::State::Shown; });
+
+                expect(editor._editPaneContext.lcarsSettingsTab == components::BlockControlsPanelContext::SettingsTab::Visible) << "the panel opens on the visible settings";
+                ctx->ItemClick("//BlockControlsPanel/##moreSettingsTab");
+                expect(editor._editPaneContext.lcarsSettingsTab == components::BlockControlsPanelContext::SettingsTab::More) << "the second tab shows the other settings";
+                capture(ctx);
+                ctx->ItemClick("//BlockControlsPanel/##settingsTab");
+                expect(editor._editPaneContext.lcarsSettingsTab == components::BlockControlsPanelContext::SettingsTab::Visible) << "the first tab shows the visible settings";
+                ctx->MouseMoveToPos(ImVec2{kScreenSize.x * .5f, 1.f});
+                capture(ctx);
+            };
+
+            ctx->SetRef("");
+            gState->app->closeDashboard();
+            gState->app.reset();
+        };
+    }
+};
+
+int main(int argc, char* argv[]) {
+    auto options             = test::TestOptions::fromArgs(argc, argv);
+    options.screenshotPrefix = "lcars_theme";
+    TestApp app(options);
+    app.initImGui();
+    TestState state;
+    gState = std::addressof(state);
+
+    auto& registry = gr::globalBlockRegistry();
+    registerDashboardBlocks(registry);
+    registerAppBlocks(registry);
+
+    const bool result = app.runTests();
+    gState            = nullptr;
+    return result ? 0 : 1;
+}

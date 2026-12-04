@@ -50,6 +50,7 @@ struct JumpToControlPopup {
 
 struct BlockControlsPanelContext {
     enum class Mode { None, Insert, AddAndBranch };
+    enum class SettingsTab { Visible, More };
 
     UiGraphModel* graphModel = nullptr;
     std::string   targetGraph;
@@ -58,6 +59,8 @@ struct BlockControlsPanelContext {
 
     bool wantsSelectedBlockTab = true;
     bool showNeighboursPreview = false;
+
+    SettingsTab lcarsSettingsTab = SettingsTab::Visible; // the LCARS theme draws the tabs of the settings itself, in place of an ImGui tab bar
 
     std::chrono::time_point<std::chrono::system_clock> closeTime;
 

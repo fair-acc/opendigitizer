@@ -25,6 +25,7 @@
 #include "DashboardBlocks.hpp"
 #include "DashboardPage.hpp"
 #include "FlowgraphPage.hpp"
+#include "LcarsAppFrame.hpp"
 #include "OpenDashboardPage.hpp"
 #include "StatusBarView.hpp"
 #include "ToolbarView.hpp"
@@ -360,10 +361,7 @@ struct App {
         }
     }
 
-    [[nodiscard]] bool drawViewModeBlockerAndCheckExit(float startHeight) const noexcept {
-        const ImVec2 viewportSize = ImGui::GetMainViewport()->Size;
-        return components::drawViewModeBlocker(ImRect({0.f, startHeight}, {viewportSize.x, viewportSize.y - statusBarView.height()}));
-    }
+    [[nodiscard]] bool drawViewModeBlockerAndCheckExit(const ImRect& blockedArea) const noexcept { return components::drawViewModeBlocker(blockedArea); }
 
     [[nodiscard]] bool locked() const noexcept { return dashboard != nullptr && !_forcedEditable.value_or(dashboard->editable); }
 
@@ -372,29 +370,47 @@ struct App {
         {
             imw::Window window("Main Window", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoScrollWithMouse);
 
-            const char* title = prepareForANewDashboardToLoad ? "Loading..." : dashboard ? dashboard->description->name.data() : "OpenDigitizer";
-            header.editable   = !locked();
-            header.draw(title, LookAndFeel::instance().fontLarge(), LookAndFeel::instance().style);
-
-            if (mainViewMode != ViewMode::OPEN_SAVE_DASHBOARD && dashboard && dashboard->isInitialised && !prepareForANewDashboardToLoad) {
-                toolbarView.draw(dashboard->session, dashboard->schedulerUi);
+            const char* title     = prepareForANewDashboardToLoad ? "Loading..." : dashboard ? dashboard->description->name.data() : "OpenDigitizer";
+            const bool  withGraph = dashboard && dashboard->isInitialised;
+            header.editable       = !locked();
+            if (LookAndFeel::instance().isLcars()) {
+                const ImRect content = drawLcarsAppFrame(LcarsAppFrameParameters{
+                    .header    = header,
+                    .statusBar = statusBarView,
+                    .session   = withGraph ? &dashboard->session : nullptr,
+                    .title     = title,
+                    .shownMode = mainViewMode,
+                    .editable  = header.editable,
+                });
+                ImGui::SetCursorScreenPos(content.Min);
+                drawToolbarAndPage(content.Max.y, content);
+            } else {
+                header.draw(title, LookAndFeel::instance().fontLarge(), LookAndFeel::instance().style);
+                const float  pageBottom   = ImGui::GetCursorScreenPos().y + ImGui::GetContentRegionAvail().y - statusBarView.height();
+                const ImVec2 viewportSize = ImGui::GetMainViewport()->Size;
+                drawToolbarAndPage(pageBottom, ImRect({0.f, 0.f}, {viewportSize.x, viewportSize.y - statusBarView.height()}));
+                statusBarView.draw(withGraph ? &dashboard->session : nullptr);
             }
-
-            const float lockedModeBlockerStart = ImGui::GetCursorScreenPos().y;
-
-            {
-                imw::Child pageArea("##pageArea", ImVec2(0.f, -statusBarView.height()), false, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoBackground);
-                drawPage(lockedModeBlockerStart);
-            }
-            const bool withGraph = dashboard && dashboard->isInitialised;
-            statusBarView.draw(withGraph ? &dashboard->session : nullptr);
         }
         reportLaunch();
 
         previousViewMode = mainViewMode;
     }
 
-    void drawPage(float lockedModeBlockerStart) {
+    /// the toolbar and below it the page, down to `pageBottom`; a locked dashboard is covered in the horizontal extent and
+    /// down to the bottom of `lockedModeBlockerArea`, from the top of the page
+    void drawToolbarAndPage(float pageBottom, ImRect lockedModeBlockerArea) {
+        if (mainViewMode != ViewMode::OPEN_SAVE_DASHBOARD && dashboard && dashboard->isInitialised && !prepareForANewDashboardToLoad) {
+            toolbarView.draw(dashboard->session, dashboard->schedulerUi);
+        }
+
+        const float pageTop         = ImGui::GetCursorScreenPos().y;
+        lockedModeBlockerArea.Min.y = pageTop;
+        imw::Child pageArea("##pageArea", ImVec2(ImGui::GetContentRegionAvail().x, std::max(1.f, pageBottom - pageTop)), false, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoBackground);
+        drawPage(lockedModeBlockerArea);
+    }
+
+    void drawPage(const ImRect& lockedModeBlockerArea) {
         if (prepareForANewDashboardToLoad) {
             prepareForANewDashboardToLoad = false;
             return;
@@ -465,7 +481,7 @@ struct App {
             flowgraphPage.updateGraphPreviews(std::chrono::steady_clock::now());
         }
 
-        if (locked() && this->drawViewModeBlockerAndCheckExit(lockedModeBlockerStart)) {
+        if (locked() && this->drawViewModeBlockerAndCheckExit(lockedModeBlockerArea)) {
             _forcedEditable.reset();
             dashboard->editable = true;
         }

@@ -93,7 +93,7 @@ private:
             bindAddresses = bindAddressesString | std::views::split(';') | std::views::transform([](auto&& s) { return s | std::ranges::to<std::string>(); }) | std::ranges::to<std::set>();
         }
         darkMode          = getValueFromEnv("DIGITIZER_DARK_MODE", darkMode);
-        theme             = getValueFromEnv("DIGITIZER_THEME", theme); // Classic or Advanced
+        theme             = getValueFromEnv("DIGITIZER_THEME", theme); // Classic, Advanced or Lcars
         checkCertificates = getValueFromEnv("DIGITIZER_CHECK_CERTIFICATES", checkCertificates);
         if (std::getenv("DIGITIZER_EDIT_MODE") != nullptr) {
             deprecatedEditable = getValueFromEnv("DIGITIZER_EDIT_MODE", true);
