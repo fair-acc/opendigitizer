@@ -359,11 +359,12 @@ struct LookAndFeel {
         float exportAreaFadeInSeconds    = 1.f;
         float exportAreaFadeInSpeedup    = 4.f; // while a pin is held
 
-        GraphPreviewStyle graphPreviewStyle    = GraphPreviewStyle::Disabled;
-        std::size_t       graphPreviewMaxCount = 3UZ;
-        ImVec2            graphPreviewInlineSize{240.f, 100.f};
-        float             graphPreviewDockHeight = 150.f;
-        float             graphPreviewRounding   = 4.f;
+        GraphPreviewStyle    graphPreviewStyle    = GraphPreviewStyle::Disabled;
+        std::size_t          graphPreviewMaxCount = 3UZ;
+        std::chrono::seconds graphPreviewRemovalDelay{30};
+        ImVec2               graphPreviewInlineSize{240.f, 100.f};
+        float                graphPreviewDockHeight = 150.f;
+        float                graphPreviewRounding   = 4.f;
 
         bool canvasBackground = true;
         bool canvasGrid       = true;

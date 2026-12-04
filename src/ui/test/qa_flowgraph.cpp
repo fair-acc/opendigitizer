@@ -3007,6 +3007,41 @@ connections:
         }
 
         {
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "graphpreview", "switching away from the flowgraph page or disabling graph previews should cause the graph preview blocks to be erased from the graph altogether, after a delay");
+            t->GuiFunc   = pageGuiFunc;
+
+            t->TestFunc = [](ImGuiTestContext* ctx) { // NOSONAR test lambda length
+                const auto    restoreSettings = enableGraphPreviewsUntilTestEnds();
+                auto&         editor          = loadGraphPreviewGraph(ctx);
+                UiGraphBlock& source          = rootChild("previewSource");
+                // note that we can pass the current time point to updateGraphPreviews(), so we can fake time passing and the test doesn't actually have to wait the graphPreviewRemovalDelay
+                const auto delay = LookAndFeel::instance().flowgraph.graphPreviewRemovalDelay;
+
+                "the previews are removed after the delay time is up"_test = [&] {
+                    editor.selectBlock(source);
+                    const std::uint64_t previewId = graphPreviewIdOfTarget(source);
+                    waitUntilGraphPreviewIsConnected(ctx, previewId, false);
+                    gState->flowgraphPage.updateGraphPreviews(gState->flowgraphPage._graphPreviewsLastShown + delay);
+                    expect(graphPreviews().findById(previewId) != nullptr);
+                    gState->flowgraphPage.updateGraphPreviews(gState->flowgraphPage._graphPreviewsLastShown + delay + std::chrono::seconds(1));
+                    expect(eq(graphPreviews().occupiedCount(), 0UZ));
+                    waitUntilGraphPreviewBlocksAreRemoved(ctx, previewId);
+                };
+
+                "if graph previews are disabled then the previews are eventually removed and new ones can't be added"_test = [&] {
+                    editor.selectBlock(source);
+                    const std::uint64_t previewId = graphPreviewIdOfTarget(source);
+                    waitUntilGraphPreviewIsConnected(ctx, previewId, false);
+                    LookAndFeel::mutableInstance().flowgraph.graphPreviewStyle = GraphPreviewStyle::Disabled;
+                    waitUntilGraphPreviewBlocksAreRemoved(ctx, previewId);
+                    expect(eq(graphPreviews().occupiedCount(), 0UZ));
+                    editor.selectBlock(source);
+                    expect(eq(graphPreviews().occupiedCount(), 0UZ));
+                };
+            };
+        }
+
+        {
             ImGuiTest* t = IM_REGISTER_TEST(engine(), "graphpreview", "compact mode uses inline graph preview mode, regardless of setting");
             t->GuiFunc   = pageGuiFunc;
 
