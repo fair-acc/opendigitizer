@@ -443,6 +443,13 @@ GraphPreviewMenuChoice drawGraphPreviewChoiceMenuItems(UiGraphModel& graphModel,
         }
     }
     choiceMenuSeparator();
+    for (const auto& [label, axis] : {std::pair{kGraphPreviewAdjustXAxisMenu, charts::AxisKind::X}, std::pair{kGraphPreviewAdjustYAxisMenu, charts::AxisKind::Y}}) {
+        auto disabled = imw::Disabled(preview.chart == nullptr);
+        if (auto axisMenu = ChoiceSubmenu(label, ChoiceMenuItemLook{}, ChoiceMenuFlags::None)) {
+            std::ignore = preview.chart->draw(charts::chartAxisMenuConfig(axis));
+        }
+    }
+    choiceMenuSeparator();
     if (choiceMenuAction(kGraphPreviewCloseMenuItem)) {
         choice.close = true;
     }

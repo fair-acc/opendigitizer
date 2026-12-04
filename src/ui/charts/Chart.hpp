@@ -1191,6 +1191,16 @@ inline constexpr std::string_view kChartHeightKey = "chartHeight";
     return config;
 }
 
+inline constexpr std::string_view kChartAxisMenuKey = "axisMenu";
+
+/// get the map to pass to draw config to tell it to draw the axis-editing menu
+[[nodiscard]] inline gr::property_map chartAxisMenuConfig(AxisKind axis) { return {{std::pmr::string(kChartAxisMenuKey), std::string(gr::meta::enumName(axis).value_or(""))}}; }
+
+[[nodiscard]] inline std::optional<AxisKind> axisMenuFrom(const gr::property_map& config) {
+    const auto axis = config.find(kChartAxisMenuKey);
+    return axis == config.end() ? std::nullopt : axisKindOf(axis->second.value_or(std::string_view{}));
+}
+
 [[nodiscard]] inline std::optional<ImVec2> chartSizeFrom(const gr::property_map& config) {
     const auto width  = gr::getProperty<float>(config, kChartWidthKey);
     const auto height = gr::getProperty<float>(config, kChartHeightKey);
@@ -1277,6 +1287,10 @@ inline void setupFinish() {
     ImPlot::SetupLegend(LookAndFeel::instance().chartStyle.legendLocation.value_or(ImPlotLocation_NorthWest));
     ImPlot::SetupFinish();
 }
+
+/// charts call this after setupFinish() in order to record size for autofitting, though the values will only be applied to axes for which
+/// autofit is actually enabled by EndPlot(). used because we always record the previous frame's drawn size for axis editing menus to display
+inline void collectDataExtentsThisFrame() { ImPlot::GetCurrentPlot()->FitThisFrame = true; }
 
 struct DrawPrologue {
     ImPlotFlags      plotFlags;
@@ -1452,6 +1466,9 @@ struct Chart {
     std::array<bool, 3UZ>                   _limitsForceAppliedX = {};
     std::array<bool, 3UZ>                   _limitsForceAppliedY = {};
 
+    // the imgui id of the plot from the last time it was drawn. used so the plot can reference itself when asked to draw things outside of the main chart draw function
+    ImGuiID _lastDrawnPlotId = 0;
+
     template<typename Field>
     static bool readAutoScale(const Field& field, std::size_t idx) {
         if constexpr (requires { field.value[0]; }) {
@@ -1520,6 +1537,119 @@ struct Chart {
     void requestAxisFit(this Self& self, AxisKind axis, std::size_t axisIndex = 0UZ) {
         self.enableAxisAutoFit(axis, axisIndex);
         (axis == AxisKind::X ? self._fitOnceX : self._fitOnceY)[axisIndex] = 2;
+    }
+
+    /// this must be used in place of TouchHandler<>::endPlotZoomablePlot as it records additional info about the chart
+    template<typename Self>
+    void endPlotZoomablePlot(this Self& self) {
+        self._lastDrawnPlotId = ImPlot::GetCurrentPlot()->ID;
+        TouchHandler<>::endZoomablePlot();
+    }
+
+    /// extents of the data plotted on the given axis during this chart's most recent draw. Min > Max indicates nothing was plotted
+    /// this is able to be called outside of the begin/end plot calls, which makes it usable when drawing the standalone context menu
+    [[nodiscard]] ImPlotRange lastDrawnDataExtents(ImAxis axis) const {
+        const ImPlotRange nothingPlotted(std::numeric_limits<double>::infinity(), -std::numeric_limits<double>::infinity());
+        const ImPlotPlot* plot = ImPlot::GetCurrentContext()->Plots.GetByKey(_lastDrawnPlotId);
+        if (plot == nullptr) {
+            return nothingPlotted;
+        }
+        const ImPlotRange& fitExtents = plot->Axes[axis].FitExtents;
+        // internal implot code seems to make fitExtents NaN in when autofit padding is 0
+        return std::isfinite(fitExtents.Min) && std::isfinite(fitExtents.Max) ? fitExtents : nothingPlotted;
+    }
+
+    /// @returns true if the config indicates that this was indeed the menu to draw, in which case the chart should not draw itself as it is probably inside a context menu right now
+    template<typename Self>
+    bool drawRequestedAxisStandaloneMenu(this Self& self, const gr::property_map& config) {
+        const std::optional<AxisKind> axis = axisMenuFrom(config);
+        if (!axis) {
+            return false;
+        }
+        self.drawMinimalAxisStandaloneMenuItems(*axis);
+        return true;
+    }
+
+    /// draws a simple axis-editing menu which can be drawn standalone (outside of plot begin/end calls)
+    template<typename Self>
+    void drawMinimalAxisStandaloneMenuItems(this Self& self, AxisKind axis) {
+        if constexpr (requires {
+                          self.x_min;
+                          self.x_max;
+                          self.y_min;
+                          self.y_max;
+                      }) {
+            if (axis == AxisKind::X) {
+                self.drawMinimalAxisControls(axis, self.x_min, self.x_max);
+            } else {
+                self.drawMinimalAxisControls(axis, self.y_min, self.y_max);
+            }
+        }
+    }
+
+    /// the ImPlot axis the chart draws @p axis on, X1 or Y1 for charts with only one axis of each kind
+    template<typename Self>
+    [[nodiscard]] ImAxis plotAxisOrDefaultOf(this const Self& self, AxisKind axis) {
+        if constexpr (requires { self.plotAxisOf(axis); }) {
+            return self.plotAxisOf(axis);
+        } else {
+            return axis == AxisKind::X ? ImAxis_X1 : ImAxis_Y1;
+        }
+    }
+
+    template<typename Self>
+    void drawMinimalAxisControls(this Self& self, AxisKind axis, auto& minField, auto& maxField) {
+        const ImPlotRange extents = self.lastDrawnDataExtents(self.plotAxisOrDefaultOf(axis));
+        if constexpr (requires {
+                          self.x_auto_scale;
+                          self.y_auto_scale;
+                      }) {
+            if (axis == AxisKind::X) {
+                self.drawAxisAutoFitCheckboxAndRangeSliders(axis, extents, self.x_auto_scale, minField, maxField);
+            } else {
+                self.drawAxisAutoFitCheckboxAndRangeSliders(axis, extents, self.y_auto_scale, minField, maxField);
+            }
+        } else {
+            drawAxisRangeSliders(false, extents, minField, maxField);
+        }
+    }
+
+    template<typename Self>
+    void drawAxisAutoFitCheckboxAndRangeSliders(this Self& self, AxisKind axis, const ImPlotRange& extents, auto& autoScaleField, auto& minField, auto& maxField) {
+        const bool hasData = extents.Min <= extents.Max;
+        bool       autoFit = readAutoScale(autoScaleField, 0UZ);
+        {
+            imw::Disabled withoutData(!hasData); // when the user disables autofit we need to restore the extents data so only allow them to do that if we have recorded this data
+            if (checkbox("auto-fit", &autoFit)) {
+                if (autoFit) {
+                    self.enableAxisAutoFit(axis);
+                } else {
+                    writeAxisField(autoScaleField, 0UZ, false);
+                    writeAxisField(minField, 0UZ, extents.Min);
+                    writeAxisField(maxField, 0UZ, extents.Max);
+                }
+            }
+        }
+        drawAxisRangeSliders(autoFit, extents, minField, maxField);
+    }
+
+    /// @param extents: the range of the last drawn data, which bounds the sliders
+    static void drawAxisRangeSliders(bool autoFit, const ImPlotRange& extents, auto& minField, auto& maxField) {
+        const bool    hasData = extents.Min <= extents.Max;
+        imw::Disabled withoutEffect(autoFit || !hasData);
+        const double  smallestMin = extents.Min;
+        const double  largestMin  = extents.Max;
+        const double  smallestWidth{0.0};
+        const double  largestWidth = extents.Max - extents.Min;
+        double        min          = autoFit ? extents.Min : readLimit(minField, 0UZ);
+        double        width        = autoFit ? largestWidth : readLimit(maxField, 0UZ) - min;
+        if (sliderScalar("min", {.dataType = ImGuiDataType_Double, .data = &min, .min = &smallestMin, .max = &largestMin, .format = "%.4g"}) != SliderAction::NotEdited) {
+            writeAxisField(minField, 0UZ, min);
+            writeAxisField(maxField, 0UZ, min + width);
+        }
+        if (sliderScalar("width", {.dataType = ImGuiDataType_Double, .data = &width, .min = &smallestWidth, .max = &largestWidth, .format = "%.4g"}) != SliderAction::NotEdited) {
+            writeAxisField(maxField, 0UZ, min + width);
+        }
     }
 
     [[nodiscard]] float legendVisibility() const noexcept { return 1.f - _legendAutoHide.hidden; }
