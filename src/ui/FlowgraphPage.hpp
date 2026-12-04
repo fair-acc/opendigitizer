@@ -157,6 +157,8 @@ struct FlowgraphEditor {
 
     UiGraphBlock* _blockContextMenuRequest = nullptr;
 
+    std::uint64_t _graphPreviewContextMenuId = 0;
+
     std::unordered_map<const UiGraphPort*, ImVec2>  _pinPivots;
     std::unordered_map<const UiGraphBlock*, ImVec4> _deviceColours; // per frame: the blocks running on a device
 
@@ -288,6 +290,7 @@ struct FlowgraphEditor {
     [[nodiscard]] GraphPreviewDockResult drawGraphPreviewDock(ImVec2 screenTopLeft, ImVec2 size);
     void                                 drawGraphPreviewTargetHighlight(const UiGraphBlock& block);
     void                                 handleGraphPreviewEvent(const GraphPreviewEvent& event);
+    void                                 drawGraphPreviewContextMenu();
 
     /// @param graphPreviewHoveredTarget: unique name of the block which should be highlighted to indicate that its graph preview is hovered/interacted with
     /// @returns what to draw after the graph, above it

@@ -4,7 +4,9 @@
 #include "charts/BlockTypes.hpp"
 #include "charts/Chart.hpp"
 #include "charts/SignalSink.hpp"
+#include "charts/WaterfallPlot.hpp"
 #include "charts/XYChart.hpp"
+#include "charts/YYChart.hpp"
 #include "common/Imw.hpp"
 #include "components/DataTypeStyle.hpp"
 #include "components/OverlayButton.hpp"
@@ -39,6 +41,18 @@ void sendToScheduler(UiGraphModel& graphModel, const BlockOwners& owners, std::s
     graphModel.sendMessage(makeMessage(gr::message::Command::Set, owners.schedulerUniqueName, std::move(endpoint), std::move(data)));
 }
 
+/// @returns the value type of the type of the output port of the spectrum FFT block depending on the type of the input port
+/// (so the output port of the spectrum is std::format("gr::DataSet<{}>", getSpectrumFFTOutputDatasetValueType(...))
+[[nodiscard]] std::optional<std::string_view> getSpectrumFFTOutputDatasetValueType(std::string_view portType) {
+    if (portType == "float32" || portType == "complex<float32>") {
+        return "float32";
+    }
+    if (portType == "float64" || portType == "complex<float64>") {
+        return "float64";
+    }
+    return std::nullopt;
+}
+
 [[nodiscard]] std::string plotSinkType(std::string_view valueType) { return std::format("{}ImPlotSink<{}>", kOpendigitizerIdPrefix, valueType); }
 
 [[nodiscard]] gr::property_map hiddenBlockConstraints(std::uint64_t previewId, GraphPreviewBlockRole role, const UiGraphPort& source) {
@@ -62,6 +76,13 @@ void sendToScheduler(UiGraphModel& graphModel, const BlockOwners& owners, std::s
     return gr::property_map{{std::pmr::string("axes"), gr::Tensor<gr::pmt::Value>(gr::data_from, {makeAxisParameters("X"), makeAxisParameters("Y")})}};
 }
 
+[[nodiscard]] gr::property_map chartSettingsForPreview(GraphPreviewChartKind chartKind) {
+    if (chartKind == GraphPreviewChartKind::Complex) {
+        return gr::property_map{{"scatter", true}};
+    }
+    return gr::property_map{};
+}
+
 [[nodiscard]] std::optional<GraphPreviewBlockRole> getGraphPreviewRoleForBlock(const UiGraphBlock& block) {
     const auto role = gr::getProperty<std::string>(block.blockSettings, "ui_constraints", kGraphPreviewRoleUiConstraintsKey);
     return role ? gr::meta::parseEnum<GraphPreviewBlockRole>(*role) : std::nullopt;
@@ -75,12 +96,17 @@ void sendToScheduler(UiGraphModel& graphModel, const BlockOwners& owners, std::s
     return port ? findOutputPortForPreviewOfPort(*port) : nullptr;
 }
 
+[[nodiscard]] std::optional<detail::GraphPreviewNeededBlockDescription> blocksNeededForPreview(UiGraphModel& graphModel, std::string_view targetBlockUniqueName, GraphPreviewChartKind chartKind) {
+    const UiGraphPort* source = getPreviewSourcePortForGraphPreviewTarget(graphModel, targetBlockUniqueName);
+    return source ? detail::GraphPreviewNeededBlockDescription::create(chartKind, source->portType) : std::nullopt;
+}
+
 [[nodiscard]] std::shared_ptr<gr::BlockModel> makeGraphPreviewChart(gr::PluginLoader& pluginLoader, std::uint64_t previewId, GraphPreviewChartKind mode, const std::string& sinkName, bool hasImaginarySink) {
     std::vector<std::string> sinkNames{sinkName};
     if (hasImaginarySink) {
         sinkNames.push_back(std::format("{}{}", sinkName, kImaginaryPartSuffix));
     }
-    gr::property_map properties;
+    gr::property_map properties           = chartSettingsForPreview(mode);
     properties["chart_name"]              = std::format("graph preview {}", previewId);
     properties["data_sinks"]              = grc_compat::sinkNamesTensor(sinkNames);
     properties["ui_constraints"]          = makeUiConstraintsForGraphPreviewChart();
@@ -144,6 +170,14 @@ std::string detail::graphPreviewCloseButtonLabel(std::uint64_t previewId) { retu
 void detail::GraphPreviewNeededBlockDescription::makeEmplaceRequests(UiGraphModel& graphModel, const UiGraphBlock& target, const UiGraphPort& source, std::uint64_t graphPreviewId, const std::string& sinkName) const {
     assert(target.parentBlock != nullptr);
     const BlockOwners targetOwners = graphAsGraphOwners(*target.parentBlock);
+    if (fftBlockType) {
+        const gr::property_map fftProperties{
+            {"name", graphModel.nameRegistry.ensureNameIsUnique(std::format("{} preview fft", target.blockName))},
+            {"disconnect_on_done", false},
+            {"ui_constraints", hiddenBlockConstraints(graphPreviewId, GraphPreviewBlockRole::Fft, source)},
+        };
+        sendToScheduler(graphModel, targetOwners, std::string(gr::scheduler::property::kEmplaceBlock), {{"type", *fftBlockType}, {"properties", fftProperties}});
+    }
     sendToScheduler(graphModel, targetOwners, std::string(gr::scheduler::property::kEmplaceBlock), //
         {{"type", sinkBlockType}, {"properties", gr::property_map{{"name", sinkName}, {"signal_name", sinkName}, {"ui_constraints", hiddenBlockConstraints(graphPreviewId, GraphPreviewBlockRole::Sink, source)}}}});
 }
@@ -156,15 +190,37 @@ std::optional<detail::GraphPreviewNeededBlockDescription> detail::GraphPreviewNe
         return std::nullopt;
     }
 
+    using enum GraphPreviewChartKind;
     switch (mode) {
-    case GraphPreviewChartKind::Time: return GraphPreviewNeededBlockDescription{.sinkBlockType = sinkType, .hasImaginarySink = isComplexStream};
+    case Time: return GraphPreviewNeededBlockDescription{.fftBlockType = std::nullopt, .sinkBlockType = sinkType, .hasImaginarySink = isComplexStream};
+    case Frequency:
+    case Spectrogram: {
+        const auto spectrumType = getSpectrumFFTOutputDatasetValueType(sourcePortType);
+        if (!spectrumType) {
+            return std::nullopt;
+        }
+        return GraphPreviewNeededBlockDescription{
+            .fftBlockType     = std::format("gr::blocks::fft::FFT<{}, gr::DataSet<{}>>", sourcePortType, *spectrumType),
+            .sinkBlockType    = plotSinkType(std::format("gr::DataSet<{}>", *spectrumType)),
+            .hasImaginarySink = false,
+        };
+    }
+    case Complex:
+        if (!isComplexStream) {
+            return std::nullopt;
+        }
+        return GraphPreviewNeededBlockDescription{.fftBlockType = std::nullopt, .sinkBlockType = sinkType, .hasImaginarySink = true};
     }
     std::unreachable();
 }
 
 std::string_view detail::chartTypeForPreviewChartKind(GraphPreviewChartKind mode) {
+    using enum GraphPreviewChartKind;
     switch (mode) {
-    case GraphPreviewChartKind::Time: return registeredId<charts::XYChart>();
+    case Time:
+    case Frequency: return registeredId<charts::XYChart>();
+    case Spectrogram: return registeredId<charts::WaterfallPlot>();
+    case Complex: return registeredId<charts::YYChart>();
     }
     std::unreachable();
 }
@@ -240,23 +296,38 @@ void GraphPreviews::pushNewPreview(UiGraphModel& graphModel, std::string_view ta
     }
 }
 
+void GraphPreviews::setChartKind(UiGraphModel& graphModel, std::uint64_t previewId, GraphPreviewChartKind chartKind) {
+    const auto preview = std::ranges::find(previews, previewId, &GraphPreview::id);
+    if (preview == previews.end() || preview->chartKind == chartKind) {
+        return;
+    }
+    auto recreated = requestGraphPreview(graphModel, preview->targetBlockUniqueName, chartKind, lastPreviewId + 1UZ);
+    if (!recreated) {
+        return;
+    }
+    lastPreviewId = recreated->id;
+    *preview      = std::move(*recreated); // we can just overwrite the preview here since it is considered closed and will be cleaned up by removeUnusedGraphPreviewBlocks()
+}
+
 void GraphPreviews::createAndDestroyPreviewBlocksIfPreviewablePortChanged(UiGraphModel& graphModel, std::span<const UiGraphBlock* const> hiddenBlocks) {
-    std::vector<std::uint64_t> previewsWithoutPort;
+    std::vector<std::uint64_t> noLongerUsedPreviews;
     for (GraphPreview& preview : previews) {
         const UiGraphBlock* sink   = findGraphPreviewBlock(hiddenBlocks, preview.id, GraphPreviewBlockRole::Sink);
         const UiGraphPort*  source = getPreviewSourcePortForGraphPreviewTarget(graphModel, preview.targetBlockUniqueName);
         if (sink == nullptr || (source != nullptr && wasHiddenBlockIntendedToPreviewPort(*sink, *source))) {
             continue;
         }
-        auto recreated = requestGraphPreview(graphModel, preview.targetBlockUniqueName, preview.chartKind, lastPreviewId + 1UZ);
+        const GraphPreviewChartKind chartKind = source != nullptr && detail::GraphPreviewNeededBlockDescription::create(preview.chartKind, source->portType) ? preview.chartKind : GraphPreviewChartKind::Time;
+        auto                        recreated = requestGraphPreview(graphModel, preview.targetBlockUniqueName, chartKind, lastPreviewId + 1UZ);
         if (!recreated) {
-            previewsWithoutPort.push_back(preview.id);
+            noLongerUsedPreviews.push_back(preview.id);
             continue;
         }
+        assert(recreated->id >= lastPreviewId);
         lastPreviewId = recreated->id;
         preview       = std::move(*recreated); // we can just overwrite the preview here since it is considered closed and will be cleaned up by removeUnusedGraphPreviewBlocks()
     }
-    std::erase_if(previews, [&previewsWithoutPort](const GraphPreview& preview) { return std::ranges::contains(previewsWithoutPort, preview.id); });
+    std::erase_if(previews, [&noLongerUsedPreviews](const GraphPreview& preview) { return std::ranges::contains(noLongerUsedPreviews, preview.id); });
 }
 
 void GraphPreviews::updatePreviewsIfHiddenBlockEmplaceRequestsSucceeded(UiGraphModel& graphModel, gr::PluginLoader& pluginLoader, std::span<const UiGraphBlock* const> hiddenBlocks) {
@@ -267,7 +338,17 @@ void GraphPreviews::updatePreviewsIfHiddenBlockEmplaceRequestsSucceeded(UiGraphM
         if (!sink || !sink->parentBlock || !description) {
             continue;
         }
-        sendToScheduler(graphModel, graphAsGraphOwners(*sink->parentBlock), std::string(gr::scheduler::property::kEmplaceEdge), emplaceEdgeData(source->ownerBlock->blockUniqueName, source->portName, sink->blockUniqueName, "in"));
+        const UiGraphBlock* fft = description->fftBlockType ? findGraphPreviewBlock(hiddenBlocks, preview.id, GraphPreviewBlockRole::Fft) : nullptr;
+        if (description->fftBlockType && !fft) {
+            continue;
+        }
+        const BlockOwners owners = graphAsGraphOwners(*sink->parentBlock);
+        if (fft) {
+            sendToScheduler(graphModel, owners, std::string(gr::scheduler::property::kEmplaceEdge), emplaceEdgeData(source->ownerBlock->blockUniqueName, source->portName, fft->blockUniqueName, "in"));
+            sendToScheduler(graphModel, owners, std::string(gr::scheduler::property::kEmplaceEdge), emplaceEdgeData(fft->blockUniqueName, "out", sink->blockUniqueName, "in"));
+        } else {
+            sendToScheduler(graphModel, owners, std::string(gr::scheduler::property::kEmplaceEdge), emplaceEdgeData(source->ownerBlock->blockUniqueName, source->portName, sink->blockUniqueName, "in"));
+        }
         preview.chart = makeGraphPreviewChart(pluginLoader, preview.id, preview.chartKind, sink->blockName, description->hasImaginarySink);
     }
 }
@@ -328,9 +409,28 @@ GraphPreviewInteraction drawGraphPreview(const GraphPreview& preview, ImVec2 siz
         interaction.closeClicked = closeButton.clicked;
         closeButtonHovered       = closeButton.hovered || closeButton.held;
     }
-    interaction.hovered       = !interaction.closeClicked && (closeButtonHovered || previewHovered);
-    interaction.doubleClicked = interaction.hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left);
+    interaction.hovered              = !interaction.closeClicked && (closeButtonHovered || previewHovered);
+    interaction.doubleClicked        = interaction.hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left);
+    interaction.contextMenuRequested = interaction.hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Right);
     return interaction;
+}
+
+GraphPreviewMenuChoice drawGraphPreviewChoiceMenuItems(UiGraphModel& graphModel, const GraphPreview& preview) {
+    using enum GraphPreviewChartKind;
+    GraphPreviewMenuChoice choice;
+    for (const GraphPreviewChartKind chartKind : {Time, Frequency, Spectrogram, Complex}) {
+        const bool               available = blocksNeededForPreview(graphModel, preview.targetBlockUniqueName, chartKind).has_value();
+        const auto               disabled  = imw::Disabled(!available);
+        const ChoiceMenuItemLook selectableLook{.icon = choiceMenuSelectableIcon(chartKind == preview.chartKind), .color = std::nullopt};
+        if (choiceMenuAction(std::string(gr::meta::enumName(chartKind).value_or("")).c_str(), selectableLook)) {
+            choice.chartKind = chartKind;
+        }
+    }
+    choiceMenuSeparator();
+    if (choiceMenuAction(kGraphPreviewCloseMenuItem)) {
+        choice.close = true;
+    }
+    return choice;
 }
 
 } // namespace gr::od

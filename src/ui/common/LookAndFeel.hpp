@@ -478,6 +478,9 @@ struct LookAndFeel {
     float                  sheetAnimationDurationSeconds            = .25f;
     float                  colorPickerWidthFrameHeightRatio         = 12.f; // default value is taken from ImGui::ColorEdit4() which uses 12*FrameHeight
 
+    const char* deselectedMenuItemIcon = "\u{f0c8}";
+    const char* selectedMenuItemIcon   = "\u{f14a}";
+
     Style style = Style::Light;
     Theme theme = Theme::Classic;
 

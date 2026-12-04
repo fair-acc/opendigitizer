@@ -22,23 +22,28 @@ class PluginLoader;
 namespace gr::od {
 
 /// this describes the ways graph previews can display signals. this should not be confused with a chart *type* which refers to things like XYChart, SpectrumPlot, etc.
-enum class GraphPreviewChartKind { Time };
+enum class GraphPreviewChartKind { Time, Frequency, Spectrogram, Complex };
 
-enum class GraphPreviewBlockRole { Sink };
+enum class GraphPreviewBlockRole { Fft, Sink };
 
 inline constexpr std::string_view kGraphPreviewIdUiConstraintsKey          = "graph_preview";
 inline constexpr std::string_view kGraphPreviewRoleUiConstraintsKey        = "graph_preview_role";
 inline constexpr std::string_view kGraphPreviewSourceBlockUiConstraintsKey = "graph_preview_source_block";
 inline constexpr std::string_view kGraphPreviewSourcePortUiConstraintsKey  = "graph_preview_source_port";
 
-inline constexpr const char* kGraphPreviewDockWindowId = "##graphPreviewDock";
+inline constexpr const char* kGraphPreviewContextMenuId = "graph_preview_ctx_menu";
+inline constexpr const char* kGraphPreviewCloseMenuItem = "Close preview";
+inline constexpr const char* kGraphPreviewDockWindowId  = "##graphPreviewDock";
 
 namespace detail {
 
 /// this struct describes the hidden blocks and edges which need to exist to display a graph preview
 struct GraphPreviewNeededBlockDescription {
-    std::string sinkBlockType;
-    bool        hasImaginarySink = false;
+    std::optional<std::string> fftBlockType; // between the previewed port and the sink
+    std::string                sinkBlockType;
+    bool                       hasImaginarySink = false;
+
+    bool operator==(const GraphPreviewNeededBlockDescription&) const = default;
 
     void makeEmplaceRequests(UiGraphModel& graphModel, const UiGraphBlock& target, const UiGraphPort& source, std::uint64_t graphPreviewId, const std::string& sinkName) const;
 
@@ -86,6 +91,8 @@ struct GraphPreviews {
         std::erase_if(previews, [previewId](const GraphPreview& preview) { return preview.id == previewId; });
     }
 
+    void setChartKind(UiGraphModel& graphModel, std::uint64_t previewId, GraphPreviewChartKind chartKind);
+
     void update(UiGraphModel& graphModel, gr::PluginLoader& pluginLoader) {
         if (graphModel.requestedFullUpdate || graphModel.rootBlock.blockUniqueName.empty()) {
             // we don't have complete information about the graph in this case
@@ -109,16 +116,24 @@ struct GraphPreviews {
 };
 
 struct GraphPreviewInteraction {
-    bool hovered       = false;
-    bool doubleClicked = false;
-    bool closeClicked  = false;
+    bool hovered              = false;
+    bool doubleClicked        = false;
+    bool contextMenuRequested = false;
+    bool closeClicked         = false;
 
-    [[nodiscard]] bool requestsAction() const { return doubleClicked || closeClicked; }
+    [[nodiscard]] bool requestsAction() const { return doubleClicked || contextMenuRequested || closeClicked; }
 };
 
 /// @param withCloseButton: if true then hovering the graph will show a close button in the top right
 /// @param highlighted: if true then the graph is outlined in the same way as its target block when the graph is hovered
 [[nodiscard]] GraphPreviewInteraction drawGraphPreview(const GraphPreview& preview, ImVec2 size, bool highlighted, bool withCloseButton);
+
+struct GraphPreviewMenuChoice {
+    std::optional<GraphPreviewChartKind> chartKind;
+    bool                                 close = false;
+};
+
+[[nodiscard]] GraphPreviewMenuChoice drawGraphPreviewChoiceMenuItems(UiGraphModel& graphModel, const GraphPreview& preview);
 
 } // namespace gr::od
 
