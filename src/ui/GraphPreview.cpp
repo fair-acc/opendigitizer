@@ -74,8 +74,9 @@ void sendToScheduler(UiGraphModel& graphModel, const BlockOwners& owners, std::s
 }
 
 [[nodiscard]] gr::property_map makeUiConstraintsForGraphPreviewChart() {
-    const auto makeAxisParameters = [](std::string_view axis) { return gr::pmt::Value(gr::property_map{{"axis", std::string(axis)}, {"placement", std::string(gr::meta::enumName(charts::AxisPlacement::None).value_or(""))}}); };
-    return gr::property_map{{std::pmr::string("axes"), gr::Tensor<gr::pmt::Value>(gr::data_from, {makeAxisParameters("X"), makeAxisParameters("Y")})}};
+    using enum charts::AxisPlacement;
+    const auto makeAxisParameters = [](std::string_view axis, charts::AxisPlacement placement) { return gr::pmt::Value(gr::property_map{{"axis", std::string(axis)}, {"placement", std::string(gr::meta::enumName(placement).value_or(""))}}); };
+    return gr::property_map{{std::pmr::string("axes"), gr::Tensor<gr::pmt::Value>(gr::data_from, {makeAxisParameters("X", Canvas), makeAxisParameters("Y", None)})}};
 }
 
 [[nodiscard]] gr::property_map chartSettingsForPreview(GraphPreviewChartKind chartKind) {
@@ -534,6 +535,15 @@ void drawGraphPreviewTitle(UiGraphModel& graphModel, const GraphPreview& preview
     ImGui::PopClipRect();
 }
 
-bool drawGraphPreviewChoiceMenuItems(const GraphPreview& /*preview*/) { return choiceMenuAction(kGraphPreviewCloseMenuItem); }
+bool drawGraphPreviewChoiceMenuItems(const GraphPreview& preview) {
+    for (const auto& [label, axis] : {std::pair{kGraphPreviewAdjustXAxisMenu, charts::AxisKind::X}, std::pair{kGraphPreviewAdjustYAxisMenu, charts::AxisKind::Y}}) {
+        auto disabled = imw::Disabled(preview.chart == nullptr);
+        if (auto axisMenu = ChoiceSubmenu(label, ChoiceMenuItemLook{}, ChoiceMenuFlags::None)) {
+            std::ignore = preview.chart->draw(charts::chartAxisMenuConfig(axis));
+        }
+    }
+    choiceMenuSeparator();
+    return choiceMenuAction(kGraphPreviewCloseMenuItem);
+}
 
 } // namespace gr::od

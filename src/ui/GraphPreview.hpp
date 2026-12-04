@@ -34,9 +34,11 @@ inline constexpr std::string_view kGraphPreviewRoleUiConstraintsKey        = "gr
 inline constexpr std::string_view kGraphPreviewSourceBlockUiConstraintsKey = "graph_preview_source_block";
 inline constexpr std::string_view kGraphPreviewSourcePortUiConstraintsKey  = "graph_preview_source_port";
 
-inline constexpr const char* kGraphPreviewContextMenuId = "graph_preview_ctx_menu";
-inline constexpr const char* kGraphPreviewCloseMenuItem = "Close preview";
-inline constexpr const char* kGraphPreviewDockWindowId  = "##graphPreviewDock";
+inline constexpr const char* kGraphPreviewContextMenuId   = "graph_preview_ctx_menu";
+inline constexpr const char* kGraphPreviewCloseMenuItem   = "Close preview";
+inline constexpr const char* kGraphPreviewAdjustXAxisMenu = "Adjust X Axis";
+inline constexpr const char* kGraphPreviewAdjustYAxisMenu = "Adjust Y Axis";
+inline constexpr const char* kGraphPreviewDockWindowId    = "##graphPreviewDock";
 
 namespace detail {
 

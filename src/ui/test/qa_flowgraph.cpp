@@ -3042,6 +3042,77 @@ connections:
         }
 
         {
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "graphpreview", "axis adjustment submenus for graph previews");
+            t->GuiFunc   = pageGuiFunc;
+
+            t->TestFunc = [](ImGuiTestContext* ctx) { // NOSONAR test lambda length
+                const auto restoreSettings                                 = enableGraphPreviewsUntilTestEnds();
+                LookAndFeel::mutableInstance().flowgraph.graphPreviewStyle = GraphPreviewStyle::BottomDock;
+                auto&         editor                                       = loadGraphPreviewGraph(ctx);
+                UiGraphBlock& source                                       = rootChild("previewSource");
+                editor.selectBlock(source);
+                const std::uint64_t previewId = graphPreviewIdOfTarget(source);
+                waitUntilGraphPreviewIsConnected(ctx, previewId, false);
+                waitUntilBlockPanelIsOpenAndStays(ctx, editor);
+
+                const auto chart = [previewId] {
+                    const GraphPreview* preview = graphPreviews().findById(previewId);
+                    return preview != nullptr && preview->chart != nullptr ? static_cast<charts::XYChart*>(preview->chart->raw()) : nullptr;
+                };
+                gState->waitUntil(ctx, "the preview chart has been drawn", [&chart] { return chart() != nullptr && chart()->lastDrawnAxisRange(ImAxis_X1).has_value(); });
+                const auto openXAxisMenu = [ctx, previewId] {
+                    openGraphPreviewContextMenuInDock(ctx, previewId);
+                    ctx->ItemClick(std::format("**/{}", kGraphPreviewAdjustXAxisMenu).c_str());
+                    ctx->SetRef(getFrontmostPopupID(ctx));
+                };
+                const auto isDisabled = [ctx](const char* item) { return (ctx->ItemInfo(std::format("**/{}", item).c_str()).ItemFlags & ImGuiItemFlags_Disabled) != 0; };
+
+                "axis adjustment spinners should be mutually exclusive with autofit"_test = [&] {
+                    expect(chart()->x_auto_scale.value[0]) << fatal;
+                    openXAxisMenu();
+                    expect(isDisabled("##min"));
+                    expect(isDisabled("##width"));
+                };
+
+                "show label button"_test = [&] {
+                    using enum charts::AxisPlacement;
+                    expect(chart()->axisDecoration(charts::AxisKind::X).placement == Canvas); // default for X is shown in canvas
+                    expect(chart()->axisDecoration(charts::AxisKind::Y).placement == None);   // default for Y is no label
+                    ctx->ItemClick("**/show label");
+                    expect(chart()->axisDecoration(charts::AxisKind::X).placement == None);
+                    ctx->ItemClick("**/show label");
+                    expect(chart()->axisDecoration(charts::AxisKind::X).placement == Canvas);
+                };
+
+                "disable autofit"_test = [&] {
+                    const std::optional<ImPlotRange> rangeBeforeDisablingAutoFit = chart()->lastDrawnAxisRange(ImAxis_X1);
+                    expect(rangeBeforeDisablingAutoFit.has_value()) << fatal;
+                    ctx->ItemClick("**/auto-fit");
+                    expect(!chart()->x_auto_scale.value[0]);
+                    expect(eq(chart()->x_min.value[0], rangeBeforeDisablingAutoFit->Min));
+                    expect(eq(chart()->x_max.value[0], rangeBeforeDisablingAutoFit->Max));
+                    expect(!isDisabled("##min"));
+                    expect(!isDisabled("##width"));
+                };
+
+                "width spinner increment"_test = [&] {
+                    const double minBefore   = chart()->x_min.value[0];
+                    const double widthBefore = chart()->x_max.value[0] - chart()->x_min.value[0];
+                    ctx->ItemClick("**/###width_inc");
+                    expect(eq(chart()->x_min.value[0], minBefore)) << "width increment shouldnt affect the min value";
+                    expect(gt(chart()->x_max.value[0] - chart()->x_min.value[0], widthBefore));
+                };
+
+                "autofit"_test = [&] {
+                    ctx->ItemClick("**/auto-fit");
+                    expect(chart()->x_auto_scale.value[0]);
+                    ctx->PopupCloseAll();
+                    ctx->SetRef("Test Window");
+                };
+            };
+        }
+
+        {
             ImGuiTest* t = IM_REGISTER_TEST(engine(), "graphpreview", "compact mode uses inline graph preview mode, regardless of setting");
             t->GuiFunc   = pageGuiFunc;
 
