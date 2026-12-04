@@ -1166,55 +1166,38 @@ FlowgraphEditor::DrawGraphResult FlowgraphEditor::drawGraph(const ImVec2& size, 
     return DrawGraphResult{.dragConnectOverlay = dragConnectOverlay, .inlineGraphPreviewDrawResult = graphPreviewDrawResult};
 }
 
-void FlowgraphEditor::draw(const ImVec2& contentTopLeft, const ImVec2& contentSize, const GraphPreviewDockResult& graphPreviewDock) {
-    auto* rootBlock = this->rootBlock();
-    if (!rootBlock) {
-        // the graph may not exist yet after a graph exchange, with a stale root block name of the old graph
-        auto* exportTarget  = exportPortTargetBlock();
-        auto* schedulerInfo = exportTarget ? std::get_if<UiGraphBlock::SchedulerBlockInfo>(&exportTarget->blockCategoryInfo) : nullptr;
-        if (schedulerInfo && schedulerInfo->childrenLoaded && !exportTarget->childBlocks.empty()) {
-            _rootBlockUniqueName = exportTarget->childBlocks.front()->blockUniqueName;
-            rootBlock            = exportTarget->childBlocks.front().get();
-            _firstDraw           = true;
-        } else {
-            return;
-        }
+UiGraphBlock* FlowgraphEditor::rootBlockOrAdoptExchangedGraph() {
+    if (auto* existingRootBlock = rootBlock()) {
+        return existingRootBlock;
     }
+    // the graph may not exist yet after a graph exchange, with a stale root block name of the old graph
+    auto* exportTarget = exportPortTargetBlock();
+    if (const auto* schedulerInfo = exportTarget ? std::get_if<UiGraphBlock::SchedulerBlockInfo>(&exportTarget->blockCategoryInfo) : nullptr; !schedulerInfo || !schedulerInfo->childrenLoaded || exportTarget->childBlocks.empty()) {
+        return nullptr;
+    }
+    _rootBlockUniqueName = exportTarget->childBlocks.front()->blockUniqueName;
+    _firstDraw           = true;
+    return exportTarget->childBlocks.front().get();
+}
 
-    makeCurrent();
+FlowgraphEditor::Buttons FlowgraphEditor::availableButtons() const {
+    return {
+        .openNewBlockDialog       = showEditorControls && openNewBlockSelectorCallback,
+        .openNewSubGraphDialog    = showEditorControls && openNewSubGraphSelectorCallback,
+        .openRemoteSignalSelector = showEditorControls && openAddRemoteSignalCallback,
+        .rearrangeBlocks          = showEditorControls,
+        .exportAllUnusedPorts     = showEditorControls && _editorLevel > 0,
+        .closeWindow              = static_cast<bool>(closeRequestedCallback),
+    };
+}
 
-    imw::PushCursorPosition origCursorPos;
-
-    ImGui::SetCursorPos(contentTopLeft);
-    const ImVec2 contentScreenTopLeft = ImGui::GetCursorScreenPos(); // SetNextWindowPos takes screen coordinates
-
-    const bool  horizontalSplit   = contentSize.x > contentSize.y;
-    const float splitterWidth     = LookAndFeel::instance().splitterWidth;
-    const float halfSplitterWidth = splitterWidth / 2.f;
-    const float ratio             = components::splitter(_splitter, contentSize, horizontalSplit, splitterWidth, LookAndFeel::instance().splitterDefaultRatio, !_editPaneContext.selectedBlock());
-
-    const auto clicked = drawButtons(contentScreenTopLeft, contentSize,
-        {
-            .openNewBlockDialog       = showEditorControls && openNewBlockSelectorCallback,
-            .openNewSubGraphDialog    = showEditorControls && openNewSubGraphSelectorCallback,
-            .openRemoteSignalSelector = showEditorControls && openAddRemoteSignalCallback,
-            .rearrangeBlocks          = showEditorControls,
-            .exportAllUnusedPorts     = showEditorControls && _editorLevel > 0,
-            .closeWindow              = static_cast<bool>(closeRequestedCallback),
-        },
-        horizontalSplit ? (ratio) : 1.0f);
-
+void FlowgraphEditor::handleButtonClicks(const Buttons& clicked) {
     if (clicked.rearrangeBlocks) {
         _rearrangeRequested = true;
     }
 
     if (clicked.exportAllUnusedPorts) {
         exportAllUnusedPorts();
-    }
-
-    if (clicked.closeWindow && closeRequestedCallback) {
-        closeRequestedCallback();
-        return;
     }
 
     if (openNewBlockSelectorCallback && clicked.openNewBlockDialog) {
@@ -1228,101 +1211,102 @@ void FlowgraphEditor::draw(const ImVec2& contentTopLeft, const ImVec2& contentSi
     if (openAddRemoteSignalCallback && clicked.openRemoteSignalSelector) {
         openAddRemoteSignalCallback(_graphModel);
     }
+}
 
-    if (exportPortRequest) {
-        ImGui::OpenPopup("Exported port name");
-        if (auto popup = Popup("Exported port name", PopupOptions{.flags = PopupFlags::WantsExclusiveFocus | PopupFlags::Modal, .desktopWindowFlags = ImGuiWindowFlags_AlwaysAutoResize})) {
-            ImGui::Text("Enter the name the port will be visible as:");
-            ImGui::InputText("##Input", &exportPortTextField);
+void FlowgraphEditor::drawExportPortNamePopup() {
+    if (!exportPortRequest) {
+        return;
+    }
+    ImGui::OpenPopup("Exported port name");
+    if (auto popup = Popup("Exported port name", PopupOptions{.flags = PopupFlags::WantsExclusiveFocus | PopupFlags::Modal, .desktopWindowFlags = ImGuiWindowFlags_AlwaysAutoResize})) {
+        ImGui::Text("Enter the name the port will be visible as:");
+        ImGui::InputText("##Input", &exportPortTextField);
 
-            {
-                imw::Disabled _(exportPortTextField.empty());
-                if (textButton("OK")) {
-                    exportPortRequest->exportedName = exportPortTextField;
-                    requestExportPort(*exportPortRequest);
+        {
+            imw::Disabled _(exportPortTextField.empty());
+            if (textButton("OK")) {
+                exportPortRequest->exportedName = exportPortTextField;
+                requestExportPort(*exportPortRequest);
 
-                    exportPortRequest.reset();
-                    exportPortTextField.clear();
-                }
-            }
-            ImGui::SameLine();
-            if (textButton("Cancel")) {
                 exportPortRequest.reset();
                 exportPortTextField.clear();
             }
         }
+        ImGui::SameLine();
+        if (textButton("Cancel")) {
+            exportPortRequest.reset();
+            exportPortTextField.clear();
+        }
     }
+}
 
+namespace {
+components::YesNoPopupOptions edgeConflictPopupOptions(FlowgraphEditor::EdgeConflict edgeConflict) {
+    switch (edgeConflict) {
+    case FlowgraphEditor::EdgeConflict::InputHasInternalConnection:
+        return components::YesNoPopupOptions{
+            .yesText   = "Disconnect internal edge before exporting",
+            .noText    = "Cancel exporting",
+            .titleText = "An input port can only have one connection",
+        };
+    case FlowgraphEditor::EdgeConflict::UnexportingPortHasExternalConnection:
+        return components::YesNoPopupOptions{
+            .yesText   = "Yes, unexport and disconnect all",
+            .noText    = "Cancel and keep external connections",
+            .titleText = "Unexporting port will disconnect external edges. Are you sure?",
+        };
+    }
+    std::unreachable();
+}
+} // namespace
+
+void FlowgraphEditor::applyEdgeConflictResolution() {
+    if (unexportPortRequest) {
+        for (const UiGraphEdge* externalEdge : externalEdgesForExportedPort(unexportPortRequest->exportedName)) {
+            requestEdgeRemoval(*externalEdge);
+        }
+        requestExportPort(unexportPortRequest->message);
+        if (unexportPortRequest->thenEmplaceEdge) {
+            _graphModel->sendMessage(std::move(*unexportPortRequest->thenEmplaceEdge));
+        }
+    }
+    if (exportConflictRequest) {
+        if (const UiGraphEdge* internalEdge = internalEdgeForInputPort(*exportConflictRequest)) {
+            requestEdgeRemoval(*internalEdge);
+        }
+        if (exportConflictRequest->exportedName.empty()) {
+            exportPortRequest = std::move(*exportConflictRequest); // ask for the exported name next
+        } else {
+            requestExportPort(*exportConflictRequest);
+        }
+    }
+}
+
+void FlowgraphEditor::drawEdgeConflictPopup() {
+    if (!unexportPortRequest && !exportConflictRequest) {
+        return;
+    }
     constexpr static const char* kEdgeConflictPopupId = "##Edge conflict";
-    if (unexportPortRequest || exportConflictRequest) {
-        ImGui::OpenPopup(kEdgeConflictPopupId);
+    ImGui::OpenPopup(kEdgeConflictPopupId);
 
-        using namespace components;
-        const YesNoPopupOptions popupOptions = [this] {
-            switch (_popupEdgeConflict) {
-            case EdgeConflict::InputHasInternalConnection:
-                return YesNoPopupOptions{
-                    .yesText   = "Disconnect internal edge before exporting",
-                    .noText    = "Cancel exporting",
-                    .titleText = "An input port can only have one connection",
-                };
-            case EdgeConflict::UnexportingPortHasExternalConnection:
-                return YesNoPopupOptions{
-                    .yesText   = "Yes, unexport and disconnect all",
-                    .noText    = "Cancel and keep external connections",
-                    .titleText = "Unexporting port will disconnect external edges. Are you sure?",
-                };
-            }
-            std::unreachable();
-        }();
-
-        const auto popupResult = beginYesNoPopup(kEdgeConflictPopupId, popupOptions, ImGuiWindowFlags_AlwaysAutoResize);
-        if (isPopupConfirmed(popupResult)) {
-            if (unexportPortRequest) {
-                for (const UiGraphEdge* externalEdge : externalEdgesForExportedPort(unexportPortRequest->exportedName)) {
-                    requestEdgeRemoval(*externalEdge);
-                }
-                requestExportPort(unexportPortRequest->message);
-                if (unexportPortRequest->thenEmplaceEdge) {
-                    _graphModel->sendMessage(std::move(*unexportPortRequest->thenEmplaceEdge));
-                }
-            }
-            if (exportConflictRequest) {
-                if (const UiGraphEdge* internalEdge = internalEdgeForInputPort(*exportConflictRequest)) {
-                    requestEdgeRemoval(*internalEdge);
-                }
-                if (exportConflictRequest->exportedName.empty()) {
-                    exportPortRequest = std::move(*exportConflictRequest); // ask for the exported name next
-                } else {
-                    requestExportPort(*exportConflictRequest);
-                }
-            }
-        }
-        if (isPopupOpen(popupResult)) {
-            endPopup();
-        }
-
-        if (!ImGui::IsPopupOpen(kEdgeConflictPopupId)) {
-            // popup closed, so the user's request is either cancelled or applied
-            unexportPortRequest.reset();
-            exportConflictRequest.reset();
-        }
+    using namespace components;
+    const auto popupResult = beginYesNoPopup(kEdgeConflictPopupId, edgeConflictPopupOptions(_popupEdgeConflict), ImGuiWindowFlags_AlwaysAutoResize);
+    if (isPopupConfirmed(popupResult)) {
+        applyEdgeConflictResolution();
+    }
+    if (isPopupOpen(popupResult)) {
+        endPopup();
     }
 
-    // before the graph: hovering its options may request highlighting blocks
-    drawUiControlPopups();
-
-    const auto graphDrawResult = drawGraph(contentSize, graphPreviewDock.hoveredTargetBlockUniqueName);
-    if (graphDrawResult.dragConnectOverlay) {
-        graphDrawResult.dragConnectOverlay->draw();
+    if (!ImGui::IsPopupOpen(kEdgeConflictPopupId)) {
+        // popup closed, so the user's request is either cancelled or applied
+        unexportPortRequest.reset();
+        exportConflictRequest.reset();
     }
+}
 
-    const std::optional<GraphPreviewDrawResult> graphPreviewDrawResult = graphPreviewDock.drawResult ? graphPreviewDock.drawResult : graphDrawResult.inlineGraphPreviewDrawResult;
-    const auto                                  graphPreviewRequested  = [&graphPreviewDrawResult](bool GraphPreviewInteraction::* action) { return graphPreviewDrawResult && graphPreviewDrawResult->interaction.*action; };
-    if (graphPreviewDrawResult && hasGraphPreviews()) {
-        handleGraphPreviewDrawResult(*graphPreviewDrawResult);
-    }
-
+void FlowgraphEditor::handleCanvasMouseClicks(const std::optional<GraphPreviewDrawResult>& graphPreviewDrawResult) {
+    const auto graphPreviewRequested     = [&graphPreviewDrawResult](bool GraphPreviewInteraction::* action) { return graphPreviewDrawResult && graphPreviewDrawResult->interaction.*action; };
     const bool blockMenuButtonPressed    = _blockContextMenuRequest != nullptr;
     const bool graphPreviewButtonPressed = graphPreviewDrawResult && graphPreviewDrawResult->interaction.pressedButton();
 
@@ -1330,8 +1314,8 @@ void FlowgraphEditor::draw(const ImVec2& contentTopLeft, const ImVec2& contentSi
     const auto backgroundClicked = ax::NodeEditor::GetBackgroundClickButtonIndex();
 
     if (!blockMenuButtonPressed && !graphPreviewButtonPressed && ImGui::IsMouseReleased(ImGuiMouseButton_Left) && mouseDrag < 200 && ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem)) {
-        auto n     = ax::NodeEditor::GetHoveredNode();
-        auto block = n.AsPointer<UiGraphBlock>();
+        auto hoveredNode = ax::NodeEditor::GetHoveredNode();
+        auto block       = hoveredNode.AsPointer<UiGraphBlock>();
 
         if (!block) {
             _editPaneContext.setSelectedBlock(nullptr, nullptr);
@@ -1341,14 +1325,14 @@ void FlowgraphEditor::draw(const ImVec2& contentTopLeft, const ImVec2& contentSi
     }
 
     if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
-        auto n     = ax::NodeEditor::GetDoubleClickedNode();
-        auto block = n.AsPointer<UiGraphBlock>();
+        auto doubleClickedNode = ax::NodeEditor::GetDoubleClickedNode();
+        auto block             = doubleClickedNode.AsPointer<UiGraphBlock>();
         if (block && (block->isGraph() || block->isScheduler()) && !graphPreviewRequested(&GraphPreviewInteraction::doubleClicked)) {
             requestGraphEdit(block);
         }
     } else if (ImGui::IsMouseClicked(ImGuiMouseButton_Right) && !graphPreviewRequested(&GraphPreviewInteraction::contextMenuRequested)) {
-        auto n     = ax::NodeEditor::GetHoveredNode();
-        auto block = n.AsPointer<UiGraphBlock>();
+        auto hoveredNode = ax::NodeEditor::GetHoveredNode();
+        auto block       = hoveredNode.AsPointer<UiGraphBlock>();
         if (block) {
             ImGui::OpenPopup("block_ctx_menu");
             _selectedBlockUniqueName = block->blockUniqueName;
@@ -1363,7 +1347,9 @@ void FlowgraphEditor::draw(const ImVec2& contentTopLeft, const ImVec2& contentSi
         ImGui::OpenPopup("ctx_menu");
         _contextMenuPosition = ax::NodeEditor::ScreenToCanvas(ImGui::GetMousePos());
     }
+}
 
+void FlowgraphEditor::drawBackgroundContextMenu() {
     if (auto backgroundMenu = ChoiceMenu("ctx_menu", ChoiceMenuFlags::WantsExclusiveFocus | ChoiceMenuFlags::SupportsRadialMenu)) {
         if (choiceMenuAction("Refresh graph", {.icon = "\u{f021}"})) { // arrows-rotate
             _graphModel->requestFullUpdate();
@@ -1374,27 +1360,79 @@ void FlowgraphEditor::draw(const ImVec2& contentTopLeft, const ImVec2& contentSi
         }
         drawGroupingChoices(selectedBlockUniqueNames());
     }
+}
 
-    drawBlockContextMenu();
-    drawGraphPreviewContextMenu();
-
-    if (_pendingGroupBlocksRequest) {
-        if (openGroupBlocksSelectorCallback) {
-            openGroupBlocksSelectorCallback(std::move(*_pendingGroupBlocksRequest));
-        }
-        _pendingGroupBlocksRequest.reset();
+void FlowgraphEditor::forwardPendingGroupBlocksRequest() {
+    if (!_pendingGroupBlocksRequest) {
+        return;
     }
+    if (openGroupBlocksSelectorCallback) {
+        openGroupBlocksSelectorCallback(std::move(*_pendingGroupBlocksRequest));
+    }
+    _pendingGroupBlocksRequest.reset();
+}
 
+void FlowgraphEditor::requestBlockControlsPanelInSplitPane(ImVec2 contentScreenTopLeft, ImVec2 contentSize, bool horizontalSplit, float splitRatio) {
     if (!requestBlockControlsPanel) {
         return;
     }
+    const float halfSplitterWidth = LookAndFeel::instance().splitterWidth / 2.f;
     if (horizontalSplit) {
-        const float w = contentSize.x * ratio;
-        requestBlockControlsPanel(_editPaneContext, {contentScreenTopLeft.x + contentSize.x - w + halfSplitterWidth, contentScreenTopLeft.y}, {w - halfSplitterWidth, contentSize.y}, true);
+        const float panelWidth = contentSize.x * splitRatio;
+        requestBlockControlsPanel(_editPaneContext, {contentScreenTopLeft.x + contentSize.x - panelWidth + halfSplitterWidth, contentScreenTopLeft.y}, {panelWidth - halfSplitterWidth, contentSize.y}, true);
     } else {
-        const float h = contentSize.y * ratio;
-        requestBlockControlsPanel(_editPaneContext, {contentScreenTopLeft.x, contentScreenTopLeft.y + contentSize.y - h + halfSplitterWidth}, {contentSize.x, h - halfSplitterWidth}, false);
+        const float panelHeight = contentSize.y * splitRatio;
+        requestBlockControlsPanel(_editPaneContext, {contentScreenTopLeft.x, contentScreenTopLeft.y + contentSize.y - panelHeight + halfSplitterWidth}, {contentSize.x, panelHeight - halfSplitterWidth}, false);
     }
+}
+
+void FlowgraphEditor::draw(const ImVec2& contentTopLeft, const ImVec2& contentSize, const GraphPreviewDockResult& graphPreviewDock) {
+    if (!rootBlockOrAdoptExchangedGraph()) {
+        return;
+    }
+
+    makeCurrent();
+
+    imw::PushCursorPosition origCursorPos;
+
+    ImGui::SetCursorPos(contentTopLeft);
+    const ImVec2 contentScreenTopLeft = ImGui::GetCursorScreenPos(); // SetNextWindowPos takes screen coordinates
+
+    const bool  horizontalSplit = contentSize.x > contentSize.y;
+    const float ratio           = components::splitter(_splitter, contentSize, horizontalSplit, LookAndFeel::instance().splitterWidth, LookAndFeel::instance().splitterDefaultRatio, !_editPaneContext.selectedBlock());
+
+    const auto clicked = drawButtons(contentScreenTopLeft, contentSize, availableButtons(), horizontalSplit ? ratio : 1.0f);
+    if (clicked.closeWindow && closeRequestedCallback) {
+        closeRequestedCallback();
+        return;
+    }
+    handleButtonClicks(clicked);
+
+    drawExportPortNamePopup();
+    drawEdgeConflictPopup();
+
+    // before the graph: hovering its options may request highlighting blocks
+    drawUiControlPopups();
+
+    const auto graphDrawResult = drawGraph(contentSize, graphPreviewDock.hoveredTargetBlockUniqueName);
+    if (graphDrawResult.dragConnectOverlay) {
+        graphDrawResult.dragConnectOverlay->draw();
+    }
+
+    const std::optional<GraphPreviewDrawResult> graphPreviewDrawResult = graphPreviewDock.drawResult ? graphPreviewDock.drawResult : graphDrawResult.inlineGraphPreviewDrawResult;
+    if (graphPreviewDrawResult && hasGraphPreviews()) {
+        handleGraphPreviewDrawResult(*graphPreviewDrawResult);
+    }
+
+    handleCanvasMouseClicks(graphPreviewDrawResult);
+
+    drawBackgroundContextMenu();
+    drawBlockContextMenu();
+    drawGraphPreviewContextMenu();
+
+    forwardPendingGroupBlocksRequest();
+
+    requestBlockControlsPanelInSplitPane(contentScreenTopLeft, contentSize, horizontalSplit, ratio);
 }
 
 void FlowgraphEditor::drawPortExportToggleSubmenu(const char* submenuLabel, const char* submenuIcon, const std::vector<UiGraphPort>& ports, const char* portDirection) {
