@@ -40,6 +40,9 @@ template<typename TBlock>
 /// blocks whose ui_constraints map this key to true are ignored by the UI
 inline constexpr std::string_view kHiddenBlockUiConstraintsKey = "hidden";
 
+/// sanitize the result of gr::detail::saveGraphToMap to remove hidden blocks
+void removeHiddenBlocksAndConnections(gr::property_map& serializedGraph);
+
 struct UiGraphModel;
 struct UiGraphBlock;
 

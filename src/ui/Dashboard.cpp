@@ -490,6 +490,7 @@ std::pair<gr::property_map, gr::property_map> Dashboard::serialise() {
 
     auto graphYaml = gr::detail::saveGraphToMap(*pluginLoader, session.graph());
     session.graphModel.saveBlockPositions(graphYaml);
+    removeHiddenBlocksAndConnections(graphYaml);
     if (const auto savedBlocks = graphYaml.get_if<gr::TensorView<gr::pmt::Value>>("blocks")) {
         std::set<std::string, std::less<>> chartUniqueNames;
         for (const auto& block : session.graph().blocks()) {
