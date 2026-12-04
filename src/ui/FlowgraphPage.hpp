@@ -290,6 +290,7 @@ struct FlowgraphEditor {
     [[nodiscard]] bool                   isBlockHovered(std::string_view blockUniqueName);
     [[nodiscard]] GraphPreviewDockResult drawGraphPreviewDock(ImVec2 screenTopLeft, ImVec2 size);
     void                                 drawGraphPreviewTargetHighlight(const UiGraphBlock& block);
+    void                                 drawGraphPreviewPortHighlight(const UiGraphBlock& block, const UiGraphBlock* exportTarget);
     void                                 handleGraphPreviewDrawResult(const GraphPreviewDrawResult& drawResult);
     void                                 drawGraphPreviewContextMenu();
 

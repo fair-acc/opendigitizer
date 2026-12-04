@@ -734,6 +734,26 @@ void FlowgraphEditor::drawGraphPreviewTargetHighlight(const UiGraphBlock& block)
     drawList->AddRect(nodePosition, nodePosition + ax::NodeEditor::GetNodeSize(blockId), colour, flowgraphLookAndFeel.nodeRounding, ImDrawFlags_None, flowgraphLookAndFeel.highlightThickness);
 }
 
+void FlowgraphEditor::drawGraphPreviewPortHighlight(const UiGraphBlock& block, const UiGraphBlock* exportTarget) {
+    auto*       editorContext        = reinterpret_cast<ax::NodeEditor::Detail::EditorContext*>(ax::NodeEditor::GetCurrentEditor());
+    const auto& flowgraphLookAndFeel = LookAndFeel::instance().flowgraph;
+    const ImU32 highlightColor       = LookAndFeel::getColorU32ImGui(&Palette::flowgraphGraphPreviewTarget);
+    const float highlightThickness   = flowgraphLookAndFeel.highlightThickness;
+    auto*       drawList             = ax::NodeEditor::GetNodeBackgroundDrawList(ax::NodeEditor::NodeId(std::addressof(block)));
+    for (const UiGraphPort* port : findPortsForGraphPreview(block)) {
+        const auto* pin = editorContext->FindPin(ax::NodeEditor::PinId(port));
+        if (pin == nullptr) {
+            continue;
+        }
+        const ImRect pinBounds = pin->m_Bounds;
+        if (exportedPortShortenedDisplayName(port, exportTarget)) {
+            drawList->AddRectFilled(pinBounds.Min - ImVec2{highlightThickness, highlightThickness}, pinBounds.Max + ImVec2{highlightThickness, highlightThickness}, highlightColor, flowgraphLookAndFeel.rectangularPortRounding + highlightThickness);
+            continue;
+        }
+        styleForDataType(port->portType).drawShapeSolid(drawList, pinBounds.GetCenter(), std::min(pinBounds.GetWidth(), pinBounds.GetHeight()) + 2.f * highlightThickness, highlightColor);
+    }
+}
+
 void FlowgraphEditor::handleGraphPreviewDrawResult(const GraphPreviewDrawResult& drawResult) {
     if (drawResult.interaction.closeClicked) {
         graphPreviews->close(drawResult.previewId);
@@ -972,6 +992,12 @@ FlowgraphEditor::DrawGraphResult FlowgraphEditor::drawGraph(const ImVec2& size, 
             graphPreviewDrawResult = inlineGraphPreview;
         }
 
+        const bool graphPreviewHoveredInDock = !graphPreviewHoveredTarget.empty() && block->blockUniqueName == graphPreviewHoveredTarget;
+        const bool inlineGraphPreviewHovered = inlineGraphPreview && inlineGraphPreview->interaction.hovered;
+        if (graphPreviewHoveredInDock || inlineGraphPreviewHovered) {
+            drawGraphPreviewPortHighlight(*block, exportTarget); // before the ports, so that it shows behind them
+        }
+
         // pins drawn after the node ends: drawn inside, they would grow the node, which places the output pins, so it would grow every frame
         {
             ImGui::SetCursorScreenPos(blockDrawResult.topLeft);
@@ -1014,7 +1040,7 @@ FlowgraphEditor::DrawGraphResult FlowgraphEditor::drawGraph(const ImVec2& size, 
             ax::NodeEditor::GetNodeBackgroundDrawList(blockId)->AddRect(nodePosition, nodePosition + blockSize, LookAndFeel::getColorU32ImGui(&Palette::flowgraphUiControlPendingConnection), LookAndFeel::instance().flowgraph.nodeRounding, ImDrawFlags_None, thickness);
         }
 
-        if (!graphPreviewHoveredTarget.empty() && block->blockUniqueName == graphPreviewHoveredTarget) {
+        if (graphPreviewHoveredInDock) {
             drawGraphPreviewTargetHighlight(*block);
         }
     };
