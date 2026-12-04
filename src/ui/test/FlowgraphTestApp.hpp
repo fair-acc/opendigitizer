@@ -164,6 +164,11 @@ struct FlowgraphTestApp : public test::ImGuiTestApp {
         ctx->MouseClick(ImGuiMouseButton_Left);
     }
 
+    static ImGuiID getFrontmostPopupID(ImGuiTestContext* ctx, std::source_location location = std::source_location::current()) {
+        test::waitUntil(ctx, "a popup is open", [] { return frontmostPopupId() != 0u; }, location);
+        return frontmostPopupId();
+    }
+
     static void setBlockPanelAlwaysOpen(FlowgraphEditor& editor) { editor._editPaneContext.closeTime = std::chrono::system_clock::now() + std::chrono::hours(1); }
 
     static void expectBlockCenteredAtDefaultZoom(FlowgraphEditor& editor, const char* blockName, std::source_location location = std::source_location::current()) {

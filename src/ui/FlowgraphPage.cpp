@@ -733,8 +733,28 @@ void FlowgraphEditor::handleGraphPreviewDrawResult(const GraphPreviewDrawResult&
     using enum GraphPreviewInteraction::Action;
     switch (drawResult.interaction.action) {
     case CloseClicked: graphPreviews->close(drawResult.previewId); break;
+    case ChartKindRequested: graphPreviews->setChartKind(*_graphModel, drawResult.previewId, drawResult.interaction.requestedChartKind); break;
+    case ContextMenuRequested:
+        _graphPreviewContextMenuId = drawResult.previewId;
+        ImGui::OpenPopup(kGraphPreviewContextMenuId);
+        break;
     case DoubleClicked:
     case None: break;
+    }
+}
+
+void FlowgraphEditor::drawGraphPreviewContextMenu() {
+    auto menu = gr::od::ChoiceMenu(kGraphPreviewContextMenuId, ChoiceMenuFlags::None);
+    if (!menu) {
+        return;
+    }
+    const GraphPreview* preview = hasGraphPreviews() ? graphPreviews->findPreviewWithId(_graphPreviewContextMenuId) : nullptr;
+    if (!preview) {
+        closeCurrentPopup(); // the preview was removed while its menu was open
+        return;
+    }
+    if (drawGraphPreviewChoiceMenuItems(*preview)) {
+        graphPreviews->close(preview->id);
     }
 }
 
@@ -1289,7 +1309,7 @@ void FlowgraphEditor::draw(const ImVec2& contentTopLeft, const ImVec2& contentSi
         if (block && (block->isGraph() || block->isScheduler()) && graphPreviewAction != DoubleClicked) {
             requestGraphEdit(block);
         }
-    } else if (ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
+    } else if (ImGui::IsMouseClicked(ImGuiMouseButton_Right) && graphPreviewAction != ContextMenuRequested) {
         auto n     = ax::NodeEditor::GetHoveredNode();
         auto block = n.AsPointer<UiGraphBlock>();
         if (block) {
@@ -1319,6 +1339,7 @@ void FlowgraphEditor::draw(const ImVec2& contentTopLeft, const ImVec2& contentSi
     }
 
     drawBlockContextMenu();
+    drawGraphPreviewContextMenu();
 
     if (_pendingGroupBlocksRequest) {
         if (openGroupBlocksSelectorCallback) {

@@ -334,13 +334,6 @@ struct TestApp : public FlowgraphTestApp { // NOSONAR (more methods than authori
         return contextMenuId;
     }
 
-    static ImGuiID getFrontmostPopupID(ImGuiTestContext* ctx, std::source_location location = std::source_location::current()) {
-        ctx->Yield();
-        const ImGuiID popupId = frontmostPopupId();
-        expect(popupId != 0u) << fatal << std::format("a popup should be open (requested at line {})", location.line());
-        return popupId;
-    }
-
     static std::string getTargetMapForBlock(const char* controlName) { return gState->setting(controlName, "target_map").value_or(std::string{}); }
 
     /// drags a selection from the top-left to the bottom-right corner; after NavigateToContent, where both are empty space and therefore clickable

@@ -123,7 +123,7 @@ struct TestApp : public FlowgraphTestApp {
     }
 
     static void waitUntilGraphPreviewBlocksAreRemoved(ImGuiTestContext* ctx, std::uint64_t previewId, std::source_location location = std::source_location::current()) {
-        gState->waitUntil(ctx, std::format("the hidden blocks of graph preview {} are removed", previewId), [previewId] { return graphPreviewBlock(previewId, GraphPreviewBlockRole::Sink) == nullptr; }, location);
+        gState->waitUntil(ctx, std::format("the hidden blocks of graph preview {} are removed", previewId), [previewId] { return std::ranges::none_of(std::array{GraphPreviewBlockRole::Fft, GraphPreviewBlockRole::Sink}, [previewId](GraphPreviewBlockRole role) { return graphPreviewBlock(previewId, role) != nullptr; }); }, location);
     }
 
     [[nodiscard]] static bool isGraphPreviewDockShown() {
@@ -134,6 +134,12 @@ struct TestApp : public FlowgraphTestApp {
     static void waitUntilBlockPanelIsOpenAndStays(ImGuiTestContext* ctx, FlowgraphEditor& editor) {
         setBlockPanelAlwaysOpen(editor);
         gState->waitUntil(ctx, "the block panel has finished opening", [&editor] { return editor._splitter.animState == components::SplitterState::State::Shown; });
+    }
+
+    static void openGraphPreviewContextMenuInDock(ImGuiTestContext* ctx, std::uint64_t previewId) {
+        ctx->SetRef("Test Window");
+        ctx->ItemClick(std::format("**/{}", gr::od::detail::graphPreviewAreaLabel(previewId)).c_str(), ImGuiMouseButton_Right, ImGuiTestOpFlags_NoCheckHoveredId);
+        ctx->SetRef(getFrontmostPopupID(ctx));
     }
 
     void registerTests() override { // NOSONAR (cognitive complexity)
@@ -157,6 +163,7 @@ struct TestApp : public FlowgraphTestApp {
 
                 "the preview's sink is fed by the first output port of the selected block"_test = [&] {
                     expect(sink->isHidden());
+                    expect(graphPreviewBlock(previewId, GraphPreviewBlockRole::Fft) == nullptr) << "a signal over time needs no fft";
                     expect(edge->edgeSourcePort == findFirstValidPortForGraphPreview(source));
                     expect(edge->edgeSourcePort->portDirection == gr::PortDirection::OUTPUT);
                 };
@@ -207,6 +214,7 @@ struct TestApp : public FlowgraphTestApp {
 
             t->TestFunc = [](ImGuiTestContext* ctx) { // NOSONAR test lambda length
                 using enum GraphPreviewBlockRole;
+                using enum GraphPreviewChartKind;
                 const auto restoreSettings = enableGraphPreviewsUntilTestEnds();
                 auto&      editor          = loadGraphPreviewGraph(ctx);
 
@@ -241,6 +249,16 @@ struct TestApp : public FlowgraphTestApp {
                     expect(grc_compat::getBlockSinkNames(graphPreviews().findPreviewWithId(timeId)->chart.get()) == std::vector<std::string>{outputSink->blockName, inputSink->blockName});
                 };
 
+                std::uint64_t frequencyId                                                       = 0;
+                "a frequency preview puts an FFT between each previewed port and its sink"_test = [&] {
+                    graphPreviews().setChartKind(graphModel(), timeId, Frequency);
+                    frequencyId = graphPreviewIdOfTarget(rootChild("previewCopy"));
+                    expect(frequencyId != timeId) << fatal;
+                    waitUntilGraphPreviewSinksAreConnected(ctx, frequencyId, 2UZ);
+                    expect(eq(findGraphPreviewBlocks(gatherAllGraphPreviewBlocks(graphModel()), frequencyId, Fft).size(), 2UZ));
+                    expect(eq(grc_compat::getBlockSinkNames(graphPreviews().findPreviewWithId(frequencyId)->chart.get()).size(), 2UZ));
+                    waitUntilGraphPreviewBlocksAreRemoved(ctx, timeId);
+                };
             };
         }
 
@@ -408,6 +426,76 @@ struct TestApp : public FlowgraphTestApp {
                     editor.requestBlockDeletion(secondSourceName);
                     gState->waitUntil(ctx, "the preview is dropped", [&previewOfTwoInputSink] { return previewOfTwoInputSink() == nullptr; });
                     waitUntilGraphPreviewBlocksAreRemoved(ctx, previewId);
+                };
+            };
+        }
+
+        {
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "graphpreview", "The carousel buttons cycle through the chart kinds available for a preview, and the context menu closes it");
+            t->GuiFunc   = pageGuiFunc;
+
+            t->TestFunc = [](ImGuiTestContext* ctx) { // NOSONAR test lambda length
+                const auto restoreSettings                                 = enableGraphPreviewsUntilTestEnds();
+                LookAndFeel::mutableInstance().flowgraph.graphPreviewStyle = GraphPreviewStyle::BottomDock;
+                auto&         editor                                       = loadGraphPreviewGraph(ctx);
+                UiGraphBlock& source                                       = rootChild("previewSource");
+
+                editor.selectBlock(source);
+                const std::uint64_t timeId = graphPreviewIdOfTarget(source);
+                waitUntilGraphPreviewIsConnected(ctx, timeId);
+                waitUntilBlockPanelIsOpenAndStays(ctx, editor);
+
+                const auto clickNextChartKindButton     = [ctx](std::uint64_t previewId) { ctx->ItemClick(std::format("**/{}", gr::od::detail::graphPreviewNextChartKindButtonLabel(previewId)).c_str()); };
+                const auto clickPreviousChartKindButton = [ctx](std::uint64_t previewId) { ctx->ItemClick(std::format("**/{}", gr::od::detail::graphPreviewPreviousChartKindButtonLabel(previewId)).c_str()); };
+
+                std::uint64_t frequencyId                                                                                   = 0;
+                "next switches to Frequency and recreates the hidden blocks with an FFT between the port and the sink"_test = [&] {
+                    clickNextChartKindButton(timeId);
+                    frequencyId = graphPreviewIdOfTarget(source);
+                    expect(frequencyId != timeId) << fatal;
+                    expect(graphPreviews().findPreviewOfBlock(source.blockUniqueName)->chartKind == GraphPreviewChartKind::Frequency);
+                    waitUntilGraphPreviewIsConnected(ctx, frequencyId);
+                    const UiGraphBlock* fft = graphPreviewBlock(frequencyId, GraphPreviewBlockRole::Fft);
+                    expect(sourcePortOfIncomingEdgeOfBlock(fft).ownerBlock == &source);
+                    expect(sourcePortOfIncomingEdgeOfBlock(graphPreviewBlock(frequencyId, GraphPreviewBlockRole::Sink)).ownerBlock == fft);
+                    waitUntilGraphPreviewBlocksAreRemoved(ctx, timeId);
+                };
+
+                "next switches from Frequency to Spectrogram"_test = [&] {
+                    const std::string                     sinkUniqueName = graphPreviewBlock(frequencyId, GraphPreviewBlockRole::Sink)->blockUniqueName;
+                    const std::shared_ptr<gr::BlockModel> frequencyChart = graphPreviews().findPreviewWithId(frequencyId)->chart;
+                    clickNextChartKindButton(frequencyId);
+                    expect(graphPreviews().findPreviewWithId(frequencyId) != nullptr) << fatal << "same preview ID indicates that the optimization where blocks don't have to be reinstantiated is working";
+                    expect(graphPreviews().findPreviewWithId(frequencyId)->chartKind == GraphPreviewChartKind::Spectrogram);
+                    gState->waitUntil(ctx, "chart gets replaced", [frequencyId, &frequencyChart] { return graphPreviews().findPreviewWithId(frequencyId)->chart != frequencyChart; });
+                    const GraphPreview preview = *graphPreviews().findPreviewWithId(frequencyId);
+                    expect(preview.chart->typeName().contains("WaterfallPlot"));
+                    expect(grc_compat::getBlockSinkNames(preview.chart.get()) == grc_compat::getBlockSinkNames(frequencyChart.get()));
+                    expect(eq(graphPreviewBlock(frequencyId, GraphPreviewBlockRole::Sink)->blockUniqueName, sinkUniqueName));
+                };
+
+                std::uint64_t wrappedTimeId                                                                 = 0;
+                "a float signal offers no complex view, so next wraps around from Spectrogram to Time"_test = [&] {
+                    clickNextChartKindButton(frequencyId);
+                    wrappedTimeId = graphPreviewIdOfTarget(source);
+                    expect(graphPreviews().findPreviewWithId(wrappedTimeId)->chartKind == GraphPreviewChartKind::Time) << fatal;
+                    waitUntilGraphPreviewIsConnected(ctx, wrappedTimeId);
+                };
+
+                std::uint64_t spectrogramId                                                      = 0;
+                "previous skips the complex view and wraps around from Time to Spectrogram"_test = [&] {
+                    clickPreviousChartKindButton(wrappedTimeId);
+                    spectrogramId = graphPreviewIdOfTarget(source);
+                    expect(graphPreviews().findPreviewWithId(spectrogramId)->chartKind == GraphPreviewChartKind::Spectrogram) << fatal;
+                    waitUntilGraphPreviewIsConnected(ctx, spectrogramId);
+                };
+
+                "Close preview removes the preview and its hidden blocks"_test = [&] {
+                    openGraphPreviewContextMenuInDock(ctx, spectrogramId);
+                    ctx->ItemClick(std::format("**/{}", kGraphPreviewCloseMenuItem).c_str());
+                    ctx->SetRef("Test Window");
+                    expect(eq(graphPreviews().previewCount(), 0UZ));
+                    waitUntilGraphPreviewBlocksAreRemoved(ctx, spectrogramId);
                 };
             };
         }
@@ -588,12 +676,47 @@ int main(int argc, char* argv[]) {
         using enum GraphPreviewChartKind;
         const auto timeOfFloat = GraphPreviewNeededBlockDescription::create(Time, "float32");
         expect(timeOfFloat.has_value()) << fatal;
-        expect(!timeOfFloat->hasImaginarySink);
+        expect(!timeOfFloat->fftBlockType.has_value() && !timeOfFloat->hasImaginarySink);
+
+        const auto frequencyOfFloat   = GraphPreviewNeededBlockDescription::create(Frequency, "float32");
+        const auto spectrogramOfFloat = GraphPreviewNeededBlockDescription::create(Spectrogram, "float32");
+        expect(frequencyOfFloat.has_value() && spectrogramOfFloat.has_value()) << fatal;
+        expect(frequencyOfFloat->fftBlockType.has_value()) << "a spectrum needs an FFT";
+        expect(frequencyOfFloat == spectrogramOfFloat) << "Frequency and Spectrogram differ only by their chart";
+        expect(gr::od::detail::chartTypeForPreviewChartKind(Frequency) != gr::od::detail::chartTypeForPreviewChartKind(Spectrogram));
+        expect(isDataSetPlotSinkTypeName(frequencyOfFloat->sinkBlockType)) << "the FFT emits DataSets";
+
+        expect(!GraphPreviewNeededBlockDescription::create(Complex, "float32").has_value());
+        const auto complexOfComplex = GraphPreviewNeededBlockDescription::create(Complex, "complex<float32>");
+        expect(complexOfComplex.has_value()) << fatal;
+        expect(complexOfComplex->hasImaginarySink);
         expect(GraphPreviewNeededBlockDescription::create(Time, "complex<float32>")->hasImaginarySink) << "the time view shows both parts";
 
         expect(GraphPreviewNeededBlockDescription::create(Time, "gr::DataSet<float32>").has_value());
+        expect(!GraphPreviewNeededBlockDescription::create(Frequency, "gr::DataSet<float32>").has_value()) << "the FFT takes streams, not DataSets";
         expect(!GraphPreviewNeededBlockDescription::create(Time, gr::meta::type_name<gr::property_map_view>()).has_value()) << "events are no signal";
         expect(!GraphPreviewNeededBlockDescription::create(Time, "an unknown type").has_value());
+    };
+
+    "chartSinkNamesForPreview() names the sinks of every previewed port, but a spectrogram only those of the first port"_test = [] {
+        using namespace gr::od::detail;
+        using enum GraphPreviewChartKind;
+        UiGraphBlock outputSink(nullptr, nullptr);
+        UiGraphBlock inputSink(nullptr, nullptr);
+        outputSink.blockName = "outputSink";
+        inputSink.blockName  = "inputSink";
+        const std::array realPorts{GraphPreviewBlocksOfPort{.fft = nullptr, .sink = &outputSink, .hasImaginarySink = false}, GraphPreviewBlocksOfPort{.fft = nullptr, .sink = &inputSink, .hasImaginarySink = false}};
+        const std::array complexPorts{GraphPreviewBlocksOfPort{.fft = nullptr, .sink = &outputSink, .hasImaginarySink = true}, GraphPreviewBlocksOfPort{.fft = nullptr, .sink = &inputSink, .hasImaginarySink = true}};
+
+        for (const GraphPreviewChartKind chartKind : {Time, Frequency, Complex}) {
+            expect(chartSinkNamesForPreview(realPorts, chartKind) == std::vector{outputSink.blockName, inputSink.blockName});
+        }
+        expect(chartSinkNamesForPreview(realPorts, Spectrogram) == std::vector{outputSink.blockName});
+
+        const std::vector<std::string> outputPortNames = chartSinkNamesForPreview(std::span(complexPorts).first(1UZ), Complex);
+        const std::vector<std::string> inputPortNames  = chartSinkNamesForPreview(std::span(complexPorts).last(1UZ), Complex);
+        expect(eq(outputPortNames.size(), 2UZ)) << "a port with an imaginary sink shows both parts";
+        expect(chartSinkNamesForPreview(complexPorts, Complex) == std::vector{outputPortNames[0UZ], outputPortNames[1UZ], inputPortNames[0UZ], inputPortNames[1UZ]});
     };
 
     // qa_subgraph.grc uses the singlethreaded simple scheduler
