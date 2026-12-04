@@ -98,7 +98,11 @@ struct Palette {
     ImVec4 flowgraphUiControlUnlinkPressed;
     ImVec4 flowgraphNodeMenuButtonHovered;
     ImVec4 flowgraphNodeMenuButtonActive;
+    ImVec4 flowgraphGraphPreviewTarget;
     ImVec4 flowgraphGraphPreviewBg;
+    ImVec4 flowgraphGraphPreviewCloseButton;
+    ImVec4 flowgraphGraphPreviewCloseButtonHovered;
+    ImVec4 flowgraphGraphPreviewCloseButtonIcon;
 
     ImVec4 flowgraphBoundingBoxExteriorSelection;
     ImVec4 flowgraphBoundingBoxExteriorSelectionOutline;
@@ -357,8 +361,10 @@ struct LookAndFeel {
         AdvancedModeGraphPreviewStyle advancedModeGraphPreviewStyle = AdvancedModeGraphPreviewStyle::Inline;
         std::size_t                   graphPreviewMaxCount          = 3UZ;
         ImVec2                        graphPreviewInlineSize{240.f, 100.f};
-        float                         graphPreviewDockHeight = 150.f;
-        float                         graphPreviewRounding   = 4.f;
+        float                         graphPreviewDockHeight                    = 150.f;
+        float                         graphPreviewRounding                      = 4.f;
+        float                         graphPreviewCloseButtonFrameHeightRatio   = .8f;
+        float                         graphPreviewCloseButtonRoundingPercentage = .5f; // percentage of button size, so .5 is a circle
 
         bool canvasBackground = true;
         bool canvasGrid       = true;

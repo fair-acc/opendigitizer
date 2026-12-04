@@ -49,6 +49,8 @@ struct GraphPreviewNeededBlockDescription {
 
 [[nodiscard]] std::string_view chartTypeForPreviewChartKind(GraphPreviewChartKind kind);
 
+[[nodiscard]] std::string graphPreviewAreaLabel(std::uint64_t previewId);
+[[nodiscard]] std::string graphPreviewCloseButtonLabel(std::uint64_t previewId);
 } // namespace detail
 
 /// tries to get the output port
@@ -106,7 +108,17 @@ struct GraphPreviews {
     [[nodiscard]] const GraphPreview* findById(std::uint64_t previewId) const;
 };
 
-void drawGraphPreview(const GraphPreview& preview, ImVec2 size);
+struct GraphPreviewInteraction {
+    bool hovered       = false;
+    bool doubleClicked = false;
+    bool closeClicked  = false;
+
+    [[nodiscard]] bool requestsAction() const { return doubleClicked || closeClicked; }
+};
+
+/// @param withCloseButton: if true then hovering the graph will show a close button in the top right
+/// @param highlighted: if true then the graph is outlined in the same way as its target block when the graph is hovered
+[[nodiscard]] GraphPreviewInteraction drawGraphPreview(const GraphPreview& preview, ImVec2 size, bool highlighted, bool withCloseButton);
 
 } // namespace gr::od
 

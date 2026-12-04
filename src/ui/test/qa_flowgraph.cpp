@@ -97,8 +97,8 @@ struct TestState : public test::TestDashboardRunner {
         // draw it here since we can't make FlowgraphPage a friend of the GuiFunc lambda
         if (hasBlocks() && flowgraphPage.editorCount() > 0) {
             auto& editor = flowgraphPage.currentEditor();
-            if (auto graphOverlay = editor.drawGraph(ImGui::GetContentRegionAvail())) {
-                graphOverlay->draw();
+            if (const auto graphDrawResult = editor.drawGraph(ImGui::GetContentRegionAvail()); graphDrawResult.dragConnectOverlay) {
+                graphDrawResult.dragConnectOverlay->draw();
             }
         }
     }
@@ -664,6 +664,12 @@ struct TestApp : public test::ImGuiTestApp { // NOSONAR (more methods than autho
 
     [[nodiscard]] static bool isGraphPreviewDockShown() {
         return std::ranges::any_of(GImGui->Windows, [](const ImGuiWindow* window) { return window->LastFrameActive == GImGui->FrameCount && std::string_view(window->Name).contains(kGraphPreviewDockWindowId); });
+    }
+
+    /// selecting a block opens the block panel, which narrows the dock while it slides in
+    static void waitUntilBlockPanelIsOpenAndStays(ImGuiTestContext* ctx, FlowgraphEditor& editor) {
+        setBlockPanelAlwaysOpen(editor);
+        gState->waitUntil(ctx, "the block panel has finished opening", [&editor] { return editor._splitter.animState == components::SplitterState::State::Shown; });
     }
 
     void registerTests() override { // NOSONAR (cognitive complexity)
@@ -2703,6 +2709,68 @@ connections:
                     gState->waitUntil(ctx, "the preview is dropped", [&previewOfTwoInputSink] { return previewOfTwoInputSink() == nullptr; });
                     waitUntilGraphPreviewBlocksAreRemoved(ctx, previewId);
                 };
+            };
+        }
+
+        {
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "graphpreview", "A preview in the dock shows its close button while hovered, and a double-click on it focuses its block");
+            t->GuiFunc   = pageGuiFunc;
+
+            t->TestFunc = [](ImGuiTestContext* ctx) { // NOSONAR test lambda length
+                const auto restoreSettings                                             = enableGraphPreviewsUntilTestEnds();
+                LookAndFeel::mutableInstance().flowgraph.advancedModeGraphPreviewStyle = AdvancedModeGraphPreviewStyle::BottomDock;
+                auto&         editor                                                   = loadGraphPreviewGraph(ctx);
+                UiGraphBlock& source                                                   = rootChild("previewSource");
+                UiGraphBlock& other                                                    = rootChild("previewSecondSource");
+
+                editor.selectBlock(source);
+                const std::uint64_t sourceId = graphPreviewIdOfTarget(source);
+                editor.selectBlock(other);
+                const std::uint64_t otherId = graphPreviewIdOfTarget(other);
+                waitUntilGraphPreviewIsConnected(ctx, sourceId);
+                waitUntilBlockPanelIsOpenAndStays(ctx, editor);
+                expect(isGraphPreviewDockShown()) << fatal;
+
+                "double-clicking a preview focuses its block without selecting it"_test = [&] {
+                    expect(graphModel().selectedBlock == &other) << fatal;
+                    ctx->ItemDoubleClick(std::format("**/{}", gr::od::detail::graphPreviewAreaLabel(sourceId)).c_str(), ImGuiTestOpFlags_NoCheckHoveredId); // the area is no hoverable item: the chart under it is
+                    waitForSettledView(ctx, editor);
+                    expectBlockCenteredAtDefaultZoom(editor, "previewSource");
+                    expect(graphModel().selectedBlock == &other);
+                    editor.makeCurrent();
+                    expect(!ax::NodeEditor::IsNodeSelected(ax::NodeEditor::NodeId(&source)));
+                    expect(eq(graphPreviews().previews.front().id, otherId)) << "the previews keep their order";
+                };
+
+                "hovering a preview shows its close button, which closes it"_test = [&] {
+                    const std::string closeButton  = std::format("**/{}", gr::od::detail::graphPreviewCloseButtonLabel(otherId));
+                    const auto        hoverPreview = [ctx](std::uint64_t previewId) { ctx->MouseMoveToPos(ctx->ItemInfo(std::format("**/{}", gr::od::detail::graphPreviewAreaLabel(previewId)).c_str()).RectFull.GetCenter()); };
+                    hoverPreview(sourceId);
+                    expect(!ctx->ItemExists(closeButton.c_str())) << "no close button while another preview is hovered";
+                    hoverPreview(otherId);
+                    expect(ctx->ItemExists(closeButton.c_str())) << fatal;
+                    ctx->ItemClick(closeButton.c_str());
+                    expect(graphPreviews().findById(otherId) == nullptr);
+                    waitUntilGraphPreviewBlocksAreRemoved(ctx, otherId);
+                };
+            };
+        }
+
+        {
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "graphpreview", "A preview inside its block shows no close button while hovered");
+            t->GuiFunc   = pageGuiFunc;
+
+            t->TestFunc = [](ImGuiTestContext* ctx) {
+                const auto restoreSettings                                             = enableGraphPreviewsUntilTestEnds();
+                LookAndFeel::mutableInstance().flowgraph.advancedModeGraphPreviewStyle = AdvancedModeGraphPreviewStyle::Inline;
+                auto&         editor                                                   = loadGraphPreviewGraph(ctx);
+                UiGraphBlock& source                                                   = rootChild("previewSource");
+                editor.selectBlock(source);
+                const std::uint64_t previewId = graphPreviewIdOfTarget(source);
+                waitUntilGraphPreviewIsConnected(ctx, previewId);
+
+                moveMouseToCanvasItem(ctx, editor, std::format("**/{}", gr::od::detail::graphPreviewAreaLabel(previewId)).c_str());
+                expect(!ctx->ItemExists(std::format("**/{}", gr::od::detail::graphPreviewCloseButtonLabel(previewId)).c_str()));
             };
         }
 

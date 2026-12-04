@@ -57,10 +57,17 @@ struct FlowgraphEditor {
         std::optional<gr::Message> thenEmplaceEdge{}; // edge to create once the port is unexported
     };
 
+    struct GraphPreviewEvent {
+        std::uint64_t           previewId = 0;
+        GraphPreviewInteraction interaction;
+        bool                    isInDock = false;
+    };
+
     struct NodeDrawResult {
         ImVec2 topLeft;
         // to prevent pins from overlapping with other content, only place them on some top portion of the node
-        float pinAreaHeight = 0.F;
+        float                            pinAreaHeight = 0.F;
+        std::optional<GraphPreviewEvent> graphPreviewEvent;
     };
 
     struct Buttons {
@@ -75,6 +82,16 @@ struct FlowgraphEditor {
     struct SchedulerGraphPair {
         std::string scheduler;
         std::string graph;
+    };
+
+    struct DrawGraphResult {
+        std::optional<components::BlockDragConnectOverlay> dragConnectOverlay;
+        std::optional<GraphPreviewEvent>                   inlineGraphPreviewEvent;
+    };
+
+    struct GraphPreviewDockResult {
+        std::optional<GraphPreviewEvent> event;
+        std::string                      hoveredTargetBlockUniqueName;
     };
 
     std::function<void()> closeRequestedCallback;
@@ -267,11 +284,15 @@ struct FlowgraphEditor {
 
     void selectBlock(UiGraphBlock& block);
 
-    void drawGraphPreviewDock(ImVec2 screenTopLeft, ImVec2 size);
+    [[nodiscard]] bool                   isBlockHovered(std::string_view blockUniqueName);
+    [[nodiscard]] GraphPreviewDockResult drawGraphPreviewDock(ImVec2 screenTopLeft, ImVec2 size);
+    void                                 drawGraphPreviewTargetHighlight(const UiGraphBlock& block);
+    void                                 handleGraphPreviewEvent(const GraphPreviewEvent& event);
 
-    /// what to draw after the graph, above it
-    [[nodiscard]] std::optional<components::BlockDragConnectOverlay> drawGraph(const ImVec2& size);
-    NodeDrawResult                                                   drawNode(                                                         //
+    /// @param graphPreviewHoveredTarget: unique name of the block which should be highlighted to indicate that its graph preview is hovered/interacted with
+    /// @returns what to draw after the graph, above it
+    [[nodiscard]] DrawGraphResult drawGraph(const ImVec2& size, std::string_view graphPreviewHoveredTarget = {});
+    NodeDrawResult                drawNode(                                                         //
         UiGraphBlock&                                          block,                //
         const UiGraphModel::ControlledPropertyMap&             controlledProperties, //
         std::span<const UiGraphPort* const>                    inputPorts,           //
