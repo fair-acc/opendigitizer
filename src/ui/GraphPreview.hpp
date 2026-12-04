@@ -104,11 +104,13 @@ struct GraphPreviews {
         const std::vector<const UiGraphBlock*> hiddenBlocks = gatherAllGraphPreviewBlocks(graphModel);
         createAndDestroyPreviewBlocksIfPreviewablePortChanged(graphModel, hiddenBlocks);
         updatePreviewsIfHiddenBlockEmplaceRequestsSucceeded(graphModel, pluginLoader, hiddenBlocks);
+        replaceChartsIfChartKindChanged(pluginLoader);
         removeUnusedGraphPreviewBlocks(graphModel, hiddenBlocks);
     }
 
     void createAndDestroyPreviewBlocksIfPreviewablePortChanged(UiGraphModel& graphModel, std::span<const UiGraphBlock* const> hiddenBlocks);
     void updatePreviewsIfHiddenBlockEmplaceRequestsSucceeded(UiGraphModel& graphModel, gr::PluginLoader& pluginLoader, std::span<const UiGraphBlock* const> hiddenBlocks);
+    void replaceChartsIfChartKindChanged(gr::PluginLoader& pluginLoader);
     void removeUnusedGraphPreviewBlocks(UiGraphModel& graphModel, std::span<const UiGraphBlock* const> hiddenBlocks);
 
     [[nodiscard]] const GraphPreview* findByTarget(std::string_view targetBlockUniqueName) const;

@@ -2755,6 +2755,21 @@ connections:
                     waitUntilGraphPreviewBlocksAreRemoved(ctx, timeId);
                 };
 
+                "switching to spectrogram preview from frequency spectrum"_test = [&] {
+                    const std::string                     sinkUniqueName = graphPreviewBlock(frequencyId, GraphPreviewBlockRole::Sink)->blockUniqueName;
+                    const std::shared_ptr<gr::BlockModel> frequencyChart = graphPreviews().findById(frequencyId)->chart;
+                    openGraphPreviewContextMenuInDock(ctx, frequencyId);
+                    ctx->ItemClick("**/Spectrogram");
+                    ctx->SetRef("Test Window");
+                    expect(graphPreviews().findById(frequencyId) != nullptr) << fatal << "same preview ID indicates that the optimization where blocks don't have to be reinstantiated is working";
+                    expect(graphPreviews().findById(frequencyId)->chartKind == GraphPreviewChartKind::Spectrogram);
+                    gState->waitUntil(ctx, "chart gets replaced", [frequencyId, &frequencyChart] { return graphPreviews().findById(frequencyId)->chart != frequencyChart; });
+                    const GraphPreview& preview = *graphPreviews().findById(frequencyId);
+                    expect(preview.chart->typeName().contains("WaterfallPlot"));
+                    expect(grc_compat::getBlockSinkNames(preview.chart.get()) == grc_compat::getBlockSinkNames(frequencyChart.get()));
+                    expect(eq(graphPreviewBlock(frequencyId, GraphPreviewBlockRole::Sink)->blockUniqueName, sinkUniqueName));
+                };
+
                 "Close preview removes the preview and its hidden blocks"_test = [&] {
                     openGraphPreviewContextMenuInDock(ctx, frequencyId);
                     ctx->ItemClick(std::format("**/{}", kGraphPreviewCloseMenuItem).c_str());
