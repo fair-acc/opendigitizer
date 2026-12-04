@@ -310,8 +310,9 @@ constexpr std::array kSettingsTabs{
 };
 
 [[nodiscard]] float lcarsSettingsTabWidth(const char* label) {
-    const auto& sizes = LookAndFeel::instance().lcars;
-    return std::max(lcars::calcCondensedTextSize(label, ImGui::GetFontSize(), sizes.labelHorizontalScale).x + 2.f * ImGui::GetStyle().FramePadding.x, sizes.panelTabMinWidthEms * ImGui::GetFontSize());
+    const auto&      sizes = LookAndFeel::instance().lcars;
+    lcars::LabelFont labelFont;
+    return std::max(lcars::calcLabelSegmentWidth(label), sizes.panelTabMinWidthEms * ImGui::GetFontSize());
 }
 
 /// the LCARS frame around the current window, which holds the panel: a band along the top, down the left side and along
@@ -360,6 +361,7 @@ ImRect drawLcarsPanelFrame(BlockControlsPanelContext& panelContext, bool withSet
     ImDrawList* drawList = ImGui::GetWindowDrawList();
     drawList->PushClipRect(window.Min, window.Max, false);
     lcars::drawFrame(drawList, frame, segments, ImGui::GetColorU32(ImGuiCol_WindowBg));
+    lcars::LabelFont labelFont;
     for (const auto& [region, label] : labels) {
         lcars::drawLabel(drawList, region, label, lcars::colorU32(&LcarsPalette::segmentText), ImVec2{1.f, .5f});
     }

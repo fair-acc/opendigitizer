@@ -51,9 +51,10 @@ constexpr std::array kPageTabs{
 }
 
 [[nodiscard]] float widestTabLabel() {
-    float widest = 0.f;
+    lcars::LabelFont labelFont;
+    float            widest = 0.f;
     for (const PageTab& tab : kPageTabs) {
-        widest = std::max(widest, lcars::calcCondensedTextSize(tab.label, ImGui::GetFontSize(), LookAndFeel::instance().lcars.labelHorizontalScale).x);
+        widest = std::max(widest, ImGui::CalcTextSize(tab.label).x);
     }
     return widest;
 }
@@ -65,7 +66,7 @@ struct TitleFont {
 };
 
 [[nodiscard]] TitleFont titleFontFor(float bandHeight) {
-    ImFont*            font          = LookAndFeel::instance().fontLarge();
+    ImFont*            font          = LookAndFeel::instance().fontLcarsLabel();
     const float        referenceSize = font->LegacySize;
     imw::FontWithSize  referenceFont(font, referenceSize);
     const ImFontGlyph* capital       = ImGui::GetFontBaked()->FindGlyph('H');
@@ -81,13 +82,14 @@ struct FrameLayout {
     ImRect                               titleLead{};
     ImRect                               titleGap{};
     ImRect                               topFiller{};
-    ImRect                               clockGap{};
+    ImRect                               clock{};
     ImRect                               developerMenuCap{};
     std::array<ImRect, kPageTabs.size()> tabs{};
     ImRect                               bottomElbow{};
     ImRect                               logLevels{};
     ImRect                               logPreview{};
-    ImRect                               statusGap{}; // the status bar's blocks and the version
+    ImRect                               statusBlocksGap{};
+    ImRect                               version{};
     ImRect                               bottomCap{};
     ImRect                               content{};
 };
@@ -123,10 +125,10 @@ struct FrameLayout {
     layout.topElbow         = ImRect{outer.Min, ImVec2{elbowRight, outer.Min.y + topBand + innerRounding + sizes.appElbowExtensionTopBandRatio * topBand}};
     layout.titleLead        = ImRect{ImVec2{elbowRight + gap, outer.Min.y}, ImVec2{elbowRight + gap + topBand, outer.Min.y + topBand}};
     layout.developerMenuCap = ImRect{ImVec2{outer.Max.x - topBand, outer.Min.y}, ImVec2{outer.Max.x, outer.Min.y + topBand}};
-    layout.clockGap         = ImRect{ImVec2{layout.developerMenuCap.Min.x - clockWidth - 2.f * sideGap, outer.Min.y}, ImVec2{layout.developerMenuCap.Min.x, outer.Min.y + topBand}};
-    const float titleRoom   = std::max(0.f, layout.clockGap.Min.x - sizes.appTopBandFillerMinWidthEms * ImGui::GetFontSize() - layout.titleLead.Max.x - 2.f * sideGap);
+    layout.clock            = ImRect{ImVec2{layout.developerMenuCap.Min.x - gap - clockWidth - 2.f * style.FramePadding.x, outer.Min.y}, ImVec2{layout.developerMenuCap.Min.x - gap, outer.Min.y + topBand}};
+    const float titleRoom   = std::max(0.f, layout.clock.Min.x - gap - sizes.appTopBandFillerMinWidthEms * ImGui::GetFontSize() - layout.titleLead.Max.x - 2.f * sideGap);
     layout.titleGap         = ImRect{ImVec2{layout.titleLead.Max.x, outer.Min.y}, ImVec2{layout.titleLead.Max.x + std::min(titleWidth, titleRoom) + 2.f * sideGap, outer.Min.y + topBand}};
-    layout.topFiller        = ImRect{ImVec2{layout.titleGap.Max.x, outer.Min.y}, ImVec2{layout.clockGap.Min.x, outer.Min.y + topBand}};
+    layout.topFiller        = ImRect{ImVec2{layout.titleGap.Max.x, outer.Min.y}, ImVec2{layout.clock.Min.x - gap, outer.Min.y + topBand}};
 
     float tabTop = layout.topElbow.Max.y + gap;
     for (ImRect& tab : layout.tabs) {
@@ -139,10 +141,11 @@ struct FrameLayout {
     layout.logLevels           = ImRect{ImVec2{elbowRight + gap, bottomTop}, ImVec2{elbowRight + gap + logLevelsWidth, outer.Max.y}};
     layout.bottomCap           = ImRect{ImVec2{outer.Max.x - bottomBand, bottomTop}, outer.Max};
 
-    const bool  withBlocks  = parameters.session != nullptr && parameters.statusBar.hasBlocks(*parameters.session);
-    const float statusWidth = (withBlocks ? parameters.statusBar._blocksWidth + style.ItemSpacing.x : 0.f) + ImGui::CalcTextSize(parameters.statusBar.version.c_str()).x;
-    layout.statusGap        = ImRect{ImVec2{layout.bottomCap.Min.x - statusWidth - 2.f * sideGap, bottomTop}, ImVec2{layout.bottomCap.Min.x, outer.Max.y}};
-    layout.logPreview       = ImRect{ImVec2{layout.logLevels.Max.x + gap, bottomTop}, ImVec2{std::max(layout.logLevels.Max.x + gap, layout.statusGap.Min.x), outer.Max.y}};
+    layout.version         = ImRect{ImVec2{layout.bottomCap.Min.x - gap - lcars::calcLabelSegmentWidth(parameters.statusBar.version), bottomTop}, ImVec2{layout.bottomCap.Min.x - gap, outer.Max.y}};
+    const bool  withBlocks = parameters.session != nullptr && parameters.statusBar.hasBlocks(*parameters.session);
+    const float blocksGap  = withBlocks ? parameters.statusBar._blocksWidth + 2.f * sideGap : gap;
+    layout.statusBlocksGap = ImRect{ImVec2{layout.version.Min.x - blocksGap, bottomTop}, ImVec2{layout.version.Min.x, outer.Max.y}};
+    layout.logPreview      = ImRect{ImVec2{layout.logLevels.Max.x + gap, bottomTop}, ImVec2{std::max(layout.logLevels.Max.x + gap, layout.statusBlocksGap.Min.x), outer.Max.y}};
 
     layout.content = ImRect{ImVec2{outer.Min.x + leftBand + sizes.appBandToContentGap, outer.Min.y + topBand + sizes.appBandToContentGap}, ImVec2{outer.Max.x, bottomTop - sizes.appBandToContentGap}};
     return layout;
@@ -167,6 +170,7 @@ void drawTabLabels(ImDrawList* drawList, const FrameLayout& layout) {
             drawList->AddText(ImVec2{iconLeft, region.GetCenter().y - .5f * iconSize.y}, textColor, kPageTabs[index].icon);
         }
         if (!gAppState.compact) {
+            lcars::LabelFont labelFont;
             lcars::drawLabel(drawList, region, kPageTabs[index].label, textColor, ImVec2{1.f, 1.f});
         }
     }
@@ -190,26 +194,25 @@ void drawLogLevelDots(ImDrawList* drawList, const ImRect& region) {
 }
 
 void drawTitle(ImDrawList* drawList, const FrameLayout& layout, std::string_view title, const TitleFont& titleFont) {
-    const auto&       sizes = LookAndFeel::instance().lcars;
-    const ImRect&     gap   = layout.titleGap;
-    imw::FontWithSize font(LookAndFeel::instance().fontLarge(), titleFont.size);
+    const ImRect&     gap = layout.titleGap;
+    imw::FontWithSize font(LookAndFeel::instance().fontLcarsLabel(), titleFont.size);
     const std::string text = lcars::upperCase(title);
     drawList->PushClipRect(ImVec2{gap.Min.x + layout.sideGap, gap.Min.y}, ImVec2{gap.Max.x - layout.sideGap, gap.Max.y}, true);
-    lcars::drawCondensedText(drawList, ImVec2{gap.Min.x + layout.sideGap, gap.Min.y - titleFont.capitalTop}, lcars::colorU32(&LcarsPalette::title), text, titleFont.size, sizes.titleHorizontalScale);
+    drawList->AddText(ImVec2{gap.Min.x + layout.sideGap, gap.Min.y - titleFont.capitalTop}, lcars::colorU32(&LcarsPalette::title), text.c_str());
     drawList->PopClipRect();
 }
 
 void drawClock(ImDrawList* drawList, const FrameLayout& layout, const components::AppHeader::ClockTexts& clock) {
-    const ImU32   color = lcars::colorU32(&LcarsPalette::title);
-    const ImRect& gap   = layout.clockGap;
-    const float   right = gap.Max.x - layout.sideGap;
+    const ImU32   color   = lcars::colorU32(&LcarsPalette::segmentText);
+    const ImRect& segment = layout.clock;
+    const float   right   = segment.Max.x - ImGui::GetStyle().FramePadding.x;
     if (gAppState.compact) {
         const ImVec2 size = ImGui::CalcTextSize(clock.utc.c_str());
-        drawList->AddText(ImVec2{right - size.x, gap.GetCenter().y - .5f * size.y}, color, clock.utc.c_str());
+        drawList->AddText(ImVec2{right - size.x, segment.GetCenter().y - .5f * size.y}, color, clock.utc.c_str());
         return;
     }
-    drawList->AddText(ImVec2{right - ImGui::CalcTextSize(clock.local.c_str()).x, gap.Min.y}, color, clock.local.c_str());
-    drawList->AddText(ImVec2{right - ImGui::CalcTextSize(clock.utc.c_str()).x, gap.Max.y - ImGui::GetTextLineHeight()}, color, clock.utc.c_str());
+    drawList->AddText(ImVec2{right - ImGui::CalcTextSize(clock.local.c_str()).x, segment.Min.y}, color, clock.local.c_str());
+    drawList->AddText(ImVec2{right - ImGui::CalcTextSize(clock.utc.c_str()).x, segment.Max.y - ImGui::GetTextLineHeight()}, color, clock.utc.c_str());
 }
 
 void drawLogPreview(ImDrawList* drawList, const ImRect& region) {
@@ -276,11 +279,13 @@ void setLogPreviewTooltip() {
         lcars::Segment{.region = lcars::pixelAligned(layout.topElbow), .color = frame},
         lcars::Segment{.region = lcars::pixelAligned(layout.titleLead), .color = frameAlternate},
         lcars::Segment{.region = lcars::pixelAligned(layout.topFiller), .color = frame},
+        lcars::Segment{.region = lcars::pixelAligned(layout.clock), .color = frameAlternate},
         lcars::Segment{.region = lcars::pixelAligned(layout.developerMenuCap), .color = colors.developerMenu, .roundedEnd = true},
         lcars::Segment{.region = lcars::pixelAligned(layout.bottomElbow), .color = frame},
         lcars::Segment{.region = lcars::pixelAligned(layout.logLevels), .color = colors.logLevels},
         lcars::Segment{.region = lcars::pixelAligned(layout.logPreview), .color = colors.logPreview},
-        lcars::Segment{.region = lcars::pixelAligned(layout.bottomCap), .color = frameAlternate, .roundedEnd = true},
+        lcars::Segment{.region = lcars::pixelAligned(layout.version), .color = frameAlternate},
+        lcars::Segment{.region = lcars::pixelAligned(layout.bottomCap), .color = frame, .roundedEnd = true},
     };
     for (std::size_t index = 0UZ; index < kPageTabs.size(); ++index) {
         segments.push_back(lcars::Segment{.region = lcars::pixelAligned(layout.tabs[index]), .color = colors.tabs[index]});
@@ -290,15 +295,15 @@ void setLogPreviewTooltip() {
 
 void drawStatusBlocksAndVersion(const LcarsAppFrameParameters& parameters, const FrameLayout& layout) {
     imw::ChangeStrId statusBarScope(kStatusBarIdScope);
-    ImGui::SetCursorScreenPos(ImVec2{layout.statusGap.Min.x + layout.sideGap, layout.statusGap.GetCenter().y - .5f * ImGui::GetFrameHeight()});
-    if (parameters.session != nullptr && parameters.statusBar.hasBlocks(*parameters.session)) {
-        parameters.statusBar.drawBlocks(parameters.session);
-        ImGui::SameLine();
-    } else {
-        parameters.statusBar.drawBlocks(nullptr);
+    ImGui::SetCursorScreenPos(ImVec2{layout.statusBlocksGap.Min.x + layout.sideGap, layout.statusBlocksGap.GetCenter().y - .5f * ImGui::GetFrameHeight()});
+    parameters.statusBar.drawBlocks(parameters.session);
+
+    lcars::drawLabel(ImGui::GetWindowDrawList(), layout.version, parameters.statusBar.version, lcars::colorU32(&LcarsPalette::segmentText), ImVec2{.5f, .5f});
+    ImGui::SetCursorScreenPos(layout.version.Min);
+    ImGui::InvisibleButton("##version", ImMax(layout.version.GetSize(), ImVec2{1.f, 1.f}));
+    if (!parameters.statusBar.versionDetails.empty()) {
+        ImGui::SetItemTooltip("%s", parameters.statusBar.versionDetails.c_str());
     }
-    ImGui::AlignTextToFramePadding();
-    parameters.statusBar.drawVersion();
 
     const ImVec2 popupAnchor{layout.logLevels.Min.x, layout.frame.outer.Max.y - layout.frame.bands.bottom - LookAndFeel::instance().lcars.segmentGap};
     parameters.statusBar.drawLogPopup(popupAnchor, layout.frame.outer.Max.x - popupAnchor.x);
@@ -312,8 +317,8 @@ ImRect drawLcarsAppFrame(const LcarsAppFrameParameters& parameters) {
     const components::AppHeader::ClockTexts clock      = components::AppHeader::currentClockTexts();
     const TitleFont                         titleFont  = titleFontFor(components::AppHeader::height());
     const float                             titleWidth = [&parameters, &titleFont] {
-        imw::FontWithSize font(LookAndFeel::instance().fontLarge(), titleFont.size);
-        return lcars::calcCondensedTextSize(lcars::upperCase(parameters.title), titleFont.size, LookAndFeel::instance().lcars.titleHorizontalScale).x;
+        imw::FontWithSize font(LookAndFeel::instance().fontLcarsLabel(), titleFont.size);
+        return ImGui::CalcTextSize(lcars::upperCase(parameters.title).c_str()).x;
     }();
     const float clockWidth = gAppState.compact ? ImGui::CalcTextSize(clock.utc.c_str()).x : std::max(ImGui::CalcTextSize(clock.local.c_str()).x, ImGui::CalcTextSize(clock.utc.c_str()).x);
 

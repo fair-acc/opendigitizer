@@ -549,6 +549,8 @@ void LookAndFeel::applyTheme() {
     keypadRounding                   = pick(lookAndFeelDefaults.keypadRounding, 4.f);
     popupMenuButtonRounding          = pick(lookAndFeelDefaults.popupMenuButtonRounding, 4.f);
     notificationRounding             = pick(lookAndFeelDefaults.notificationRounding, 4.f);
+
+    ImGui::GetIO().FontDefault = fontNormal(); // the theme picks the typeface while Lcars::allTextInLabelFont
 }
 
 void LookAndFeel::readTouchscreenDevices() { //
@@ -633,8 +635,9 @@ void LookAndFeel::loadFonts() {
         lookAndFeel._fontLarge[index]  = loadFont(kFontSizes[FontSizeLarge]);
     };
 
-    loadDefaultFont(cmrc::fonts::get_filesystem().open("Roboto-Medium.ttf"), cmrc::fonts::get_filesystem().open("Roboto-Medium.ttf"), 0, rangeLatinPlusExtended);
-    loadDefaultFont(cmrc::ui_assets::get_filesystem().open("assets/xkcd/xkcd-script.ttf"), cmrc::fonts::get_filesystem().open("Roboto-Medium.ttf"), 1, {}, rangeLatinExtended);
+    loadDefaultFont(cmrc::fonts::get_filesystem().open("Roboto-Medium.ttf"), cmrc::fonts::get_filesystem().open("Roboto-Medium.ttf"), FontFamilyProduction, rangeLatinPlusExtended);
+    loadDefaultFont(cmrc::ui_assets::get_filesystem().open("assets/xkcd/xkcd-script.ttf"), cmrc::fonts::get_filesystem().open("Roboto-Medium.ttf"), FontFamilyPrototype, {}, rangeLatinExtended);
+    loadDefaultFont(cmrc::ui_assets::get_filesystem().open("assets/antonio/Antonio-Bold.ttf"), cmrc::fonts::get_filesystem().open("Roboto-Medium.ttf"), FontFamilyLcars, {}, rangeLatinPlusExtended);
     ImGui::GetIO().FontDefault = LookAndFeel::instance().fontNormal();
 
     auto loadIconsFont = [](auto name, float iconFontSize) {

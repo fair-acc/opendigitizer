@@ -54,16 +54,23 @@ void drawFrame(ImDrawList* drawList, const Frame& frame, std::span<const Segment
 /// the parts of the column [`left`, `right`] between `top` and `bottom` which `gaps` leave free, each gap widened by `margin`
 [[nodiscard]] std::vector<ImRect> regionsBetweenGaps(float left, float right, float top, float bottom, std::span<const std::pair<float, float>> gaps, float margin);
 
-/// the size of `text` in the current font at `fontSize`, with its glyphs narrowed to `horizontalScale` of their width
-[[nodiscard]] ImVec2 calcCondensedTextSize(std::string_view text, float fontSize, float horizontalScale);
-void                 drawCondensedText(ImDrawList* drawList, ImVec2 position, ImU32 color, std::string_view text, float fontSize, float horizontalScale);
-
 /// `text` in upper case, as LCARS labels are written
 [[nodiscard]] std::string upperCase(std::string_view text);
 
-/// `text` in the current font, condensed by LookAndFeel::Lcars::labelHorizontalScale, placed in `region` at `align`
-/// (0: left or top, 1: right or bottom) inside a padding of ImGuiStyle::FramePadding
+/// `text` in the current font and `color`, placed in `region` at `align` (0: left or top, 1: right or bottom) inside a
+/// padding of ImGuiStyle::FramePadding, cut off with an ellipsis where it is too wide
 void drawLabel(ImDrawList* drawList, const ImRect& region, std::string_view text, ImU32 color, ImVec2 align);
+
+/// the width of a segment holding `text` in a drawLabel() padding
+[[nodiscard]] float calcLabelSegmentWidth(std::string_view text);
+
+/// pushes LookAndFeel::fontLcarsLabel() at the size of the labels of tabs
+struct LabelFont {
+    LabelFont();
+    ~LabelFont();
+    LabelFont(const LabelFont&)            = delete;
+    LabelFont& operator=(const LabelFont&) = delete;
+};
 
 struct SegmentButton {
     bool  clicked = false;

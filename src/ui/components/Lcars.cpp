@@ -1,9 +1,10 @@
 #include "Lcars.hpp"
 
+#include "../common/Imw.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cctype>
-#include <cfloat>
 
 namespace gr::od::lcars {
 
@@ -94,25 +95,6 @@ std::vector<ImRect> regionsBetweenGaps(float left, float right, float top, float
     return regions;
 }
 
-ImVec2 calcCondensedTextSize(std::string_view text, float fontSize, float horizontalScale) {
-    const ImVec2 size = ImGui::GetFont()->CalcTextSizeA(fontSize, FLT_MAX, 0.f, text.data(), text.data() + text.size());
-    return ImVec2{size.x * horizontalScale, size.y};
-}
-
-void drawCondensedText(ImDrawList* drawList, ImVec2 position, ImU32 color, std::string_view text, float fontSize, float horizontalScale) {
-    // AddText() leaves out the glyphs outside the clip rectangle at their uncondensed positions: it gets one as much wider
-    // as the glyphs are narrowed. Glyphs cut by the edge of the clip rectangle overhang it.
-    const ImVec4 clip = drawList->_CmdHeader.ClipRect;
-    drawList->PushClipRect(ImVec2{position.x + (clip.x - position.x) / horizontalScale, clip.y}, ImVec2{position.x + (clip.z - position.x) / horizontalScale, clip.w}, false);
-    const int firstVertex = drawList->VtxBuffer.Size;
-    drawList->AddText(ImGui::GetFont(), fontSize, position, color, text.data(), text.data() + text.size());
-    drawList->PopClipRect();
-    for (int index = firstVertex; index < drawList->VtxBuffer.Size; ++index) {
-        ImDrawVert& vertex = drawList->VtxBuffer[index];
-        vertex.pos.x       = position.x + (vertex.pos.x - position.x) * horizontalScale;
-    }
-}
-
 std::string upperCase(std::string_view text) {
     std::string result(text);
     std::ranges::transform(result, result.begin(), [](char character) { return static_cast<char>(std::toupper(static_cast<unsigned char>(character))); });
@@ -120,15 +102,24 @@ std::string upperCase(std::string_view text) {
 }
 
 void drawLabel(ImDrawList* drawList, const ImRect& region, std::string_view text, ImU32 color, ImVec2 align) {
-    const float  horizontalScale = LookAndFeel::instance().lcars.labelHorizontalScale;
-    const ImVec2 padding         = ImGui::GetStyle().FramePadding;
-    const ImVec2 textSize        = calcCondensedTextSize(text, ImGui::GetFontSize(), horizontalScale);
-    const ImVec2 available       = region.GetSize() - padding * 2.f - textSize;
-    const ImVec2 position        = region.Min + padding + ImVec2{std::max(0.f, available.x) * align.x, std::max(0.f, available.y) * align.y};
-    drawList->PushClipRect(region.Min, region.Max, true);
-    drawCondensedText(drawList, ImVec2{pixelAligned(position.x), pixelAligned(position.y)}, color, text, ImGui::GetFontSize(), horizontalScale);
-    drawList->PopClipRect();
+    const ImVec2 padding   = ImGui::GetStyle().FramePadding;
+    const ImVec2 textSize  = ImGui::CalcTextSize(text.data(), text.data() + text.size());
+    const ImVec2 available = region.GetSize() - padding * 2.f - textSize;
+    // a line taller than the region is still centered: the glyphs take up less than the line's height
+    const ImVec2         position = region.Min + padding + ImVec2{std::max(0.f, available.x) * align.x, available.y * align.y};
+    const float          right    = region.Max.x - padding.x;
+    imw::StyleNamedColor textColor(ImGuiCol_Text, color);
+    ImGui::RenderTextEllipsis(drawList, ImVec2{pixelAligned(position.x), pixelAligned(position.y)}, ImVec2{right, region.Max.y}, right, text.data(), text.data() + text.size(), &textSize);
 }
+
+float calcLabelSegmentWidth(std::string_view text) { return ImGui::CalcTextSize(text.data(), text.data() + text.size()).x + 2.f * ImGui::GetStyle().FramePadding.x; }
+
+LabelFont::LabelFont() {
+    ImFont* font = LookAndFeel::instance().fontLcarsLabel();
+    ImGui::PushFont(font, font->LegacySize * LookAndFeel::instance().lcars.labelFontScale);
+}
+
+LabelFont::~LabelFont() { ImGui::PopFont(); }
 
 ImU32 colorU32(ImVec4 LcarsPalette::*color) { return ImGui::GetColorU32(LookAndFeel::instance().lcarsPalette().*color); }
 

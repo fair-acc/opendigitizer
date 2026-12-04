@@ -293,9 +293,9 @@ struct LookAndFeel {
     /// sizes of the LCARS theme's frames, see components/Lcars.hpp. A frame's vertical bands are its sides, its
     /// horizontal bands its edges
     struct Lcars {
-        float segmentGap           = 4.f;  // between two neighbouring segments of a band
-        float titleHorizontalScale = .62f; // the title's glyphs are narrowed to this fraction of their width
-        float labelHorizontalScale = .85f; // of the labels on segments
+        float segmentGap         = 4.f;   // between two neighbouring segments of a band
+        bool  allTextInLabelFont = false; // all text in LookAndFeel::fontLcarsLabel(), not only the title, the tabs and the names of blocks
+        float labelFontScale     = 1.25f; // of the tabs' labels, relative to the normal font size: Antonio's glyphs are smaller than Roboto's
 
         float appElbowExtensionTopBandRatio = 1.f;  // how far an elbow segment reaches beyond the inner corner, relative to the top band
         float appOuterRoundingTopBandRatio  = 1.5f; // of the top band's height
@@ -546,12 +546,15 @@ struct LookAndFeel {
     Style style = Style::Light;
     Theme theme = Theme::Classic;
 
-    std::array<ImFont*, 2> _fontTiny   = {nullptr, nullptr}; // [0] production, [1] prototype
-    std::array<ImFont*, 2> _fontSmall  = {nullptr, nullptr}; // [0] production, [1] prototype
-    std::array<ImFont*, 2> _fontNormal = {nullptr, nullptr}; // [0] production, [1] prototype
-    std::array<ImFont*, 2> _fontBig    = {nullptr, nullptr}; // [0] production, [1] prototype
-    std::array<ImFont*, 2> _fontBigger = {nullptr, nullptr}; // [0] production, [1] prototype
-    std::array<ImFont*, 2> _fontLarge  = {nullptr, nullptr}; // [0] production, [1] prototype
+    /// the typefaces each font size is loaded in, indices into the _font arrays
+    enum FontFamily : std::size_t { FontFamilyProduction, FontFamilyPrototype, FontFamilyLcars, FontFamilyCount };
+
+    std::array<ImFont*, FontFamilyCount> _fontTiny{};
+    std::array<ImFont*, FontFamilyCount> _fontSmall{};
+    std::array<ImFont*, FontFamilyCount> _fontNormal{};
+    std::array<ImFont*, FontFamilyCount> _fontBig{};
+    std::array<ImFont*, FontFamilyCount> _fontBigger{};
+    std::array<ImFont*, FontFamilyCount> _fontLarge{};
 
     bool _isTouchscreenPrimaryPointer = false; // isTouchscreenPrimaryPointer() at the start of the current frame
 
@@ -572,12 +575,20 @@ struct LookAndFeel {
         return displaySize.x <= displaySize.y ? SheetEdge::Bottom : SheetEdge::Right;
     }
 
-    [[nodiscard]] ImFont* fontTiny() const noexcept { return _fontTiny[gAppState.prototypeMode]; }
-    [[nodiscard]] ImFont* fontSmall() const noexcept { return _fontSmall[gAppState.prototypeMode]; }
-    [[nodiscard]] ImFont* fontNormal() const noexcept { return _fontNormal[gAppState.prototypeMode]; }
-    [[nodiscard]] ImFont* fontBig() const noexcept { return _fontBig[gAppState.prototypeMode]; }
-    [[nodiscard]] ImFont* fontBigger() const noexcept { return _fontBigger[gAppState.prototypeMode]; }
-    [[nodiscard]] ImFont* fontLarge() const noexcept { return _fontLarge[gAppState.prototypeMode]; }
+    [[nodiscard]] FontFamily fontFamily() const noexcept {
+        if (gAppState.prototypeMode) {
+            return FontFamilyPrototype;
+        }
+        return isLcars() && lcars.allTextInLabelFont ? FontFamilyLcars : FontFamilyProduction;
+    }
+    [[nodiscard]] ImFont* fontTiny() const noexcept { return _fontTiny[fontFamily()]; }
+    [[nodiscard]] ImFont* fontSmall() const noexcept { return _fontSmall[fontFamily()]; }
+    [[nodiscard]] ImFont* fontNormal() const noexcept { return _fontNormal[fontFamily()]; }
+    [[nodiscard]] ImFont* fontBig() const noexcept { return _fontBig[fontFamily()]; }
+    [[nodiscard]] ImFont* fontBigger() const noexcept { return _fontBigger[fontFamily()]; }
+    [[nodiscard]] ImFont* fontLarge() const noexcept { return _fontLarge[fontFamily()]; }
+    /// the LCARS theme's condensed typeface, of its title, its tabs and the names of blocks, at the normal size
+    [[nodiscard]] ImFont* fontLcarsLabel() const noexcept { return _fontNormal[FontFamilyLcars]; }
 
     [[nodiscard]] float relativeFontSize(const ImFont* face) const noexcept {
         const ImFont* normal = fontNormal();
