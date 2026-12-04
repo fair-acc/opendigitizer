@@ -1748,6 +1748,16 @@ void FlowgraphPage::reset() {
     _graphPreviews.closeAll();
 }
 
+void FlowgraphPage::updateGraphPreviews(std::chrono::steady_clock::time_point now) {
+    if (_graphModel == nullptr || _dashboard == nullptr) {
+        return;
+    }
+    if (!areGraphPreviewsEnabled() || now - _graphPreviewsLastShown > LookAndFeel::instance().flowgraph.graphPreviewRemovalDelay) {
+        _graphPreviews.closeAll();
+    }
+    _graphPreviews.update(*_graphModel, *_dashboard->pluginLoader);
+}
+
 void FlowgraphPage::pushEditor(std::string name, UiGraphModel& graphModel, UiGraphBlock* rootBlock) {
     assert(rootBlock && "An editor needs to have a root block defined");
     assert(!rootBlock->blockUniqueName.empty() && !rootBlock->blockCategory.empty() && "An editor needs to have a root block defined and initialized");
@@ -1954,9 +1964,8 @@ void FlowgraphPage::draw() noexcept {
     if (_graphModel == nullptr) {
         return;
     }
-    if (_dashboard != nullptr) {
-        _graphPreviews.update(*_graphModel, *_dashboard->pluginLoader);
-    }
+    _graphPreviewsLastShown = std::chrono::steady_clock::now();
+    updateGraphPreviews(_graphPreviewsLastShown);
 
     if (!showEditorControls) {
         drawLocalNodeEditor();

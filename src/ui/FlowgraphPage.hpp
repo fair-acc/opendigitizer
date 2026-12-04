@@ -13,6 +13,7 @@
 
 #include <imgui_node_editor.h>
 
+#include <chrono>
 #include <functional>
 #include <optional>
 #include <unordered_map>
@@ -397,8 +398,9 @@ struct FlowgraphPage {
     UiGraphModel* _graphModel            = nullptr;
     bool          _currentTabIsFlowGraph = false;
 
-    std::deque<FlowgraphEditor> _editors;
-    GraphPreviews               _graphPreviews;
+    std::deque<FlowgraphEditor>           _editors;
+    GraphPreviews                         _graphPreviews;
+    std::chrono::steady_clock::time_point _graphPreviewsLastShown{};
 
     std::unique_ptr<SignalSelector> _remoteSignalSelector;
     NewBlockSelector                _newBlockSelector;
@@ -412,6 +414,9 @@ struct FlowgraphPage {
     void drawLocalYamlTab();
 
     void draw() noexcept;
+
+    /// this should be called every frame even when the flowgraph is not being displayed
+    void updateGraphPreviews(std::chrono::steady_clock::time_point now);
 
     void setDashboard(Dashboard* dashboard) {
         setGraphModel(dashboard ? std::addressof(dashboard->session.graphModel) : nullptr);
