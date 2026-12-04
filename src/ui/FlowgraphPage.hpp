@@ -83,6 +83,31 @@ struct FlowgraphEditor {
         std::optional<GraphPreviewDrawResult>              inlineGraphPreviewDrawResult;
     };
 
+    struct GraphDrawContext {
+        /// the property hovered in the multi-select popup of a UI control, which previews connections from the control to it
+        struct HoveredMultiSelectProperty {
+            std::string_view    property;
+            const UiGraphBlock& control;
+        };
+
+        /// a connection being dragged from a UI control
+        struct UiControlDrag {
+            const UiGraphBlock&                                     sourceControl;
+            std::vector<UiGraphModel::BlockPointerPropertyNamePair> propertiesControlledBySource;
+            const UiGraphBlock*                                     dropTarget = nullptr;
+        };
+
+        const UiGraphBlock*                       exportTarget = nullptr;
+        std::string_view                          graphPreviewHoveredTarget;
+        std::optional<HoveredMultiSelectProperty> hoveredMultiSelectProperty;
+        std::optional<UiControlDrag>              uiControlDrag;
+
+        [[nodiscard]] bool                                                   isPendingMultiSelectTarget(const UiGraphBlock& block) const;
+        [[nodiscard]] bool                                                   isCompatibleWithDragSource(const UiGraphBlock& candidate) const;
+        [[nodiscard]] bool                                                   isUiControlDropTarget(const UiGraphBlock& block) const { return uiControlDrag && uiControlDrag->dropTarget == &block; }
+        [[nodiscard]] std::optional<components::PropertyConnectionIndicator> pendingMultiSelectConnectionIndicator(const UiGraphBlock& block) const;
+    };
+
     struct GraphPreviewDockResult {
         std::optional<GraphPreviewDrawResult> drawResult;
         std::string                           hoveredTargetBlockUniqueName;
@@ -306,7 +331,17 @@ struct FlowgraphEditor {
     /// @param graphPreviewHoveredTarget: unique name of the block which should be highlighted to indicate that its graph preview is hovered/interacted with
     /// @returns what to draw after the graph, above it
     [[nodiscard]] DrawGraphResult drawGraph(const ImVec2& size, std::string_view graphPreviewHoveredTarget = {});
-    NodeDrawResult                drawNode(                                                         //
+    /// this only makes sense during a call to drawGraph()
+    [[nodiscard]] GraphDrawContext                      makeGraphDrawContext(std::span<UiGraphBlock* const> drawnBlocks, std::string_view graphPreviewHoveredTarget);
+    [[nodiscard]] bool                                  isFilteredOut(const UiGraphBlock& block) const;
+    void                                                restoreStoredNodePositions(std::span<UiGraphBlock* const> graphBlocks);
+    [[nodiscard]] std::optional<GraphPreviewDrawResult> drawGraphBlock(UiGraphBlock& block, const UiGraphModel::ControlledPropertyMap& controlledProperties, const GraphDrawContext& context);
+    [[nodiscard]] bool                                  applyRequestedNodeLayout(UiGraphBlock& rootBlock);
+    void                                                applyFocusBlockRequest(bool canvasResized);
+    void                                                drawEdges(std::span<const UiGraphEdge> edges);
+    void                                                updateBoundingBoxExteriorHoverTime();
+
+    NodeDrawResult drawNode(                                                         //
         UiGraphBlock&                                          block,                //
         const UiGraphModel::ControlledPropertyMap&             controlledProperties, //
         std::span<const UiGraphPort* const>                    inputPorts,           //
