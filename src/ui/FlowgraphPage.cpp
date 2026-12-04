@@ -877,36 +877,131 @@ void FlowgraphEditor::updatePinDrag(BoundingBox boundingBox, ImVec4 linkColor) {
     }
 }
 
-FlowgraphEditor::DrawGraphResult FlowgraphEditor::drawGraph(const ImVec2& size, std::string_view graphPreviewHoveredTarget) {
-    auto* rootBlock = this->rootBlock();
-    if (!rootBlock) {
-        return {};
+namespace {
+void addRectangleToBoundingBox(std::optional<FlowgraphEditor::BoundingBox>& boundingBox, ImVec2 rectPosition, ImVec2 rectSize) {
+    if (boundingBox.has_value()) {
+        boundingBox->addRectangle(rectPosition, rectSize);
+    } else {
+        boundingBox = FlowgraphEditor::BoundingBox{
+            .minX = rectPosition.x,
+            .minY = rectPosition.y,
+            .maxX = rectPosition.x + rectSize.x,
+            .maxY = rectPosition.y + rectSize.y,
+        };
     }
+}
 
-    const auto* exportTarget = exportPortTargetBlock();
-    _deviceColours.clear();
+void addBlockToBoundingBox(std::optional<FlowgraphEditor::BoundingBox>& boundingBox, const UiGraphBlock& block, ImVec2 blockPosition, float connectionLabelsWidth) {
+    // the UI connection labels need to be added to the bounding box of the block so that auto-layout takes them into account
+    const ImVec2 labelsSize{connectionLabelsWidth, 0.F};
+    addRectangleToBoundingBox(boundingBox, blockPosition - labelsSize, ax::NodeEditor::GetNodeSize(ax::NodeEditor::NodeId(&block)) + labelsSize);
+}
 
-    const std::vector<UiGraphBlock*> graphBlocks               = nodeBlocks(*rootBlock);
-    const std::vector<UiGraphBlock*> controlBlocks             = showUiControlBlocks ? uiControlBlocks(*_graphModel) : std::vector<UiGraphBlock*>{};
-    const auto&                      graphEdges                = rootBlock->childEdges;
-    const auto                       parsedUiControlTargetMaps = _graphModel->parseAllUiControlTargetMaps();
+/// finds all blocks without a storedXY and places them into the corner of the given bounding box and expands the bounding box accordingly
+void placeBlocksWithoutStoredPosition(std::span<UiGraphBlock* const> graphBlocks, std::span<const UiGraphModel::ParsedUiControlTargetMap> parsedUiControlTargetMaps, std::optional<FlowgraphEditor::BoundingBox>& boundingBox) {
+    for (UiGraphBlock* block : graphBlocks) {
+        if (block->storedXY) {
+            continue;
+        }
+        const auto   bounds                = boundingBox.value_or(FlowgraphEditor::kDefaultBoundingBox);
+        const float  connectionLabelsWidth = components::uiControlConnectionLabelsWidth(UiGraphModel::uiControlledProperties(*block, parsedUiControlTargetMaps));
+        const ImVec2 position{bounds.minX + connectionLabelsWidth, bounds.maxY + LookAndFeel::instance().flowgraph.unplacedBlockGap};
+        ax::NodeEditor::SetNodePosition(ax::NodeEditor::NodeId(block), position);
+        addBlockToBoundingBox(boundingBox, *block, position, connectionLabelsWidth);
+    }
+}
 
-    const std::optional<std::string_view> multiSelectHoveredProperty       = _uiControlMultiSelectPopup ? _uiControlMultiSelectPopup->hoveredProperty() : std::nullopt;
-    const UiGraphBlock*                   multiSelectControl               = multiSelectHoveredProperty ? _graphModel->recursiveFindBlockByUniqueName(_uiControlMultiSelectPopup->controlUniqueName()).block : nullptr;
-    const UiGraphBlock*                   dragSourceControl                = _blockDragConnect ? _graphModel->recursiveFindBlockByUniqueName(_blockDragConnect->sourceUniqueName()).block : nullptr;
-    const auto                            propertiesControlledByDragSource = dragSourceControl ? _graphModel->resolveControlledProperties(*dragSourceControl) : std::unexpected("no UI control is being dragged from");
-    const auto                            isCompatibleWithDragSource       = [&propertiesControlledByDragSource, dragSourceControl](const UiGraphBlock& candidate) { //
-        assert(bool(dragSourceControl) == bool(propertiesControlledByDragSource));
-        return propertiesControlledByDragSource && UiGraphModel::doesBlockHaveACompatibleProperty(*dragSourceControl, *propertiesControlledByDragSource, candidate);
+/// this draws things on top of normal port positions
+/// - for exported ports this draws their rect with the exported name
+/// - for non-exported ports it just draws their tooltip (which needs to not be in canvas space so it is separate from drawing)
+void drawPortDecorations(ImDrawList* drawList, std::span<const UiGraphPort* const> ports, const UiGraphBlock* exportTarget, const FlowgraphEditor::NodeDrawResult& blockDrawResult, float anchorX, bool isInput) {
+    const auto& flowgraphLookAndFeel = LookAndFeel::instance().flowgraph;
+    const float blockTopY            = blockDrawResult.topLeft.y - ax::NodeEditor::GetStyle().NodePadding.y;
+
+    for (std::size_t i = 0; i < ports.size(); ++i) {
+        auto portExportedDisplayName = exportedPortShortenedDisplayName(ports[i], exportTarget);
+        auto info                    = calculatePinDrawInfo(portExportedDisplayName, i, ports.size(), anchorX, blockTopY, blockDrawResult.pinAreaHeight, isInput);
+
+        if (!portExportedDisplayName) {
+            // the node editor draws these pins, see addPin()
+            if (ImGui::IsMouseHoveringRect(info.topLeft, info.topLeft + info.size)) {
+                // node editor tooltips need a suspended canvas, see imgui-node-editor/examples/widgets-example
+                ax::NodeEditor::Suspend();
+                ImGui::SetTooltip("%s (%s)", ports[i]->portName.c_str(), ports[i]->portType.c_str());
+                ax::NodeEditor::Resume();
+            }
+            continue;
+        }
+
+        const auto& typeStyle = styleForDataType(ports[i]->portType);
+        const auto  textColor = ImGui::ColorConvertFloat4ToU32(LookAndFeel::instance().palette().flowgraphBg);
+        drawList->AddRectFilled(info.topLeft, info.topLeft + info.size, typeStyle.color(), flowgraphLookAndFeel.rectangularPortRounding);
+        drawList->AddRect(info.topLeft, info.topLeft + info.size, darkenOrLighten(typeStyle.color()), flowgraphLookAndFeel.rectangularPortRounding);
+        drawList->AddText(info.font, info.fontSize, ImVec2{info.topLeft.x + flowgraphLookAndFeel.exportedTabPaddingH, info.topLeft.y + flowgraphLookAndFeel.exportedTabPaddingV}, textColor, portExportedDisplayName->c_str());
+    }
+}
+
+void drawUiControlConnectionTargetOutline(const UiGraphBlock& block, bool isDropTarget) {
+    const auto  blockId      = ax::NodeEditor::NodeId(&block);
+    const auto  nodePosition = ax::NodeEditor::GetNodePosition(blockId);
+    const float thickness    = isDropTarget ? LookAndFeel::instance().flowgraph.dropTargetOutlineThickness : LookAndFeel::instance().flowgraph.highlightThickness;
+    ax::NodeEditor::GetNodeBackgroundDrawList(blockId)->AddRect(nodePosition, nodePosition + ax::NodeEditor::GetNodeSize(blockId), LookAndFeel::getColorU32ImGui(&Palette::flowgraphUiControlPendingConnection), LookAndFeel::instance().flowgraph.nodeRounding, ImDrawFlags_None, thickness);
+}
+
+[[nodiscard]] FlowgraphEditor::BoundingBox graphAndUiControlRegionBoundingBoxWithMargin(const std::optional<FlowgraphEditor::BoundingBox>& graphBoundingBox, const std::optional<ImRect>& uiControlRegionBounds) {
+    constexpr static std::size_t kMarginPixels = 10;
+    auto                         out           = graphBoundingBox.value_or(FlowgraphEditor::kDefaultBoundingBox);
+    if (uiControlRegionBounds) {
+        out.addRectangle(uiControlRegionBounds->Min, uiControlRegionBounds->GetSize());
+    }
+    out.minX -= kMarginPixels;
+    out.minY -= kMarginPixels;
+    out.maxX += kMarginPixels;
+    out.maxY += kMarginPixels;
+    return out;
+}
+} // namespace
+
+bool FlowgraphEditor::GraphDrawContext::isPendingMultiSelectTarget(const UiGraphBlock& block) const { //
+    return multiSelectControl && isPendingMultiSelectConnection(*multiSelectControl, *multiSelectHoveredProperty, block);
+}
+
+bool FlowgraphEditor::GraphDrawContext::isCompatibleWithDragSource(const UiGraphBlock& candidate) const {
+    assert(bool(dragSourceControl) == bool(propertiesControlledByDragSource));
+    return propertiesControlledByDragSource && UiGraphModel::doesBlockHaveACompatibleProperty(*dragSourceControl, *propertiesControlledByDragSource, candidate);
+}
+
+std::optional<components::PropertyConnectionIndicator> FlowgraphEditor::GraphDrawContext::pendingMultiSelectConnectionIndicator(const UiGraphBlock& block) const {
+    if (!isPendingMultiSelectTarget(block)) {
+        return std::nullopt;
+    }
+    return components::PropertyConnectionIndicator{
+        .propertyName    = std::string(*multiSelectHoveredProperty),
+        .blockName       = multiSelectControl->blockName,
+        .blockUniqueName = multiSelectControl->blockUniqueName,
+        .color           = LookAndFeel::getColorU32ImGui(&Palette::flowgraphUiControlPendingConnection),
+        .isInteractive   = false,
     };
+}
 
-    makeCurrent();
-    dropReferencesToDeletedBlocks();
-    _pinPivots.clear();
+FlowgraphEditor::GraphDrawContext FlowgraphEditor::makeGraphDrawContext(std::span<UiGraphBlock* const> drawnBlocks, std::span<const ax::NodeEditor::NodeId> movableNodes, std::string_view graphPreviewHoveredTarget) {
+    const std::optional<std::string_view> multiSelectHoveredProperty = _uiControlMultiSelectPopup ? _uiControlMultiSelectPopup->hoveredProperty() : std::nullopt;
+    const UiGraphBlock*                   dragSourceControl          = _blockDragConnect ? _graphModel->recursiveFindBlockByUniqueName(_blockDragConnect->sourceUniqueName()).block : nullptr;
+    return GraphDrawContext{
+        .exportTarget                     = exportPortTargetBlock(),
+        .movableNodes                     = movableNodes,
+        .graphPreviewHoveredTarget        = graphPreviewHoveredTarget,
+        .multiSelectHoveredProperty       = multiSelectHoveredProperty,
+        .multiSelectControl               = multiSelectHoveredProperty ? _graphModel->recursiveFindBlockByUniqueName(_uiControlMultiSelectPopup->controlUniqueName()).block : nullptr,
+        .dragSourceControl                = dragSourceControl,
+        .propertiesControlledByDragSource = dragSourceControl ? _graphModel->resolveControlledProperties(*dragSourceControl) : std::unexpected("no UI control is being dragged from"),
+        .dragConnectDropTarget            = _blockDragConnect ? components::BlockDragConnectInteraction::blockUnderMouse(drawnBlocks) : nullptr, // canvas space mouse
+    };
+}
 
-    std::vector<UiGraphBlock*> drawnBlocks = graphBlocks;
-    drawnBlocks.insert(drawnBlocks.end(), controlBlocks.cbegin(), controlBlocks.cend());
+bool FlowgraphEditor::isFilteredOut(const UiGraphBlock& block) const { return _filterBlock && !_graphModel->blockInTree(block, *_filterBlock); }
 
+void FlowgraphEditor::restoreStoredNodePositions(std::span<UiGraphBlock* const> graphBlocks) {
     for (const auto& block : graphBlocks) {
         if (block->storedXY) {
             ax::NodeEditor::SetNodePosition(ax::NodeEditor::NodeId(block), {block->storedXY->x, block->storedXY->y});
@@ -917,8 +1012,139 @@ FlowgraphEditor::DrawGraphResult FlowgraphEditor::drawGraph(const ImVec2& size, 
     if (!graphBlocks.empty()) {
         _firstDraw = false;
     }
+}
 
-    // NodeEditor applies dragging when its Editor scope ends.
+std::optional<FlowgraphEditor::GraphPreviewDrawResult> FlowgraphEditor::drawGraphBlock(UiGraphBlock& block, const UiGraphModel::ControlledPropertyMap& controlledProperties, const GraphDrawContext& context) {
+    const auto blockId     = ax::NodeEditor::NodeId(&block);
+    const auto inputPorts  = displayedPorts(block, block.inputPorts());
+    const auto outputPorts = displayedPorts(block, block.outputPorts());
+
+    const float       originalAlpha = std::exchange(ImGui::GetStyle().Alpha, isFilteredOut(block) ? LookAndFeel::instance().flowgraph.filteredOutBlockAlpha : ImGui::GetStyle().Alpha);
+    gr::on_scope_exit restoreStyle  = [&] { ImGui::GetStyle().Alpha = originalAlpha; };
+
+    const auto blockDrawResult = this->drawNode(block, controlledProperties, inputPorts, outputPorts, context.pendingMultiSelectConnectionIndicator(block), context.movableNodes);
+    const auto blockSize       = ax::NodeEditor::GetNodeSize(blockId);
+
+    const std::optional<GraphPreviewDrawResult>& inlineGraphPreview        = blockDrawResult.graphPreviewDrawResult;
+    const bool                                   graphPreviewHoveredInDock = !context.graphPreviewHoveredTarget.empty() && block.blockUniqueName == context.graphPreviewHoveredTarget;
+    const bool                                   inlineGraphPreviewHovered = inlineGraphPreview && inlineGraphPreview->interaction.hovered;
+    if (graphPreviewHoveredInDock || inlineGraphPreviewHovered) {
+        drawGraphPreviewPortHighlight(block, context.exportTarget); // before the ports, so that it shows behind them
+    }
+
+    // pins drawn after the node ends: drawn inside, they would grow the node, which places the output pins, so it would grow every frame
+    ImGui::SetCursorScreenPos(blockDrawResult.topLeft);
+    auto* drawList = ax::NodeEditor::GetNodeBackgroundDrawList(blockId);
+    drawPortDecorations(drawList, inputPorts, context.exportTarget, blockDrawResult, blockDrawResult.topLeft.x, true);
+    drawPortDecorations(drawList, outputPorts, context.exportTarget, blockDrawResult, blockDrawResult.topLeft.x + blockSize.x, false);
+
+    if (context.isPendingMultiSelectTarget(block) || context.isCompatibleWithDragSource(block)) {
+        drawUiControlConnectionTargetOutline(block, &block == context.dragConnectDropTarget);
+    }
+
+    if (graphPreviewHoveredInDock) {
+        drawGraphPreviewTargetHighlight(block);
+    }
+
+    if (inlineGraphPreview && inlineGraphPreview->interaction.requestsAction()) {
+        return inlineGraphPreview;
+    }
+    return std::nullopt;
+}
+
+bool FlowgraphEditor::applyRequestedNodeLayout(UiGraphBlock& rootBlock) {
+    // the node editor restores the previous view when resized: a fit followed by a resize is repeated
+    const ImVec2 canvasSize    = ax::NodeEditor::GetScreenSize();
+    const bool   canvasResized = canvasSize.x != _lastCanvasSize.x || canvasSize.y != _lastCanvasSize.y;
+    _lastCanvasSize            = canvasSize;
+    if (std::exchange(_fitJustApplied, false) && canvasResized) {
+        _fitRequested = true;
+    }
+
+    // arranged only after drawing has measured every block
+    if (std::exchange(_rearrangeRequested, false)) {
+        sortNodes(&rootBlock);
+        _fitRequested = true;
+    } else if (_fitRequested) {
+        _fitRequested = false;
+        fitIntoView(rootBlock, showEditorControls || closeRequestedCallback ? LookAndFeel::instance().flowgraph.controlsBarHeight + LookAndFeel::instance().flowgraph.controlsBarPadding : 0.f);
+        _fitJustApplied = true;
+    }
+    return canvasResized;
+}
+
+void FlowgraphEditor::applyFocusBlockRequest(bool canvasResized) {
+    // a newly opened editor measures its nodes, fits them into view and gets resized during its first frames, and each of these moves the view away from the block
+    const bool viewCanStillMove = canvasResized || _firstDraw || _rearrangeRequested || _fitRequested || _fitJustApplied;
+    if (!_focusBlockRequest || viewCanStillMove) {
+        return;
+    }
+    if (auto* focusBlock = _graphModel->recursiveFindBlockByUniqueName(*_focusBlockRequest).block) {
+        const auto focusNodeSize = ax::NodeEditor::GetNodeSize(ax::NodeEditor::NodeId(focusBlock));
+        if (focusNodeSize.x > 0.f && focusNodeSize.y > 0.f) {
+            focusOnBlockWithDefaultZoomLevel(*focusBlock);
+        } else {
+            assert(focusNodeSize.x <= 0.f && focusNodeSize.y <= 0.f && "expected UI control blocks to be drawn in every editor or subgraph, so Jump to Control action can always work");
+        }
+    }
+    _focusBlockRequest.reset();
+}
+
+void FlowgraphEditor::drawEdges(std::span<const UiGraphEdge> edges) {
+    const auto deviceColourOf = [this](const UiGraphPort* port) -> std::optional<ImVec4> {
+        const auto found = _deviceColours.find(port->ownerBlock);
+        return found == _deviceColours.end() ? std::nullopt : std::optional(found->second);
+    };
+    for (const UiGraphEdge& edge : edges) {
+        const UiGraphBlock& sourceBlock      = *edge.edgeSourcePort->ownerBlock;
+        const UiGraphBlock& destinationBlock = *edge.edgeDestinationPort->ownerBlock;
+        if (sourceBlock.isHidden() || destinationBlock.isHidden() || isFilteredOut(sourceBlock) || isFilteredOut(destinationBlock)) {
+            continue;
+        }
+        const bool   isEventLink = isEventDataType(edge.edgeSourcePort->portType);
+        const ImVec4 color       = deviceColourOf(edge.edgeSourcePort).or_else([&] { return deviceColourOf(edge.edgeDestinationPort); }).value_or(LookAndFeel::instance().palette().flowgraphHostLink);
+        ax::NodeEditor::Link(ax::NodeEditor::LinkId(&edge), //
+            ax::NodeEditor::PinId(edge.edgeSourcePort),     //
+            ax::NodeEditor::PinId(edge.edgeDestinationPort), isEventLink ? ImVec4{} : color);
+        const auto start = _pinPivots.find(edge.edgeSourcePort);
+        const auto end   = _pinPivots.find(edge.edgeDestinationPort);
+        if (isEventLink && start != _pinPivots.end() && end != _pinPivots.end()) {
+            drawDashedLink(ImGui::GetWindowDrawList(), start->second, end->second, ImGui::GetColorU32(color));
+        }
+    }
+}
+
+void FlowgraphEditor::updateBoundingBoxExteriorHoverTime() {
+    if (this->_wasHoveringBoundingBoxExteriorThisFrame) {
+        if (this->_timeSpentHoveringBoundingBoxExterior < LookAndFeel::instance().flowgraph.exportAreaHoverFadeSeconds) {
+            this->_timeSpentHoveringBoundingBoxExterior += ImGui::GetIO().DeltaTime;
+        }
+    } else if (this->_timeSpentHoveringBoundingBoxExterior > 0) {
+        this->_timeSpentHoveringBoundingBoxExterior -= ImGui::GetIO().DeltaTime;
+    }
+}
+
+FlowgraphEditor::DrawGraphResult FlowgraphEditor::drawGraph(const ImVec2& size, std::string_view graphPreviewHoveredTarget) {
+    auto* rootBlock = this->rootBlock();
+    if (!rootBlock) {
+        return {};
+    }
+
+    _deviceColours.clear();
+
+    const std::vector<UiGraphBlock*> graphBlocks               = nodeBlocks(*rootBlock);
+    const std::vector<UiGraphBlock*> controlBlocks             = showUiControlBlocks ? uiControlBlocks(*_graphModel) : std::vector<UiGraphBlock*>{};
+    const auto                       parsedUiControlTargetMaps = _graphModel->parseAllUiControlTargetMaps();
+
+    makeCurrent();
+    dropReferencesToDeletedBlocks();
+    _pinPivots.clear();
+
+    std::vector<UiGraphBlock*> drawnBlocks = graphBlocks;
+    drawnBlocks.insert(drawnBlocks.end(), controlBlocks.cbegin(), controlBlocks.cend());
+
+    restoreStoredNodePositions(graphBlocks);
+
     gr::on_scope_exit capturePositions = [&] {
         for (const auto& block : graphBlocks) {
             const auto position = ax::NodeEditor::GetNodePosition(ax::NodeEditor::NodeId(block));
@@ -935,139 +1161,24 @@ FlowgraphEditor::DrawGraphResult FlowgraphEditor::drawGraph(const ImVec2& size, 
             }
         }
     };
-    const UiGraphBlock* dragConnectDropTarget = _blockDragConnect ? components::BlockDragConnectInteraction::blockUnderMouse(drawnBlocks) : nullptr; // canvas space mouse
 
-    std::optional<BoundingBox> boundingBox;
-    const auto                 addRectangleToBoundingBox = [&boundingBox](ImVec2 rectPosition, ImVec2 rectSize) {
-        if (boundingBox.has_value()) {
-            boundingBox->addRectangle(rectPosition, rectSize);
-        } else {
-            boundingBox = BoundingBox{
-                                .minX = rectPosition.x,
-                                .minY = rectPosition.y,
-                                .maxX = rectPosition.x + rectSize.x,
-                                .maxY = rectPosition.y + rectSize.y,
-            };
-        }
-    };
-
-    // the UI connection labels need to be added to the bounding box of the block so that auto-layout takes them into account
-    const auto addBlockToBoundingBox = [&addRectangleToBoundingBox](const UiGraphBlock& block, ImVec2 blockPosition, float connectionLabelsWidth) {
-        const ImVec2 labelsSize{connectionLabelsWidth, 0.F};
-        addRectangleToBoundingBox(blockPosition - labelsSize, ax::NodeEditor::GetNodeSize(ax::NodeEditor::NodeId(&block)) + labelsSize);
-    };
-
-    const std::vector<ax::NodeEditor::NodeId> movableNodes = graphBlocks | std::views::transform([](UiGraphBlock* block) { return ax::NodeEditor::NodeId(block); }) | std::ranges::to<std::vector>();
-
-    std::vector<ax::NodeEditor::NodeId> filteredOutNodes;
-
-    filteredOutNodes.reserve(_filterBlock ? graphBlocks.size() : 0);
+    const std::vector<ax::NodeEditor::NodeId> movableNodes     = graphBlocks | std::views::transform([](UiGraphBlock* block) { return ax::NodeEditor::NodeId(block); }) | std::ranges::to<std::vector>();
+    const GraphDrawContext                    blockDrawContext = makeGraphDrawContext(drawnBlocks, movableNodes, graphPreviewHoveredTarget);
 
     std::optional<GraphPreviewDrawResult> graphPreviewDrawResult;
+    std::optional<BoundingBox>            boundingBox;
 
-    const auto drawBlock = [&](UiGraphBlock* block, const UiGraphModel::ControlledPropertyMap& controlledProperties) {
-        const auto blockId     = ax::NodeEditor::NodeId(block);
-        auto       inputPorts  = displayedPorts(*block, block->inputPorts());
-        auto       outputPorts = displayedPorts(*block, block->outputPorts());
-
-        const bool filteredOut = _filterBlock && !_graphModel->blockInTree(*block, *_filterBlock);
-
-        float             originalAlpha = std::exchange(ImGui::GetStyle().Alpha, (filteredOut ? LookAndFeel::instance().flowgraph.filteredOutBlockAlpha : ImGui::GetStyle().Alpha));
-        gr::on_scope_exit restoreStyle  = [&] { ImGui::GetStyle().Alpha = originalAlpha; };
-
-        if (filteredOut) {
-            filteredOutNodes.push_back(blockId);
-        }
-
-        const bool pendingMultiSelect          = multiSelectControl && isPendingMultiSelectConnection(*multiSelectControl, *multiSelectHoveredProperty, *block);
-        const auto connectionPreview           = pendingMultiSelect ? std::optional(components::PropertyConnectionIndicator{
-                                                                          .propertyName    = std::string(*multiSelectHoveredProperty),
-                                                                          .blockName       = multiSelectControl->blockName,
-                                                                          .blockUniqueName = multiSelectControl->blockUniqueName,
-                                                                          .color           = LookAndFeel::getColorU32ImGui(&Palette::flowgraphUiControlPendingConnection),
-                                                                          .isInteractive   = false,
-                                                            })
-                                                                    : std::nullopt;
-        const bool isUiControlConnectionTarget = pendingMultiSelect || isCompatibleWithDragSource(*block);
-        const auto blockDrawResult             = this->drawNode(*block, controlledProperties, inputPorts, outputPorts, connectionPreview, movableNodes);
-        const auto blockSize                   = ax::NodeEditor::GetNodeSize(blockId);
-
-        const std::optional<GraphPreviewDrawResult>& inlineGraphPreview = blockDrawResult.graphPreviewDrawResult;
-        if (inlineGraphPreview && inlineGraphPreview->interaction.requestsAction()) {
-            graphPreviewDrawResult = inlineGraphPreview;
-        }
-
-        const bool graphPreviewHoveredInDock = !graphPreviewHoveredTarget.empty() && block->blockUniqueName == graphPreviewHoveredTarget;
-        const bool inlineGraphPreviewHovered = inlineGraphPreview && inlineGraphPreview->interaction.hovered;
-        if (graphPreviewHoveredInDock || inlineGraphPreviewHovered) {
-            drawGraphPreviewPortHighlight(*block, exportTarget); // before the ports, so that it shows behind them
-        }
-
-        // pins drawn after the node ends: drawn inside, they would grow the node, which places the output pins, so it would grow every frame
-        {
-            ImGui::SetCursorScreenPos(blockDrawResult.topLeft);
-            auto drawList = ax::NodeEditor::GetNodeBackgroundDrawList(blockId);
-
-            auto drawPorts = [&](auto& ports, float anchorX, bool isInput) {
-                const auto& flowgraphLookAndFeel = LookAndFeel::instance().flowgraph;
-                const float blockTopY            = blockDrawResult.topLeft.y - ax::NodeEditor::GetStyle().NodePadding.y;
-
-                for (std::size_t i = 0; i < ports.size(); ++i) {
-                    auto portExportedDisplayName = exportedPortShortenedDisplayName(ports[i], exportTarget);
-                    auto info                    = calculatePinDrawInfo(portExportedDisplayName, i, ports.size(), anchorX, blockTopY, blockDrawResult.pinAreaHeight, isInput);
-
-                    if (!portExportedDisplayName) {
-                        // the node editor draws these pins, see addPin()
-                        if (ImGui::IsMouseHoveringRect(info.topLeft, info.topLeft + info.size)) {
-                            // node editor tooltips need a suspended canvas, see imgui-node-editor/examples/widgets-example
-                            ax::NodeEditor::Suspend();
-                            ImGui::SetTooltip("%s (%s)", ports[i]->portName.c_str(), ports[i]->portType.c_str());
-                            ax::NodeEditor::Resume();
-                        }
-                        continue;
-                    }
-
-                    const auto& typeStyle = styleForDataType(ports[i]->portType);
-                    const auto  textColor = ImGui::ColorConvertFloat4ToU32(LookAndFeel::instance().palette().flowgraphBg);
-                    drawList->AddRectFilled(info.topLeft, info.topLeft + info.size, typeStyle.color(), flowgraphLookAndFeel.rectangularPortRounding);
-                    drawList->AddRect(info.topLeft, info.topLeft + info.size, darkenOrLighten(typeStyle.color()), flowgraphLookAndFeel.rectangularPortRounding);
-                    drawList->AddText(info.font, info.fontSize, ImVec2{info.topLeft.x + flowgraphLookAndFeel.exportedTabPaddingH, info.topLeft.y + flowgraphLookAndFeel.exportedTabPaddingV}, textColor, portExportedDisplayName->c_str());
-                }
-            };
-
-            drawPorts(inputPorts, blockDrawResult.topLeft.x, true);
-            drawPorts(outputPorts, blockDrawResult.topLeft.x + blockSize.x, false);
-        }
-
-        if (isUiControlConnectionTarget) {
-            const auto  nodePosition = ax::NodeEditor::GetNodePosition(blockId);
-            const float thickness    = block == dragConnectDropTarget ? LookAndFeel::instance().flowgraph.dropTargetOutlineThickness : LookAndFeel::instance().flowgraph.highlightThickness;
-            ax::NodeEditor::GetNodeBackgroundDrawList(blockId)->AddRect(nodePosition, nodePosition + blockSize, LookAndFeel::getColorU32ImGui(&Palette::flowgraphUiControlPendingConnection), LookAndFeel::instance().flowgraph.nodeRounding, ImDrawFlags_None, thickness);
-        }
-
-        if (graphPreviewHoveredInDock) {
-            drawGraphPreviewTargetHighlight(*block);
-        }
-    };
-
-    // draw blocks before arranging Ui control block region, whose size depends on the space taken up by non-ui-control blocks
-    for (auto& block : graphBlocks) {
+    // we need to draw the regular blocks first because the layout of the ui control blocks is dependent on the size of the rest of the graph
+    for (UiGraphBlock* block : graphBlocks) {
         const auto controlledProperties = UiGraphModel::uiControlledProperties(*block, parsedUiControlTargetMaps);
-        drawBlock(block, controlledProperties);
+        if (auto blockGraphPreview = drawGraphBlock(*block, controlledProperties, blockDrawContext)) {
+            graphPreviewDrawResult = std::move(blockGraphPreview);
+        }
         if (block->storedXY) {
-            addBlockToBoundingBox(*block, ax::NodeEditor::GetNodePosition(ax::NodeEditor::NodeId(block)), components::uiControlConnectionLabelsWidth(controlledProperties));
+            addBlockToBoundingBox(boundingBox, *block, ax::NodeEditor::GetNodePosition(ax::NodeEditor::NodeId(block)), components::uiControlConnectionLabelsWidth(controlledProperties));
         }
     }
-
-    for (auto& block : graphBlocks) {
-        if (!block->storedXY) {
-            const auto   bounds                = boundingBox.value_or(kDefaultBoundingBox);
-            const float  connectionLabelsWidth = components::uiControlConnectionLabelsWidth(UiGraphModel::uiControlledProperties(*block, parsedUiControlTargetMaps));
-            const ImVec2 position{bounds.minX + connectionLabelsWidth, bounds.maxY + LookAndFeel::instance().flowgraph.unplacedBlockGap};
-            ax::NodeEditor::SetNodePosition(ax::NodeEditor::NodeId(block), position);
-            addBlockToBoundingBox(*block, position, connectionLabelsWidth);
-        }
-    }
+    placeBlocksWithoutStoredPosition(graphBlocks, parsedUiControlTargetMaps, boundingBox);
 
     const auto graphBounds           = boundingBox.value_or(kDefaultBoundingBox);
     const auto uiControlRegionBounds = components::calculateAndArrangeUiControlBlocksDesignatedRegion(parsedUiControlTargetMaps, controlBlocks, ImRect(ImVec2{graphBounds.minX, graphBounds.minY}, ImVec2{graphBounds.maxX, graphBounds.maxY}));
@@ -1075,94 +1186,22 @@ FlowgraphEditor::DrawGraphResult FlowgraphEditor::drawGraph(const ImVec2& size, 
         components::drawUiControlRegionBackgroundRect(*uiControlRegionBounds);
     }
     for (UiGraphBlock* control : controlBlocks) {
-        drawBlock(control, UiGraphModel::uiControlledProperties(*control, parsedUiControlTargetMaps));
-    }
-
-    // the node editor restores the previous view when resized: a fit followed by a resize is repeated
-    const ImVec2 canvasSize    = ax::NodeEditor::GetScreenSize();
-    const bool   canvasResized = canvasSize.x != _lastCanvasSize.x || canvasSize.y != _lastCanvasSize.y;
-    _lastCanvasSize            = canvasSize;
-    if (std::exchange(_fitJustApplied, false) && canvasResized) {
-        _fitRequested = true;
-    }
-
-    // arranged only after drawing has measured every block
-    if (std::exchange(_rearrangeRequested, false)) {
-        sortNodes(rootBlock);
-        _fitRequested = true;
-    } else if (_fitRequested) {
-        _fitRequested = false;
-        fitIntoView(*rootBlock, showEditorControls || closeRequestedCallback ? LookAndFeel::instance().flowgraph.controlsBarHeight + LookAndFeel::instance().flowgraph.controlsBarPadding : 0.f);
-        _fitJustApplied = true;
-    }
-
-    // a newly opened editor measures its nodes, fits them into view and gets resized during its first frames, and each of these moves the view away from the block
-    const bool viewCanStillMove = canvasResized || _firstDraw || _rearrangeRequested || _fitRequested || _fitJustApplied;
-    if (_focusBlockRequest && !viewCanStillMove) {
-        if (auto* focusBlock = _graphModel->recursiveFindBlockByUniqueName(*_focusBlockRequest).block) {
-            const auto focusNodeSize = ax::NodeEditor::GetNodeSize(ax::NodeEditor::NodeId(focusBlock));
-            if (focusNodeSize.x > 0.f && focusNodeSize.y > 0.f) {
-                focusOnBlockWithDefaultZoomLevel(*focusBlock);
-            } else {
-                assert(focusNodeSize.x <= 0.f && focusNodeSize.y <= 0.f && "expected UI control blocks to be drawn in every editor or subgraph, so Jump to Control action can always work");
-            }
-        }
-        _focusBlockRequest.reset();
-    }
-
-    const auto deviceColourOf = [this](const UiGraphPort* port) -> std::optional<ImVec4> {
-        const auto found = _deviceColours.find(port->ownerBlock);
-        return found == _deviceColours.end() ? std::nullopt : std::optional(found->second);
-    };
-    for (auto& edge : graphEdges) {
-        if (edge.edgeSourcePort->ownerBlock->isHidden() || edge.edgeDestinationPort->ownerBlock->isHidden()) {
-            continue;
-        }
-        const auto sourceBlockId      = ax::NodeEditor::NodeId(edge.edgeSourcePort->ownerBlock);
-        const auto destinationBlockId = ax::NodeEditor::NodeId(edge.edgeDestinationPort->ownerBlock);
-        if (!std::any_of(filteredOutNodes.begin(), filteredOutNodes.end(), [&](const ax::NodeEditor::NodeId& nodeId) { //
-                return nodeId == sourceBlockId || nodeId == destinationBlockId;
-            })) {
-            const bool   isEventLink = isEventDataType(edge.edgeSourcePort->portType);
-            const ImVec4 color       = deviceColourOf(edge.edgeSourcePort).or_else([&] { return deviceColourOf(edge.edgeDestinationPort); }).value_or(LookAndFeel::instance().palette().flowgraphHostLink);
-            ax::NodeEditor::Link(ax::NodeEditor::LinkId(&edge), //
-                ax::NodeEditor::PinId(edge.edgeSourcePort),     //
-                ax::NodeEditor::PinId(edge.edgeDestinationPort), isEventLink ? ImVec4{} : color);
-            const auto start = _pinPivots.find(edge.edgeSourcePort);
-            const auto end   = _pinPivots.find(edge.edgeDestinationPort);
-            if (isEventLink && start != _pinPivots.end() && end != _pinPivots.end()) {
-                drawDashedLink(ImGui::GetWindowDrawList(), start->second, end->second, ImGui::GetColorU32(color));
-            }
+        if (auto controlGraphPreview = drawGraphBlock(*control, UiGraphModel::uiControlledProperties(*control, parsedUiControlTargetMaps), blockDrawContext)) {
+            graphPreviewDrawResult = std::move(controlGraphPreview);
         }
     }
+
+    const bool canvasResized = applyRequestedNodeLayout(*rootBlock);
+    applyFocusBlockRequest(canvasResized);
+    drawEdges(rootBlock->childEdges);
 
     auto dragConnectOverlay = this->updateUiControlDragConnect(drawnBlocks);
 
     // fade out the bounding box effect. though updatePinDrag() may call drawBoundingBoxExterior() and stop this from happening
     this->_wasHoveringBoundingBoxExteriorThisFrame = false;
+    this->updatePinDrag(graphAndUiControlRegionBoundingBoxWithMargin(boundingBox, uiControlRegionBounds), ImGui::GetStyle().Colors[ImGuiCol_Text]);
+    updateBoundingBoxExteriorHoverTime();
 
-    this->updatePinDrag(
-        [&boundingBox, &uiControlRegionBounds]() {
-            constexpr static std::size_t kMarginPixels = 10;
-            auto                         out           = boundingBox.value_or(kDefaultBoundingBox);
-            if (uiControlRegionBounds) {
-                out.addRectangle(uiControlRegionBounds->Min, uiControlRegionBounds->GetSize());
-            }
-            out.minX -= kMarginPixels;
-            out.minY -= kMarginPixels;
-            out.maxX += kMarginPixels;
-            out.maxY += kMarginPixels;
-            return out;
-        }(),
-        ImGui::GetStyle().Colors[ImGuiCol_Text]);
-
-    if (this->_wasHoveringBoundingBoxExteriorThisFrame) {
-        if (this->_timeSpentHoveringBoundingBoxExterior < LookAndFeel::instance().flowgraph.exportAreaHoverFadeSeconds) {
-            this->_timeSpentHoveringBoundingBoxExterior += ImGui::GetIO().DeltaTime;
-        }
-    } else if (this->_timeSpentHoveringBoundingBoxExterior > 0) {
-        this->_timeSpentHoveringBoundingBoxExterior -= ImGui::GetIO().DeltaTime;
-    }
     return DrawGraphResult{.dragConnectOverlay = dragConnectOverlay, .inlineGraphPreviewDrawResult = graphPreviewDrawResult};
 }
 
