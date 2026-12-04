@@ -247,11 +247,6 @@ struct TestApp : public FlowgraphTestApp { // NOSONAR (more methods than authori
         return positions;
     }
 
-    static float viewZoom(FlowgraphEditor& editor) {
-        const auto* context = imw::node_editor::toEditorContextInternal(editor._editorPtr);
-        return context->GetRect().GetWidth() / context->GetViewRect().GetWidth();
-    }
-
     static bool allNodesInView(FlowgraphEditor& editor) {
         const auto* context = imw::node_editor::toEditorContextInternal(editor._editorPtr);
         return context->GetViewRect().Contains(contentBounds(editor));
@@ -288,26 +283,6 @@ struct TestApp : public FlowgraphTestApp { // NOSONAR (more methods than authori
         expect(info.ID != 0u) << fatal << "no drag handle item found for " << control->blockName;
         editor.makeCurrent();
         return ax::NodeEditor::CanvasToScreen(info.RectFull.GetCenter());
-    }
-
-    /// items drawn inside the node editor report their rectangle in canvas coordinates
-    static ImRect canvasItemRect(ImGuiTestContext* ctx, const char* itemRef) {
-        const ImGuiTestItemInfo info = ctx->ItemInfo(itemRef);
-        expect(info.ID != 0u) << fatal << "no item found for " << itemRef;
-        return info.RectFull;
-    }
-
-    static void moveMouseToCanvasItem(ImGuiTestContext* ctx, FlowgraphEditor& editor, const char* itemRef) {
-        const ImRect rect = canvasItemRect(ctx, itemRef);
-        editor.makeCurrent();
-        ctx->MouseMoveToPos(ax::NodeEditor::CanvasToScreen(rect.GetCenter()));
-        ctx->Yield();
-    }
-
-    static void clickCanvasItem(ImGuiTestContext* ctx, FlowgraphEditor& editor, const char* itemRef) {
-        moveMouseToCanvasItem(ctx, editor, itemRef);
-        ctx->MouseClick(ImGuiMouseButton_Left);
-        ctx->Yield();
     }
 
     static void pressAndHoldUiControlDragHandle(ImGuiTestContext* ctx, FlowgraphEditor& editor, const UiGraphBlock* control) {
@@ -399,8 +374,6 @@ struct TestApp : public FlowgraphTestApp { // NOSONAR (more methods than authori
         expect(condition()) << what << fatal;
     }
 
-    static void setBlockPanelAlwaysOpen(FlowgraphEditor& editor) { editor._editPaneContext.closeTime = std::chrono::system_clock::now() + std::chrono::hours(1); }
-
     static void openBlockPanel(ImGuiTestContext* ctx, FlowgraphEditor& editor, UiGraphBlock* block) {
         const auto owners = editor.ownersForRoot();
         expect(owners.has_value()) << fatal;
@@ -470,19 +443,6 @@ struct TestApp : public FlowgraphTestApp { // NOSONAR (more methods than authori
             const auto targets = TargetMap::fromString(getTargetMapForBlock(controlName));
             return targets && targets->contains({targetName, property});
         });
-    }
-
-    static void expectBlockCenteredAtDefaultZoom(FlowgraphEditor& editor, const char* blockName, std::source_location location = std::source_location::current()) {
-        const UiGraphBlock* block = findRootChildByName(blockName);
-        expect(block != nullptr) << fatal;
-        expect(approx(viewZoom(editor), 1.f, 1e-3f)) << std::format("jumping shows {} at 1:1 zoom (line {})", blockName, location.line());
-        editor.makeCurrent();
-        const auto*  context                       = imw::node_editor::toEditorContextInternal(editor._editorPtr);
-        const auto   nodeId                        = ax::NodeEditor::NodeId(block);
-        const ImVec2 blockCenter                   = ax::NodeEditor::GetNodePosition(nodeId) + ax::NodeEditor::GetNodeSize(nodeId) * 0.5f;
-        const ImVec2 offsetOfCameraFromBlockCenter = blockCenter - context->GetViewRect().GetCenter();
-        expect(std::abs(offsetOfCameraFromBlockCenter.x) < 2.f && std::abs(offsetOfCameraFromBlockCenter.y) < 2.f) //
-            << std::format("{} centered in the view, offset ({}, {}) (line {})", blockName, offsetOfCameraFromBlockCenter.x, offsetOfCameraFromBlockCenter.y, location.line());
     }
 
     void registerTests() override { // NOSONAR (cognitive complexity)

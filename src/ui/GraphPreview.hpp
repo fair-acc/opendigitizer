@@ -53,6 +53,8 @@ struct GraphPreviewNeededBlockDescription {
 
 [[nodiscard]] std::string_view chartTypeForPreviewChartKind(GraphPreviewChartKind chartKind);
 
+[[nodiscard]] std::string graphPreviewAreaLabel(std::uint64_t previewId);
+[[nodiscard]] std::string graphPreviewCloseButtonLabel(std::uint64_t previewId);
 } // namespace detail
 
 /// tries to get the output port
@@ -76,6 +78,16 @@ struct GraphPreviewNeededBlockDescription {
 /// @param source: the output port which is being previewed (this may not be a port of the target block). used to distinguish betweem signals, since a graph preview may preview multiple ports at once
 [[nodiscard]] const UiGraphBlock* findGraphPreviewBlock(std::span<const UiGraphBlock* const> hiddenBlocks, std::uint64_t previewId, GraphPreviewBlockRole role, const UiGraphPort& source);
 
+struct GraphPreviewInteraction {
+    enum class Action { None, DoubleClicked, CloseClicked };
+
+    bool   hovered = false;
+    Action action  = Action::None;
+
+    [[nodiscard]] bool pressedButton() const { return action == Action::CloseClicked; }
+    [[nodiscard]] bool requestsAction() const { return action != Action::None; }
+};
+
 struct GraphPreview {
     std::string                           targetBlockUniqueName;
     GraphPreviewChartKind                 chartKind = GraphPreviewChartKind::Time;
@@ -83,8 +95,9 @@ struct GraphPreview {
     std::chrono::steady_clock::time_point lastSelectedTime;
     std::shared_ptr<gr::BlockModel>       chart; // if this is nullptr it indicates that we are waiting for the graph blocks we requested to be emplaced
 
-    /// draws the chart, above a row with the name of the previewed block unless the preview is inline
-    void draw(UiGraphModel& graphModel, ImVec2 size, GraphPreviewStyle style) const;
+    /// draws the chart, above a row with the name of the previewed block unless the preview is inline.
+    /// hovering the preview shows a close button in the top right corner of the chart
+    [[nodiscard]] GraphPreviewInteraction draw(UiGraphModel& graphModel, ImVec2 size, GraphPreviewStyle style) const;
 };
 
 struct GraphPreviews {

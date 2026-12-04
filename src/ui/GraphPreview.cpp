@@ -5,7 +5,9 @@
 #include "charts/Chart.hpp"
 #include "charts/SignalSink.hpp"
 #include "charts/XYChart.hpp"
+#include "common/Imw.hpp"
 #include "components/DataTypeStyle.hpp"
+#include "components/OverlayButton.hpp"
 
 #include <gnuradio-4.0/PmtTypeHelpers.hpp>
 #include <gnuradio-4.0/Scheduler.hpp>
@@ -180,7 +182,28 @@ void drawCenteredEllipsizedText(std::string_view text, float minX, float maxX, f
     ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(), textMin, ImVec2{maxX, textMin.y + textSize.y}, maxX, text.data(), text.data() + text.size(), &textSize);
 }
 
+constexpr std::string_view kXmarkIcon = "\u{f00d}";
+
+/// a square button, as tall as a frame, with its top right corner inset into the top right corner of @p previewRect
+[[nodiscard]] bool drawGraphPreviewCloseButton(std::uint64_t previewId, const ImRect& previewRect) {
+    const Palette& palette = LookAndFeel::instance().palette();
+    const float    side    = ImGui::GetFrameHeight(); // of the text font, before pushing the icon font
+    const float    inset   = ImGui::GetStyle().ItemSpacing.x;
+    ImGui::SetCursorScreenPos(ImVec2{previewRect.Max.x - inset - side, previewRect.Min.y + inset});
+
+    const imw::Font       iconFont(LookAndFeel::instance().fontIconsSolid);
+    const imw::StyleColor buttonColor(ImGuiCol_Button, palette.flowgraphGraphPreviewCloseButton);
+    const imw::StyleColor buttonHoveredColor(ImGuiCol_ButtonHovered, palette.flowgraphGraphPreviewCloseButtonHovered);
+    const imw::StyleColor buttonActiveColor(ImGuiCol_ButtonActive, palette.flowgraphGraphPreviewCloseButtonActive);
+    const imw::StyleColor iconColor(ImGuiCol_Text, palette.flowgraphGraphPreviewCloseButtonIcon);
+    return ImGui::Button(detail::graphPreviewCloseButtonLabel(previewId).c_str(), ImVec2{side, side});
+}
+
 } // namespace
+
+std::string detail::graphPreviewAreaLabel(std::uint64_t previewId) { return std::format("graphPreview##{}", previewId); }
+
+std::string detail::graphPreviewCloseButtonLabel(std::uint64_t previewId) { return std::format("{}##closeGraphPreview{}", kXmarkIcon, previewId); }
 
 void detail::GraphPreviewNeededBlockDescription::makeEmplaceRequests(UiGraphModel& graphModel, const UiGraphBlock& target, const UiGraphPort& source, std::uint64_t graphPreviewId, std::string_view sinkName) const {
     const std::optional<SchedulerGraphPair> targetOwners = ownersFor(target);
@@ -349,7 +372,7 @@ void GraphPreviews::removeUnusedGraphPreviewBlocks(UiGraphModel& graphModel, std
     std::erase_if(_requestedRemovals, [&graphModel](const std::string& uniqueName) { return !graphModel.recursiveFindBlockByUniqueName(uniqueName); });
 }
 
-void GraphPreview::draw(UiGraphModel& graphModel, ImVec2 size, GraphPreviewStyle style) const {
+GraphPreviewInteraction GraphPreview::draw(UiGraphModel& graphModel, ImVec2 size, GraphPreviewStyle style) const {
     const auto&  lookAndFeel    = LookAndFeel::instance();
     const auto&  palette        = lookAndFeel.palette();
     const float  rounding       = lookAndFeel.flowgraph.graphPreviewRounding;
@@ -367,11 +390,36 @@ void GraphPreview::draw(UiGraphModel& graphModel, ImVec2 size, GraphPreviewStyle
         std::ignore = chart->draw(charts::makeChartDrawConfig(charts::ChartMode::View, chartRect.GetSize()));
         ImGui::PopClipRect();
     }
+    std::ignore = components::markItemRectForTesting(gr::od::detail::graphPreviewAreaLabel(id).c_str(), rect);
+
+    const bool windowHovered  = ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
+    const bool chartHovered   = windowHovered && ImGui::IsMouseHoveringRect(rect.Min, rect.Max);
+    const bool previewHovered = windowHovered && ImGui::IsMouseHoveringRect(topLeft, topLeft + size);
+
+    bool closeClicked       = false;
+    bool closeButtonHovered = false;
+    if (previewHovered) {
+        closeClicked       = drawGraphPreviewCloseButton(id, rect);
+        closeButtonHovered = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
+    }
     if (const UiGraphBlock* target = style == GraphPreviewStyle::Inline ? nullptr : graphModel.recursiveFindBlockByUniqueName(targetBlockUniqueName).block) {
         drawCenteredEllipsizedText(target->blockName, chartRect.Min.x, chartRect.Max.x, rect.Max.y);
     }
     ImGui::SetCursorScreenPos(topLeft);
     ImGui::Dummy(size);
+
+    using enum GraphPreviewInteraction::Action;
+    const bool hovered = !closeClicked && previewHovered;
+    const auto action  = [&] {
+        if (closeClicked) {
+            return CloseClicked;
+        }
+        if (!closeButtonHovered && chartHovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+            return DoubleClicked;
+        }
+        return None;
+    }();
+    return GraphPreviewInteraction{.hovered = hovered, .action = action};
 }
 
 } // namespace gr::od
