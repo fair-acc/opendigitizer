@@ -67,6 +67,9 @@ struct YYChart : gr::Block<YYChart, gr::Drawable<gr::UICategory::Content, "ImGui
     [[nodiscard]] std::size_t drawnMarkers() const noexcept { return _drawnMarkers; }
 
     gr::work::Status draw(const gr::property_map& config = {}) {
+        if (drawRequestedAxisStandaloneMenu(config)) {
+            return gr::work::Status::OK;
+        }
         [[maybe_unused]] auto [plotFlags, plotSize, showLegend, chartMode, showGrid, chartStyle] = prepareDrawPrologue(config);
         _drawnMarkers                                                                            = 0UZ;
 
@@ -216,7 +219,7 @@ struct YYChart : gr::Block<YYChart, gr::Drawable<gr::UICategory::Content, "ImGui
 
         tooltip::showPlotMouseTooltip();
         updateInteractions(chartMode);
-        TouchHandler<>::endZoomablePlot();
+        endPlotZoomablePlot();
     }
 
     void drawCorrelation(ImPlotFlags plotFlags, const ImVec2& size, ChartMode chartMode, bool showGrid = true) {
@@ -268,7 +271,7 @@ struct YYChart : gr::Block<YYChart, gr::Drawable<gr::UICategory::Content, "ImGui
 
         tooltip::showPlotMouseTooltip();
         updateInteractions(chartMode);
-        TouchHandler<>::endZoomablePlot();
+        endPlotZoomablePlot();
     }
 
     MultiYCategories buildMultiYCategories() const {
@@ -371,7 +374,7 @@ struct YYChart : gr::Block<YYChart, gr::Drawable<gr::UICategory::Content, "ImGui
 
         tooltip::showPlotMouseTooltip();
         updateInteractions(chartMode);
-        TouchHandler<>::endZoomablePlot();
+        endPlotZoomablePlot();
     }
 };
 

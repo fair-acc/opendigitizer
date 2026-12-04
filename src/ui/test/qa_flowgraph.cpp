@@ -3075,6 +3075,127 @@ connections:
         }
 
         {
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "graphpreview", "axis adjustment submenus for graph previews");
+            t->GuiFunc   = pageGuiFunc;
+
+            t->TestFunc = [](ImGuiTestContext* ctx) { // NOSONAR test lambda length
+                const auto restoreSettings                                 = enableGraphPreviewsUntilTestEnds();
+                LookAndFeel::mutableInstance().flowgraph.graphPreviewStyle = GraphPreviewStyle::BottomDock;
+                auto&         editor                                       = loadGraphPreviewGraph(ctx);
+                UiGraphBlock& source                                       = rootChild("previewSource");
+                editor.selectBlock(source);
+                const std::uint64_t previewId = graphPreviewIdOfTarget(source);
+                waitUntilGraphPreviewIsConnected(ctx, previewId, false);
+                waitUntilBlockPanelIsOpenAndStays(ctx, editor);
+
+                const auto chart = [previewId] {
+                    const GraphPreview* preview = graphPreviews().findById(previewId);
+                    return preview != nullptr && preview->chart != nullptr ? static_cast<charts::XYChart*>(preview->chart->raw()) : nullptr;
+                };
+                gState->waitUntil(ctx, "the preview chart has been drawn", [&chart] { return chart() != nullptr && chart()->lastDrawnAxisRange(ImAxis_X1).has_value(); });
+                const auto openXAxisMenu = [ctx, previewId] {
+                    openGraphPreviewContextMenuInDock(ctx, previewId);
+                    ctx->ItemClick(std::format("**/{}", charts::axisAdjustmentMenuLabel(charts::AxisKind::X, 0UZ, 1UZ)).c_str());
+                    ctx->SetRef(getFrontmostPopupID(ctx));
+                };
+                const auto isDisabled = [ctx](const char* item) { return (ctx->ItemInfo(std::format("**/{}", item).c_str()).ItemFlags & ImGuiItemFlags_Disabled) != 0; };
+
+                "axis adjustment spinners should be mutually exclusive with autofit"_test = [&] {
+                    expect(chart()->x_auto_scale.value[0]) << fatal;
+                    openXAxisMenu();
+                    expect(isDisabled("##min"));
+                    expect(isDisabled("##width"));
+                };
+
+                "show label button"_test = [&] {
+                    using enum charts::AxisPlacement;
+                    expect(chart()->axisDecoration(charts::AxisKind::X).placement == Canvas); // default for X is shown in canvas
+                    expect(chart()->axisDecoration(charts::AxisKind::Y).placement == None);   // default for Y is no label
+                    ctx->ItemClick("**/show label");
+                    expect(chart()->axisDecoration(charts::AxisKind::X).placement == None);
+                    ctx->ItemClick("**/show label");
+                    expect(chart()->axisDecoration(charts::AxisKind::X).placement == Canvas);
+                };
+
+                "disabling autofit keeps the axis range and enables the spinners"_test = [&] {
+                    ctx->ItemClick("**/auto-fit");
+                    expect(!chart()->x_auto_scale.value[0]);
+                    const std::optional<ImPlotRange> range = chart()->lastDrawnAxisRange(ImAxis_X1);
+                    expect(range.has_value()) << fatal;
+                    expect(eq(chart()->x_min.value[0], range->Min));
+                    expect(eq(chart()->x_max.value[0], range->Max));
+                    expect(!isDisabled("##min"));
+                    expect(!isDisabled("##width"));
+                };
+
+                "the width spinner widens the axis range without moving its min"_test = [&] {
+                    const double minBefore   = chart()->x_min.value[0];
+                    const double widthBefore = chart()->x_max.value[0] - chart()->x_min.value[0];
+                    ctx->ItemClick("**/\uf0fe##width_inc");
+                    expect(eq(chart()->x_min.value[0], minBefore));
+                    expect(gt(chart()->x_max.value[0] - chart()->x_min.value[0], widthBefore));
+                };
+
+                "autofit"_test = [&] {
+                    ctx->ItemClick("**/auto-fit");
+                    expect(chart()->x_auto_scale.value[0]);
+                    ctx->PopupCloseAll();
+                    ctx->SetRef("Test Window");
+                };
+            };
+        }
+
+        {
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "graphpreview", "The signals of a preview share a Y axis if their quantity and unit match, else each Y axis has its own adjustment submenu");
+            t->GuiFunc   = pageGuiFunc;
+
+            t->TestFunc = [](ImGuiTestContext* ctx) { // NOSONAR test lambda length
+                using enum charts::AxisKind;
+                using enum charts::AxisPlacement;
+                const auto restoreSettings                                 = enableGraphPreviewsUntilTestEnds();
+                LookAndFeel::mutableInstance().flowgraph.graphPreviewStyle = GraphPreviewStyle::BottomDock;
+                auto& editor                                               = loadGraphPreviewGraph(ctx);
+                editor.selectBlock(rootChild("previewCopy"));
+                const std::uint64_t previewId = graphPreviewIdOfTarget(rootChild("previewCopy"));
+                waitUntilGraphPreviewSinksAreConnected(ctx, previewId, 2UZ);
+                waitUntilBlockPanelIsOpenAndStays(ctx, editor);
+
+                const auto chart           = [previewId] { return static_cast<charts::XYChart*>(graphPreviews().findById(previewId)->chart->raw()); };
+                const auto drawnYAxisCount = [&chart] { return chart()->lastDrawnAxisIndices(Y).size(); };
+                const auto closeMenus      = [ctx] {
+                    ctx->PopupCloseAll();
+                    ctx->SetRef("Test Window");
+                };
+
+                "signals with the same quantity and unit share one Y axis, which has an unnumbered submenu"_test = [&] {
+                    gState->waitUntil(ctx, "the preview chart has drawn both signals", [&chart] { return chart()->signalSinkCount() == 2UZ && chart()->lastDrawnAxisRange(ImAxis_Y1).has_value(); });
+                    expect(eq(drawnYAxisCount(), 1UZ));
+                    openGraphPreviewContextMenuInDock(ctx, previewId);
+                    expect(ctx->ItemExists(std::format("**/{}", charts::axisAdjustmentMenuLabel(Y, 0UZ, 1UZ)).c_str()));
+                    closeMenus();
+                };
+
+                "a signal with another unit gets its own Y axis, and each Y axis its own numbered submenu"_test = [&] {
+                    const UiGraphPort*  inputPortSource = findOutputPortForPreviewOfPort(*findPortsForGraphPreview(rootChild("previewCopy")).at(1UZ));
+                    const UiGraphBlock* inputSink       = graphPreviewBlock(previewId, GraphPreviewBlockRole::Sink, *inputPortSource);
+                    expect(inputSink != nullptr) << fatal;
+                    graphModel().sendMessage(makeMessage(gr::message::Command::Set, inputSink->blockUniqueName, std::string(gr::block::property::kSetting), {{"signal_unit", std::string("V")}}));
+                    gState->waitUntil(ctx, "the chart draws a second Y axis", [&drawnYAxisCount] { return drawnYAxisCount() == 2UZ; });
+
+                    openGraphPreviewContextMenuInDock(ctx, previewId);
+                    expect(ctx->ItemExists(std::format("**/{}", charts::axisAdjustmentMenuLabel(Y, 0UZ, 2UZ)).c_str()));
+                    ctx->ItemClick(std::format("**/{}", charts::axisAdjustmentMenuLabel(Y, 1UZ, 2UZ)).c_str());
+                    ctx->SetRef(getFrontmostPopupID(ctx));
+                    expect(chart()->axisDecoration(Y, 1UZ).placement == None) << fatal << "the second Y axis hides its label like the first";
+                    ctx->ItemClick("**/show label");
+                    expect(chart()->axisDecoration(Y, 1UZ).placement == Canvas);
+                    expect(chart()->axisDecoration(Y, 0UZ).placement == None) << "the submenu of the second Y axis leaves the first one alone";
+                    closeMenus();
+                };
+            };
+        }
+
+        {
             ImGuiTest* t = IM_REGISTER_TEST(engine(), "graphpreview", "compact mode uses inline graph preview mode, regardless of setting");
             t->GuiFunc   = pageGuiFunc;
 

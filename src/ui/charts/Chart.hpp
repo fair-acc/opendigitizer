@@ -104,6 +104,9 @@ enum class HistoryUnit : int {
 
 enum class AxisKind { X = 0, Y, Z };
 
+/// ImPlot has X1 to X3 and Y1 to Y3
+inline constexpr std::size_t kMaxAxisCountOfKind = static_cast<std::size_t>(ImAxis_Y1 - ImAxis_X1);
+
 [[nodiscard]] inline ImVec4 sinkColor(std::uint32_t rgb) { return ImGui::ColorConvertU32ToFloat4(rgbToImGuiABGR(rgb)); }
 
 [[nodiscard]] inline float seriesLineWidth(const SignalSink& sink) { return LookAndFeel::instance().chartStyle.lineWidth.value_or(sink.lineWidth()); }
@@ -1191,6 +1194,25 @@ inline constexpr std::string_view kChartHeightKey = "chartHeight";
     return config;
 }
 
+inline constexpr std::string_view kChartAxisMenuKey = "axisMenu";
+
+/// get the map to pass to draw config to tell it to draw one axis-editing submenu per axis of the given kind which it drew
+[[nodiscard]] inline gr::property_map chartAxisMenuConfig(AxisKind axis) { return {{std::pmr::string(kChartAxisMenuKey), std::string(gr::meta::enumName(axis).value_or(""))}}; }
+
+/// the label of the submenu which adjusts the axis of the given kind and index, numbered if the chart has more than one axis of that kind
+[[nodiscard]] inline std::string axisAdjustmentMenuLabel(AxisKind axis, std::size_t axisIndex, std::size_t axisCountOfKind) {
+    const std::string_view kindName = gr::meta::enumName(axis).value_or("");
+    if (axisCountOfKind > 1UZ) {
+        return std::format("Adjust {}{} Axis", kindName, axisIndex + 1UZ);
+    }
+    return std::format("Adjust {} Axis", kindName);
+}
+
+[[nodiscard]] inline std::optional<AxisKind> axisMenuFrom(const gr::property_map& config) {
+    const auto axis = config.find(kChartAxisMenuKey);
+    return axis == config.end() ? std::nullopt : axisKindOf(axis->second.value_or(std::string_view{}));
+}
+
 [[nodiscard]] inline std::optional<ImVec2> chartSizeFrom(const gr::property_map& config) {
     const auto width  = gr::getProperty<float>(config, kChartWidthKey);
     const auto height = gr::getProperty<float>(config, kChartHeightKey);
@@ -1366,50 +1388,51 @@ void drawAutoFitControls(bool& autoFit, TOnToggled&& onToggled, TOnFitOnce&& onF
     }
 }
 
+[[nodiscard]] inline double limitSpinnerIncrementForRange(double range) { return (range > 0.0 && range < 1e10) ? range * 0.01 : 0.1; }
+
+/// a field for an axis limit which can be dragged, scrolled or typed into, between buttons which step it by @p increment. calls @p assign with each edited value
+template<typename TAssign>
+void drawLimitSpinner(const char* id, double value, double increment, TAssign&& assign) {
+    const auto&       chartStyle = LookAndFeel::instance().chartStyle;
+    const std::string decId      = std::format("\uf146##{}_dec", id);
+    const std::string incId      = std::format("\uf0fe##{}_inc", id);
+    const std::string dragId     = std::format("##{}", id);
+    {
+        imw::Font iconFont(LookAndFeel::instance().fontIconsSolid);
+        if (button(decId.c_str())) {
+            value -= increment;
+            assign(value);
+        }
+    }
+    ImGui::SameLine(0.0f, chartStyle.menuSpinnerSpacing);
+    ImGui::SetNextItemWidth(chartStyle.menuAxisLimitDragWidth);
+    if (ImGui::DragScalar(dragId.c_str(), ImGuiDataType_Double, &value, static_cast<float>(increment * 0.1), nullptr, nullptr, "%.4g")) {
+        assign(value);
+    }
+    suppressSwipeGestureWhileItemActive();
+    detail::onScrollWheel([&](float wheel) {
+        value += static_cast<double>(wheel) * increment;
+        assign(value);
+    });
+    ImGui::SameLine(0.0f, chartStyle.menuSpinnerSpacing);
+    {
+        imw::Font iconFont(LookAndFeel::instance().fontIconsSolid);
+        if (button(incId.c_str())) {
+            value += increment;
+            assign(value);
+        }
+    }
+}
+
 template<typename TSetMin, typename TSetMax>
 void drawLimitSpinners(bool disabled, double minVal, double maxVal, TSetMin&& setMin, TSetMax&& setMax) {
     imw::Disabled disabledGuard(disabled);
-    const auto&   chartStyle = LookAndFeel::instance().chartStyle;
-    const double  range      = std::abs(maxVal - minVal);
-    const double  increment  = (range > 0.0 && range < 1e10) ? range * 0.01 : 0.1;
-    const float   dragSpeed  = static_cast<float>(increment * 0.1);
-
-    auto drawSpinner = [&](const char* id, double& val, auto&& assign) {
-        const std::string decId  = std::format("\uf146##{}_dec", id);
-        const std::string incId  = std::format("\uf0fe##{}_inc", id);
-        const std::string dragId = std::format("##{}", id);
-        {
-            imw::Font iconFont(LookAndFeel::instance().fontIconsSolid);
-            if (button(decId.c_str())) {
-                val -= increment;
-                assign(val);
-            }
-        }
-        ImGui::SameLine(0.0f, chartStyle.menuSpinnerSpacing);
-        ImGui::SetNextItemWidth(chartStyle.menuAxisLimitDragWidth);
-        if (ImGui::DragScalar(dragId.c_str(), ImGuiDataType_Double, &val, dragSpeed, nullptr, nullptr, "%.4g")) {
-            assign(val);
-        }
-        suppressSwipeGestureWhileItemActive();
-        detail::onScrollWheel([&](float wheel) {
-            val += static_cast<double>(wheel) * increment;
-            assign(val);
-        });
-        ImGui::SameLine(0.0f, chartStyle.menuSpinnerSpacing);
-        {
-            imw::Font iconFont(LookAndFeel::instance().fontIconsSolid);
-            if (button(incId.c_str())) {
-                val += increment;
-                assign(val);
-            }
-        }
-    };
-
-    drawSpinner("min", minVal, setMin);
+    const double  increment = limitSpinnerIncrementForRange(std::abs(maxVal - minVal));
+    drawLimitSpinner("min", minVal, increment, setMin);
     ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
     menu_icons::iconText(menu_icons::kArrow, "");
     ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
-    drawSpinner("max", maxVal, setMax);
+    drawLimitSpinner("max", maxVal, increment, setMax);
 }
 
 /// signal sink storage, drag and drop, axes and menus shared by the chart blocks;
@@ -1451,6 +1474,9 @@ struct Chart {
     std::array<double, 3UZ>                 _prevYMax            = {std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::quiet_NaN()};
     std::array<bool, 3UZ>                   _limitsForceAppliedX = {};
     std::array<bool, 3UZ>                   _limitsForceAppliedY = {};
+
+    // the imgui id of the plot from the last time it was drawn. used so the plot can reference itself when asked to draw things outside of the main chart draw function
+    ImGuiID _lastDrawnPlotId = 0;
 
     template<typename Field>
     static bool readAutoScale(const Field& field, std::size_t idx) {
@@ -1520,6 +1546,144 @@ struct Chart {
     void requestAxisFit(this Self& self, AxisKind axis, std::size_t axisIndex = 0UZ) {
         self.enableAxisAutoFit(axis, axisIndex);
         (axis == AxisKind::X ? self._fitOnceX : self._fitOnceY)[axisIndex] = 2;
+    }
+
+    /// this must be used in place of TouchHandler<>::endPlotZoomablePlot as it records additional info about the chart
+    template<typename Self>
+    void endPlotZoomablePlot(this Self& self) {
+        self._lastDrawnPlotId = ImPlot::GetCurrentPlot()->ID;
+        TouchHandler<>::endZoomablePlot();
+    }
+
+    /// the range shown on the given axis during this chart's most recent draw, or nothing if the chart has not been drawn yet.
+    /// this is able to be called outside of the begin/end plot calls, which makes it usable when drawing the standalone context menu
+    [[nodiscard]] std::optional<ImPlotRange> lastDrawnAxisRange(ImAxis axis) const {
+        const ImPlotPlot* plot = ImPlot::GetCurrentContext()->Plots.GetByKey(_lastDrawnPlotId);
+        if (plot == nullptr) {
+            return std::nullopt;
+        }
+        return plot->Axes[axis].Range;
+    }
+
+    /// the indices of the axes of the given kind which the chart drew during its most recent draw, or only the first one if the chart has not been drawn yet.
+    /// this is able to be called outside of the begin/end plot calls
+    template<typename Self>
+    [[nodiscard]] std::vector<std::size_t> lastDrawnAxisIndices(this const Self& self, AxisKind axis) {
+        if constexpr (requires { self.plotAxisOf(axis); }) {
+            return {0UZ};
+        } else {
+            const ImPlotPlot* plot = ImPlot::GetCurrentContext()->Plots.GetByKey(self._lastDrawnPlotId);
+            if (plot == nullptr) {
+                return {0UZ};
+            }
+            std::vector<std::size_t> axisIndices;
+            for (std::size_t axisIndex = 0UZ; axisIndex < kMaxAxisCountOfKind; ++axisIndex) {
+                if (plot->Axes[self.plotAxisOrDefaultOf(axis, axisIndex)].Enabled) {
+                    axisIndices.push_back(axisIndex);
+                }
+            }
+            return axisIndices;
+        }
+    }
+
+    /// draws one submenu of axis-editing items per axis of the requested kind which the chart drew
+    /// @returns true if the config indicates that this was indeed the menu to draw, in which case the chart should not draw itself as it is probably inside a context menu right now
+    template<typename Self>
+    bool drawRequestedAxisStandaloneMenu(this Self& self, const gr::property_map& config) {
+        const std::optional<AxisKind> axis = axisMenuFrom(config);
+        if (!axis) {
+            return false;
+        }
+        const std::vector<std::size_t> axisIndices = self.lastDrawnAxisIndices(*axis);
+        for (const std::size_t axisIndex : axisIndices) {
+            if (auto axisMenu = ChoiceSubmenu(axisAdjustmentMenuLabel(*axis, axisIndex, axisIndices.size()).c_str(), ChoiceMenuItemLook{}, ChoiceMenuFlags::None)) {
+                self.drawMinimalAxisStandaloneMenuItems(*axis, axisIndex);
+            }
+        }
+        return true;
+    }
+
+    /// draws a simple axis-editing menu which can be drawn standalone (outside of plot begin/end calls)
+    template<typename Self>
+    void drawMinimalAxisStandaloneMenuItems(this Self& self, AxisKind axis, std::size_t axisIndex) {
+        using enum AxisPlacement;
+        if (bool showLabel = self.axisDecoration(axis, axisIndex).placement != None; checkbox("show label", &showLabel)) {
+            self.setAxisPlacement(axis, showLabel ? Canvas : None, axisIndex);
+        }
+        if constexpr (requires {
+                          self.x_min;
+                          self.x_max;
+                          self.y_min;
+                          self.y_max;
+                      }) {
+            if (axis == AxisKind::X) {
+                self.drawMinimalAxisControls(axis, axisIndex, self.x_min, self.x_max);
+            } else {
+                self.drawMinimalAxisControls(axis, axisIndex, self.y_min, self.y_max);
+            }
+        }
+    }
+
+    /// the ImPlot axis the chart draws the axis of the given kind and index on. a chart with a plotAxisOf() has only one axis of each kind, and the index does not apply to it
+    template<typename Self>
+    [[nodiscard]] ImAxis plotAxisOrDefaultOf(this const Self& self, AxisKind axis, std::size_t axisIndex) {
+        if constexpr (requires { self.plotAxisOf(axis); }) {
+            return self.plotAxisOf(axis);
+        } else {
+            return (axis == AxisKind::X ? ImAxis_X1 : ImAxis_Y1) + static_cast<int>(axisIndex);
+        }
+    }
+
+    template<typename Self>
+    void drawMinimalAxisControls(this Self& self, AxisKind axis, std::size_t axisIndex, auto& minField, auto& maxField) {
+        const std::optional<ImPlotRange> range = self.lastDrawnAxisRange(self.plotAxisOrDefaultOf(axis, axisIndex));
+        if (!range) {
+            return;
+        }
+        if constexpr (requires {
+                          self.x_auto_scale;
+                          self.y_auto_scale;
+                      }) {
+            if (axis == AxisKind::X) {
+                self.drawAxisAutoFitCheckboxAndRangeSpinners(axis, axisIndex, *range, self.x_auto_scale, minField, maxField);
+            } else {
+                self.drawAxisAutoFitCheckboxAndRangeSpinners(axis, axisIndex, *range, self.y_auto_scale, minField, maxField);
+            }
+        } else {
+            drawAxisRangeSpinners(false, *range, axisIndex, minField, maxField);
+        }
+    }
+
+    template<typename Self>
+    void drawAxisAutoFitCheckboxAndRangeSpinners(this Self& self, AxisKind axis, std::size_t axisIndex, const ImPlotRange& range, auto& autoScaleField, auto& minField, auto& maxField) {
+        bool autoFit = readAutoScale(autoScaleField, axisIndex);
+        if (checkbox("auto-fit", &autoFit)) {
+            if (autoFit) {
+                self.enableAxisAutoFit(axis, axisIndex);
+            } else {
+                writeAxisField(autoScaleField, axisIndex, false);
+                writeAxisField(minField, axisIndex, range.Min);
+                writeAxisField(maxField, axisIndex, range.Max);
+            }
+        }
+        drawAxisRangeSpinners(autoFit, range, axisIndex, minField, maxField);
+    }
+
+    /// @param range: the range shown on the axis during the last draw, which the spinners show while the axis is auto-fitted
+    static void drawAxisRangeSpinners(bool autoFit, const ImPlotRange& range, std::size_t axisIndex, auto& minField, auto& maxField) {
+        imw::Disabled withoutEffect(autoFit);
+        const double  min       = autoFit ? range.Min : readLimit(minField, axisIndex);
+        const double  width     = (autoFit ? range.Max : readLimit(maxField, axisIndex)) - min;
+        const double  increment = limitSpinnerIncrementForRange(width);
+        drawLimitSpinner("min", min, increment, [&](double editedMin) {
+            writeAxisField(minField, axisIndex, editedMin);
+            writeAxisField(maxField, axisIndex, editedMin + width);
+        });
+        ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
+        ImGui::TextUnformatted("min");
+        drawLimitSpinner("width", width, increment, [&](double editedWidth) { writeAxisField(maxField, axisIndex, min + editedWidth); });
+        ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
+        ImGui::TextUnformatted("width");
     }
 
     [[nodiscard]] float legendVisibility() const noexcept { return 1.f - _legendAutoHide.hidden; }

@@ -73,8 +73,14 @@ void sendToScheduler(UiGraphModel& graphModel, const BlockOwners& owners, std::s
 }
 
 [[nodiscard]] gr::property_map makeUiConstraintsForGraphPreviewChart() {
-    const auto makeAxisParameters = [](std::string_view axis) { return gr::pmt::Value(gr::property_map{{"axis", std::string(axis)}, {"placement", std::string(gr::meta::enumName(charts::AxisPlacement::None).value_or(""))}}); };
-    return gr::property_map{{std::pmr::string("axes"), gr::Tensor<gr::pmt::Value>(gr::data_from, {makeAxisParameters("X"), makeAxisParameters("Y")})}};
+    using enum charts::AxisPlacement;
+    const auto                  makeAxisParameters = [](std::string_view axis, charts::AxisPlacement placement) { return gr::pmt::Value(gr::property_map{{"axis", std::string(axis)}, {"placement", std::string(gr::meta::enumName(placement).value_or(""))}}); };
+    std::vector<gr::pmt::Value> axes;
+    for (std::size_t axisIndex = 0UZ; axisIndex < charts::kMaxAxisCountOfKind; ++axisIndex) {
+        axes.push_back(makeAxisParameters("X", Canvas));
+        axes.push_back(makeAxisParameters("Y", None));
+    }
+    return gr::property_map{{std::pmr::string("axes"), gr::Tensor<gr::pmt::Value>(gr::data_from, axes)}};
 }
 
 [[nodiscard]] gr::property_map chartSettingsForPreview(GraphPreviewChartKind chartKind) {
@@ -647,8 +653,18 @@ GraphPreviewInteraction drawGraphPreview(UiGraphModel& graphModel, const GraphPr
     return interaction;
 }
 
-GraphPreviewMenuChoice drawGraphPreviewChoiceMenuItems(const GraphPreview& /*preview*/) {
+GraphPreviewMenuChoice drawGraphPreviewChoiceMenuItems(const GraphPreview& preview) {
+    using enum charts::AxisKind;
     GraphPreviewMenuChoice choice;
+    for (const charts::AxisKind axis : {X, Y}) {
+        if (preview.chart != nullptr) {
+            std::ignore = preview.chart->draw(charts::chartAxisMenuConfig(axis));
+            continue;
+        }
+        auto disabled = imw::Disabled(true);
+        std::ignore   = ChoiceSubmenu(charts::axisAdjustmentMenuLabel(axis, 0UZ, 1UZ).c_str(), ChoiceMenuItemLook{}, ChoiceMenuFlags::None);
+    }
+    choiceMenuSeparator();
     if (choiceMenuAction(kGraphPreviewCloseMenuItem)) {
         choice.close = true;
     }
