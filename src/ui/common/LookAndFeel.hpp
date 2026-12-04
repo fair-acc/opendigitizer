@@ -9,6 +9,7 @@
 #include <imgui.h>
 #include <implot.h>
 
+#include "../FlowgraphLayout.hpp"
 #include "AppState.hpp"
 
 enum class ChoiceMenuStyle {
@@ -97,6 +98,11 @@ struct Palette {
     ImVec4 flowgraphUiControlUnlinkPressed;
     ImVec4 flowgraphNodeMenuButtonHovered;
     ImVec4 flowgraphNodeMenuButtonActive;
+    ImVec4 flowgraphGraphPreviewTarget;
+    ImVec4 flowgraphGraphPreviewBg;
+    ImVec4 flowgraphGraphPreviewCloseButton;
+    ImVec4 flowgraphGraphPreviewCloseButtonHovered;
+    ImVec4 flowgraphGraphPreviewCloseButtonIcon;
 
     ImVec4 flowgraphBoundingBoxExteriorSelection;
     ImVec4 flowgraphBoundingBoxExteriorSelectionOutline;
@@ -263,6 +269,8 @@ struct OpenDashboardPageStyle {
     float  addSourcePopupWidth                     = 600.f;
 };
 
+enum class AdvancedModeGraphPreviewStyle { Inline, BottomDock };
+
 struct LookAndFeel {
     enum class Style { Light, Dark };
     enum class Theme { Classic, Advanced };
@@ -327,6 +335,15 @@ struct LookAndFeel {
         float uiControlDragHandleHoveredRadius     = 6.f;
         float unplacedBlockGap                     = 32.f; // px
 
+        flowgraph_layout::Options layoutOptions{
+            .horizontalNodeSpacing      = 120.f,
+            .verticalNodeSpacing        = 32.f,
+            .verticalComponentSpacing   = 80.f,
+            .padding                    = 16.f,
+            .crossingMinimizationSweeps = 4UZ,
+            .coordinateAssignmentSweeps = 8UZ,
+        };
+
         float  previewBlockInnerPadding = 5.f; // per side
         float  previewBlockHeight       = 35.f;
         float  previewBlockSpacing      = 40.f;
@@ -340,6 +357,15 @@ struct LookAndFeel {
         float exportAreaHoverFadeSeconds = .4f;
         float exportAreaFadeInSeconds    = 1.f;
         float exportAreaFadeInSpeedup    = 4.f; // while a pin is held
+
+        AdvancedModeGraphPreviewStyle advancedModeGraphPreviewStyle = AdvancedModeGraphPreviewStyle::Inline;
+        std::size_t                   graphPreviewMaxCount          = 3UZ;
+        std::chrono::seconds          graphPreviewRemovalDelay{30};
+        ImVec2                        graphPreviewInlineSize{240.f, 100.f};
+        float                         graphPreviewDockHeight                    = 150.f;
+        float                         graphPreviewRounding                      = 4.f;
+        float                         graphPreviewCloseButtonFrameHeightRatio   = .8f;
+        float                         graphPreviewCloseButtonRoundingPercentage = .5f; // percentage of button size, so .5 is a circle
 
         bool canvasBackground = true;
         bool canvasGrid       = true;
@@ -452,6 +478,9 @@ struct LookAndFeel {
     ImVec2                 sheetMinContentSizeEms                   = ImVec2{16.f, 3.f}; // the x component for a sheet on the right edge, y for the bottom edge
     float                  sheetAnimationDurationSeconds            = .25f;
     float                  colorPickerWidthFrameHeightRatio         = 12.f; // default value is taken from ImGui::ColorEdit4() which uses 12*FrameHeight
+
+    const char* deselectedMenuItemIcon = "\u{f0c8}";
+    const char* selectedMenuItemIcon   = "\u{f14a}";
 
     Style style = Style::Light;
     Theme theme = Theme::Classic;

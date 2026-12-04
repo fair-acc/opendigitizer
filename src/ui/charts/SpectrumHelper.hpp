@@ -284,8 +284,11 @@ inline int formatTimeOfDay(double value, char* buff, int size, void* /*userData*
 }
 
 // ImPlotScale_Time is X-axis-only: time is Linear with a custom formatter on either axis
-inline void setupTimeAxis(ImAxis timeAxis, AxisScale scale, bool showGrid) {
+inline void setupTimeAxis(ImAxis timeAxis, AxisScale scale, bool showGrid, AxisDecoration decoration = {}) {
     ImPlotAxisFlags tFlags = (showGrid ? ImPlotAxisFlags_None : ImPlotAxisFlags_NoGridLines) | ImPlotAxisFlags_Foreground;
+    if (decoration.placement != AxisPlacement::Outside) {
+        tFlags |= ImPlotAxisFlags_NoTickLabels | ImPlotAxisFlags_NoTickMarks;
+    }
     ImPlot::SetupAxis(timeAxis, "", tFlags);
 
     if (scale == AxisScale::Time) {

@@ -324,6 +324,64 @@ struct TestApp : public test::ImGuiTestApp {
             };
         }
 
+        registerMessageTest("hidden blocks are not present in search results of graph model search operations", [](ImGuiTestContext* ctx) { // NOSONAR test lambda length
+            static constexpr const char* kGraphWithHiddenSink = "blocks:\n"
+                                                                "  - id: gr::basic::SignalGenerator<float32>\n"
+                                                                "    parameters:\n"
+                                                                "      name: hiddenTestSource\n"
+                                                                "  - id: opendigitizer::ImPlotSink<float32>\n"
+                                                                "    parameters:\n"
+                                                                "      name: visibleTestSink\n"
+                                                                "  - id: opendigitizer::ImPlotSink<float32>\n"
+                                                                "    parameters:\n"
+                                                                "      name: hiddenTestSink\n"
+                                                                "      ui_constraints:\n"
+                                                                "        hidden: true\n"
+                                                                "connections:\n"
+                                                                "  - [hiddenTestSource, 0, visibleTestSink, 0]\n"
+                                                                "  - [hiddenTestSource, 0, hiddenTestSink, 0]\n"
+                                                                "dashboard:\n"
+                                                                "  layout: Free\n"
+                                                                "  sources: []\n"
+                                                                "  plots: []\n";
+            reloadAndWait(ctx, [] { gState->reloadFromYamlString(kGraphWithHiddenSink); });
+            gr::on_scope_exit stopScheduler = [] { gState->stopScheduler(); };
+
+            auto&               graphModel  = gState->dashboard->session.graphModel;
+            const UiGraphBlock* visibleSink = findByName("visibleTestSink");
+            const UiGraphBlock* hiddenSink  = findByName("hiddenTestSink");
+            const UiGraphBlock* source      = findByName("hiddenTestSource");
+            expect(visibleSink != nullptr && hiddenSink != nullptr && source != nullptr) << fatal;
+
+            "isHidden()"_test = [&] {
+                expect(hiddenSink->isHidden());
+                expect(!visibleSink->isHidden());
+            };
+
+            "recursiveGatherPlotSinks() does not show hidden blocks"_test = [&] {
+                const auto plotSinks = graphModel.recursiveGatherPlotSinks();
+                expect(std::ranges::contains(plotSinks, visibleSink));
+                expect(!std::ranges::contains(plotSinks, hiddenSink));
+            };
+
+            "isConnectableProperty() and connectableProperties() don't accept hidden blocks"_test = [&] {
+                constexpr std::string_view kAnyType = "";
+                expect(visibleSink->isConnectableProperty("sample_rate", kAnyType));
+                expect(!hiddenSink->isConnectableProperty("sample_rate", kAnyType));
+                expect(hiddenSink->connectableProperties(kAnyType).empty());
+            };
+
+            "glob ui control target does not target hidden blocks"_test = [&] {
+                // NOTE: this is ultimately a gnuradio responsibility, as long as figuring out the targets of a target_map is done in GR. but we need to eventually
+                // support exceptions to glob targets anyways (or find some other way to handle these cases) which should also work here, for hidden blocks
+                const auto targets = TargetMap::fromString("*:sample_rate");
+                expect(targets.has_value()) << fatal;
+                const auto controlled = graphModel.resolveControlledProperties(*source, *targets);
+                expect(std::ranges::any_of(controlled, [&](const auto& pair) { return pair.block == visibleSink; }));
+                expect(std::ranges::none_of(controlled, [&](const auto& pair) { return pair.block == hiddenSink; }));
+            };
+        });
+
         registerMessageTest("export returns kSubgraphExportedPort and model gets updated accordingly", [](ImGuiTestContext* ctx) {
             reloadAndWait(ctx, reloadSubgraph);
 

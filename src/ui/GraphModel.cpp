@@ -41,6 +41,8 @@ bool gr::od::isDataSetPlotSinkTypeName(std::string_view typeName) {
     return type != plotSinkTypes().end() && type->second;
 }
 
+bool UiGraphBlock::isHidden() const { return gr::getProperty<bool>(blockSettings, "ui_constraints", kHiddenBlockUiConstraintsKey).value_or(false); }
+
 UiGraphBlock::~UiGraphBlock() {
     if (ownerGraph) {
         ownerGraph->blockDestructionCount++;
@@ -737,7 +739,7 @@ std::vector<UiGraphModel::BlockPointerPropertyNamePair> UiGraphModel::resolveCon
     std::vector<BlockPointerPropertyNamePair> result;
     for (const TargetEntry& entry : targetMap.entries()) {
         recursiveForEachBlock([&control, &entry, &result](const FindBlockResult& element) {
-            const bool identified = element.block != &control && entry.relationshipToTarget(element.block->blockName, entry.propertyName) != TargetRelationship::NotTargeting && !element.block->propertyTypeName(entry.propertyName).empty();
+            const bool identified = element.block != &control && !element.block->isHidden() && entry.relationshipToTarget(element.block->blockName, entry.propertyName) != TargetRelationship::NotTargeting && !element.block->propertyTypeName(entry.propertyName).empty();
             if (identified) {
                 result.push_back({.block = element.block, .property = entry.propertyName});
             }
@@ -808,7 +810,7 @@ void UiGraphModel::removeUiControlConnection(const std::string& controlUniqueNam
 std::vector<UiGraphBlock*> UiGraphModel::recursiveGatherPlotSinks() {
     std::vector<UiGraphBlock*> output;
     recursiveForEachBlock([&output](const FindBlockResult& element) {
-        if (element.block->isPlotSink()) {
+        if (element.block->isPlotSink() && !element.block->isHidden()) {
             output.push_back(element.block);
         }
         return VisitorResult::Recurse;
@@ -854,6 +856,47 @@ UiGraphModel::AvailableParametrizationsResult UiGraphModel::availableParametriza
     }
 
     return UiGraphModel::AvailableParametrizationsResult{std::string(), std::string(), nullptr};
+}
+
+void gr::od::removeHiddenBlocksAndConnections(gr::property_map& serializedGraph) {
+    const auto blocksView = serializedGraph.get_if<gr::TensorView<gr::pmt::Value>>("blocks");
+    if (!blocksView) {
+        return;
+    }
+    std::set<std::string, std::less<>> hiddenBlockNames;
+    gr::Tensor<gr::pmt::Value>         visibleBlocks;
+    for (const gr::pmt::Value& blockValue : blocksView->owned()) {
+        auto block = blockValue.value_or(gr::property_map{});
+        if (gr::getProperty<bool>(block, gr::serialization_fields::BLOCK_PARAMETERS, "ui_constraints", kHiddenBlockUiConstraintsKey).value_or(false)) {
+            hiddenBlockNames.emplace(block.value_or<std::string>(gr::serialization_fields::BLOCK_NAME, {}));
+            continue;
+        }
+        if (const auto nestedGraphView = block.get_if<gr::ValueMapView>("graph")) {
+            auto nestedGraph = nestedGraphView->owned();
+            removeHiddenBlocksAndConnections(nestedGraph);
+            block["graph"] = std::move(nestedGraph);
+        }
+        visibleBlocks.emplace_back(std::move(block));
+    }
+    serializedGraph["blocks"] = std::move(visibleBlocks);
+
+    const auto connectionsView = serializedGraph.get_if<gr::TensorView<gr::pmt::Value>>("connections");
+    if (!connectionsView) {
+        return;
+    }
+    const auto connectsHiddenBlock = [&hiddenBlockNames](const gr::pmt::Value& connection) {
+        // the format for connections is [sourceBlockName, sourcePort, destinationBlockName, destinationPort, (minBufferSize)]
+        const auto endpoints = connection.get_if<gr::TensorView<gr::pmt::Value>>();
+        assert(endpoints && endpoints->size() >= 4UZ);
+        return hiddenBlockNames.contains((*endpoints)[0UZ].value_or(std::string_view{})) || hiddenBlockNames.contains((*endpoints)[2UZ].value_or(std::string_view{}));
+    };
+    gr::Tensor<gr::pmt::Value> visibleConnections;
+    for (const gr::pmt::Value& connection : connectionsView->owned()) {
+        if (!connectsHiddenBlock(connection)) {
+            visibleConnections.emplace_back(connection);
+        }
+    }
+    serializedGraph["connections"] = std::move(visibleConnections);
 }
 
 void UiGraphModel::saveBlockPositions(gr::property_map& graphData) {
@@ -909,7 +952,7 @@ std::string UiGraphBlock::propertyTypeName(std::string_view property) const {
 }
 
 bool UiGraphBlock::isConnectableProperty(std::string_view property, std::string_view compatibleTypeMap) const {
-    if (isChart() || property == "description" || property.contains("::")) {
+    if (isChart() || isHidden() || property == "description" || property.contains("::")) {
         return false;
     }
     const std::string typeName = propertyTypeName(property);
@@ -1135,6 +1178,7 @@ bool UiGraphModel::apply(const gr::Message& message) {
                 return false;
             }
             saveBlockPositions(*graphData);
+            removeHiddenBlocksAndConnections(*graphData);
             localFlowgraphGrc = gr::pmt::yaml::serialize(*graphData);
         } else {
             assert(false);

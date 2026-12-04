@@ -350,6 +350,22 @@ struct AppHeader {
                         ImGui::GetIO().FontDefault = LookAndFeel::instance().fontNormal();
                     },
                     LookAndFeel::instance().fontIconsSolidBig, "switch between prototype and production mode", palette.devMenuButton, palette.popupMenuButtonIcon);
+
+                constexpr const char* kGraphPreviewDockIcon    = "\u{f150}";
+                constexpr const char* kGraphPreviewInlineIcon  = "\u{f1fe}";
+                const auto            otherGraphPreviewStyle   = [](AdvancedModeGraphPreviewStyle graphPreviewStyle) { return graphPreviewStyle == AdvancedModeGraphPreviewStyle::Inline ? AdvancedModeGraphPreviewStyle::BottomDock : AdvancedModeGraphPreviewStyle::Inline; };
+                const auto            graphPreviewStyleIcon    = [](AdvancedModeGraphPreviewStyle graphPreviewStyle) { return graphPreviewStyle == AdvancedModeGraphPreviewStyle::BottomDock ? kGraphPreviewDockIcon : kGraphPreviewInlineIcon; };
+                const auto            graphPreviewStyleToolTip = [](AdvancedModeGraphPreviewStyle graphPreviewStyle) { return graphPreviewStyle == AdvancedModeGraphPreviewStyle::BottomDock ? "show graph previews in a dock" : "show graph previews inline"; };
+                const auto            nextGraphPreviewStyle    = otherGraphPreviewStyle(LookAndFeel::instance().flowgraph.advancedModeGraphPreviewStyle);
+                rightMenu.addButton(
+                    graphPreviewStyleIcon(nextGraphPreviewStyle),
+                    [otherGraphPreviewStyle, graphPreviewStyleIcon, graphPreviewStyleToolTip](MenuButton& button) {
+                        auto& configuredStyle = LookAndFeel::mutableInstance().flowgraph.advancedModeGraphPreviewStyle;
+                        configuredStyle       = otherGraphPreviewStyle(configuredStyle);
+                        button.label          = graphPreviewStyleIcon(otherGraphPreviewStyle(configuredStyle));
+                        button.toolTip        = graphPreviewStyleToolTip(otherGraphPreviewStyle(configuredStyle));
+                    },
+                    LookAndFeel::instance().fontIconsSolidBig, graphPreviewStyleToolTip(nextGraphPreviewStyle), palette.devMenuButton, palette.popupMenuButtonIcon);
             }
 
             if (LookAndFeel::instance().kIsDesktop) {

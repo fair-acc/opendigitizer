@@ -63,6 +63,9 @@ bool endChoiceMenuToggle();
 /// within the begin/end pair of a choice menu toggle or a choice menu action
 void drawDefaultChoiceMenuIcon();
 
+/// @returns icon that should be passed to ChoiceMenuItemLook::icon to indicate whether a given menu item is selected
+const char* choiceMenuSelectableIcon(bool isSelected);
+
 /// @returns true if it was clicked
 inline bool choiceMenuAction(const char* label, const ChoiceMenuItemLook& look = {}) {
     if (!beginChoiceMenuAction(label, look)) {

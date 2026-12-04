@@ -76,7 +76,7 @@ int main() {
 
     "every chart mode survives the draw config, an absent mode is View"_test = [] {
         for (const ChartMode mode : {ChartMode::View, ChartMode::Interaction, ChartMode::Layout}) {
-            expect(chartModeFrom(chartDrawConfig(mode)) == mode) << magic_enum::enum_name(mode);
+            expect(chartModeFrom(makeChartDrawConfigMap(mode)) == mode) << magic_enum::enum_name(mode);
         }
         expect(chartModeFrom(gr::property_map{}) == ChartMode::View);
         expect(chartModeFrom(gr::property_map{{"chartMode", std::string("Interaction")}}) == ChartMode::Interaction) << "the dashboard writes the enumerator name";
