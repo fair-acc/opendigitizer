@@ -10,6 +10,7 @@
 #include <imgui_toggle_palette.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <ranges>
 #include <tuple>
@@ -79,8 +80,36 @@ template<ImGuiNumber T>
     }(dataType, min, max, static_cast<ImGuiNumberTypes*>(nullptr));
 }
 
-/// the slider only, without the text input
+[[nodiscard]] bool isFloatingPointNaN(ImGuiDataType dataType, const void* data) {
+    switch (dataType) {
+    case ImGuiDataType_Float: return std::isnan(*static_cast<const float*>(data));
+    case ImGuiDataType_Double: return std::isnan(*static_cast<const double*>(data));
+    default: return false;
+    }
+}
+
+/// draw just the slider (not the text input)
 bool sliderImpl([[maybe_unused]] const char* label, ImGuiID id, float width, ImGuiDataType dataType, void* data, const void* min, const void* max, const char* format, ImGuiSliderFlags flags) {
+    const bool valueIsNaN = isFloatingPointNaN(dataType, data);
+    const bool minIsNaN   = isFloatingPointNaN(dataType, min);
+    const bool maxIsNaN   = isFloatingPointNaN(dataType, max);
+    const bool anyIsNaN   = valueIsNaN || minIsNaN || maxIsNaN;
+
+    struct FloatingPointFallback {
+        float  floatValue;
+        double doubleValue;
+
+        [[nodiscard]] void* pointerFor(ImGuiDataType dataType) { return dataType == ImGuiDataType_Float ? static_cast<void*>(&floatValue) : static_cast<void*>(&doubleValue); }
+    };
+    FloatingPointFallback valueInPlaceOfNaN{.floatValue = 0.f, .doubleValue = 0.0};
+    FloatingPointFallback minInPlaceOfNaN{.floatValue = 0.f, .doubleValue = 0.0};
+    FloatingPointFallback maxInPlaceOfNaN{.floatValue = 1.f, .doubleValue = 1.0};
+
+    void*         sliderValue = valueIsNaN ? valueInPlaceOfNaN.pointerFor(dataType) : data;
+    const void*   sliderMin   = minIsNaN ? minInPlaceOfNaN.pointerFor(dataType) : min;
+    const void*   sliderMax   = maxIsNaN ? maxInPlaceOfNaN.pointerFor(dataType) : max;
+    imw::Disabled disabledWhileNaN(anyIsNaN);
+
     const ImGuiStyle&  style       = ImGui::GetStyle();
     const LookAndFeel& lookAndFeel = LookAndFeel::instance();
     const ImRect       frame       = {ImGui::GetCursorScreenPos(), ImGui::GetCursorScreenPos() + ImVec2(width, ImGui::GetFrameHeight())};
@@ -95,11 +124,11 @@ bool sliderImpl([[maybe_unused]] const char* label, ImGuiID id, float width, ImG
     const bool  changed = [&] {
         imw::StyleFloatVar         grabSize(ImGuiStyleVar_GrabMinSize, floatSliderDragHandleWidth * 2.f);
         const float                validDragAreaLength   = frame.GetWidth() - (floatSliderDragHandleWidth * 2.f);
-        const std::optional<float> stepCount             = getStepCountIfIntegerType(dataType, min, max);
+        const std::optional<float> stepCount             = getStepCountIfIntegerType(dataType, sliderMin, sliderMax);
         const float                grabHandleWidth       = stepCount ? ImMax(validDragAreaLength / *stepCount, floatSliderDragHandleWidth * 2.f) : floatSliderDragHandleWidth * 2.f;
         const float                boundingBoxExtraWidth = ((grabHandleWidth / 2.f) - floatSliderDragHandleWidth) + kImGuiSliderGrabHandleClampPadding;
         const ImRect               boundingBox           = {frame.Min - ImVec2(boundingBoxExtraWidth, 0.f), frame.Max + ImVec2(boundingBoxExtraWidth, 0.f)};
-        return ImGui::SliderBehavior(boundingBox, id, dataType, data, min, max, format, flags, &imguiDragRect);
+        return ImGui::SliderBehavior(boundingBox, id, dataType, sliderValue, sliderMin, sliderMax, format, flags, &imguiDragRect);
     }();
     if (changed) {
         ImGui::MarkItemEdited(id);
@@ -121,6 +150,10 @@ bool sliderImpl([[maybe_unused]] const char* label, ImGuiID id, float width, ImG
     ImGui::RenderNavCursor(frame, id);
 
     drawList->AddCircle(knobCenter, floatSliderDragHandleWidth - (lookAndFeel.sliderKnobRingThickness / 2.f), filledColor, 0, lookAndFeel.sliderKnobRingThickness);
+
+    if (anyIsNaN) {
+        ImGui::SetItemTooltip("NaN");
+    }
 
     [[maybe_unused]] ImGuiContext& g = *GImGui;
     IMGUI_TEST_ENGINE_ITEM_INFO(id, label, ImGui::GetItemStatusFlags());
