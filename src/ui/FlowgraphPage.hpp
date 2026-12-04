@@ -58,7 +58,7 @@ struct FlowgraphEditor {
         std::optional<gr::Message> thenEmplaceEdge{}; // edge to create once the port is unexported
     };
 
-    struct GraphPreviewEvent {
+    struct GraphPreviewDrawResult {
         std::uint64_t           previewId = 0;
         GraphPreviewInteraction interaction;
     };
@@ -66,8 +66,8 @@ struct FlowgraphEditor {
     struct NodeDrawResult {
         ImVec2 topLeft;
         // to prevent pins from overlapping with other content, only place them on some top portion of the node
-        float                            pinAreaHeight = 0.F;
-        std::optional<GraphPreviewEvent> graphPreviewEvent;
+        float                                 pinAreaHeight = 0.F;
+        std::optional<GraphPreviewDrawResult> graphPreviewDrawResult;
     };
 
     struct Buttons {
@@ -86,12 +86,12 @@ struct FlowgraphEditor {
 
     struct DrawGraphResult {
         std::optional<components::BlockDragConnectOverlay> dragConnectOverlay;
-        std::optional<GraphPreviewEvent>                   inlineGraphPreviewEvent;
+        std::optional<GraphPreviewDrawResult>              inlineGraphPreviewDrawResult;
     };
 
     struct GraphPreviewDockResult {
-        std::optional<GraphPreviewEvent> event;
-        std::string                      hoveredTargetBlockUniqueName;
+        std::optional<GraphPreviewDrawResult> drawResult;
+        std::string                           hoveredTargetBlockUniqueName;
     };
 
     std::function<void()> closeRequestedCallback;
@@ -291,7 +291,8 @@ struct FlowgraphEditor {
     [[nodiscard]] bool                   isBlockHovered(std::string_view blockUniqueName);
     [[nodiscard]] GraphPreviewDockResult drawGraphPreviewDock(ImVec2 screenTopLeft, ImVec2 size);
     void                                 drawGraphPreviewTargetHighlight(const UiGraphBlock& block);
-    void                                 handleGraphPreviewEvent(const GraphPreviewEvent& event);
+    void                                 drawGraphPreviewPortHighlight(const UiGraphBlock& block, const UiGraphBlock* exportTarget);
+    void                                 handleGraphPreviewDrawResult(const GraphPreviewDrawResult& drawResult);
     void                                 drawGraphPreviewContextMenu();
 
     /// @param graphPreviewHoveredTarget: unique name of the block which should be highlighted to indicate that its graph preview is hovered/interacted with
