@@ -22,36 +22,7 @@ The local copies below are taken verbatim from GR4 `5fa47fc0` (2026-11-21) and a
 Where these files name GR4 modules (`core`, `meta`, `algorithm`, `blocks/*`), the `src/*` modules here count as
 leaves. This file and the copies MUST NOT be changed without the author's express approval.
 
-## 2 · UI conventions
-
-All color, layout, timing, and size constants related to UI/UX should go into LookAndFeel. Always consider whether a UI
-component will be legible in both light and dark mode, and under different themes.
-
-## 3 · UI tests
-
-No `sleep` or timing-dependent tests — use deterministic scheduling or event signalling. This includes
-"belt-and-suspenders" waits and sleeps. If you think the test should pass without the sleep, then the sleep should not
-be there at all. An example would be `ctx->Yield(10);` in a UI test. This is unacceptable. In this case, one of these is
-applicable, in order of likelihood:
-
-a) the test should pass without the sleep/wait, remove it, and investigate any breakage
-
-b) the condition of completion is verifiable but the time it takes to complete is nondeterministic or not part of any
-API contract, in which case you should use a function which waits for a condition to become true (`waitUntil()`) or
-an event to arrive. ctest handles failing a timed-out test.
-
-c) (rarest) This is correct, iff the task cannot easily be verified as completed and the amount of computation is
-deterministic. the only known example of this is the node editor which may take 2 frames to resolve the positions of
-nodes. This is a code smell for the implementation anyways, which is why the only time this makes sense to do is when
-dealing with third-party code. Our code should provide (at least for testing purposes) a way of indicating that a UI
-animation or calculation is completed.
-
-When writing UI tests, try to use `TestDashboardRunner.hpp` when implementing the global test state. Factor out common
-test utilities into this header to reduce duplication between tests. For short (<=15 line) dashboards, you may define
-them inline with strings, but generally prefer creating `qa_foo.grc` files in `src/ui/test/examples/` and using the
-`TestDashboardRunner::reload()` function.
-
-## 4 · Repository
+## 3 · Repository
 
 - **Layout.** `src/ui` (ImGui application, native and WASM), `src/service` (OpenCMW service; with Clang without the saftlib timing library), `src/acquisition`
   (DAQ API), `src/utils`; tests are `test/qa_*.cpp` beside each module, UI dashboards for tests in
@@ -67,7 +38,7 @@ them inline with strings, but generally prefer creating `qa_foo.grc` files in `s
 - **Toolchains:** GCC 15 (main, `ci-gcc-*` lanes, with the WASM UI as superbuild), Clang, then Emscripten (the
   `wasm-build` skill).
 
-## 5 · Building
+## 4 · Building
 
 ```bash
 cmake --preset gcc-debug            # or: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_COMPILER=g++-15
@@ -78,7 +49,11 @@ ctest --test-dir <tree> --output-on-failure
 A FetchContent GR4 build compiles GR4's own translation units, which can exceed 7 GB each. Size `<N>` from measured
 peak RSS (the `measure-build-cost` skill), not from the core count.
 
-## 6 · Quality checks
+opendigitizer accepts a cmake variable `OPENDIGITIZER_DEFAULT_TEST_TIMEOUT` (in seconds). By default this is 600,
+but often when running tests locally you will want to shorten it to as low as 120, depending on the longest observed
+(successful) test execution time. When running induvidual tests, use `timeout` or `gnutimeout` with similar params
+
+## 5 · Quality checks
 
 - `./formatFiles.sh` runs the pinned formatters over the changed files, and `--all` over every file. It MUST run before
   each commit (the `restyle` skill).
