@@ -162,7 +162,7 @@ struct WaterfallPlot : gr::Block<WaterfallPlot, gr::Drawable<gr::UICategory::Con
         }
 
         // limits are set in draw() after the data push, so axis and image stay synchronised
-        setupTimeAxis(timeAxis, getAxisScale(AxisKind::Y).value_or(AxisScale::LinearReverse), showGrid);
+        setupTimeAxis(timeAxis, getAxisScale(AxisKind::Y).value_or(AxisScale::LinearReverse), showGrid, this->decorated(timeAxis, AxisKind::Y));
     }
 };
 

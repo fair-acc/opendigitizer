@@ -29,10 +29,17 @@ blocks:
   - id: opendigitizer::test::TwoInputSink
     parameters:
       name: previewTwoInputSink
+  - id: gr::testing::Copy<float32>
+    parameters:
+      name: previewCopy
+  - id: gr::testing::Copy<float32>
+    parameters:
+      name: previewUnfedCopy
 connections:
   - [previewClock, 0, previewSource, 0]
   - [previewSource, 0, previewUserSink, 0]
   - [previewSecondSource, 0, previewTwoInputSink, 1]
+  - [previewSource, 0, previewCopy, 0]
 dashboard:
   layout: Free
   sources: []

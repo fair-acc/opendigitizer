@@ -599,7 +599,7 @@ FlowgraphEditor::NodeDrawResult FlowgraphEditor::drawNode(                      
     if (const GraphPreview* preview = hasGraphPreviews() && effectiveGraphPreviewStyle() == GraphPreviewStyle::Inline ? graphPreviews->findByTarget(block.blockUniqueName) : nullptr) {
         const ImVec2 inlineSize   = LookAndFeel::instance().flowgraph.graphPreviewInlineSize;
         const float  contentWidth = blockSize.x - nodeEditorStyle.NodePadding.x - nodeEditorStyle.NodePadding.z;
-        const auto   interaction  = drawGraphPreview(*preview, ImVec2{std::max(inlineSize.x, contentWidth), inlineSize.y});
+        const auto   interaction  = drawGraphPreview(*_graphModel, *preview, ImVec2{std::max(inlineSize.x, contentWidth), inlineSize.y}, GraphPreviewStyle::Inline);
         graphPreviewDrawResult    = GraphPreviewDrawResult{.previewId = preview->id, .interaction = interaction};
     }
 
@@ -704,17 +704,14 @@ FlowgraphEditor::GraphPreviewDockResult FlowgraphEditor::drawGraphPreviewDock(Im
     const auto   previewCount         = static_cast<float>(std::max(graphPreviews->occupiedCount(), 1UZ));
     const ImVec2 available            = ImGui::GetWindowSize() - padding * 2.f;
     const ImVec2 previewSize{std::max(0.f, (available.x - spacing * (previewCount - 1.f)) / previewCount), std::max(0.f, available.y)};
-    const ImVec2 origin      = ImGui::GetWindowPos() + padding;
-    const float  titleHeight = ImGui::GetTextLineHeightWithSpacing();
+    const ImVec2 origin = ImGui::GetWindowPos() + padding;
 
     float offsetX = 0.f;
     for (const GraphPreview& preview : graphPreviews->occupiedPreviews()) {
         const ImVec2 slotTopLeft = origin + ImVec2{offsetX, 0.f};
         offsetX += previewSize.x + spacing;
         ImGui::SetCursorScreenPos(slotTopLeft);
-        drawGraphPreviewTitle(*_graphModel, preview, previewSize.x);
-        ImGui::SetCursorScreenPos(slotTopLeft + ImVec2{0.f, titleHeight});
-        const auto interaction = drawGraphPreview(preview, ImVec2{previewSize.x, std::max(0.f, previewSize.y - titleHeight)});
+        const auto interaction = drawGraphPreview(*_graphModel, preview, previewSize, GraphPreviewStyle::BottomDock);
         if (isBlockHovered(preview.targetBlockUniqueName)) {
             ImGui::GetWindowDrawList()->AddRect(slotTopLeft, slotTopLeft + previewSize, LookAndFeel::getColorU32ImGui(&Palette::flowgraphGraphPreviewTarget), flowgraphLookAndFeel.graphPreviewRounding, ImDrawFlags_None, flowgraphLookAndFeel.highlightThickness);
         }
@@ -741,6 +738,30 @@ void FlowgraphEditor::handleGraphPreviewDrawResult(const GraphPreviewDrawResult&
     if (drawResult.interaction.closeClicked) {
         graphPreviews->close(drawResult.previewId);
         return;
+    }
+    if (drawResult.interaction.requestedChartKind) {
+        graphPreviews->setChartKind(*_graphModel, drawResult.previewId, *drawResult.interaction.requestedChartKind);
+    }
+    if (drawResult.interaction.contextMenuRequested) {
+        _graphPreviewContextMenuId = drawResult.previewId;
+        ImGui::OpenPopup(kGraphPreviewContextMenuId);
+    }
+}
+
+void FlowgraphEditor::drawGraphPreviewContextMenu() {
+    auto menu = gr::od::ChoiceMenu(std::format("{}", kGraphPreviewContextMenuId).c_str(), ChoiceMenuFlags::None);
+    if (!menu) {
+        return;
+    }
+    const GraphPreview* preview = hasGraphPreviews() ? graphPreviews->findById(_graphPreviewContextMenuId) : nullptr;
+    if (preview == nullptr) {
+        closeCurrentPopup(); // the preview was removed while its menu was open
+        return;
+    }
+    const GraphPreview chosenPreview = *preview; // a choice changes the list of previews
+    const auto         choice        = drawGraphPreviewChoiceMenuItems(chosenPreview);
+    if (choice.close) {
+        graphPreviews->close(chosenPreview.id);
     }
 }
 
@@ -1294,7 +1315,7 @@ void FlowgraphEditor::draw(const ImVec2& contentTopLeft, const ImVec2& contentSi
         if (block && (block->isGraph() || block->isScheduler()) && !graphPreviewRequested(&GraphPreviewInteraction::doubleClicked)) {
             requestGraphEdit(block);
         }
-    } else if (ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
+    } else if (ImGui::IsMouseClicked(ImGuiMouseButton_Right) && !graphPreviewRequested(&GraphPreviewInteraction::contextMenuRequested)) {
         auto n     = ax::NodeEditor::GetHoveredNode();
         auto block = n.AsPointer<UiGraphBlock>();
         if (block) {
@@ -1324,6 +1345,7 @@ void FlowgraphEditor::draw(const ImVec2& contentTopLeft, const ImVec2& contentSi
     }
 
     drawBlockContextMenu();
+    drawGraphPreviewContextMenu();
 
     if (_pendingGroupBlocksRequest) {
         if (openGroupBlocksSelectorCallback) {

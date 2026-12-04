@@ -545,9 +545,9 @@ struct TestApp : public test::ImGuiTestApp {
                 });
                 gState->waitUntil(ctx, "the dashboard has bound its chart windows to the graph with the preview", [&graphModel] { return gState->dashboard->boundChartsTopology == graphModel.topologyGeneration; });
 
-                const UiGraphBlock* hiddenSink = findGraphPreviewBlock(gatherAllGraphPreviewBlocks(graphModel), preview.id, GraphPreviewBlockRole::Sink);
-                expect(hiddenSink != nullptr) << fatal;
-                const std::string hiddenSinkName = hiddenSink->blockName;
+                const std::vector<const UiGraphBlock*> hiddenSinks = findGraphPreviewBlocks(gatherAllGraphPreviewBlocks(graphModel), preview.id, GraphPreviewBlockRole::Sink);
+                expect(eq(hiddenSinks.size(), 1UZ)) << fatal;
+                const std::string hiddenSinkName = hiddenSinks.front()->blockName;
                 expect(eq(gState->dashboard->uiWindows.size(), windowsBefore)) << "no chart window for the preview's chart";
                 expect(eq(graphModel.recursiveGatherPlotSinks().size(), sinksBefore)) << "the hidden sink is no signal of the dashboard";
                 expect(!ctx->ItemExists(std::format("**/{}", hiddenSinkName).c_str())) << "the legend lists no hidden sink";
@@ -564,7 +564,7 @@ struct TestApp : public test::ImGuiTestApp {
                 graphPreviews.close(previewId);
                 gState->waitUntil(ctx, "the closed preview's hidden sink is removed", [&graphPreviews, &graphModel, previewId] {
                     graphPreviews.update(graphModel, *gState->dashboard->pluginLoader);
-                    return findGraphPreviewBlock(gatherAllGraphPreviewBlocks(graphModel), previewId, GraphPreviewBlockRole::Sink) == nullptr;
+                    return findGraphPreviewBlocks(gatherAllGraphPreviewBlocks(graphModel), previewId, GraphPreviewBlockRole::Sink).empty();
                 });
             };
             gState->page.reset();
