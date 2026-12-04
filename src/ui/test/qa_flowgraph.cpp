@@ -19,6 +19,8 @@
 #include <gnuradio-4.0/Graph_yaml_importer.hpp>
 #include <gnuradio-4.0/Profiler.hpp>
 #include <gnuradio-4.0/Scheduler.hpp>
+#include <gnuradio-4.0/YamlPmt.hpp>
+#include <set>
 #include <string>
 #include <utility>
 
@@ -2578,6 +2580,62 @@ connections:
                 "no other chart can find the preview's sink by the user's signal name"_test = [&] {
                     const auto sinksOfUserSignal = charts::SinkRegistry::instance().findSinks([](const SignalSink& candidate) { return candidate.name() == "previewSignal" || candidate.signalName() == "previewSignal"; });
                     expect(eq(sinksOfUserSignal.size(), 1UZ)) << "the user's signal names only the user's sink";
+                };
+            };
+        }
+
+        {
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "graphpreview", "hidden blocks are not included in yaml serialization");
+            t->GuiFunc   = pageGuiFunc;
+
+            t->TestFunc = [](ImGuiTestContext* ctx) { // NOSONAR test lambda length
+                const auto    restoreSettings = enableGraphPreviewsUntilTestEnds();
+                auto&         editor          = loadGraphPreviewGraph(ctx);
+                UiGraphBlock& source          = rootChild("previewSource");
+
+                editor.selectBlock(source);
+                graphPreviews().setChartKind(graphModel(), graphPreviewIdOfTarget(source), GraphPreviewChartKind::Frequency);
+                const std::uint64_t previewId = graphPreviewIdOfTarget(source);
+                waitUntilGraphPreviewIsConnected(ctx, previewId, /*withFft*/ true);
+
+                const auto expectOnlyVisibleBlocksAreSerialized = [](const gr::property_map& serializedGraph) { // NOSONAR test lambda length
+                    const auto blocksView      = serializedGraph.get_if<gr::TensorView<gr::pmt::Value>>("blocks");
+                    const auto connectionsView = serializedGraph.get_if<gr::TensorView<gr::pmt::Value>>("connections");
+                    expect(blocksView.has_value() && connectionsView.has_value()) << fatal << "the serialized graph has blocks and connections";
+
+                    std::set<std::string, std::less<>> serializedBlockNames;
+                    for (const gr::pmt::Value& blockValue : blocksView->owned()) {
+                        const auto        block     = blockValue.value_or(gr::property_map{});
+                        const std::string blockName = block.value_or<std::string>("name", {});
+                        expect(!gr::getProperty<bool>(block, "parameters", "ui_constraints", kHiddenBlockUiConstraintsKey).value_or(false)) << blockName << " is hidden but was serialized";
+                        serializedBlockNames.insert(blockName);
+                    }
+                    expect(serializedBlockNames.contains("previewSource") && serializedBlockNames.contains("previewUserSink")) << "regular blocks were serialized";
+
+                    bool regularEdgeConnectionsAreSerialized = false;
+                    for (const gr::pmt::Value& connection : connectionsView->owned()) {
+                        const auto        endpoints            = connection.get_if<gr::TensorView<gr::pmt::Value>>();
+                        const std::string sourceBlockName      = (*endpoints)[0UZ].value_or(std::string{});
+                        const std::string destinationBlockName = (*endpoints)[2UZ].value_or(std::string{});
+                        regularEdgeConnectionsAreSerialized |= sourceBlockName == "previewSource" && destinationBlockName == "previewUserSink";
+                        expect(serializedBlockNames.contains(sourceBlockName) && serializedBlockNames.contains(destinationBlockName)) << std::format("the connection {} -> {} has an unknown endpoint", sourceBlockName, destinationBlockName);
+                    }
+                    expect(regularEdgeConnectionsAreSerialized);
+                };
+
+                "save dashboard as"_test = [&] { expectOnlyVisibleBlocksAreSerialized(gState->dashboard->serialise().second); };
+
+                "YAML tab in the flowgraph"_test = [&] {
+                    std::string& grc = graphModel().localFlowgraphGrc;
+                    grc.clear();
+                    ctx->SetRef("Test Window");
+                    ctx->ItemClick("**/Local - YAML");
+                    gState->waitUntil(ctx, "graph yaml is visible", [&grc] { return !grc.empty(); });
+                    expect(graphPreviewBlock(previewId, GraphPreviewBlockRole::Sink) != nullptr) << fatal << "preview blocks still exist";
+                    const auto serializedGraph = gr::pmt::yaml::deserialize(grc);
+                    expect(serializedGraph.has_value()) << fatal;
+                    expectOnlyVisibleBlocksAreSerialized(*serializedGraph);
+                    ctx->ItemClick("**/Local");
                 };
             };
         }
