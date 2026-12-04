@@ -5,6 +5,7 @@
 #include "charts/Chart.hpp"
 #include "charts/SignalSink.hpp"
 #include "charts/XYChart.hpp"
+#include "common/Imw.hpp"
 #include "components/DataTypeStyle.hpp"
 
 #include <gnuradio-4.0/PmtTypeHelpers.hpp>
@@ -104,7 +105,36 @@ void sendToScheduler(UiGraphModel& graphModel, const BlockOwners& owners, std::s
     return GraphPreview{.targetBlockUniqueName = target->blockUniqueName, .chartKind = mode, .id = previewId, .lastSelectedTime = lastSelectedTime, .chart = nullptr};
 }
 
+void addItemNoBehavior(const std::string& label, const ImRect& rect) {
+    const ImGuiID id = ImGui::GetID(label.c_str());
+    if (ImGui::ItemAdd(rect, id, nullptr, ImGuiItemFlags_NoNav)) {
+        ImGuiContext& g = *GImGui; // NOSONAR this variable is not unused, the test engine macro uses it
+        IMGUI_TEST_ENGINE_ITEM_INFO(id, label.c_str(), g.LastItemData.StatusFlags);
+    }
+}
+
+constexpr std::string_view kXmarkIcon = "\u{f00d}";
+
+/// a square button, as tall as a frame, with its top right corner inset into the top right corner of @p previewRect
+[[nodiscard]] bool drawGraphPreviewCloseButton(std::uint64_t previewId, const ImRect& previewRect) {
+    const Palette& palette = LookAndFeel::instance().palette();
+    const float    side    = ImGui::GetFrameHeight(); // of the text font, before pushing the icon font
+    const float    inset   = ImGui::GetStyle().ItemSpacing.x;
+    ImGui::SetCursorScreenPos(ImVec2{previewRect.Max.x - inset - side, previewRect.Min.y + inset});
+
+    const imw::Font       iconFont(LookAndFeel::instance().fontIconsSolid);
+    const imw::StyleColor buttonColor(ImGuiCol_Button, palette.flowgraphGraphPreviewCloseButton);
+    const imw::StyleColor buttonHoveredColor(ImGuiCol_ButtonHovered, palette.flowgraphGraphPreviewCloseButtonHovered);
+    const imw::StyleColor buttonActiveColor(ImGuiCol_ButtonActive, palette.flowgraphGraphPreviewCloseButtonActive);
+    const imw::StyleColor iconColor(ImGuiCol_Text, palette.flowgraphGraphPreviewCloseButtonIcon);
+    return ImGui::Button(detail::graphPreviewCloseButtonLabel(previewId).c_str(), ImVec2{side, side});
+}
+
 } // namespace
+
+std::string detail::graphPreviewAreaLabel(std::uint64_t previewId) { return std::format("graphPreview##{}", previewId); }
+
+std::string detail::graphPreviewCloseButtonLabel(std::uint64_t previewId) { return std::format("{}##closeGraphPreview{}", kXmarkIcon, previewId); }
 
 void detail::GraphPreviewNeededBlockDescription::makeEmplaceRequests(UiGraphModel& graphModel, const UiGraphBlock& target, const UiGraphPort& source, std::uint64_t graphPreviewId, const std::string& sinkName) const {
     assert(target.parentBlock != nullptr);
@@ -268,7 +298,7 @@ std::vector<std::optional<GraphPreview>>::iterator GraphPreviews::findSlotById(s
     return std::ranges::find_if(previews, [previewId](const std::optional<GraphPreview>& slot) { return slot && slot->id == previewId; });
 }
 
-void drawGraphPreview(const GraphPreview& preview, ImVec2 size) {
+GraphPreviewInteraction drawGraphPreview(const GraphPreview& preview, ImVec2 size) {
     const auto&  lookAndFeel = LookAndFeel::instance();
     const auto&  palette     = lookAndFeel.palette();
     const float  rounding    = lookAndFeel.flowgraph.graphPreviewRounding;
@@ -285,6 +315,23 @@ void drawGraphPreview(const GraphPreview& preview, ImVec2 size) {
     }
     ImGui::SetCursorScreenPos(rect.Min);
     ImGui::Dummy(size);
+    addItemNoBehavior(gr::od::detail::graphPreviewAreaLabel(preview.id), rect);
+
+    const bool windowHovered  = ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
+    const bool previewHovered = windowHovered && ImGui::IsMouseHoveringRect(rect.Min, rect.Max);
+
+    GraphPreviewInteraction interaction;
+    bool                    closeButtonHovered = false;
+    if (previewHovered) {
+        interaction.closeClicked = drawGraphPreviewCloseButton(preview.id, rect);
+        closeButtonHovered       = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
+    }
+    ImGui::SetCursorScreenPos(rect.Min);
+    ImGui::Dummy(size);
+
+    interaction.hovered       = !interaction.closeClicked && previewHovered;
+    interaction.doubleClicked = !closeButtonHovered && previewHovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left);
+    return interaction;
 }
 
 void drawGraphPreviewTitle(UiGraphModel& graphModel, const GraphPreview& preview, float width) {

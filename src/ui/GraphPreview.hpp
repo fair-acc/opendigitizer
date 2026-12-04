@@ -52,6 +52,8 @@ struct GraphPreviewNeededBlockDescription {
 
 [[nodiscard]] std::string_view chartTypeForPreviewChartKind(GraphPreviewChartKind kind);
 
+[[nodiscard]] std::string graphPreviewAreaLabel(std::uint64_t previewId);
+[[nodiscard]] std::string graphPreviewCloseButtonLabel(std::uint64_t previewId);
 } // namespace detail
 
 /// tries to get the output port
@@ -132,7 +134,17 @@ private:
     [[nodiscard]] std::vector<std::optional<GraphPreview>>::iterator findSlotById(std::uint64_t previewId);
 };
 
-void drawGraphPreview(const GraphPreview& preview, ImVec2 size);
+struct GraphPreviewInteraction {
+    bool hovered       = false;
+    bool doubleClicked = false;
+    bool closeClicked  = false;
+
+    [[nodiscard]] bool pressedButton() const { return closeClicked; }
+    [[nodiscard]] bool requestsAction() const { return doubleClicked || pressedButton(); }
+};
+
+/// hovering the preview shows a close button in the top right corner of the chart
+[[nodiscard]] GraphPreviewInteraction drawGraphPreview(const GraphPreview& preview, ImVec2 size);
 
 /// draws the name of the block being previewed, centered in a line of the given width starting at the cursor position
 void drawGraphPreviewTitle(UiGraphModel& graphModel, const GraphPreview& preview, float width);

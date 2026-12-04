@@ -23,8 +23,9 @@ float splitter(SplitterState& state, ImVec2 space, bool vertical, float size, fl
     }
 
     {
-        imw::Child child("##c", ImVec2(0, 0), 0, 0);
-        button("##sep", vertical ? ImVec2{size, space.y} : ImVec2{space.x, size});
+        const ImVec2 handleSize = vertical ? ImVec2{size, space.y} : ImVec2{space.x, size};
+        imw::Child   child("##c", handleSize, 0, 0);
+        button("##sep", handleSize);
 
         const auto cursor = vertical ? ImGuiMouseCursor_ResizeEW : ImGuiMouseCursor_ResizeNS;
         if (ImGui::IsItemHovered()) {

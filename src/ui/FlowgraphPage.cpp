@@ -595,10 +595,12 @@ FlowgraphEditor::NodeDrawResult FlowgraphEditor::drawNode(                      
         }
     }
 
+    std::optional<GraphPreviewDrawResult> graphPreviewDrawResult;
     if (const GraphPreview* preview = hasGraphPreviews() && effectiveGraphPreviewStyle() == GraphPreviewStyle::Inline ? graphPreviews->findByTarget(block.blockUniqueName) : nullptr) {
         const ImVec2 inlineSize   = LookAndFeel::instance().flowgraph.graphPreviewInlineSize;
         const float  contentWidth = blockSize.x - nodeEditorStyle.NodePadding.x - nodeEditorStyle.NodePadding.z;
-        drawGraphPreview(*preview, ImVec2{std::max(inlineSize.x, contentWidth), inlineSize.y});
+        const auto   interaction  = drawGraphPreview(*preview, ImVec2{std::max(inlineSize.x, contentWidth), inlineSize.y});
+        graphPreviewDrawResult    = GraphPreviewDrawResult{.previewId = preview->id, .interaction = interaction};
     }
 
     if (const float missingHeight = blockScreenPosition.y + minimumBlockSize.y - ImGui::GetCursorScreenPos().y; missingHeight > 0.f) {
@@ -632,7 +634,7 @@ FlowgraphEditor::NodeDrawResult FlowgraphEditor::drawNode(                      
     registerPins(inputPorts, position, ax::NodeEditor::PinKind::Input);
     registerPins(outputPorts, blockScreenPosition, ax::NodeEditor::PinKind::Output);
 
-    return NodeDrawResult{.topLeft = position, .pinAreaHeight = pinAreaHeight};
+    return NodeDrawResult{.topLeft = position, .pinAreaHeight = pinAreaHeight, .graphPreviewDrawResult = graphPreviewDrawResult};
 }
 
 std::optional<components::BlockDragConnectOverlay> FlowgraphEditor::updateUiControlDragConnect(std::span<UiGraphBlock* const> drawnBlocks) {
@@ -679,17 +681,28 @@ void FlowgraphEditor::selectBlock(UiGraphBlock& block) {
     }
 }
 
-void FlowgraphEditor::drawGraphPreviewDock(ImVec2 screenTopLeft, ImVec2 size) {
+bool FlowgraphEditor::isBlockHovered(std::string_view blockUniqueName) {
+    const UiGraphBlock* block = _graphModel->recursiveFindBlockByUniqueName(blockUniqueName).block;
+    if (!block) {
+        return false;
+    }
+    makeCurrent();
+    return ax::NodeEditor::GetHoveredNode() == ax::NodeEditor::NodeId(block);
+}
+
+FlowgraphEditor::GraphPreviewDockResult FlowgraphEditor::drawGraphPreviewDock(ImVec2 screenTopLeft, ImVec2 size) {
+    GraphPreviewDockResult result;
     ImGui::SetCursorScreenPos(screenTopLeft);
     imw::Child dock(kGraphPreviewDockWindowId, size, ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     if (!dock) {
-        return;
+        return result;
     }
 
-    const ImVec2 padding      = ImGui::GetStyle().WindowPadding;
-    const float  spacing      = ImGui::GetStyle().ItemSpacing.x;
-    const auto   previewCount = static_cast<float>(std::max(graphPreviews->occupiedCount(), 1UZ));
-    const ImVec2 available    = ImGui::GetWindowSize() - padding * 2.f;
+    const auto&  flowgraphLookAndFeel = LookAndFeel::instance().flowgraph;
+    const ImVec2 padding              = ImGui::GetStyle().WindowPadding;
+    const float  spacing              = ImGui::GetStyle().ItemSpacing.x;
+    const auto   previewCount         = static_cast<float>(std::max(graphPreviews->occupiedCount(), 1UZ));
+    const ImVec2 available            = ImGui::GetWindowSize() - padding * 2.f;
     const ImVec2 previewSize{std::max(0.f, (available.x - spacing * (previewCount - 1.f)) / previewCount), std::max(0.f, available.y)};
     const ImVec2 origin      = ImGui::GetWindowPos() + padding;
     const float  titleHeight = ImGui::GetTextLineHeightWithSpacing();
@@ -701,7 +714,33 @@ void FlowgraphEditor::drawGraphPreviewDock(ImVec2 screenTopLeft, ImVec2 size) {
         ImGui::SetCursorScreenPos(slotTopLeft);
         drawGraphPreviewTitle(*_graphModel, preview, previewSize.x);
         ImGui::SetCursorScreenPos(slotTopLeft + ImVec2{0.f, titleHeight});
-        drawGraphPreview(preview, ImVec2{previewSize.x, std::max(0.f, previewSize.y - titleHeight)});
+        const auto interaction = drawGraphPreview(preview, ImVec2{previewSize.x, std::max(0.f, previewSize.y - titleHeight)});
+        if (isBlockHovered(preview.targetBlockUniqueName)) {
+            ImGui::GetWindowDrawList()->AddRect(slotTopLeft, slotTopLeft + previewSize, LookAndFeel::getColorU32ImGui(&Palette::flowgraphGraphPreviewTarget), flowgraphLookAndFeel.graphPreviewRounding, ImDrawFlags_None, flowgraphLookAndFeel.highlightThickness);
+        }
+        if (interaction.hovered) {
+            result.hoveredTargetBlockUniqueName = preview.targetBlockUniqueName;
+        }
+        if (interaction.requestsAction()) {
+            result.drawResult = GraphPreviewDrawResult{.previewId = preview.id, .interaction = interaction};
+        }
+    }
+    return result;
+}
+
+void FlowgraphEditor::drawGraphPreviewTargetHighlight(const UiGraphBlock& block) {
+    const auto&  flowgraphLookAndFeel = LookAndFeel::instance().flowgraph;
+    const ImU32  colour               = LookAndFeel::getColorU32ImGui(&Palette::flowgraphGraphPreviewTarget);
+    const auto   blockId              = ax::NodeEditor::NodeId(std::addressof(block));
+    const ImVec2 nodePosition         = ax::NodeEditor::GetNodePosition(blockId);
+    auto*        drawList             = ax::NodeEditor::GetNodeBackgroundDrawList(blockId);
+    drawList->AddRect(nodePosition, nodePosition + ax::NodeEditor::GetNodeSize(blockId), colour, flowgraphLookAndFeel.nodeRounding, ImDrawFlags_None, flowgraphLookAndFeel.highlightThickness);
+}
+
+void FlowgraphEditor::handleGraphPreviewDrawResult(const GraphPreviewDrawResult& drawResult) {
+    if (drawResult.interaction.closeClicked) {
+        graphPreviews->close(drawResult.previewId);
+        return;
     }
 }
 
@@ -794,10 +833,10 @@ void FlowgraphEditor::updatePinDrag(BoundingBox boundingBox, ImVec4 linkColor) {
     }
 }
 
-std::optional<components::BlockDragConnectOverlay> FlowgraphEditor::drawGraph(const ImVec2& size) {
+FlowgraphEditor::DrawGraphResult FlowgraphEditor::drawGraph(const ImVec2& size, std::string_view graphPreviewHoveredTarget) {
     auto* rootBlock = this->rootBlock();
     if (!rootBlock) {
-        return std::nullopt;
+        return {};
     }
 
     const auto* exportTarget = exportPortTargetBlock();
@@ -878,6 +917,8 @@ std::optional<components::BlockDragConnectOverlay> FlowgraphEditor::drawGraph(co
 
     filteredOutNodes.reserve(_filterBlock ? graphBlocks.size() : 0);
 
+    std::optional<GraphPreviewDrawResult> graphPreviewDrawResult;
+
     const auto drawBlock = [&](UiGraphBlock* block, const UiGraphModel::ControlledPropertyMap& controlledProperties) {
         const auto blockId     = ax::NodeEditor::NodeId(block);
         auto       inputPorts  = displayedPorts(*block, block->inputPorts());
@@ -902,21 +943,26 @@ std::optional<components::BlockDragConnectOverlay> FlowgraphEditor::drawGraph(co
                                                             })
                                                                     : std::nullopt;
         const bool isUiControlConnectionTarget = pendingMultiSelect || isCompatibleWithDragSource(*block);
-        const auto blockPosition               = this->drawNode(*block, controlledProperties, inputPorts, outputPorts, connectionPreview);
+        const auto blockDrawResult             = this->drawNode(*block, controlledProperties, inputPorts, outputPorts, connectionPreview);
         const auto blockSize                   = ax::NodeEditor::GetNodeSize(blockId);
+
+        const std::optional<GraphPreviewDrawResult>& inlineGraphPreview = blockDrawResult.graphPreviewDrawResult;
+        if (inlineGraphPreview && inlineGraphPreview->interaction.requestsAction()) {
+            graphPreviewDrawResult = inlineGraphPreview;
+        }
 
         // pins drawn after the node ends: drawn inside, they would grow the node, which places the output pins, so it would grow every frame
         {
-            ImGui::SetCursorScreenPos(blockPosition.topLeft);
+            ImGui::SetCursorScreenPos(blockDrawResult.topLeft);
             auto drawList = ax::NodeEditor::GetNodeBackgroundDrawList(blockId);
 
             auto drawPorts = [&](auto& ports, float anchorX, bool isInput) {
                 const auto& flowgraphLookAndFeel = LookAndFeel::instance().flowgraph;
-                const float blockTopY            = blockPosition.topLeft.y - ax::NodeEditor::GetStyle().NodePadding.y;
+                const float blockTopY            = blockDrawResult.topLeft.y - ax::NodeEditor::GetStyle().NodePadding.y;
 
                 for (std::size_t i = 0; i < ports.size(); ++i) {
                     auto portExportedDisplayName = exportedPortShortenedDisplayName(ports[i], exportTarget);
-                    auto info                    = calculatePinDrawInfo(portExportedDisplayName, i, ports.size(), anchorX, blockTopY, blockPosition.pinAreaHeight, isInput);
+                    auto info                    = calculatePinDrawInfo(portExportedDisplayName, i, ports.size(), anchorX, blockTopY, blockDrawResult.pinAreaHeight, isInput);
 
                     if (!portExportedDisplayName) {
                         // the node editor draws these pins, see addPin()
@@ -937,14 +983,18 @@ std::optional<components::BlockDragConnectOverlay> FlowgraphEditor::drawGraph(co
                 }
             };
 
-            drawPorts(inputPorts, blockPosition.topLeft.x, true);
-            drawPorts(outputPorts, blockPosition.topLeft.x + blockSize.x, false);
+            drawPorts(inputPorts, blockDrawResult.topLeft.x, true);
+            drawPorts(outputPorts, blockDrawResult.topLeft.x + blockSize.x, false);
         }
 
         if (isUiControlConnectionTarget) {
             const auto  nodePosition = ax::NodeEditor::GetNodePosition(blockId);
             const float thickness    = block == dragConnectDropTarget ? LookAndFeel::instance().flowgraph.dropTargetOutlineThickness : LookAndFeel::instance().flowgraph.highlightThickness;
             ax::NodeEditor::GetNodeBackgroundDrawList(blockId)->AddRect(nodePosition, nodePosition + blockSize, LookAndFeel::getColorU32ImGui(&Palette::flowgraphUiControlPendingConnection), LookAndFeel::instance().flowgraph.nodeRounding, ImDrawFlags_None, thickness);
+        }
+
+        if (!graphPreviewHoveredTarget.empty() && block->blockUniqueName == graphPreviewHoveredTarget) {
+            drawGraphPreviewTargetHighlight(*block);
         }
     };
 
@@ -994,7 +1044,9 @@ std::optional<components::BlockDragConnectOverlay> FlowgraphEditor::drawGraph(co
         _fitJustApplied = true;
     }
 
-    if (_focusBlockRequest) {
+    // a newly opened editor measures its nodes, fits them into view and gets resized during its first frames, and each of these moves the view away from the block
+    const bool viewCanStillMove = canvasResized || _firstDraw || _rearrangeRequested || _fitRequested || _fitJustApplied;
+    if (_focusBlockRequest && !viewCanStillMove) {
         if (auto* focusBlock = _graphModel->recursiveFindBlockByUniqueName(*_focusBlockRequest).block) {
             const auto focusNodeSize = ax::NodeEditor::GetNodeSize(ax::NodeEditor::NodeId(focusBlock));
             if (focusNodeSize.x > 0.f && focusNodeSize.y > 0.f) {
@@ -1059,10 +1111,10 @@ std::optional<components::BlockDragConnectOverlay> FlowgraphEditor::drawGraph(co
     } else if (this->_timeSpentHoveringBoundingBoxExterior > 0) {
         this->_timeSpentHoveringBoundingBoxExterior -= ImGui::GetIO().DeltaTime;
     }
-    return dragConnectOverlay;
+    return DrawGraphResult{.dragConnectOverlay = dragConnectOverlay, .inlineGraphPreviewDrawResult = graphPreviewDrawResult};
 }
 
-void FlowgraphEditor::draw(const ImVec2& contentTopLeft, const ImVec2& contentSize) {
+void FlowgraphEditor::draw(const ImVec2& contentTopLeft, const ImVec2& contentSize, const GraphPreviewDockResult& graphPreviewDock) {
     auto* rootBlock = this->rootBlock();
     if (!rootBlock) {
         // the graph may not exist yet after a graph exchange, with a stale root block name of the old graph
@@ -1208,16 +1260,24 @@ void FlowgraphEditor::draw(const ImVec2& contentTopLeft, const ImVec2& contentSi
     // before the graph: hovering its options may request highlighting blocks
     drawUiControlPopups();
 
-    if (const auto dragConnectOverlay = drawGraph(contentSize)) {
-        dragConnectOverlay->draw();
+    const auto graphDrawResult = drawGraph(contentSize, graphPreviewDock.hoveredTargetBlockUniqueName);
+    if (graphDrawResult.dragConnectOverlay) {
+        graphDrawResult.dragConnectOverlay->draw();
     }
 
-    const bool blockMenuButtonPressed = _blockContextMenuRequest != nullptr;
+    const std::optional<GraphPreviewDrawResult> graphPreviewDrawResult = graphPreviewDock.drawResult ? graphPreviewDock.drawResult : graphDrawResult.inlineGraphPreviewDrawResult;
+    const auto                                  graphPreviewRequested  = [&graphPreviewDrawResult](bool GraphPreviewInteraction::*action) { return graphPreviewDrawResult && graphPreviewDrawResult->interaction.*action; };
+    if (graphPreviewDrawResult && hasGraphPreviews()) {
+        handleGraphPreviewDrawResult(*graphPreviewDrawResult);
+    }
+
+    const bool blockMenuButtonPressed    = _blockContextMenuRequest != nullptr;
+    const bool graphPreviewButtonPressed = graphPreviewDrawResult && graphPreviewDrawResult->interaction.pressedButton();
 
     const auto mouseDrag         = ImLengthSqr(ImGui::GetMouseDragDelta(ImGuiMouseButton_Right));
     const auto backgroundClicked = ax::NodeEditor::GetBackgroundClickButtonIndex();
 
-    if (!blockMenuButtonPressed && ImGui::IsMouseReleased(ImGuiMouseButton_Left) && mouseDrag < 200 && ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem)) {
+    if (!blockMenuButtonPressed && !graphPreviewButtonPressed && ImGui::IsMouseReleased(ImGuiMouseButton_Left) && mouseDrag < 200 && ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem)) {
         auto n     = ax::NodeEditor::GetHoveredNode();
         auto block = n.AsPointer<UiGraphBlock>();
 
@@ -1231,7 +1291,7 @@ void FlowgraphEditor::draw(const ImVec2& contentTopLeft, const ImVec2& contentSi
     if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
         auto n     = ax::NodeEditor::GetDoubleClickedNode();
         auto block = n.AsPointer<UiGraphBlock>();
-        if (block && (block->isGraph() || block->isScheduler())) {
+        if (block && (block->isGraph() || block->isScheduler()) && !graphPreviewRequested(&GraphPreviewInteraction::doubleClicked)) {
             requestGraphEdit(block);
         }
     } else if (ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
@@ -1770,10 +1830,12 @@ void FlowgraphPage::drawNodeEditorTab() {
     auto         contentTopLeft       = ImGui::GetCursorPos();
     const ImVec2 contentScreenTopLeft = ImGui::GetCursorScreenPos();
 
+    // before the graph: hovering a preview in the dock highlights its block
+    FlowgraphEditor::GraphPreviewDockResult graphPreviewDock;
     if (currentEditor().showsGraphPreviewDock()) {
         const float graphPreviewDockHeight = std::min(LookAndFeel::instance().flowgraph.graphPreviewDockHeight, contentSize.y);
         contentSize.y -= graphPreviewDockHeight;
-        currentEditor().drawGraphPreviewDock(contentScreenTopLeft + ImVec2{0.f, contentSize.y}, ImVec2{contentSize.x, graphPreviewDockHeight});
+        graphPreviewDock = currentEditor().drawGraphPreviewDock(contentScreenTopLeft + ImVec2{0.f, contentSize.y}, ImVec2{contentSize.x, graphPreviewDockHeight});
     }
 
     std::size_t level = 0UZ;
@@ -1785,7 +1847,7 @@ void FlowgraphPage::drawNodeEditorTab() {
         }
 
         if (&editor == &_editors.back()) {
-            editor.draw(contentTopLeft, contentSize);
+            editor.draw(contentTopLeft, contentSize, graphPreviewDock);
 
             if (_remoteSignalSelector) {
                 for (const auto& selectedRemoteSignal : _remoteSignalSelector->drawAndReturnSelected()) {
@@ -1797,6 +1859,38 @@ void FlowgraphPage::drawNodeEditorTab() {
         }
         level++;
     }
+
+    if (graphPreviewDock.drawResult && graphPreviewDock.drawResult->interaction.doubleClicked) {
+        if (const GraphPreview* preview = _graphPreviews.findById(graphPreviewDock.drawResult->previewId)) {
+            showGraphOfBlockAndFocusIt(preview->targetBlockUniqueName);
+        }
+    }
+}
+
+void FlowgraphPage::showGraphOfBlockAndFocusIt(std::string_view blockUniqueName) {
+    const UiGraphBlock* block = _graphModel->recursiveFindBlockByUniqueName(blockUniqueName).block;
+    if (block == nullptr || block->parentBlock == nullptr) {
+        return;
+    }
+
+    std::vector<UiGraphBlock*> graphsContainingBlock; // innermost first
+    for (UiGraphBlock* graph = block->parentBlock; graph != nullptr; graph = graph->parentBlock) {
+        graphsContainingBlock.push_back(graph);
+    }
+    while (_editors.size() > 1UZ && !std::ranges::contains(graphsContainingBlock, currentEditor().rootBlock())) {
+        popEditor();
+    }
+    const auto currentRoot = std::ranges::find(graphsContainingBlock, currentEditor().rootBlock());
+    if (currentRoot == graphsContainingBlock.end()) {
+        return;
+    }
+    for (UiGraphBlock* subgraph : std::ranges::subrange(graphsContainingBlock.begin(), currentRoot) | std::views::reverse) {
+        // an editor of a scheduler block has the graph of the scheduler as its root
+        if (currentEditor().rootBlock() != subgraph) {
+            pushEditor(subgraph->blockUniqueName, *_graphModel, subgraph);
+        }
+    }
+    currentEditor().requestFocusOnBlock(std::string(blockUniqueName));
 }
 
 void FlowgraphPage::drawLocalYamlTab() {
