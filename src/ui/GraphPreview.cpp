@@ -60,8 +60,14 @@ namespace {
 }
 
 [[nodiscard]] gr::property_map makeUiConstraintsForGraphPreviewChart() {
-    const auto makeAxisParameters = [](std::string_view axis) { return gr::pmt::Value(gr::property_map{{"axis", std::string(axis)}, {"placement", std::string(gr::meta::enumName(charts::AxisPlacement::None).value_or(""))}}); };
-    return gr::property_map{{std::pmr::string("axes"), gr::Tensor<gr::pmt::Value>(gr::data_from, {makeAxisParameters("X"), makeAxisParameters("Y")})}};
+    using enum charts::AxisPlacement;
+    const auto                  makeAxisParameters = [](std::string_view axis, charts::AxisPlacement placement) { return gr::pmt::Value(gr::property_map{{"axis", std::string(axis)}, {"placement", std::string(gr::meta::enumName(placement).value_or(""))}}); };
+    std::vector<gr::pmt::Value> axes;
+    for (std::size_t axisIndex = 0UZ; axisIndex < charts::kMaxAxisCountOfKind; ++axisIndex) {
+        axes.push_back(makeAxisParameters("X", Canvas));
+        axes.push_back(makeAxisParameters("Y", None));
+    }
+    return gr::property_map{{std::pmr::string("axes"), gr::Tensor<gr::pmt::Value>(gr::data_from, axes)}};
 }
 
 [[nodiscard]] gr::property_map chartSettingsForPreview(GraphPreviewChartKind chartKind) {
@@ -615,6 +621,18 @@ GraphPreviewInteraction GraphPreview::draw(UiGraphModel& graphModel, ImVec2 size
     return GraphPreviewInteraction{.hovered = hovered, .action = action, .requestedChartKind = requestedChartKind.value_or(chartKind)};
 }
 
-bool drawGraphPreviewChoiceMenuItems(const GraphPreview& /*preview*/) { return choiceMenuAction(kGraphPreviewCloseMenuItem); }
+bool drawGraphPreviewChoiceMenuItems(const GraphPreview& preview) {
+    using enum charts::AxisKind;
+    for (const charts::AxisKind axis : {X, Y}) {
+        if (preview.chart != nullptr) {
+            std::ignore = preview.chart->draw(charts::makeChartAxisMenuConfig(axis));
+            continue;
+        }
+        auto disabled = imw::Disabled(true);
+        std::ignore   = ChoiceSubmenu(charts::axisAdjustmentMenuLabel(axis, 0UZ, 1UZ).c_str(), ChoiceMenuItemLook{}, ChoiceMenuFlags::None);
+    }
+    choiceMenuSeparator();
+    return choiceMenuAction(kGraphPreviewCloseMenuItem);
+}
 
 } // namespace gr::od
