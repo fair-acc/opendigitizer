@@ -274,6 +274,20 @@ struct FlowgraphEditor {
     /// @param graphPreviewDock: what the user did with the graph preview dock, which is drawn before the editor
     void draw(const ImVec2& contentTopLeft, const ImVec2& contentSize, const GraphPreviewDockResult& graphPreviewDock);
 
+    /// rootBlock(), or when a graph exchange left a stale root block name, the newly loaded graph of the export target scheduler, which becomes the root
+    [[nodiscard]] UiGraphBlock* rootBlockOrAdoptExchangedGraph();
+    [[nodiscard]] Buttons       availableButtons() const;
+    /// all buttons except closeWindow
+    void handleButtonClicks(const Buttons& clicked);
+    void drawExportPortNamePopup();
+    void drawEdgeConflictPopup();
+    void applyEdgeConflictResolution();
+    /// block selection, graph editing on double click, and opening the block and background context menus
+    void handleCanvasMouseClicks(const std::optional<GraphPreviewDrawResult>& graphPreviewDrawResult);
+    void drawBackgroundContextMenu();
+    void forwardPendingGroupBlocksRequest();
+    void requestBlockControlsPanelInSplitPane(ImVec2 contentScreenTopLeft, ImVec2 contentSize, bool horizontalSplit, float splitRatio);
+
     void requestRelayout() { _rearrangeRequested = true; }
 
     void requestFocusOnBlock(std::string uniqueName) { _focusBlockRequest = std::move(uniqueName); }
