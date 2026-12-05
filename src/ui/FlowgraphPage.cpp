@@ -283,17 +283,22 @@ std::vector<std::pair<float, float>> pinSpansY(std::span<const UiGraphPort* cons
 
 enum class NodeEmphasis { None, Hovered, Selected };
 
-/// the LCARS frame of a node, whose side bands leave room for the ports; a hovered or selected node's frame reaches
-/// beyond the node on each side, in the color of its emphasis
-void drawLcarsNodeFrame(ImDrawList* drawList, const ImRect& node, std::span<const std::pair<float, float>> inputPinSpans, std::span<const std::pair<float, float>> outputPinSpans, ImU32 color, NodeEmphasis emphasis) {
+struct NodeFrameColors {
+    ImU32 sides; // and the bottom band
+    ImU32 topBand;
+};
+
+/// the LCARS frame of a node, in segments: the sides, cut where the ports are, the top band and the bottom band; a
+/// hovered or selected node's frame reaches beyond the node on each side, in the color of its emphasis
+void drawLcarsNodeFrame(ImDrawList* drawList, const ImRect& node, std::span<const std::pair<float, float>> inputPinSpans, std::span<const std::pair<float, float>> outputPinSpans, NodeFrameColors colors, NodeEmphasis emphasis) {
     const auto& lcarsSizes = LookAndFeel::instance().lcars;
     float       growth     = 0.f;
     if (emphasis == NodeEmphasis::Selected) {
         growth = lcarsSizes.nodeSelectedGrowth;
-        color  = lcars::colorU32(&LcarsPalette::nodeSelected);
+        colors = NodeFrameColors{.sides = lcars::colorU32(&LcarsPalette::nodeSelected), .topBand = lcars::colorU32(&LcarsPalette::nodeSelected)};
     } else if (emphasis == NodeEmphasis::Hovered) {
         growth = lcarsSizes.nodeHoveredGrowth;
-        color  = lcars::colorU32(&LcarsPalette::nodeHovered);
+        colors = NodeFrameColors{.sides = lcars::colorU32(&LcarsPalette::nodeHovered), .topBand = lcars::colorU32(&LcarsPalette::nodeHovered)};
     }
     const ImRect       outer{node.Min - ImVec2{growth, growth}, node.Max + ImVec2{growth, growth}};
     const lcars::Frame frame{
@@ -302,17 +307,21 @@ void drawLcarsNodeFrame(ImDrawList* drawList, const ImRect& node, std::span<cons
         .outerRounding = lcarsSizes.nodeOuterRounding + growth,
         .innerRounding = lcarsSizes.nodeInnerRounding,
     };
+    // the sides reach past the inner corners, so that they fill the bands around them; the inside covers the rest
+    const float sideWidth = frame.bands.left + frame.innerRounding;
+    const float gap       = lcarsSizes.segmentGap;
+
     std::vector<lcars::Segment> segments;
-    // the left side is cut where the input ports are, the right side where the output ports are; each reaches across the
-    // edges up to the other side, where they overlap in one colour: the canvas zooms them apart where they only touch
-    const float leftSideEnd    = node.Max.x - lcarsSizes.nodeSideThickness;
-    const float rightSideStart = node.Min.x + lcarsSizes.nodeSideThickness;
-    for (const ImRect& region : lcars::regionsBetweenGaps(outer.Min.x, leftSideEnd, outer.Min.y, outer.Max.y, inputPinSpans, lcarsSizes.nodePortGap)) {
-        segments.push_back(lcars::Segment{.region = region, .color = color});
+    for (const ImRect& region : lcars::regionsBetweenGaps(outer.Min.x, outer.Min.x + sideWidth, outer.Min.y, outer.Max.y, inputPinSpans, lcarsSizes.nodePortGap)) {
+        segments.push_back(lcars::Segment{.region = region, .color = colors.sides});
     }
-    for (const ImRect& region : lcars::regionsBetweenGaps(rightSideStart, outer.Max.x, outer.Min.y, outer.Max.y, outputPinSpans, lcarsSizes.nodePortGap)) {
-        segments.push_back(lcars::Segment{.region = region, .color = color});
+    for (const ImRect& region : lcars::regionsBetweenGaps(outer.Max.x - sideWidth, outer.Max.x, outer.Min.y, outer.Max.y, outputPinSpans, lcarsSizes.nodePortGap)) {
+        segments.push_back(lcars::Segment{.region = region, .color = colors.sides});
     }
+    const float bandsLeft  = outer.Min.x + sideWidth + gap;
+    const float bandsRight = outer.Max.x - sideWidth - gap;
+    segments.push_back(lcars::Segment{.region = lcars::pixelAligned(ImRect{ImVec2{bandsLeft, outer.Min.y}, ImVec2{bandsRight, outer.Min.y + frame.bands.top}}), .color = colors.topBand});
+    segments.push_back(lcars::Segment{.region = lcars::pixelAligned(ImRect{ImVec2{bandsLeft, outer.Max.y - frame.bands.bottom}, ImVec2{bandsRight, outer.Max.y}}), .color = colors.sides});
     lcars::drawFrame(drawList, frame, segments, ImGui::GetColorU32(LookAndFeel::instance().palette().flowgraphNodeBg));
 }
 
@@ -1098,13 +1107,17 @@ std::optional<FlowgraphEditor::GraphPreviewDrawResult> FlowgraphEditor::drawGrap
     const auto blockSize       = ax::NodeEditor::GetNodeSize(blockId);
 
     if (LookAndFeel::instance().isLcars()) {
-        const float  blockTopY    = blockDrawResult.topLeft.y - ax::NodeEditor::GetStyle().NodePadding.y;
-        const ImVec2 nodePosition = ax::NodeEditor::GetNodePosition(blockId);
-        const auto   deviceColour = _deviceColours.find(&block);
-        const ImU32  frameColor   = deviceColour != _deviceColours.end() ? ImGui::GetColorU32(deviceColour->second) : lcars::colorU32(block.isScheduler() || block.isGraph() ? &LcarsPalette::frameAlternate : &LcarsPalette::frame);
-        drawLcarsNodeFrame(ax::NodeEditor::GetNodeBackgroundDrawList(blockId), ImRect{nodePosition, nodePosition + blockSize},                                  //
-            pinSpansY(inputPorts, context.exportTarget, blockDrawResult.topLeft.x, blockTopY, blockDrawResult.pinAreaHeight, true),                             //
-            pinSpansY(outputPorts, context.exportTarget, blockDrawResult.topLeft.x + blockSize.x, blockTopY, blockDrawResult.pinAreaHeight, false), frameColor, //
+        const float           blockTopY    = blockDrawResult.topLeft.y - ax::NodeEditor::GetStyle().NodePadding.y;
+        const ImVec2          nodePosition = ax::NodeEditor::GetNodePosition(blockId);
+        const auto            deviceColour = _deviceColours.find(&block);
+        const bool            isGroup      = block.isScheduler() || block.isGraph();
+        const NodeFrameColors frameColors{
+            .sides   = deviceColour != _deviceColours.end() ? ImGui::GetColorU32(deviceColour->second) : lcars::colorU32(isGroup ? &LcarsPalette::frameAlternate : &LcarsPalette::frame),
+            .topBand = lcars::colorU32(isGroup ? &LcarsPalette::frame : &LcarsPalette::frameAlternate),
+        };
+        drawLcarsNodeFrame(ax::NodeEditor::GetNodeBackgroundDrawList(blockId), ImRect{nodePosition, nodePosition + blockSize},                                   //
+            pinSpansY(inputPorts, context.exportTarget, blockDrawResult.topLeft.x, blockTopY, blockDrawResult.pinAreaHeight, true),                              //
+            pinSpansY(outputPorts, context.exportTarget, blockDrawResult.topLeft.x + blockSize.x, blockTopY, blockDrawResult.pinAreaHeight, false), frameColors, //
             ax::NodeEditor::IsNodeSelected(blockId) ? NodeEmphasis::Selected : (ax::NodeEditor::GetHoveredNode() == blockId ? NodeEmphasis::Hovered : NodeEmphasis::None));
     }
 
