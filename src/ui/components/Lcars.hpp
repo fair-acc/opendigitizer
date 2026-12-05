@@ -65,7 +65,10 @@ void drawLabel(ImDrawList* drawList, const ImRect& region, std::string_view text
 /// the width of a segment holding `text` in a drawLabel() padding
 [[nodiscard]] float calcLabelSegmentWidth(std::string_view text);
 
-/// pushes LookAndFeel::fontLcarsLabel() at the size of the labels of tabs
+/// the size of LookAndFeel::fontLcarsLabel() for the labels of tabs
+[[nodiscard]] float labelFontSize();
+
+/// pushes LookAndFeel::fontLcarsLabel() at labelFontSize()
 struct LabelFont {
     LabelFont();
     ~LabelFont();

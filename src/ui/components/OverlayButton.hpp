@@ -36,7 +36,9 @@ inline ImRect nodeMenuButtonRect(ImVec2 nodeTopRight) {
     return ImRect{ImVec2{topRight.x - sideLength, topRight.y}, ImVec2{topRight.x, topRight.y + sideLength}};
 }
 
-inline OverlayButtonState drawMenuButton(const char* strId, const ImRect& rect) {
+[[nodiscard]] inline ImVec4 menuButtonIconColor() { return LookAndFeel::instance().palette().mainWindowButtonIcon.value_or(ImGui::GetStyleColorVec4(ImGuiCol_Text)); }
+
+inline OverlayButtonState drawMenuButton(const char* strId, const ImRect& rect, const ImVec4& iconColor = menuButtonIconColor()) {
     using namespace std::string_view_literals;
     static constexpr auto kVerticalEllipsisIcon = "\u{f142}"sv;
 
@@ -51,7 +53,6 @@ inline OverlayButtonState drawMenuButton(const char* strId, const ImRect& rect) 
         const ImVec4 backgroundColor = state.held ? palette.flowgraphNodeMenuButtonActive : palette.flowgraphNodeMenuButtonHovered;
         drawList->AddRectFilled(rect.Min, rect.Max, ImGui::GetColorU32(backgroundColor), LookAndFeel::instance().flowgraph.menuButtonRounding);
     }
-    const ImVec4 iconColor = palette.mainWindowButtonIcon.value_or(ImGui::GetStyleColorVec4(ImGuiCol_Text));
     drawList->AddText(font, fontSize, rect.GetCenter() - imw::calcGlyphBounds(font, fontSize, kVerticalEllipsisIcon).GetCenter(), ImGui::GetColorU32(iconColor), kVerticalEllipsisIcon.data(), kVerticalEllipsisIcon.data() + kVerticalEllipsisIcon.size());
     return state;
 }

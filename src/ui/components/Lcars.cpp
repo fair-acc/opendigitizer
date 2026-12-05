@@ -114,10 +114,9 @@ void drawLabel(ImDrawList* drawList, const ImRect& region, std::string_view text
 
 float calcLabelSegmentWidth(std::string_view text) { return ImGui::CalcTextSize(text.data(), text.data() + text.size()).x + 2.f * ImGui::GetStyle().FramePadding.x; }
 
-LabelFont::LabelFont() {
-    ImFont* font = LookAndFeel::instance().fontLcarsLabel();
-    ImGui::PushFont(font, font->LegacySize * LookAndFeel::instance().lcars.labelFontScale);
-}
+float labelFontSize() { return LookAndFeel::instance().fontLcarsLabel()->LegacySize * LookAndFeel::instance().lcars.labelFontScale; }
+
+LabelFont::LabelFont() { ImGui::PushFont(LookAndFeel::instance().fontLcarsLabel(), labelFontSize()); }
 
 LabelFont::~LabelFont() { ImGui::PopFont(); }
 

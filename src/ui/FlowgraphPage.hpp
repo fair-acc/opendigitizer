@@ -6,6 +6,7 @@
 
 #include "components/Block.hpp"
 #include "components/ComputeDomainTag.hpp"
+#include "components/Lcars.hpp"
 #include "components/NewBlockSelector.hpp"
 #include "components/SignalSelector.hpp"
 #include "components/Splitter.hpp"
@@ -267,8 +268,7 @@ struct FlowgraphEditor {
             // the frame lies inside the padding
             const auto& sizes = LookAndFeel::instance().lcars;
             const float sides = sizes.nodeSideThickness + sizes.nodeInnerPadding;
-            const float edges = sizes.nodeEdgeThickness + sizes.nodeInnerPadding;
-            style.NodePadding = ImVec4{sides, edges, sides, edges};
+            style.NodePadding = ImVec4{sides, lcars::labelFontSize() + sizes.nodeInnerPadding, sides, sizes.nodeEdgeThickness + sizes.nodeInnerPadding}; // the top band holds the title
         } else {
             style.NodePadding = ImVec4{flowgraphLookAndFeel.nodePadding, flowgraphLookAndFeel.nodePadding, flowgraphLookAndFeel.nodePadding, flowgraphLookAndFeel.nodePadding};
         }
