@@ -126,6 +126,16 @@ struct TestApp : test::ImGuiTestApp {
             ctx->SetRef("//Main Window");
             capture(ctx);
 
+            "the left band makes the layout compact at a wider window"_test = [] {
+                LookAndFeel& lookAndFeel = LookAndFeel::mutableInstance();
+                const float  compactAt   = lookAndFeel.compactEnterShortSide;
+                const ImVec2 tall{compactAt + lookAndFeel.lcars.appLeftBandWidthOutsideCompact - 1.f, 2.f * compactAt};
+                lookAndFeel.updateFormFactor(tall);
+                expect(gAppState.compact) << "a window less wide than the compact width plus the left band is compact";
+                lookAndFeel.updateFormFactor(kScreenSize);
+                expect(!gAppState.compact) << "the test's window is not compact";
+            };
+
             "the page tabs in the left band switch the page"_test = [&] {
                 ctx->ItemClick("LcarsAppFrame/##flowgraphTab");
                 expect(app.mainViewMode == ViewMode::FLOWGRAPH) << "the flowgraph tab shows the flowgraph";

@@ -299,15 +299,16 @@ struct LookAndFeel {
         bool  allTextInLabelFont = false; // all text in LookAndFeel::fontLcarsLabel(), not only the title, the tabs and the names of blocks
         float labelFontScale     = 1.25f; // of the tabs' labels, relative to the normal font size: Antonio's glyphs are smaller than Roboto's
 
-        float appElbowExtensionTopBandRatio = 1.f;  // how far an elbow segment reaches beyond the inner corner, relative to the top band
-        float appOuterRoundingTopBandRatio  = 1.5f; // of the top band's height
-        float appInnerRoundingTopBandRatio  = .5f;
-        float appSideTabIconLabelGapEms     = .4f;
-        float appTitleSideGapEms            = .5f;  // between the title and the segments left and right of it
-        float appTopBandFillerMinWidthEms   = 4.f;  // the segment right of the title
-        float appBottomBandHeightFrameRatio = 1.f;  // of the frame height
-        float appBandToContentGap           = 6.f;
-        float logLevelDotSocketScale        = 1.6f; // the dark circle behind a log level dot, relative to the dot
+        float appElbowExtensionTopBandRatio  = 1.f;  // how far an elbow segment reaches beyond the inner corner, relative to the top band
+        float appOuterRoundingTopBandRatio   = 1.5f; // of the top band's height
+        float appInnerRoundingTopBandRatio   = .5f;
+        float appSideTabIconLabelGapEms      = .4f;
+        float appTitleSideGapEms             = .5f; // between the title and the segments left and right of it
+        float appTopBandFillerMinWidthEms    = 4.f; // the segment right of the title
+        float appBottomBandHeightFrameRatio  = 1.f; // of the frame height
+        float appBandToContentGap            = 6.f;
+        float appLeftBandWidthOutsideCompact = 145.f; // which the page lacks in width compared to the other themes, in the units of compactEnterShortSide
+        float logLevelDotSocketScale         = 1.6f;  // the dark circle behind a log level dot, relative to the dot
 
         float popupSideThickness         = 16.f;
         float popupEdgeThickness         = 5.f;

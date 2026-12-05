@@ -563,10 +563,12 @@ void LookAndFeel::readTouchscreenDevices() { //
 }
 
 void LookAndFeel::updateFormFactor(ImVec2 viewportSize) {
-    const float shortSide = std::min(viewportSize.x, viewportSize.y);
-    if (shortSide <= 0.f) {
+    if (std::min(viewportSize.x, viewportSize.y) <= 0.f) {
         return;
     }
+    // the LCARS frame's left band takes room from the page: it becomes compact at a wider window
+    const float pageWidth           = isLcars() ? viewportSize.x - lcars.appLeftBandWidthOutsideCompact : viewportSize.x;
+    const float shortSide           = std::min(pageWidth, viewportSize.y);
     gAppState.compact               = shortSide < (gAppState.compact ? compactLeaveShortSide : compactEnterShortSide);
     gAppState.portrait              = viewportSize.y > viewportSize.x;
     ImGui::GetStyle().FontScaleMain = contentFontScale();
