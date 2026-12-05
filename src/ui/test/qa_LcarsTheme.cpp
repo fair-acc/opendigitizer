@@ -11,6 +11,7 @@
 #include <cmrc/cmrc.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cfloat>
 #include <format>
 #include <memory>
@@ -29,6 +30,7 @@ constexpr const char* kTestPopup       = "lcarsTestPopup";
 constexpr const char* kTestPopupText   = "inside the frame";
 constexpr ImVec2      kScreenSize{1600.f, 1000.f};
 constexpr int         kScrollingTestPopupLineCount = 100;
+constexpr const char* kTestColorEdit               = "testColor";
 
 struct TestState : test::TestDashboardRunner {
     std::unique_ptr<App> app;
@@ -37,6 +39,7 @@ struct TestState : test::TestDashboardRunner {
     ImRect               testPopupWindow;          // the popup's own window, around the frame and the child window of its contents
     ImRect               testPopupText;
     ImRect               testPopupScrollbar; // empty without a scrollbar
+    std::array<float, 3> testColor{1.f, .6f, .2f};
 };
 
 TestState* gState = nullptr;
@@ -47,6 +50,7 @@ void drawTestPopup() {
     if (std::exchange(gState->openTestPopup, false)) {
         ImGui::OpenPopup(kTestPopup);
     }
+    std::ignore = colorEdit3(kTestColorEdit, gState->testColor.data(), ImGuiColorEditFlags_NoInputs);
     if (gState->testPopupScrolls) {
         ImGui::SetNextWindowSizeConstraints(ImVec2{}, ImVec2{FLT_MAX, kScreenSize.y * .3f});
     }
@@ -183,6 +187,19 @@ struct TestApp : test::ImGuiTestApp {
                 ctx->MouseMoveToPos(ImVec2{kScreenSize.x * .5f, 1.f});
                 ctx->MouseClick(ImGuiMouseButton_Left);
                 gState->testPopupScrolls = false;
+            };
+
+            "a color editor's picker opens in a framed popup"_test = [&] {
+                ctx->SetRef(std::format("//{}", kTestPopupWindow).c_str());
+                ctx->ItemClick(std::format("{}/##ColorButton", kTestColorEdit).c_str());
+                test::waitUntil(ctx, "the picker is shown", [] { return isTopmostPopupShown(); });
+                const ImGuiWindow* popup = ImGui::GetCurrentContext()->OpenPopupStack.back().Window;
+                expect(popup->Flags & ImGuiWindowFlags_NoScrollbar) << "the picker is in a framed popup, whose child window scrolls";
+                ctx->SetRef("//Main Window");
+                capture(ctx);
+                ctx->MouseMoveToPos(ImVec2{kScreenSize.x * .5f, 1.f});
+                ctx->MouseClick(ImGuiMouseButton_Left);
+                test::waitUntil(ctx, "the picker is closed", [] { return ImGui::GetCurrentContext()->OpenPopupStack.empty(); });
             };
 
             "the New Chart popup keeps its width"_test = [&] {

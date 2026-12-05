@@ -542,7 +542,8 @@ void endMenu() {
 void closePopup(const char* id) { ImGui::GetStateStorage()->SetBool(popupCloseRequestStorageId(ImGui::GetID(id)), true); }
 
 bool colorEdit3(const char* label, float color[3], ImGuiColorEditFlags flags) {
-    if (!LookAndFeel::instance().usesSheetPopups()) {
+    // a sheet, or the LCARS theme's frame, needs the picker's popup to be a Popup, which ImGui::ColorEdit3 does not open
+    if (!LookAndFeel::instance().usesSheetPopups() && !LookAndFeel::instance().isLcars()) {
         return ImGui::ColorEdit3(label, color, flags);
     }
     constexpr const char* kPickerPopupId = "picker";
