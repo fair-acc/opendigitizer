@@ -525,7 +525,7 @@ bool beginMenu(const char* label) {
     if (LookAndFeel::instance().usesSheetPopups()) {
         return beginPopupSheetMenu(label, isEnabled);
     }
-    const bool isOpen = ImGui::BeginMenu(label, isEnabled);
+    const bool isOpen = lcars::beginFramedPopup([label, isEnabled](ImGuiWindowFlags) { return ImGui::BeginMenu(label, isEnabled); }); // a menu's window takes no flags
     detail::resetFontScale();
     return isOpen;
 }
@@ -534,7 +534,7 @@ void endMenu() {
     if (LookAndFeel::instance().usesSheetPopups()) {
         endPopupSheetMenu();
     } else {
-        ImGui::EndMenu();
+        lcars::endFramedPopup(&ImGui::EndMenu);
         detail::resetFontScale();
     }
 }

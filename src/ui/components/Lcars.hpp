@@ -145,8 +145,8 @@ bool beginFramedPopup(BeginPopup&& beginPopup) {
     return isOpen;
 }
 
-/// ends a popup begun by beginFramedPopup() which is open
-void endFramedPopup();
+/// ends a popup begun by beginFramedPopup() which is open, with `endPopup`
+void endFramedPopup(void (*endPopup)() = &ImGui::EndPopup);
 
 /// the frame around a graph preview in the dock, which reaches `rect`; the preview goes inside it
 [[nodiscard]] Frame graphPreviewFrame(const ImRect& rect);

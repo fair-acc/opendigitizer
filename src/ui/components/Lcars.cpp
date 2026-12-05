@@ -280,7 +280,7 @@ void beginFramedPopupContents(const FramedPopupContentsSizing& sizing) {
     ImGui::BeginGroup();
 }
 
-void endFramedPopup() {
+void endFramedPopup(void (*endPopup)()) {
     if (LookAndFeel::instance().isLcars()) {
         ImGui::EndGroup();
         const ImVec2 contentsSize = ImGui::GetItemRectSize() + ImGui::GetStyle().WindowPadding * 2.f;
@@ -292,7 +292,7 @@ void endFramedPopup() {
             ImGui::Dummy(contentsSize);
         }
     }
-    ImGui::EndPopup();
+    endPopup();
 }
 
 Frame graphPreviewFrame(const ImRect& rect) {

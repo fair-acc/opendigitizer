@@ -40,6 +40,8 @@ struct TestState : test::TestDashboardRunner {
     ImRect               testPopupText;
     ImRect               testPopupScrollbar; // empty without a scrollbar
     std::array<float, 3> testColor{1.f, .6f, .2f};
+    ImVec2               testSubmenuItemCenter{};
+    bool                 testSubmenuFramed = false; // its contents are in a child window of the menu's window
 };
 
 TestState* gState = nullptr;
@@ -56,7 +58,14 @@ void drawTestPopup() {
     }
     if (auto popup = Popup(kTestPopup, PopupOptions{.flags = PopupFlags::None})) {
         ImGui::TextUnformatted(kTestPopupText);
-        gState->testPopupText = ImRect{ImGui::GetItemRectMin(), ImGui::GetItemRectMax()};
+        gState->testPopupText           = ImRect{ImGui::GetItemRectMin(), ImGui::GetItemRectMax()};
+        const ImVec2 submenuItemTopLeft = ImGui::GetCursorScreenPos();
+        if (auto submenu = Menu("submenu")) {
+            ImGui::MenuItem("inside the submenu");
+            const ImGuiWindow* contents = ImGui::GetCurrentWindow();
+            gState->testSubmenuFramed   = (contents->Flags & ImGuiWindowFlags_ChildWindow) != 0 && (contents->ParentWindow->Flags & ImGuiWindowFlags_ChildMenu) != 0;
+        }
+        gState->testSubmenuItemCenter = submenuItemTopLeft + ImVec2{ImGui::GetFontSize(), .5f * ImGui::GetTextLineHeight()};
         if (!gState->testPopupScrolls) {
             // sized as the "Cancel" button of the "New Chart" popup: from the window's size and the style's padding
             ImGui::Button("wide", ImVec2{ImGui::GetWindowSize().x - 2.f * ImGui::GetStyle().WindowPadding.x, 0.f});
@@ -171,6 +180,18 @@ struct TestApp : test::ImGuiTestApp {
                 capture(ctx);
                 ctx->MouseMoveToPos(ImVec2{kScreenSize.x * .5f, 1.f});
                 ctx->MouseClick(ImGuiMouseButton_Left);
+            };
+
+            "a submenu draws its contents inside its frame"_test = [&] {
+                gState->openTestPopup = true;
+                test::waitUntil(ctx, "the test popup is shown", [] { return isTopmostPopupShown() && gState->testPopupWindow.GetArea() > 0.f; });
+                ctx->MouseMoveToPos(gState->testSubmenuItemCenter);
+                test::waitUntil(ctx, "the submenu is shown", [] { return ImGui::GetCurrentContext()->OpenPopupStack.size() == 2UZ && isTopmostPopupShown(); });
+                expect(gState->testSubmenuFramed) << "the submenu's contents are in the child window inside its frame";
+                capture(ctx);
+                ctx->MouseMoveToPos(ImVec2{kScreenSize.x * .5f, 1.f});
+                ctx->MouseClick(ImGuiMouseButton_Left);
+                test::waitUntil(ctx, "the popups are closed", [] { return ImGui::GetCurrentContext()->OpenPopupStack.empty(); });
             };
 
             "a popup's scrollbar lies inside its frame"_test = [&] {
