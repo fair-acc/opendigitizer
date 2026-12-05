@@ -305,7 +305,7 @@ struct LookAndFeel {
         float appSideTabIconLabelGapEms     = .4f;
         float appTitleSideGapEms            = .5f;  // between the title and the segments left and right of it
         float appTopBandFillerMinWidthEms   = 4.f;  // the segment right of the title
-        float appBottomBandHeightFrameRatio = 1.2f; // of the frame height
+        float appBottomBandHeightFrameRatio = 1.f;  // of the frame height
         float appBandToContentGap           = 6.f;
         float logLevelDotSocketScale        = 1.6f; // the dark circle behind a log level dot, relative to the dot
 
