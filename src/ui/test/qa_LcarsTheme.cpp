@@ -11,6 +11,7 @@
 #include <cmrc/cmrc.hpp>
 
 #include <algorithm>
+#include <cfloat>
 #include <format>
 #include <memory>
 #include <ranges>
@@ -27,12 +28,15 @@ constexpr const char* kTestPopupWindow = "LCARS popup test";
 constexpr const char* kTestPopup       = "lcarsTestPopup";
 constexpr const char* kTestPopupText   = "inside the frame";
 constexpr ImVec2      kScreenSize{1600.f, 1000.f};
+constexpr int         kScrollingTestPopupLineCount = 100;
 
 struct TestState : test::TestDashboardRunner {
     std::unique_ptr<App> app;
-    bool                 openTestPopup = false;
-    ImRect               testPopupWindow;
+    bool                 openTestPopup    = false;
+    bool                 testPopupScrolls = false; // its contents are taller than the popup may be
+    ImRect               testPopupWindow;          // the popup's own window, around the frame and the child window of its contents
     ImRect               testPopupText;
+    ImRect               testPopupScrollbar; // empty without a scrollbar
 };
 
 TestState* gState = nullptr;
@@ -43,10 +47,22 @@ void drawTestPopup() {
     if (std::exchange(gState->openTestPopup, false)) {
         ImGui::OpenPopup(kTestPopup);
     }
+    if (gState->testPopupScrolls) {
+        ImGui::SetNextWindowSizeConstraints(ImVec2{}, ImVec2{FLT_MAX, kScreenSize.y * .3f});
+    }
     if (auto popup = Popup(kTestPopup, PopupOptions{.flags = PopupFlags::None})) {
         ImGui::TextUnformatted(kTestPopupText);
-        gState->testPopupText   = ImRect{ImGui::GetItemRectMin(), ImGui::GetItemRectMax()};
-        gState->testPopupWindow = ImRect{ImGui::GetWindowPos(), ImGui::GetWindowPos() + ImGui::GetWindowSize()};
+        gState->testPopupText = ImRect{ImGui::GetItemRectMin(), ImGui::GetItemRectMax()};
+        if (!gState->testPopupScrolls) {
+            // sized as the "Cancel" button of the "New Chart" popup: from the window's size and the style's padding
+            ImGui::Button("wide", ImVec2{ImGui::GetWindowSize().x - 2.f * ImGui::GetStyle().WindowPadding.x, 0.f});
+        }
+        for (int line = 0; gState->testPopupScrolls && line < kScrollingTestPopupLineCount; ++line) {
+            ImGui::Text("line %d", line);
+        }
+        ImGuiWindow* contents      = ImGui::GetCurrentWindow();
+        gState->testPopupWindow    = contents->RootWindow->Rect();
+        gState->testPopupScrollbar = contents->ScrollbarY ? ImGui::GetWindowScrollbarRect(contents, ImGuiAxis_Y) : ImRect{};
     }
 }
 
@@ -135,9 +151,40 @@ struct TestApp : test::ImGuiTestApp {
                 expect(ge(gState->testPopupText.Min.x, gState->testPopupWindow.Min.x + sizes.popupSideThickness)) << "the text is right of the left band";
                 expect(le(gState->testPopupText.Max.x, gState->testPopupWindow.Max.x - sizes.popupSideThickness)) << "the text is left of the right band";
                 expect(ge(gState->testPopupText.Min.y, gState->testPopupWindow.Min.y + sizes.popupEdgeThickness)) << "the text is below the top band";
+                const float width = gState->testPopupWindow.GetWidth();
+                ctx->Yield(10);
+                expect(eq(gState->testPopupWindow.GetWidth(), width)) << "contents sized from the window's size and the style's padding keep the popup's width";
                 capture(ctx);
                 ctx->MouseMoveToPos(ImVec2{kScreenSize.x * .5f, 1.f});
                 ctx->MouseClick(ImGuiMouseButton_Left);
+            };
+
+            "a popup's scrollbar lies inside its frame"_test = [&] {
+                gState->testPopupScrolls = true;
+                gState->openTestPopup    = true;
+                test::waitUntil(ctx, "the test popup is shown with a scrollbar", [] { return isTopmostPopupShown() && gState->testPopupScrollbar.GetArea() > 0.f; });
+                ctx->Yield(); // the popup widens by the scrollbar a frame after its contents
+                const auto&   sizes     = LookAndFeel::instance().lcars;
+                const ImRect& scrollbar = gState->testPopupScrollbar;
+                expect(le(scrollbar.Max.x, gState->testPopupWindow.Max.x - sizes.popupSideThickness)) << "the scrollbar is left of the right band";
+                expect(ge(scrollbar.Min.y, gState->testPopupWindow.Min.y + sizes.popupEdgeThickness)) << "the scrollbar is below the top band";
+                expect(le(scrollbar.Max.y, gState->testPopupWindow.Max.y - sizes.popupEdgeThickness)) << "the scrollbar is above the bottom band";
+                capture(ctx);
+                ctx->MouseMoveToPos(ImVec2{kScreenSize.x * .5f, 1.f});
+                ctx->MouseClick(ImGuiMouseButton_Left);
+                gState->testPopupScrolls = false;
+            };
+
+            "the New Chart popup keeps its width"_test = [&] {
+                ctx->ItemClick("**/\u{F201}");
+                test::waitUntil(ctx, "the New Chart popup is shown", [] { return isTopmostPopupShown(); });
+                const ImGuiWindow* popup = ImGui::GetCurrentContext()->OpenPopupStack.back().Window;
+                const float        width = popup->Size.x;
+                ctx->Yield(10);
+                expect(eq(popup->Size.x, width)) << "the Cancel button, sized from the window's size and the style's padding, keeps the popup's width";
+                capture(ctx);
+                ctx->ItemClick("**/Cancel");
+                test::waitUntil(ctx, "the New Chart popup is closed", [] { return ImGui::GetCurrentContext()->OpenPopupStack.empty(); });
             };
 
             "the block panel's tab segments switch between its settings"_test = [&] {

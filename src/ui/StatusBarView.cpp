@@ -352,11 +352,11 @@ void StatusBarView::drawLogPopup(ImVec2 barTopLeft, float barWidth) {
 
     ImGui::SetNextWindowPos(barTopLeft, ImGuiCond_Always, ImVec2(0.f, 1.f));
     ImGui::SetNextWindowSizeConstraints(ImVec2(barWidth, 0.f), ImVec2(barWidth, ImGui::GetMainViewport()->Size.y * .6f));
-    _logOpen = lcars::beginFramedPopup([] { return ImGui::BeginPopup(kLogPopup, 0); });
+    _logOpen = lcars::beginFramedPopup([](ImGuiWindowFlags frameFlags) { return ImGui::BeginPopup(kLogPopup, frameFlags); });
     if (!_logOpen) {
         return;
     }
-    gr::on_scope_exit endPopup = [] { ImGui::EndPopup(); };
+    gr::on_scope_exit endPopup = [] { lcars::endFramedPopup(); };
 
     const std::optional<Level> levelFilterBefore   = _levelFilter;
     const std::string          messageFilterBefore = _messageFilter;

@@ -83,11 +83,6 @@ struct SegmentButton {
 /// LookAndFeel colour as drawn now, with the current ImGuiStyle::Alpha
 [[nodiscard]] ImU32 colorU32(ImVec4 LcarsPalette::*color);
 
-/// the frame drawn around popups
-[[nodiscard]] Frame popupFrame(const ImRect& windowRect);
-/// draws the popup frame around the current window, which must have been begun inside a PopupFrameStyle
-void drawPopupFrame();
-
 /// the style a popup needs to leave room for its frame: in scope while the popup's window begins, not inside it
 struct PopupFrameStyle {
     PopupFrameStyle();
@@ -96,21 +91,42 @@ struct PopupFrameStyle {
     PopupFrameStyle& operator=(const PopupFrameStyle&) = delete;
 };
 
-/// begins a popup with `beginPopup` and, in the LCARS theme, draws the popup frame around its contents
-template<std::invocable BeginPopup>
+/// the sizes the contents of a framed popup may take, from the size and the constraints set for the popup's window
+struct FramedPopupContentsSizing {
+    ImVec2 size{}; // 0 on an axis: sized to the contents
+    bool   isSizeSetEveryFrame = false;
+    ImVec2 minSize{};
+    ImVec2 maxSize{};
+};
+
+/// to be called before the popup's window begins, which takes the size and the constraints set for it
+[[nodiscard]] FramedPopupContentsSizing framedPopupContentsSizing();
+
+/// draws the popup frame around the current window and begins the child window inside it which holds the contents
+void beginFramedPopupContents(const FramedPopupContentsSizing& sizing);
+
+/// begins a popup with `beginPopup`, which gets the window flags to add, and in the LCARS theme draws the popup frame
+/// around a child window holding its contents, so that their scrollbar and their padding lie inside the frame
+///
+/// end it with endFramedPopup()
+template<std::invocable<ImGuiWindowFlags> BeginPopup>
 bool beginFramedPopup(BeginPopup&& beginPopup) {
     if (!LookAndFeel::instance().isLcars()) {
-        return std::forward<BeginPopup>(beginPopup)();
+        return std::forward<BeginPopup>(beginPopup)(ImGuiWindowFlags_None);
     }
-    const bool isOpen = [&beginPopup] {
+    const FramedPopupContentsSizing contentsSizing = framedPopupContentsSizing();
+    const bool                      isOpen         = [&beginPopup] {
         PopupFrameStyle frameStyle;
-        return std::forward<BeginPopup>(beginPopup)();
+        return std::forward<BeginPopup>(beginPopup)(ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse); // the child window scrolls
     }();
     if (isOpen) {
-        drawPopupFrame();
+        beginFramedPopupContents(contentsSizing);
     }
     return isOpen;
 }
+
+/// ends a popup begun by beginFramedPopup() which is open
+void endFramedPopup();
 
 /// the frame around a graph preview in the dock, which reaches `rect`; the preview goes inside it
 [[nodiscard]] Frame graphPreviewFrame(const ImRect& rect);

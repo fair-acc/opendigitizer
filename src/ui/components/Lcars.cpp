@@ -140,29 +140,36 @@ SegmentButton segmentButton(const char* id, const ImRect& region, bool selected)
     return SegmentButton{.clicked = clicked, .color = colorU32(color)};
 }
 
-Frame popupFrame(const ImRect& windowRect) {
+namespace {
+
+constexpr const char* kFramedPopupContentsId = "##framedPopupContents";
+
+[[nodiscard]] ImVec2 popupBandsSize() {
     const auto& sizes = LookAndFeel::instance().lcars;
-    return Frame{
-        .outer         = windowRect,
-        .bands         = Bands{.left = sizes.popupSideThickness, .top = sizes.popupEdgeThickness, .right = sizes.popupSideThickness, .bottom = sizes.popupEdgeThickness},
-        .outerRounding = sizes.popupOuterRounding,
-        .innerRounding = sizes.popupInnerRounding,
-    };
+    return ImVec2{2.f * sizes.popupSideThickness, 2.f * sizes.popupEdgeThickness};
 }
+
+/// whether ImGui sizes the current window to its contents every frame
+[[nodiscard]] bool isCurrentWindowAlwaysAutoResized() { return (ImGui::GetCurrentWindow()->Flags & ImGuiWindowFlags_AlwaysAutoResize) != 0; }
 
 void drawPopupFrame() {
     const auto&  sizes = LookAndFeel::instance().lcars;
     const ImRect windowRect{ImGui::GetWindowPos(), ImGui::GetWindowPos() + ImGui::GetWindowSize()};
-    const Frame  frame = popupFrame(windowRect);
+    const Frame  frame{
+         .outer         = windowRect,
+         .bands         = Bands{.left = sizes.popupSideThickness, .top = sizes.popupEdgeThickness, .right = sizes.popupSideThickness, .bottom = sizes.popupEdgeThickness},
+         .outerRounding = sizes.popupOuterRounding,
+         .innerRounding = sizes.popupInnerRounding,
+    };
 
     // two cuts across the middle: an upside down U above, a short middle segment and a U below
     const float  middleHeight = sizes.popupMiddleSegmentFraction * windowRect.GetHeight();
     const float  middleTop    = windowRect.GetCenter().y - .5f * middleHeight;
     const float  middleBottom = windowRect.GetCenter().y + .5f * middleHeight;
     const float  halfGap      = .5f * sizes.segmentGap;
-    const ImRect top          = pixelAligned(ImRect{windowRect.Min, ImVec2{windowRect.Max.x, middleTop - halfGap}});
-    const ImRect middle       = pixelAligned(ImRect{ImVec2{windowRect.Min.x, middleTop + halfGap}, ImVec2{windowRect.Max.x, middleBottom - halfGap}});
-    const ImRect bottom       = pixelAligned(ImRect{ImVec2{windowRect.Min.x, middleBottom + halfGap}, windowRect.Max});
+    const ImRect top          = lcars::pixelAligned(ImRect{windowRect.Min, ImVec2{windowRect.Max.x, middleTop - halfGap}});
+    const ImRect middle       = lcars::pixelAligned(ImRect{ImVec2{windowRect.Min.x, middleTop + halfGap}, ImVec2{windowRect.Max.x, middleBottom - halfGap}});
+    const ImRect bottom       = lcars::pixelAligned(ImRect{ImVec2{windowRect.Min.x, middleBottom + halfGap}, windowRect.Max});
 
     const std::array segments{
         Segment{.region = top, .color = colorU32(&LcarsPalette::frame)},
@@ -175,14 +182,67 @@ void drawPopupFrame() {
     drawList->PopClipRect();
 }
 
+} // namespace
+
 PopupFrameStyle::PopupFrameStyle() {
     const auto& sizes = LookAndFeel::instance().lcars;
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImGui::GetStyle().WindowPadding + ImVec2{sizes.popupSideThickness, sizes.popupEdgeThickness});
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2{sizes.popupSideThickness, sizes.popupEdgeThickness});
     ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, sizes.popupOuterRounding);
     ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, 0.f);
 }
 
 PopupFrameStyle::~PopupFrameStyle() { ImGui::PopStyleVar(3); }
+
+FramedPopupContentsSizing framedPopupContentsSizing() {
+    // ImGui has no getters for what SetNextWindowSize() and SetNextWindowSizeConstraints() set
+    const ImGuiNextWindowData& next  = ImGui::GetCurrentContext()->NextWindowData;
+    const ImVec2               bands = popupBandsSize();
+    // as ImGui limits the size of popups in CalcWindowAutoFitSize()
+    ImVec2 maxSize = ImGui::GetMainViewport()->WorkSize - ImGui::GetStyle().DisplaySafeAreaPadding * 2.f;
+    ImVec2 minSize{};
+    if ((next.HasFlags & ImGuiNextWindowDataFlags_HasSizeConstraint) != 0) {
+        maxSize = ImMin(maxSize, next.SizeConstraintRect.Max);
+        minSize = next.SizeConstraintRect.Min;
+    }
+    FramedPopupContentsSizing sizing{
+        .minSize = ImMax(minSize - bands, ImVec2{}),
+        .maxSize = ImMax(maxSize - bands, ImVec2{}),
+    };
+    if ((next.HasFlags & ImGuiNextWindowDataFlags_HasSize) != 0) {
+        sizing.size                = ImVec2{next.SizeVal.x > 0.f ? next.SizeVal.x - bands.x : 0.f, next.SizeVal.y > 0.f ? next.SizeVal.y - bands.y : 0.f};
+        sizing.isSizeSetEveryFrame = next.SizeCond == ImGuiCond_Always;
+    }
+    sizing.maxSize = ImMax(sizing.maxSize, sizing.minSize);
+    return sizing;
+}
+
+void beginFramedPopupContents(const FramedPopupContentsSizing& sizing) {
+    drawPopupFrame();
+    if (!isCurrentWindowAlwaysAutoResized()) {
+        ImGui::BeginChild(kFramedPopupContentsId, ImVec2{}, ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_NoBackground);
+    } else {
+        // like the popup, sized to the contents, except where a size was set for the popup at this frame
+        const ImVec2 size = sizing.isSizeSetEveryFrame || ImGui::IsWindowAppearing() ? sizing.size : ImVec2{};
+        ImGui::SetNextWindowSizeConstraints(sizing.minSize, sizing.maxSize);
+        ImGui::BeginChild(kFramedPopupContentsId, size, ImGuiChildFlags_AutoResizeX | ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_NoBackground);
+    }
+    ImGui::BeginGroup();
+}
+
+void endFramedPopup() {
+    if (LookAndFeel::instance().isLcars()) {
+        ImGui::EndGroup();
+        const ImVec2 contentsSize = ImGui::GetItemRectSize() + ImGui::GetStyle().WindowPadding * 2.f;
+        ImGui::EndChild();
+        if (isCurrentWindowAlwaysAutoResized() || ImGui::IsWindowAppearing()) {
+            // the popup is sized to the contents at this frame, as if they were not in a child window, which would take
+            // on their size a frame later than the popup: the popup would take another frame to fit them
+            ImGui::SetCursorScreenPos(ImGui::GetItemRectMin());
+            ImGui::Dummy(contentsSize);
+        }
+    }
+    ImGui::EndPopup();
+}
 
 Frame graphPreviewFrame(const ImRect& rect) {
     const auto& sizes = LookAndFeel::instance().lcars;

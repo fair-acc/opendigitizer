@@ -481,7 +481,10 @@ namespace {
 
 bool beginDesktopPopup(const char* id, const PopupOptions& options) {
     const bool isCloseRequested = detail::takePopupCloseRequest(ImGui::GetID(id));
-    const bool isOpen           = lcars::beginFramedPopup([id, &options] { return hasFlag(options.flags, PopupFlags::Modal) ? ImGui::BeginPopupModal(id, nullptr, options.desktopWindowFlags | ImGuiWindowFlags_NoTitleBar) : ImGui::BeginPopup(id, options.desktopWindowFlags); });
+    const bool isOpen           = lcars::beginFramedPopup([id, &options](ImGuiWindowFlags frameFlags) {
+        const ImGuiWindowFlags flags = options.desktopWindowFlags | frameFlags;
+        return hasFlag(options.flags, PopupFlags::Modal) ? ImGui::BeginPopupModal(id, nullptr, flags | ImGuiWindowFlags_NoTitleBar) : ImGui::BeginPopup(id, flags);
+    });
     detail::resetFontScale();
     if (isOpen && isCloseRequested) {
         ImGui::CloseCurrentPopup();
@@ -503,7 +506,7 @@ void endPopup() {
     if (LookAndFeel::instance().usesSheetPopups()) {
         endPopupSheet();
     } else {
-        ImGui::EndPopup();
+        lcars::endFramedPopup();
         detail::resetFontScale();
     }
 }
