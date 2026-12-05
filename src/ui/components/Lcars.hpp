@@ -5,6 +5,7 @@
 #include <imgui_internal.h>
 
 #include <concepts>
+#include <cstddef>
 #include <optional>
 #include <span>
 #include <string>
@@ -71,6 +72,22 @@ struct LabelFont {
     LabelFont(const LabelFont&)            = delete;
     LabelFont& operator=(const LabelFont&) = delete;
 };
+
+/// a tab segment of drawTabbedFrame()
+struct Tab {
+    const char* id;
+    const char* label; // in upper case
+    bool        selected = false;
+};
+
+struct TabbedFrameResult {
+    std::optional<std::size_t> clickedTab; // index into the tabs
+    ImRect                     inside;     // inside the bands, less LookAndFeel::Lcars::TabbedFrame::contentGap
+};
+
+/// a frame reaching `outer`, open on the right: a band along the top as high as a frame, with a tab segment for each of
+/// `tabs`, down the left side and along the bottom
+[[nodiscard]] TabbedFrameResult drawTabbedFrame(ImDrawList* drawList, const ImRect& outer, std::span<const Tab> tabs, const LookAndFeel::Lcars::TabbedFrame& sizes, ImU32 insideColor);
 
 struct SegmentButton {
     bool  clicked = false;

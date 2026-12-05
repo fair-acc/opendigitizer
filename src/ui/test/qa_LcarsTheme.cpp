@@ -187,6 +187,16 @@ struct TestApp : test::ImGuiTestApp {
                 test::waitUntil(ctx, "the New Chart popup is closed", [] { return ImGui::GetCurrentContext()->OpenPopupStack.empty(); });
             };
 
+            "the flowgraph page's tab segments switch between the editor and the YAML"_test = [&] {
+                ctx->ItemClick("LcarsAppFrame/##flowgraphTab");
+                test::waitUntil(ctx, "the flowgraph editor exists", [&app] { return app.flowgraphPage.editorCount() > 0UZ; });
+                ctx->ItemClick("**/##localYamlTab");
+                expect(app.flowgraphPage._lcarsSelectedTab == FlowgraphPage::Tab::LocalYaml) << "the second tab shows the YAML";
+                capture(ctx);
+                ctx->ItemClick("**/##localTab");
+                expect(app.flowgraphPage._lcarsSelectedTab == FlowgraphPage::Tab::Local) << "the first tab shows the editor";
+            };
+
             "the block panel's tab segments switch between its settings"_test = [&] {
                 ctx->ItemClick("LcarsAppFrame/##flowgraphTab");
                 test::waitUntil(ctx, "the flowgraph editor exists", [&app] { return app.flowgraphPage.editorCount() > 0UZ; });

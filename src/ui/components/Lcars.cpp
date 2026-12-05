@@ -121,6 +121,58 @@ LabelFont::LabelFont() {
 
 LabelFont::~LabelFont() { ImGui::PopFont(); }
 
+TabbedFrameResult drawTabbedFrame(ImDrawList* drawList, const ImRect& outer, std::span<const Tab> tabs, const LookAndFeel::Lcars::TabbedFrame& sizes, ImU32 insideColor) {
+    const float topBand    = ImGui::GetFrameHeight();
+    const float gap        = LookAndFeel::instance().lcars.segmentGap;
+    const float elbowRight = outer.Min.x + sizes.sideThickness + sizes.innerRounding; // the cut just after the band curves
+    const Frame frame{
+        .outer         = outer,
+        .bands         = Bands{.left = sizes.sideThickness, .top = topBand, .right = 0.f, .bottom = sizes.bottomThickness},
+        .outerRounding = sizes.outerRounding,
+        .innerRounding = sizes.innerRounding,
+    };
+    const ImRect topElbow{outer.Min, ImVec2{elbowRight, outer.Min.y + topBand + sizes.innerRounding + sizes.elbowExtension}};
+    const ImRect bottomElbow{ImVec2{outer.Min.x, outer.Max.y - sizes.bottomThickness - sizes.innerRounding - sizes.elbowExtension}, ImVec2{elbowRight, outer.Max.y}};
+
+    TabbedFrameResult    result{.inside = ImRect{ImVec2{outer.Min.x + sizes.sideThickness + sizes.contentGap, outer.Min.y + topBand + sizes.contentGap}, ImVec2{outer.Max.x, outer.Max.y - sizes.bottomThickness - sizes.contentGap}}};
+    std::vector<Segment> segments;
+    std::vector<ImRect>  tabRegions;
+    float                tabLeft = elbowRight + gap;
+    for (std::size_t index = 0UZ; index < tabs.size(); ++index) {
+        const float tabWidth = [&tabs, &sizes, index] {
+            LabelFont labelFont;
+            return std::max(calcLabelSegmentWidth(tabs[index].label), sizes.tabMinWidthEms * ImGui::GetFontSize());
+        }();
+        const ImRect region = pixelAligned(ImRect{ImVec2{tabLeft, outer.Min.y}, ImVec2{tabLeft + tabWidth, outer.Min.y + topBand}});
+        const auto   tab    = segmentButton(tabs[index].id, region, tabs[index].selected);
+        if (tab.clicked) {
+            result.clickedTab = index;
+        }
+        segments.push_back(Segment{.region = region, .color = tab.color});
+        tabRegions.push_back(region);
+        tabLeft = region.Max.x + gap;
+    }
+
+    const ImU32 frameColor          = colorU32(&LcarsPalette::frame);
+    const ImU32 frameAlternateColor = colorU32(&LcarsPalette::frameAlternate);
+    segments.push_back(Segment{.region = pixelAligned(topElbow), .color = frameColor});
+    segments.push_back(Segment{.region = pixelAligned(ImRect{ImVec2{outer.Min.x, topElbow.Max.y + gap}, ImVec2{outer.Min.x + sizes.sideThickness, bottomElbow.Min.y - gap}}), .color = frameAlternateColor});
+    segments.push_back(Segment{.region = pixelAligned(bottomElbow), .color = frameColor});
+    if (tabLeft < outer.Max.x) {
+        segments.push_back(Segment{.region = pixelAligned(ImRect{ImVec2{tabLeft, outer.Min.y}, ImVec2{outer.Max.x, outer.Min.y + topBand}}), .color = frameAlternateColor, .roundedEnd = true});
+    }
+    segments.push_back(Segment{.region = pixelAligned(ImRect{ImVec2{elbowRight + gap, outer.Max.y - sizes.bottomThickness}, outer.Max}), .color = frameAlternateColor, .roundedEnd = true});
+
+    drawList->PushClipRect(outer.Min, outer.Max, false);
+    drawFrame(drawList, frame, segments, insideColor);
+    LabelFont labelFont;
+    for (std::size_t index = 0UZ; index < tabs.size(); ++index) {
+        drawLabel(drawList, tabRegions[index], tabs[index].label, colorU32(&LcarsPalette::segmentText), ImVec2{1.f, .5f});
+    }
+    drawList->PopClipRect();
+    return result;
+}
+
 ImU32 colorU32(ImVec4 LcarsPalette::*color) { return ImGui::GetColorU32(LookAndFeel::instance().lcarsPalette().*color); }
 
 SegmentButton segmentButton(const char* id, const ImRect& region, bool selected) {

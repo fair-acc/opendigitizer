@@ -331,13 +331,18 @@ struct LookAndFeel {
         float nodeHoveredGrowth  = 2.f;  // how far the frame of a hovered node reaches beyond the node on each side
         float nodeSelectedGrowth = 4.f;
 
-        float panelSideThickness    = 16.f;
-        float panelBottomThickness  = 6.f;
-        float panelOuterRounding    = 24.f;
-        float panelInnerRounding    = 8.f;
-        float panelElbowExtension   = 24.f; // how far the elbow segments reach beyond the inner corner
-        float panelTabMinWidthEms   = 5.f;
-        float panelTabsToContentGap = 6.f;
+        /// a frame along the top, down the left side and along the bottom, whose top band holds tabs
+        struct TabbedFrame {
+            float sideThickness   = 0.f;
+            float bottomThickness = 0.f;
+            float outerRounding   = 0.f;
+            float innerRounding   = 0.f;
+            float elbowExtension  = 0.f; // how far the elbow segments reach beyond the inner corner
+            float tabMinWidthEms  = 0.f;
+            float contentGap      = 0.f; // between the bands and the contents
+        };
+        TabbedFrame panel{.sideThickness = 16.f, .bottomThickness = 6.f, .outerRounding = 24.f, .innerRounding = 8.f, .elbowExtension = 24.f, .tabMinWidthEms = 5.f, .contentGap = 6.f}; // the block panel's
+        TabbedFrame flowgraphPage{.sideThickness = 5.f, .bottomThickness = 5.f, .outerRounding = 16.f, .innerRounding = 5.f, .elbowExtension = 16.f, .tabMinWidthEms = 5.f, .contentGap = 4.f};
     };
 
     struct Flowgraph {

@@ -531,9 +531,9 @@ void LookAndFeel::applyTheme() {
         im.FrameRounding     = .5f * (im.FontSizeBase + 2.f * im.FramePadding.y);
         im.GrabRounding      = im.FrameRounding;
         im.ScrollbarRounding = .5f * im.ScrollbarSize;
-        im.TabRounding       = lcars.panelInnerRounding;
-        im.WindowRounding    = lcars.panelInnerRounding;
-        im.ChildRounding     = lcars.panelInnerRounding;
+        im.TabRounding       = lcars.panel.innerRounding;
+        im.WindowRounding    = lcars.panel.innerRounding;
+        im.ChildRounding     = lcars.panel.innerRounding;
     }
     im.Colors[ImGuiCol_WindowBg].w = 1.f;
 

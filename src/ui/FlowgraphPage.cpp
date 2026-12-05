@@ -2118,6 +2118,25 @@ void FlowgraphPage::drawLocalYamlTab() {
     ImGui::InputTextMultiline("##grc", &_graphModel->localFlowgraphGrc, ImGui::GetContentRegionAvail());
 }
 
+void FlowgraphPage::drawLcarsTabbedFrameAndSelectedTab() {
+    const std::array tabs{
+        lcars::Tab{.id = "##localTab", .label = "LOCAL", .selected = _lcarsSelectedTab == Tab::Local},
+        lcars::Tab{.id = "##localYamlTab", .label = "LOCAL - YAML", .selected = _lcarsSelectedTab == Tab::LocalYaml},
+    };
+    const ImRect                   outer{ImGui::GetCursorScreenPos(), ImGui::GetCursorScreenPos() + ImGui::GetContentRegionAvail()};
+    const lcars::TabbedFrameResult frame = lcars::drawTabbedFrame(ImGui::GetWindowDrawList(), outer, tabs, LookAndFeel::instance().lcars.flowgraphPage, ImGui::GetColorU32(ImGuiCol_WindowBg));
+    if (frame.clickedTab) {
+        _lcarsSelectedTab = *frame.clickedTab == 0UZ ? Tab::Local : Tab::LocalYaml;
+    }
+    ImGui::SetCursorScreenPos(frame.inside.Min);
+    imw::Child contents("##lcarsTabContents", ImMax(frame.inside.GetSize(), ImVec2{1.f, 1.f}), ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+    if (_lcarsSelectedTab == Tab::Local) {
+        drawLocalNodeEditor();
+    } else {
+        drawLocalYamlTab();
+    }
+}
+
 void FlowgraphPage::draw() noexcept {
     if (_graphModel == nullptr) {
         return;
@@ -2127,6 +2146,11 @@ void FlowgraphPage::draw() noexcept {
 
     if (!showEditorControls) {
         drawLocalNodeEditor();
+        return;
+    }
+
+    if (LookAndFeel::instance().isLcars()) {
+        drawLcarsTabbedFrameAndSelectedTab();
         return;
     }
 

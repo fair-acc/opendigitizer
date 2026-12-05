@@ -309,65 +309,20 @@ constexpr std::array kSettingsTabs{
     SettingsTabDescription{.id = "##moreSettingsTab", .label = "MORE...", .tab = BlockControlsPanelContext::SettingsTab::More},
 };
 
-[[nodiscard]] float lcarsSettingsTabWidth(const char* label) {
-    const auto&      sizes = LookAndFeel::instance().lcars;
-    lcars::LabelFont labelFont;
-    return std::max(lcars::calcLabelSegmentWidth(label), sizes.panelTabMinWidthEms * ImGui::GetFontSize());
-}
-
-/// the LCARS frame around the current window, which holds the panel: a band along the top, down the left side and along
-/// the bottom, with a tab segment for each tab of the settings in the top band
+/// the LCARS frame around the current window, which holds the panel, with a tab for each tab of the settings
 /// @returns the screen rectangle inside the frame
 ImRect drawLcarsPanelFrame(BlockControlsPanelContext& panelContext, bool withSettingsTabs) {
-    const auto&        sizes = LookAndFeel::instance().lcars;
-    const ImRect       window{ImGui::GetWindowPos(), ImGui::GetWindowPos() + ImGui::GetWindowSize()};
-    const ImRect       outer{window.Min + ImGui::GetStyle().WindowPadding, window.Max - ImGui::GetStyle().WindowPadding};
-    const float        topBand    = ImGui::GetFrameHeight();
-    const float        gap        = sizes.segmentGap;
-    const float        elbowRight = outer.Min.x + sizes.panelSideThickness + sizes.panelInnerRounding; // the cut just after the band curves
-    const lcars::Frame frame{
-        .outer         = outer,
-        .bands         = lcars::Bands{.left = sizes.panelSideThickness, .top = topBand, .right = 0.f, .bottom = sizes.panelBottomThickness},
-        .outerRounding = sizes.panelOuterRounding,
-        .innerRounding = sizes.panelInnerRounding,
-    };
-    const ImRect topElbow{outer.Min, ImVec2{elbowRight, outer.Min.y + topBand + sizes.panelInnerRounding + sizes.panelElbowExtension}};
-    const ImRect bottomElbow{ImVec2{outer.Min.x, outer.Max.y - sizes.panelBottomThickness - sizes.panelInnerRounding - sizes.panelElbowExtension}, ImVec2{elbowRight, outer.Max.y}};
-
-    std::vector<lcars::Segment>                 segments;
-    std::vector<std::pair<ImRect, const char*>> labels;
-    float                                       tabLeft = elbowRight + gap;
+    const ImRect            window{ImGui::GetWindowPos(), ImGui::GetWindowPos() + ImGui::GetWindowSize()};
+    const ImRect            outer{window.Min + ImGui::GetStyle().WindowPadding, window.Max - ImGui::GetStyle().WindowPadding};
+    std::vector<lcars::Tab> tabs;
     for (const SettingsTabDescription& description : std::span<const SettingsTabDescription>(kSettingsTabs).first(withSettingsTabs ? kSettingsTabs.size() : 0UZ)) {
-        const ImRect region = lcars::pixelAligned(ImRect{ImVec2{tabLeft, outer.Min.y}, ImVec2{tabLeft + lcarsSettingsTabWidth(description.label), outer.Min.y + topBand}});
-        const auto   tab    = lcars::segmentButton(description.id, region, panelContext.lcarsSettingsTab == description.tab);
-        if (tab.clicked) {
-            panelContext.lcarsSettingsTab = description.tab;
-        }
-        segments.push_back(lcars::Segment{.region = region, .color = tab.color});
-        labels.emplace_back(region, description.label);
-        tabLeft = region.Max.x + gap;
+        tabs.push_back(lcars::Tab{.id = description.id, .label = description.label, .selected = panelContext.lcarsSettingsTab == description.tab});
     }
-
-    const ImU32 frameColor          = lcars::colorU32(&LcarsPalette::frame);
-    const ImU32 frameAlternateColor = lcars::colorU32(&LcarsPalette::frameAlternate);
-    segments.push_back(lcars::Segment{.region = lcars::pixelAligned(topElbow), .color = frameColor});
-    segments.push_back(lcars::Segment{.region = lcars::pixelAligned(ImRect{ImVec2{outer.Min.x, topElbow.Max.y + gap}, ImVec2{outer.Min.x + sizes.panelSideThickness, bottomElbow.Min.y - gap}}), .color = frameAlternateColor});
-    segments.push_back(lcars::Segment{.region = lcars::pixelAligned(bottomElbow), .color = frameColor});
-    if (tabLeft < outer.Max.x) {
-        segments.push_back(lcars::Segment{.region = lcars::pixelAligned(ImRect{ImVec2{tabLeft, outer.Min.y}, ImVec2{outer.Max.x, outer.Min.y + topBand}}), .color = frameAlternateColor, .roundedEnd = true});
+    const lcars::TabbedFrameResult frame = lcars::drawTabbedFrame(ImGui::GetWindowDrawList(), outer, tabs, LookAndFeel::instance().lcars.panel, ImGui::GetColorU32(ImGuiCol_WindowBg));
+    if (frame.clickedTab) {
+        panelContext.lcarsSettingsTab = kSettingsTabs[*frame.clickedTab].tab;
     }
-    segments.push_back(lcars::Segment{.region = lcars::pixelAligned(ImRect{ImVec2{elbowRight + gap, outer.Max.y - sizes.panelBottomThickness}, outer.Max}), .color = frameAlternateColor, .roundedEnd = true});
-
-    ImDrawList* drawList = ImGui::GetWindowDrawList();
-    drawList->PushClipRect(window.Min, window.Max, false);
-    lcars::drawFrame(drawList, frame, segments, ImGui::GetColorU32(ImGuiCol_WindowBg));
-    lcars::LabelFont labelFont;
-    for (const auto& [region, label] : labels) {
-        lcars::drawLabel(drawList, region, label, lcars::colorU32(&LcarsPalette::segmentText), ImVec2{1.f, .5f});
-    }
-    drawList->PopClipRect();
-
-    return ImRect{ImVec2{outer.Min.x + sizes.panelSideThickness + sizes.panelTabsToContentGap, outer.Min.y + topBand + sizes.panelTabsToContentGap}, ImVec2{outer.Max.x, outer.Max.y - sizes.panelBottomThickness - sizes.panelTabsToContentGap}};
+    return frame.inside;
 }
 
 } // namespace

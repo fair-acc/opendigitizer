@@ -451,6 +451,9 @@ struct FlowgraphPage {
     UiGraphModel* _graphModel            = nullptr;
     bool          _currentTabIsFlowGraph = false;
 
+    enum class Tab { Local, LocalYaml };
+    Tab _lcarsSelectedTab = Tab::Local; // the LCARS theme draws the tabs itself, in place of an ImGui tab bar
+
     std::deque<FlowgraphEditor>           _editors;
     GraphPreviews                         _graphPreviews;
     std::chrono::steady_clock::time_point _graphPreviewsLastShown{};
@@ -465,6 +468,7 @@ struct FlowgraphPage {
     void drawNodeEditorTab();
     void drawLocalNodeEditor();
     void drawLocalYamlTab();
+    void drawLcarsTabbedFrameAndSelectedTab();
 
     void draw() noexcept;
 
