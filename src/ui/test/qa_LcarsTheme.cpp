@@ -207,7 +207,13 @@ struct TestApp : test::ImGuiTestApp {
                 ctx->ItemClick("//BlockControlsPanel/##settingsTab");
                 expect(editor._editPaneContext.lcarsSettingsTab == components::BlockControlsPanelContext::SettingsTab::Visible) << "the first tab shows the visible settings";
                 ctx->MouseMoveToPos(ImVec2{kScreenSize.x * .5f, 1.f});
-                capture(ctx);
+                const auto sineSum = std::ranges::find(editor.rootBlock()->childBlocks, std::string_view{"sineSum"}, [](const auto& child) { return std::string_view{child->blockName}; });
+                if (sineSum != editor.rootBlock()->childBlocks.end()) { // in view
+                    editor.makeCurrent();
+                    ax::NodeEditor::SelectNode(ax::NodeEditor::NodeId(sineSum->get()));
+                    ctx->Yield(3);
+                    capture(ctx); // the selected node's frame
+                }
             };
 
             "a dashboard with a toolbar keeps its page right of the left band"_test = [&] {

@@ -240,6 +240,8 @@ LcarsPalette makeLcarsPalette(LookAndFeel::Style style) {
             .segmentText       = rgba(kLcarsDark.gray50),
             .title             = rgba(0xFFAA4D),
             .logLevelDotSocket = rgba(kLcarsDark.gray50),
+            .nodeHovered       = rgba(0xBDB9FF),
+            .nodeSelected      = rgba(kLcarsDark.gray900),
         };
     }
     return LcarsPalette{
@@ -253,6 +255,8 @@ LcarsPalette makeLcarsPalette(LookAndFeel::Style style) {
         .segmentText       = rgba(kLcarsLight.gray50),
         .title             = rgba(0xD9741A),
         .logLevelDotSocket = rgba(kLcarsLight.gray900),
+        .nodeHovered       = rgba(0x8F8BEA),
+        .nodeSelected      = rgba(kLcarsLight.gray900), // white would hardly stand out from the light canvas
     };
 }
 
@@ -545,6 +549,7 @@ void LookAndFeel::applyTheme() {
     flowgraph.nodeBorderWidth        = isLcars() ? 0.f : pick(fgDefaults.nodeBorderWidth, 1.f); // the frame outlines LCARS nodes
     flowgraph.nodeRounding           = isLcars() ? lcars.nodeOuterRounding : fgDefaults.nodeRounding;
     flowgraph.subgraphBorderWidth    = isLcars() ? 0.f : pick(fgDefaults.subgraphBorderWidth, 2.f);
+    flowgraph.minimumPinGap          = isLcars() ? lcars.nodeMinimumPinGap : fgDefaults.minimumPinGap;
     flowgraph.previewBorderThickness = pick(fgDefaults.previewBorderThickness, 1.f);
     keypadRounding                   = pick(lookAndFeelDefaults.keypadRounding, 4.f);
     popupMenuButtonRounding          = pick(lookAndFeelDefaults.popupMenuButtonRounding, 4.f);

@@ -274,9 +274,13 @@ struct FlowgraphEditor {
         }
         style.NodeRounding    = flowgraphLookAndFeel.nodeRounding;
         style.NodeBorderWidth = flowgraphLookAndFeel.nodeBorderWidth;
-        style.PinRounding     = flowgraphLookAndFeel.imguiNodeEditorPortRounding;
-        style.GroupRounding   = flowgraphLookAndFeel.imguiNodeEditorGroupNodeRounding;
-        style.LinkStrength    = flowgraphLookAndFeel.linkStrength;
+        // the LCARS frame of a hovered or selected node shows that itself
+        const ax::NodeEditor::Style nodeEditorDefaults;
+        style.HoveredNodeBorderWidth  = LookAndFeel::instance().isLcars() ? 0.f : nodeEditorDefaults.HoveredNodeBorderWidth;
+        style.SelectedNodeBorderWidth = LookAndFeel::instance().isLcars() ? 0.f : nodeEditorDefaults.SelectedNodeBorderWidth;
+        style.PinRounding             = flowgraphLookAndFeel.imguiNodeEditorPortRounding;
+        style.GroupRounding           = flowgraphLookAndFeel.imguiNodeEditorGroupNodeRounding;
+        style.LinkStrength            = flowgraphLookAndFeel.linkStrength;
 
         using enum ax::NodeEditor::StyleColor;
         style.Colors[StyleColor_Bg]                  = canvasBackgroundColor().value_or(ImVec4{});

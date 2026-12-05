@@ -281,13 +281,25 @@ std::vector<std::pair<float, float>> pinSpansY(std::span<const UiGraphPort* cons
     return spans;
 }
 
-/// the LCARS frame of a node, whose side bands leave room for the ports
-void drawLcarsNodeFrame(ImDrawList* drawList, const ImRect& node, std::span<const std::pair<float, float>> inputPinSpans, std::span<const std::pair<float, float>> outputPinSpans, ImU32 color) {
-    const auto&        lcarsSizes = LookAndFeel::instance().lcars;
+enum class NodeEmphasis { None, Hovered, Selected };
+
+/// the LCARS frame of a node, whose side bands leave room for the ports; a hovered or selected node's frame reaches
+/// beyond the node on each side, in the color of its emphasis
+void drawLcarsNodeFrame(ImDrawList* drawList, const ImRect& node, std::span<const std::pair<float, float>> inputPinSpans, std::span<const std::pair<float, float>> outputPinSpans, ImU32 color, NodeEmphasis emphasis) {
+    const auto& lcarsSizes = LookAndFeel::instance().lcars;
+    float       growth     = 0.f;
+    if (emphasis == NodeEmphasis::Selected) {
+        growth = lcarsSizes.nodeSelectedGrowth;
+        color  = lcars::colorU32(&LcarsPalette::nodeSelected);
+    } else if (emphasis == NodeEmphasis::Hovered) {
+        growth = lcarsSizes.nodeHoveredGrowth;
+        color  = lcars::colorU32(&LcarsPalette::nodeHovered);
+    }
+    const ImRect       outer{node.Min - ImVec2{growth, growth}, node.Max + ImVec2{growth, growth}};
     const lcars::Frame frame{
-        .outer         = node,
-        .bands         = lcars::Bands{.left = lcarsSizes.nodeSideThickness, .top = lcarsSizes.nodeEdgeThickness, .right = lcarsSizes.nodeSideThickness, .bottom = lcarsSizes.nodeEdgeThickness},
-        .outerRounding = lcarsSizes.nodeOuterRounding,
+        .outer         = outer,
+        .bands         = lcars::Bands{.left = lcarsSizes.nodeSideThickness + growth, .top = lcarsSizes.nodeEdgeThickness + growth, .right = lcarsSizes.nodeSideThickness + growth, .bottom = lcarsSizes.nodeEdgeThickness + growth},
+        .outerRounding = lcarsSizes.nodeOuterRounding + growth,
         .innerRounding = lcarsSizes.nodeInnerRounding,
     };
     std::vector<lcars::Segment> segments;
@@ -295,13 +307,22 @@ void drawLcarsNodeFrame(ImDrawList* drawList, const ImRect& node, std::span<cons
     // edges up to the other side, where they overlap in one colour: the canvas zooms them apart where they only touch
     const float leftSideEnd    = node.Max.x - lcarsSizes.nodeSideThickness;
     const float rightSideStart = node.Min.x + lcarsSizes.nodeSideThickness;
-    for (const ImRect& region : lcars::regionsBetweenGaps(node.Min.x, leftSideEnd, node.Min.y, node.Max.y, inputPinSpans, lcarsSizes.nodePortGap)) {
+    for (const ImRect& region : lcars::regionsBetweenGaps(outer.Min.x, leftSideEnd, outer.Min.y, outer.Max.y, inputPinSpans, lcarsSizes.nodePortGap)) {
         segments.push_back(lcars::Segment{.region = region, .color = color});
     }
-    for (const ImRect& region : lcars::regionsBetweenGaps(rightSideStart, node.Max.x, node.Min.y, node.Max.y, outputPinSpans, lcarsSizes.nodePortGap)) {
+    for (const ImRect& region : lcars::regionsBetweenGaps(rightSideStart, outer.Max.x, outer.Min.y, outer.Max.y, outputPinSpans, lcarsSizes.nodePortGap)) {
         segments.push_back(lcars::Segment{.region = region, .color = color});
     }
     lcars::drawFrame(drawList, frame, segments, ImGui::GetColorU32(LookAndFeel::instance().palette().flowgraphNodeBg));
+}
+
+/// the corner of a node's contents which its menu button is placed in: in the LCARS theme inside the node's frame
+ImVec2 nodeMenuButtonCorner(ImVec2 nodeTopRight) {
+    if (!LookAndFeel::instance().isLcars()) {
+        return nodeTopRight;
+    }
+    const auto& lcarsSizes = LookAndFeel::instance().lcars;
+    return nodeTopRight + ImVec2{-lcarsSizes.nodeSideThickness, lcarsSizes.nodeEdgeThickness};
 }
 
 // NavigateTo widens the rect by half of this fraction of its larger dimension per side
@@ -575,7 +596,7 @@ FlowgraphEditor::NodeDrawResult FlowgraphEditor::drawNode(                      
     ImGui::SetCursorScreenPos(blockScreenPosition - ImVec2{0.f, ImGui::GetFontBaked()->FindGlyph('H')->Y0});
     ImGui::TextUnformatted(withoutNamespaceQualifiers(block.blockName).c_str());
     {
-        const float menuButtonWidthInsideNode = -components::nodeMenuButtonRect(ImVec2{}).Min.x;
+        const float menuButtonWidthInsideNode = -components::nodeMenuButtonRect(nodeMenuButtonCorner(ImVec2{})).Min.x;
         const float titleRightPadding         = std::max(0.f, menuButtonWidthInsideNode - ax::NodeEditor::GetStyle().NodePadding.z) + ImGui::GetStyle().ItemInnerSpacing.x;
         ImGui::SameLine(0.f, 0.f);
         ImGui::Dummy(ImVec2{titleRightPadding, 0.f});
@@ -585,7 +606,7 @@ FlowgraphEditor::NodeDrawResult FlowgraphEditor::drawNode(                      
     const auto&  nodeEditorStyle = ax::NodeEditor::GetStyle();
     const ImVec2 nodeTopRight    = ImVec2{blockScreenPosition.x - nodeEditorStyle.NodePadding.x + blockSize.x, blockScreenPosition.y - nodeEditorStyle.NodePadding.y};
 
-    if (components::drawMenuButton(std::format("{}.menuButton", block.blockName).c_str(), components::nodeMenuButtonRect(nodeTopRight)).clicked) {
+    if (components::drawMenuButton(std::format("{}.menuButton", block.blockName).c_str(), components::nodeMenuButtonRect(nodeMenuButtonCorner(nodeTopRight))).clicked) {
         // defer opening the popup so that we always open it from the same context in the ID stack (same as when doing right click)
         _blockContextMenuRequest = std::addressof(block);
     }
@@ -1081,9 +1102,10 @@ std::optional<FlowgraphEditor::GraphPreviewDrawResult> FlowgraphEditor::drawGrap
         const ImVec2 nodePosition = ax::NodeEditor::GetNodePosition(blockId);
         const auto   deviceColour = _deviceColours.find(&block);
         const ImU32  frameColor   = deviceColour != _deviceColours.end() ? ImGui::GetColorU32(deviceColour->second) : lcars::colorU32(block.isScheduler() || block.isGraph() ? &LcarsPalette::frameAlternate : &LcarsPalette::frame);
-        drawLcarsNodeFrame(ax::NodeEditor::GetNodeBackgroundDrawList(blockId), ImRect{nodePosition, nodePosition + blockSize},      //
-            pinSpansY(inputPorts, context.exportTarget, blockDrawResult.topLeft.x, blockTopY, blockDrawResult.pinAreaHeight, true), //
-            pinSpansY(outputPorts, context.exportTarget, blockDrawResult.topLeft.x + blockSize.x, blockTopY, blockDrawResult.pinAreaHeight, false), frameColor);
+        drawLcarsNodeFrame(ax::NodeEditor::GetNodeBackgroundDrawList(blockId), ImRect{nodePosition, nodePosition + blockSize},                                  //
+            pinSpansY(inputPorts, context.exportTarget, blockDrawResult.topLeft.x, blockTopY, blockDrawResult.pinAreaHeight, true),                             //
+            pinSpansY(outputPorts, context.exportTarget, blockDrawResult.topLeft.x + blockSize.x, blockTopY, blockDrawResult.pinAreaHeight, false), frameColor, //
+            ax::NodeEditor::IsNodeSelected(blockId) ? NodeEmphasis::Selected : (ax::NodeEditor::GetHoveredNode() == blockId ? NodeEmphasis::Hovered : NodeEmphasis::None));
     }
 
     const std::optional<GraphPreviewDrawResult>& inlineGraphPreview        = blockDrawResult.graphPreviewDrawResult;

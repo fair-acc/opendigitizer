@@ -168,6 +168,8 @@ struct LcarsPalette {
     ImVec4 segmentText; // labels on segments
     ImVec4 title;       // text inside a gap of a band
     ImVec4 logLevelDotSocket;
+    ImVec4 nodeHovered; // the frame of a node
+    ImVec4 nodeSelected;
 };
 
 // from https://github.com/adobe/imgui imgui_spectrum.h
@@ -319,12 +321,15 @@ struct LookAndFeel {
         float graphPreviewInnerRounding         = 4.f;
         float graphPreviewMiddleSegmentFraction = .3f; // of the preview's width, between the left and the right segment
 
-        float nodeSideThickness = 12.f;
-        float nodeEdgeThickness = 4.f;
-        float nodeOuterRounding = 16.f;
-        float nodeInnerRounding = 5.f;
-        float nodeInnerPadding  = 8.f; // between the frame and the node's contents
-        float nodePortGap       = 3.f; // between a port and the side segments above and below it
+        float nodeSideThickness  = 12.f;
+        float nodeEdgeThickness  = 4.f;
+        float nodeOuterRounding  = 16.f;
+        float nodeInnerRounding  = 5.f;
+        float nodeInnerPadding   = 8.f;  // between the frame and the node's contents
+        float nodePortGap        = 6.f;  // between a port and the side segments above and below it
+        float nodeMinimumPinGap  = 20.f; // in place of Flowgraph::minimumPinGap
+        float nodeHoveredGrowth  = 2.f;  // how far the frame of a hovered node reaches beyond the node on each side
+        float nodeSelectedGrowth = 4.f;
 
         float panelSideThickness    = 16.f;
         float panelBottomThickness  = 6.f;
