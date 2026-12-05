@@ -269,6 +269,7 @@ FramedPopupContentsSizing framedPopupContentsSizing() {
 
 void beginFramedPopupContents(const FramedPopupContentsSizing& sizing) {
     drawPopupFrame();
+    const ImGuiID popupIdScope = ImGui::GetCurrentWindow()->IDStack.back();
     if (!isCurrentWindowAlwaysAutoResized()) {
         ImGui::BeginChild(kFramedPopupContentsId, ImVec2{}, ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_NoBackground);
     } else {
@@ -277,6 +278,7 @@ void beginFramedPopupContents(const FramedPopupContentsSizing& sizing) {
         ImGui::SetNextWindowSizeConstraints(sizing.minSize, sizing.maxSize);
         ImGui::BeginChild(kFramedPopupContentsId, size, ImGuiChildFlags_AutoResizeX | ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_NoBackground);
     }
+    ImGui::PushOverrideID(popupIdScope); // the contents have the IDs they would have in a popup without a frame
     ImGui::BeginGroup();
 }
 
@@ -284,6 +286,7 @@ void endFramedPopup(void (*endPopup)()) {
     if (LookAndFeel::instance().isLcars()) {
         ImGui::EndGroup();
         const ImVec2 contentsSize = ImGui::GetItemRectSize() + ImGui::GetStyle().WindowPadding * 2.f;
+        ImGui::PopID();
         ImGui::EndChild();
         if (isCurrentWindowAlwaysAutoResized() || ImGui::IsWindowAppearing()) {
             // the popup is sized to the contents at this frame, as if they were not in a child window, which would take

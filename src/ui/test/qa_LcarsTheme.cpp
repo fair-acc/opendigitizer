@@ -40,6 +40,8 @@ struct TestState : test::TestDashboardRunner {
     ImRect               testPopupText;
     ImRect               testPopupScrollbar; // empty without a scrollbar
     std::array<float, 3> testColor{1.f, .6f, .2f};
+    ImGuiID              testPopupWindowId = 0;
+    ImGuiID              testPopupProbeId  = 0; // GetID() inside the popup's contents
     ImVec2               testSubmenuItemCenter{};
     bool                 testSubmenuFramed = false; // its contents are in a child window of the menu's window
 };
@@ -75,6 +77,8 @@ void drawTestPopup() {
         }
         ImGuiWindow* contents      = ImGui::GetCurrentWindow();
         gState->testPopupWindow    = contents->RootWindow->Rect();
+        gState->testPopupWindowId  = contents->RootWindow->ID;
+        gState->testPopupProbeId   = ImGui::GetID("probe");
         gState->testPopupScrollbar = contents->ScrollbarY ? ImGui::GetWindowScrollbarRect(contents, ImGuiAxis_Y) : ImRect{};
     }
 }
@@ -174,6 +178,7 @@ struct TestApp : test::ImGuiTestApp {
                 expect(ge(gState->testPopupText.Min.x, gState->testPopupWindow.Min.x + sizes.popupSideThickness)) << "the text is right of the left band";
                 expect(le(gState->testPopupText.Max.x, gState->testPopupWindow.Max.x - sizes.popupSideThickness)) << "the text is left of the right band";
                 expect(ge(gState->testPopupText.Min.y, gState->testPopupWindow.Min.y + sizes.popupEdgeThickness)) << "the text is below the top band";
+                expect(eq(gState->testPopupProbeId, ImHashStr("probe", 0, gState->testPopupWindowId))) << "the contents have the IDs they would have in a popup without a frame";
                 const float width = gState->testPopupWindow.GetWidth();
                 ctx->Yield(10);
                 expect(eq(gState->testPopupWindow.GetWidth(), width)) << "contents sized from the window's size and the style's padding keep the popup's width";
