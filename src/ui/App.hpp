@@ -6,6 +6,7 @@
 #include <format>
 #include <memory>
 #include <optional>
+#include <print>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -17,7 +18,11 @@
 #include "common/LookAndFeel.hpp"
 #include "common/SplashScreen.hpp"
 
+#include "common/FileIoThemeBackend.hpp"
+#include "common/ThemeStore.hpp"
 #include "components/AppHeader.hpp"
+#include "components/SignalColours.hpp"
+#include "components/ThemesDialog.hpp"
 #include "components/ViewModeBlocker.hpp"
 #include "components/YesNoPopup.hpp"
 
@@ -115,8 +120,14 @@ struct App {
 
     std::optional<bool> _forcedEditable; // Settings::deprecatedEditable until the user locks or unlocks; never saved to the .grc
 
+    theme::ThemeStore        themeStore{std::make_unique<theme::FileIoThemeBackend>(theme::FileIoThemeBackend::defaultDirectory()), LookAndFeel::bundledThemeNames()};
+    components::ThemesDialog themesDialog;
+    std::uint64_t            _appliedThemeStoreGeneration = 0U;
+
     App() : openDashboardPage(restClient) {
-        LookAndFeel::mutableInstance().theme = magic_enum::enum_cast<LookAndFeel::Theme>(digitizer::Settings::instance().theme, magic_enum::case_insensitive).value_or(LookAndFeel::Theme::Classic);
+        LookAndFeel::mutableInstance().themeName   = digitizer::Settings::instance().theme;
+        LookAndFeel::mutableInstance().themeLookup = [this](std::string_view name, theme::Mode mode) { return themeStore.find(name, mode); };
+        themeStore.refresh();
         setStyle(digitizer::Settings::instance().darkMode ? LookAndFeel::Style::Dark : LookAndFeel::Style::Light);
     }
 
@@ -215,13 +226,25 @@ struct App {
         dashboard       = {};
     }
 
+    static void applySignalPalette() {
+        const auto& paletteName = LookAndFeel::instance().signalPalette;
+        if (paletteName.empty()) {
+            return;
+        }
+        if (!SignalColours::instance().setModePalette(LookAndFeel::instance().style, paletteName)) {
+            std::println(stderr, "theme: unknown signal palette '{}'", paletteName);
+        }
+    }
+
     void setStyle(LookAndFeel::Style style) {
         applyStyle(style);
+        applySignalPalette();
         flowgraphPage.updateStyle();
     }
 
-    void setTheme(LookAndFeel::Theme theme) {
-        applyTheme(theme);
+    void setTheme(std::string_view themeName) {
+        applyTheme(themeName);
+        applySignalPalette();
         flowgraphPage.updateStyle();
     }
 
@@ -253,9 +276,11 @@ struct App {
                 globalFramePacer().requestFrame();
             });
         };
-        header.requestApplicationSwitchTheme = [this](LookAndFeel::Theme theme) {
-            EventLoop::instance().executeLater([this, theme] {
-                setTheme(theme);
+        header.requestOpenThemes       = [this] { themesDialog.open(); };
+        themesDialog.requestApplyTheme = [this](const std::string& themeName, theme::Mode mode) {
+            EventLoop::instance().executeLater([this, themeName, mode] {
+                LookAndFeel::mutableInstance().themeName = themeName;
+                setStyle(mode == theme::Mode::dark ? LookAndFeel::Style::Dark : LookAndFeel::Style::Light);
                 globalFramePacer().requestFrame();
             });
         };
@@ -369,6 +394,13 @@ struct App {
 
     void drawFrame() {
         statusBarView.updateShown(ImGui::GetMainViewport()->Pos.y + ImGui::GetMainViewport()->Size.y);
+        themeStore.update();
+        if (themeStore.generation() != _appliedThemeStoreGeneration) {
+            _appliedThemeStoreGeneration = themeStore.generation();
+            if (themeStore.isReady() && themeStore.find(LookAndFeel::instance().themeName, LookAndFeel::instance().style == LookAndFeel::Style::Dark ? theme::Mode::dark : theme::Mode::light) != nullptr) {
+                setTheme(LookAndFeel::instance().themeName);
+            }
+        }
         {
             imw::Window window("Main Window", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoScrollWithMouse);
 
@@ -388,6 +420,7 @@ struct App {
             }
             const bool withGraph = dashboard && dashboard->isInitialised;
             statusBarView.draw(withGraph ? &dashboard->session : nullptr);
+            themesDialog.draw(themeStore);
         }
         reportLaunch();
 

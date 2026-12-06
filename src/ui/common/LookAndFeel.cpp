@@ -6,10 +6,18 @@
 
 #include <cmrc/cmrc.hpp>
 
+#include <algorithm>
+#include <array>
+#include <cctype>
+#include <format>
+#include <memory>
+#include <print>
+#include <string>
 #include <vector>
 
 CMRC_DECLARE(fonts);
 CMRC_DECLARE(ui_assets);
+CMRC_DECLARE(ui_themes);
 
 enum FontSizeIndex { FontSizeTiny = 0, FontSizeSmall, FontSizeNormal, FontSizeBig, FontSizeBigger, FontSizeLarge, FontSizeCount };
 
@@ -25,392 +33,386 @@ LookAndFeel& LookAndFeel::mutableInstance() {
 const LookAndFeel& LookAndFeel::instance() { return mutableInstance(); }
 
 namespace {
-ImVec4 rgba(std::uint32_t rgb, std::uint8_t alpha = 0xFF) { return ImGui::ColorConvertU32ToFloat4(rgbToImGuiABGR(rgb, alpha)); }
 
-Palette classicPalette(LookAndFeel::Style style) {
-    const bool          dark                    = style == LookAndFeel::Style::Dark;
-    const ImVec4        quarterTransparentWhite = {1.0f, 1.0f, 1.0f, 0.25f};
-    const ImVec4        quarterTransparentBlack = {0.0f, 0.0f, 0.0f, 0.25f};
-    const ImVec4        black                   = {0.0f, 0.0f, 0.0f, 1.f};
-    const ImVec4        white                   = {1.0f, 1.0f, 1.0f, 1.f};
-    const std::uint32_t uiControlHighlight      = 0x1E90FF;
-    const std::uint32_t nodeEditorHover         = 0x32B0FF;
-    const std::uint32_t nodeEditorSelection     = 0xFFB032;
-    const std::uint32_t nodeEditorSelectionRect = 0x0582FF;
-    const std::uint32_t nodeEditorPinRect       = 0x3CB4FF;
-    return Palette{
-        .gridLines = dark ? quarterTransparentWhite : quarterTransparentBlack,
+ImVec4 toImVec4(theme::Rgba colour) { return ImGui::ColorConvertU32ToFloat4(rgbToImGuiABGR((static_cast<std::uint32_t>(colour.r) << 16) | (static_cast<std::uint32_t>(colour.g) << 8) | colour.b, colour.a)); }
 
-        .buttonContents = std::nullopt,
+constexpr std::string_view kThemeDirectory   = "assets/themes";
+constexpr std::string_view kDefaultThemeName = "Advanced"; // the fallback of every theme
 
-        .mainWindowButtonIcon       = dark ? std::make_optional(rgba(0xCCCCCC)) : std::nullopt,
-        .mainWindowButtonBgInactive = dark ? rgba(0xFFFFFF, 0x00) : rgba(0x000000, 0x00),
-        .mainWindowButtonBgHovered  = dark ? rgba(0xFFFFFF, 0x20) : rgba(0x000000, 0x20),
-        .mainWindowButtonBgActive   = dark ? rgba(0xFFFFFF, 0x33) : rgba(0x000000, 0x33),
-
-        .notificationWindowBg = dark ? rgba(0x202020) : rgba(0xFFFFFF),
-        .toolbarLineColor     = dark ? quarterTransparentWhite : quarterTransparentBlack,
-
-        .widgetTrackInactive = dark ? rgba(0x5A5A5A) : rgba(0xBDBDBD),
-        .toggleKnob          = white,
-
-        .flowgraphBg                           = dark ? rgba(0x202020) : rgba(0xFFFFFF),
-        .flowgraphNodeBg                       = dark ? rgba(0x333333) : rgba(0xEFEAFF),
-        .flowgraphNodeBorder                   = dark ? rgba(0xB3B3B3) : black,
-        .flowgraphGpu                          = rgba(0xF84000), // GR4's graph_core_structure.svg
-        .flowgraphTpu                          = dark ? rgba(0x26C6DA) : rgba(0x0097A7),
-        .flowgraphHostLink                     = dark ? rgba(0xA0A0A0) : rgba(0x707070),
-        .flowgraphUiControlHighlight           = rgba(uiControlHighlight),
-        .flowgraphUiControlConnectionIndicator = dark ? rgba(0xA0A0A0) : rgba(0x555555),
-        .flowgraphUiControlPendingConnection   = rgba(uiControlHighlight),
-        .flowgraphGpuError                     = rgba(0xD9534F),
-        .flowgraphUiControlUnlink              = rgba(0xD32F2F),
-        .flowgraphUiControlUnlinkPressed       = rgba(0xFF8A80),
-        .flowgraphNodeMenuButtonHovered        = dark ? rgba(0xFFFFFF, 0x20) : rgba(0x000000, 0x14),
-        .flowgraphNodeMenuButtonActive         = dark ? rgba(0xFFFFFF, 0x33) : rgba(0x000000, 0x26),
-
-        .flowgraphBoundingBoxExteriorSelection               = rgba(0x8684F5, 0x33),
-        .flowgraphBoundingBoxExteriorSelectionOutline        = rgba(0x806AF7),
-        .flowgraphBoundingBoxExteriorSelectionHovered        = rgba(0x7B69FF, 0x55),
-        .flowgraphBoundingBoxExteriorSelectionOutlineHovered = rgba(0x563AE0),
-
-        .flowgraphGrid                = rgba(0x787878, 40),
-        .flowgraphNodeBorderHovered   = rgba(nodeEditorHover),
-        .flowgraphNodeBorderSelected  = rgba(nodeEditorSelection),
-        .flowgraphSelectionRect       = rgba(nodeEditorSelectionRect, 64),
-        .flowgraphSelectionRectBorder = rgba(nodeEditorSelectionRect, 128),
-        .flowgraphLinkHovered         = rgba(nodeEditorHover),
-        .flowgraphLinkSelected        = rgba(nodeEditorSelection),
-        .flowgraphLinkHighlighted     = rgba(0xCC6900),
-        .flowgraphPinRect             = rgba(nodeEditorPinRect, 100),
-        .flowgraphPinRectBorder       = rgba(nodeEditorPinRect, 128),
-
-        .rowBgAlt                   = dark ? rgba(0x333333) : rgba(0xCCCCCC),
-        .highlightedSearchResultsBg = dark ? rgba(0x1A94F0, 0x66) : rgba(0xFFFF00, 0x88), // dark: saturated but transparent blue, goes behind white text
-        .errorColor                 = rgba(0xFF0000),
-        .warningColor               = {1.f, .65f, 0.f, 1.f},
-        .successColor               = {.2f, .75f, .2f, 1.f},
-        .currentDashboardPanelBg    = dark ? rgba(0xFFFFFF, 0x33) : rgba(0x000000, 0x33),
-        .clearColor                 = white,
-
-        .appHeaderFAIRLogoButton        = {0, 0, 0, 0},
-        .appHeaderFAIRLogoButtonHovered = {.8f, .8f, .8f, .4f},
-        .appHeaderFAIRLogoButtonActive  = {0, 0, 0, 0},
-        .headerMenuButton               = rgba(0x7EBC89),
-        .devMenuIcon                    = dark ? std::make_optional(ImVec4{.8f, .8f, .8f, 1.f}) : std::nullopt,
-        .devMenuButton                  = {.3f, .3f, 1.f, 1.f},
-        .popupMenuButtonIcon            = std::nullopt,
-        .devMenuQuitButton              = rgba(0xFF0000),
-
-        .legendButton        = {0.f, 0.f, 0.f, 0.f},
-        .legendButtonHovered = {0.f, 0.f, 0.f, .1f},
-        .legendButtonActive  = {0.f, 0.f, 0.f, .2f},
-
-        .keypadButtonColor                      = rgba(0x0B59BF),
-        .keypadTextColor                        = white,
-        .keypadFunctionKeyButtonColorMultiplier = {.6f, .6f, .8f, 1.f},
-
-        .notificationSuccess = rgba(0x00FF00),
-        .notificationWarning = rgba(0xFFFF00),
-        .notificationError   = rgba(0xFF0000),
-        .notificationInfo    = rgba(0x009DFF),
-        .notificationDefault = white,
-
-        .chartTagFishy          = rgba(0xFF00FF),
-        .chartTagDroppedSamples = {1.f, .2f, .2f, 1.f},
-    };
+const std::vector<theme::ParsedTheme>& bundledThemes() {
+    static const std::vector<theme::ParsedTheme> themes = [] {
+        std::vector<theme::ParsedTheme> result;
+        const auto                      filesystem = cmrc::ui_themes::get_filesystem();
+        for (const auto& entry : filesystem.iterate_directory(std::string(kThemeDirectory))) {
+            if (!entry.is_file()) {
+                continue;
+            }
+            const auto file   = filesystem.open(std::string(kThemeDirectory) + "/" + entry.filename());
+            auto       parsed = theme::parseTheme(std::string_view(file.begin(), file.size()));
+            if (parsed) {
+                result.push_back(std::move(*parsed));
+            } else {
+                std::println(stderr, "bundled theme {} is invalid: {}", entry.filename(), parsed.error().message);
+            }
+        }
+        return result;
+    }();
+    return themes;
 }
 
-constexpr SpectrumSchemeKeywordColors kSpectrumLight{
-    .gray50     = 0xFFFFFF,
-    .gray75     = 0xFAFAFA,
-    .gray100    = 0xF5F5F5,
-    .gray200    = 0xEAEAEA,
-    .gray300    = 0xE1E1E1,
-    .gray400    = 0xCACACA,
-    .gray500    = 0xB3B3B3,
-    .gray600    = 0x8E8E8E,
-    .gray700    = 0x707070,
-    .gray800    = 0x4B4B4B,
-    .gray900    = 0x2C2C2C,
-    .blue400    = 0x2680EB,
-    .blue500    = 0x1473E6,
-    .blue600    = 0x0D66D0,
-    .blue700    = 0x095ABA,
-    .red500     = 0xD7373F,
-    .red700     = 0xBB121A,
-    .orange500  = 0xDA7B11,
-    .green500   = 0x268E6C,
-    .magenta500 = 0xCE2783,
+const theme::ParsedTheme* lookupBundledTheme(std::string_view name, theme::Mode mode) {
+    const std::string wanted = theme::themeKey(name);
+    const auto&       themes = bundledThemes();
+    const auto        it     = std::ranges::find_if(themes, [&](const theme::ParsedTheme& candidate) { return candidate.mode == mode && theme::themeKey(candidate.name) == wanted; });
+    return it == themes.end() ? nullptr : std::to_address(it);
+}
+
+struct ColourBinding {
+    std::string_view path;
+    ImVec4 Palette::* member;
+};
+struct OptionalColourBinding {
+    std::string_view      path;
+    std::optional<ImVec4> Palette::* member;
+};
+struct RampBinding {
+    std::string_view path;
+    std::uint32_t SpectrumSchemeKeywordColors::* member;
+};
+struct NumberBinding {
+    std::string_view path;
+    void (*set)(LookAndFeel&, float);
+};
+struct ImGuiNumberBinding {
+    std::string_view path;
+    float ImGuiStyle::* member;
+};
+struct ImGuiPairBinding {
+    std::string_view path;
+    ImVec2 ImGuiStyle::* member;
 };
 
-constexpr SpectrumSchemeKeywordColors kSpectrumDark{
-    .gray50     = 0x252525,
-    .gray75     = 0x2F2F2F,
-    .gray100    = 0x323232,
-    .gray200    = 0x393939,
-    .gray300    = 0x3E3E3E,
-    .gray400    = 0x4D4D4D,
-    .gray500    = 0x5C5C5C,
-    .gray600    = 0x7B7B7B,
-    .gray700    = 0x999999,
-    .gray800    = 0xCDCDCD,
-    .gray900    = 0xFFFFFF,
-    .blue400    = 0x2680EB,
-    .blue500    = 0x378EF0,
-    .blue600    = 0x4B9CF5,
-    .blue700    = 0x5AA9FA,
-    .red500     = 0xEC5B62,
-    .red700     = 0xFF7B82,
-    .orange500  = 0xF29423,
-    .green500   = 0x33AB84,
-    .magenta500 = 0xE2499D,
+constexpr auto kColourBindings = std::to_array<ColourBinding>({
+    {"colors.chart.gridLines", &Palette::gridLines},
+    {"colors.header.mainButtonBg", &Palette::mainWindowButtonBgInactive},
+    {"colors.header.mainButtonBgHover", &Palette::mainWindowButtonBgHovered},
+    {"colors.header.mainButtonBgActive", &Palette::mainWindowButtonBgActive},
+    {"colors.notification.window", &Palette::notificationWindowBg},
+    {"colors.window.toolbarLine", &Palette::toolbarLineColor},
+    {"colors.widget.trackInactive", &Palette::widgetTrackInactive},
+    {"colors.widget.toggleKnob", &Palette::toggleKnob},
+    {"colors.flowgraph.background", &Palette::flowgraphBg},
+    {"colors.flowgraph.node", &Palette::flowgraphNodeBg},
+    {"colors.flowgraph.nodeBorder", &Palette::flowgraphNodeBorder},
+    {"colors.flowgraph.gpu", &Palette::flowgraphGpu},
+    {"colors.flowgraph.tpu", &Palette::flowgraphTpu},
+    {"colors.flowgraph.hostLink", &Palette::flowgraphHostLink},
+    {"colors.flowgraph.gpuError", &Palette::flowgraphGpuError},
+    {"colors.flowgraph.uiControlHighlight", &Palette::flowgraphUiControlHighlight},
+    {"colors.flowgraph.uiControlConnectionIndicator", &Palette::flowgraphUiControlConnectionIndicator},
+    {"colors.flowgraph.uiControlPendingConnection", &Palette::flowgraphUiControlPendingConnection},
+    {"colors.flowgraph.uiControlUnlink", &Palette::flowgraphUiControlUnlink},
+    {"colors.flowgraph.uiControlUnlinkPressed", &Palette::flowgraphUiControlUnlinkPressed},
+    {"colors.flowgraph.nodeMenuButtonHover", &Palette::flowgraphNodeMenuButtonHovered},
+    {"colors.flowgraph.nodeMenuButtonActive", &Palette::flowgraphNodeMenuButtonActive},
+    {"colors.flowgraph.boundingBox", &Palette::flowgraphBoundingBoxExteriorSelection},
+    {"colors.flowgraph.boundingBoxOutline", &Palette::flowgraphBoundingBoxExteriorSelectionOutline},
+    {"colors.flowgraph.boundingBoxHover", &Palette::flowgraphBoundingBoxExteriorSelectionHovered},
+    {"colors.flowgraph.boundingBoxOutlineHover", &Palette::flowgraphBoundingBoxExteriorSelectionOutlineHovered},
+    {"colors.flowgraph.grid", &Palette::flowgraphGrid},
+    {"colors.flowgraph.nodeBorderHover", &Palette::flowgraphNodeBorderHovered},
+    {"colors.flowgraph.nodeBorderSelected", &Palette::flowgraphNodeBorderSelected},
+    {"colors.flowgraph.selection", &Palette::flowgraphSelectionRect},
+    {"colors.flowgraph.selectionBorder", &Palette::flowgraphSelectionRectBorder},
+    {"colors.flowgraph.linkHover", &Palette::flowgraphLinkHovered},
+    {"colors.flowgraph.linkSelected", &Palette::flowgraphLinkSelected},
+    {"colors.flowgraph.linkHighlighted", &Palette::flowgraphLinkHighlighted},
+    {"colors.flowgraph.pin", &Palette::flowgraphPinRect},
+    {"colors.flowgraph.pinBorder", &Palette::flowgraphPinRectBorder},
+    {"colors.window.rowAlt", &Palette::rowBgAlt},
+    {"colors.window.searchHighlight", &Palette::highlightedSearchResultsBg},
+    {"colors.status.error", &Palette::errorColor},
+    {"colors.status.warning", &Palette::warningColor},
+    {"colors.status.success", &Palette::successColor},
+    {"colors.window.currentDashboardPanel", &Palette::currentDashboardPanelBg},
+    {"colors.window.clear", &Palette::clearColor},
+    {"colors.header.logoButton", &Palette::appHeaderFAIRLogoButton},
+    {"colors.header.logoButtonHover", &Palette::appHeaderFAIRLogoButtonHovered},
+    {"colors.header.logoButtonActive", &Palette::appHeaderFAIRLogoButtonActive},
+    {"colors.header.menuButton", &Palette::headerMenuButton},
+    {"colors.header.devButton", &Palette::devMenuButton},
+    {"colors.header.quitButton", &Palette::devMenuQuitButton},
+    {"colors.legend.button", &Palette::legendButton},
+    {"colors.legend.buttonHover", &Palette::legendButtonHovered},
+    {"colors.legend.buttonActive", &Palette::legendButtonActive},
+    {"colors.keypad.button", &Palette::keypadButtonColor},
+    {"colors.keypad.text", &Palette::keypadTextColor},
+    {"colors.keypad.functionKeyTint", &Palette::keypadFunctionKeyButtonColorMultiplier},
+    {"colors.notification.success", &Palette::notificationSuccess},
+    {"colors.notification.warning", &Palette::notificationWarning},
+    {"colors.notification.error", &Palette::notificationError},
+    {"colors.notification.info", &Palette::notificationInfo},
+    {"colors.notification.default", &Palette::notificationDefault},
+    {"colors.chart.tagFishy", &Palette::chartTagFishy},
+    {"colors.chart.tagDroppedSamples", &Palette::chartTagDroppedSamples},
+});
+
+// "text": follow ImGuiCol_Text
+constexpr auto kOptionalColourBindings = std::to_array<OptionalColourBinding>({
+    {"colors.widget.buttonText", &Palette::buttonContents},
+    {"colors.header.devIcon", &Palette::devMenuIcon},
+    {"colors.header.mainButtonIcon", &Palette::mainWindowButtonIcon},
+    {"colors.header.popupMenuIcon", &Palette::popupMenuButtonIcon},
+});
+
+constexpr auto kRampBindings = std::to_array<RampBinding>({
+    {"ramps.gray.50", &SpectrumSchemeKeywordColors::gray50},
+    {"ramps.gray.75", &SpectrumSchemeKeywordColors::gray75},
+    {"ramps.gray.100", &SpectrumSchemeKeywordColors::gray100},
+    {"ramps.gray.200", &SpectrumSchemeKeywordColors::gray200},
+    {"ramps.gray.300", &SpectrumSchemeKeywordColors::gray300},
+    {"ramps.gray.400", &SpectrumSchemeKeywordColors::gray400},
+    {"ramps.gray.500", &SpectrumSchemeKeywordColors::gray500},
+    {"ramps.gray.600", &SpectrumSchemeKeywordColors::gray600},
+    {"ramps.gray.700", &SpectrumSchemeKeywordColors::gray700},
+    {"ramps.gray.800", &SpectrumSchemeKeywordColors::gray800},
+    {"ramps.gray.900", &SpectrumSchemeKeywordColors::gray900},
+    {"ramps.blue.400", &SpectrumSchemeKeywordColors::blue400},
+    {"ramps.blue.500", &SpectrumSchemeKeywordColors::blue500},
+    {"ramps.blue.600", &SpectrumSchemeKeywordColors::blue600},
+    {"ramps.blue.700", &SpectrumSchemeKeywordColors::blue700},
+    {"ramps.red.500", &SpectrumSchemeKeywordColors::red500},
+    {"ramps.red.700", &SpectrumSchemeKeywordColors::red700},
+    {"ramps.orange.500", &SpectrumSchemeKeywordColors::orange500},
+    {"ramps.green.500", &SpectrumSchemeKeywordColors::green500},
+    {"ramps.magenta.500", &SpectrumSchemeKeywordColors::magenta500},
+});
+
+constexpr auto kNumberBindings = std::to_array<NumberBinding>({
+    {"style.widget.sliderTrackThickness", [](LookAndFeel& l, float v) { l.sliderTrackThickness = v; }},
+    {"style.widget.sliderKnobRingThickness", [](LookAndFeel& l, float v) { l.sliderKnobRingThickness = v; }},
+    {"style.widget.comboOutlineThickness", [](LookAndFeel& l, float v) { l.comboOutlineThickness = v; }},
+    {"style.widget.comboChevronThickness", [](LookAndFeel& l, float v) { l.comboChevronThickness = v; }},
+    {"style.widget.toggleKnobInset", [](LookAndFeel& l, float v) { l.toggleKnobInset = v; }},
+    {"style.widget.searchHighlightRounding", [](LookAndFeel& l, float v) { l.searchHighlightRounding = v; }},
+    {"style.widget.selectedLabelRoundingPercentage", [](LookAndFeel& l, float v) { l.selectedLabelRoundingPercentage = v; }},
+    {"style.widget.keypadRounding", [](LookAndFeel& l, float v) { l.keypadRounding = v; }},
+    {"style.widget.popupMenuButtonRounding", [](LookAndFeel& l, float v) { l.popupMenuButtonRounding = v; }},
+    {"style.widget.popupMenuButtonAlpha", [](LookAndFeel& l, float v) { l.popupMenuButtonAlpha = v; }},
+    {"style.widget.notificationRounding", [](LookAndFeel& l, float v) { l.notificationRounding = v; }},
+    {"style.widget.notificationBorderSize", [](LookAndFeel& l, float v) { l.notificationBorderSize = v; }},
+    {"style.widget.devMenuButtonAlpha", [](LookAndFeel& l, float v) { l.devMenuButtonAlpha = v; }},
+    {"style.widget.splitterWidth", [](LookAndFeel& l, float v) { l.splitterWidth = v; }},
+    {"style.flowgraph.nodeRounding", [](LookAndFeel& l, float v) { l.flowgraph.nodeRounding = v; }},
+    {"style.flowgraph.nodePadding", [](LookAndFeel& l, float v) { l.flowgraph.nodePadding = v; }},
+    {"style.flowgraph.nodeBorderWidth", [](LookAndFeel& l, float v) { l.flowgraph.nodeBorderWidth = v; }},
+    {"style.flowgraph.subgraphBorderWidth", [](LookAndFeel& l, float v) { l.flowgraph.subgraphBorderWidth = v; }},
+    {"style.flowgraph.portRounding", [](LookAndFeel& l, float v) { l.flowgraph.imguiNodeEditorPortRounding = v; }},
+    {"style.flowgraph.groupNodeRounding", [](LookAndFeel& l, float v) { l.flowgraph.imguiNodeEditorGroupNodeRounding = v; }},
+    {"style.flowgraph.rectangularPortRounding", [](LookAndFeel& l, float v) { l.flowgraph.rectangularPortRounding = v; }},
+    {"style.flowgraph.linkStrength", [](LookAndFeel& l, float v) { l.flowgraph.linkStrength = v; }},
+    {"style.flowgraph.newLinkThickness", [](LookAndFeel& l, float v) { l.flowgraph.newLinkThickness = v; }},
+    {"style.flowgraph.highlightThickness", [](LookAndFeel& l, float v) { l.flowgraph.highlightThickness = v; }},
+    {"style.flowgraph.dropTargetOutlineThickness", [](LookAndFeel& l, float v) { l.flowgraph.dropTargetOutlineThickness = v; }},
+    {"style.flowgraph.menuButtonRounding", [](LookAndFeel& l, float v) { l.flowgraph.menuButtonRounding = v; }},
+    {"style.flowgraph.uiControlRegionBorderThickness", [](LookAndFeel& l, float v) { l.flowgraph.uiControlRegionBorderThickness = v; }},
+    {"style.flowgraph.previewBorderThickness", [](LookAndFeel& l, float v) { l.flowgraph.previewBorderThickness = v; }},
+    {"style.flowgraph.boundingBoxOutlineThickness", [](LookAndFeel& l, float v) { l.flowgraph.flowgraphBoundingBoxExteriorSelectionOutlineThickness = v; }},
+    {"style.flowgraph.boundingBoxOutlineThicknessHover", [](LookAndFeel& l, float v) { l.flowgraph.flowgraphBoundingBoxExteriorSelectionOutlineThicknessHovered = v; }},
+    {"style.flowgraph.pinHoverHaloWidth", [](LookAndFeel& l, float v) { l.flowgraph.pinHoverHaloWidth = v; }},
+    {"style.flowgraph.dataTypeIconLineThickness", [](LookAndFeel& l, float v) { l.flowgraph.dataTypeIconLineThickness = v; }},
+    {"style.flowgraph.filteredOutBlockAlpha", [](LookAndFeel& l, float v) { l.flowgraph.filteredOutBlockAlpha = v; }},
+    {"style.chart.tagAlpha", [](LookAndFeel& l, float v) { l.chartStyle.tagAlpha = v; }},
+    {"style.chart.maxHoldTraceAlpha", [](LookAndFeel& l, float v) { l.chartStyle.maxHoldTraceAlpha = v; }},
+    {"style.chart.minHoldTraceAlpha", [](LookAndFeel& l, float v) { l.chartStyle.minHoldTraceAlpha = v; }},
+    {"style.chart.averageTraceAlpha", [](LookAndFeel& l, float v) { l.chartStyle.averageTraceAlpha = v; }},
+    {"style.chart.rangeFillAlpha", [](LookAndFeel& l, float v) { l.chartStyle.rangeFillAlpha = v; }},
+    {"style.chart.rangeLineWidth", [](LookAndFeel& l, float v) { l.chartStyle.rangeLineWidth = v; }},
+    {"style.chart.scatterMarkerSize", [](LookAndFeel& l, float v) { l.chartStyle.scatterMarkerSize = v; }},
+    {"style.chart.scatterNewestMarkerSize", [](LookAndFeel& l, float v) { l.chartStyle.scatterNewestMarkerSize = v; }},
+    {"style.chart.localisationCurveWidth", [](LookAndFeel& l, float v) { l.chartStyle.localisationCurveWidth = v; }},
+    {"style.dashboard.legendColorRectBorderThickness", [](LookAndFeel& l, float v) { l.dashboardStyle.legendColorRectBorderThickness = v; }},
+    {"style.dashboard.legendSwatchRounding", [](LookAndFeel& l, float v) { l.dashboardStyle.legendSwatchRounding = v; }},
+    {"style.dashboard.layoutModePanelRounding", [](LookAndFeel& l, float v) { l.dashboardStyle.layoutModePanelRounding = v; }},
+    {"style.dashboard.infoTextAlpha", [](LookAndFeel& l, float v) { l.dashboardStyle.infoTextAlpha = v; }},
+    {"style.dashboard.statusDotUnlitAlpha", [](LookAndFeel& l, float v) { l.dashboardStyle.statusDotUnlitAlpha = v; }},
+    {"style.dashboardPage.dashboardPreviewRounding", [](LookAndFeel& l, float v) { l.openDashboardPageStyle.dashboardPreviewRounding = v; }},
+    {"style.dashboardPage.dashboardPreviewChartRounding", [](LookAndFeel& l, float v) { l.openDashboardPageStyle.dashboardPreviewChartRounding = v; }},
+    {"style.dashboardPage.loadedDashboardIndicatorBorderThickness", [](LookAndFeel& l, float v) { l.openDashboardPageStyle.loadedDashboardIndicatorBorderThickness = v; }},
+    {"style.dashboardPage.dashboardPreviewLineThickness", [](LookAndFeel& l, float v) { l.openDashboardPageStyle.dashboardPreviewLineThickness = v; }},
+});
+
+constexpr auto kImGuiNumberBindings = std::to_array<ImGuiNumberBinding>({
+    {"style.imgui.windowRounding", &ImGuiStyle::WindowRounding},
+    {"style.imgui.childRounding", &ImGuiStyle::ChildRounding},
+    {"style.imgui.popupRounding", &ImGuiStyle::PopupRounding},
+    {"style.imgui.frameRounding", &ImGuiStyle::FrameRounding},
+    {"style.imgui.frameBorderSize", &ImGuiStyle::FrameBorderSize},
+    {"style.imgui.scrollbarSize", &ImGuiStyle::ScrollbarSize},
+    {"style.imgui.scrollbarRounding", &ImGuiStyle::ScrollbarRounding},
+    {"style.imgui.scrollbarPadding", &ImGuiStyle::ScrollbarPadding},
+    {"style.imgui.grabRounding", &ImGuiStyle::GrabRounding},
+    {"style.imgui.imageRounding", &ImGuiStyle::ImageRounding},
+    {"style.imgui.tabRounding", &ImGuiStyle::TabRounding},
+    {"style.imgui.tabBarOverlineSize", &ImGuiStyle::TabBarOverlineSize},
+    {"style.imgui.treeLinesRounding", &ImGuiStyle::TreeLinesRounding},
+    {"style.imgui.dragDropTargetRounding", &ImGuiStyle::DragDropTargetRounding},
+    {"style.imgui.separatorTextBorderSize", &ImGuiStyle::SeparatorTextBorderSize},
+    {"style.imgui.disabledAlpha", &ImGuiStyle::DisabledAlpha},
+});
+constexpr auto kImGuiPairBindings = std::to_array<ImGuiPairBinding>({
+    {"style.imgui.windowPadding", &ImGuiStyle::WindowPadding},
+    {"style.imgui.framePadding", &ImGuiStyle::FramePadding},
+    {"style.imgui.itemSpacing", &ImGuiStyle::ItemSpacing},
+    {"style.imgui.itemInnerSpacing", &ImGuiStyle::ItemInnerSpacing},
+    {"style.imgui.cellPadding", &ImGuiStyle::CellPadding},
+});
+
+struct ChartOptionalFloat {
+    std::string_view     path;
+    std::optional<float> ChartStyle::* member;
 };
+struct ChartOptionalColour {
+    std::string_view      path;
+    std::optional<ImVec4> ChartStyle::* member;
+};
+// unset in the bundled themes: the host then keeps ImPlot's own look. A theme that sets them owns them until it is replaced.
+constexpr auto kChartOptionalFloats = std::to_array<ChartOptionalFloat>({{"style.chart.lineWidth", &ChartStyle::lineWidth}, {"style.chart.gridAlpha", &ChartStyle::gridAlpha}, {"style.chart.axisAlpha", &ChartStyle::axisAlpha}});
+constexpr auto kChartOptionalColours = std::to_array<ChartOptionalColour>({{"colors.chart.plotBackground", &ChartStyle::plotBackground}, {"colors.chart.axis", &ChartStyle::axisColour}, {"colors.chart.grid", &ChartStyle::gridColour}});
 
-const SpectrumSchemeKeywordColors& spectrumRamp(LookAndFeel::Style style) { return style == LookAndFeel::Style::Dark ? kSpectrumDark : kSpectrumLight; }
-
-Palette spectrumPalette(LookAndFeel::Style style) {
-    const bool                         dark = style == LookAndFeel::Style::Dark;
-    const SpectrumSchemeKeywordColors& c    = spectrumRamp(style);
-    const ImVec4                       white{1.f, 1.f, 1.f, 1.f};
-    return Palette{
-        .gridLines = rgba(c.gray400),
-
-        // white with a bright highlight would be nicer, but the ImGui date picker cannot use this part of the style, which leaves its buttons illegible
-        .buttonContents = std::nullopt,
-
-        .mainWindowButtonIcon       = dark ? std::make_optional(rgba(c.gray700)) : std::nullopt,
-        .mainWindowButtonBgInactive = rgba(c.gray200, 0x00),
-        .mainWindowButtonBgHovered  = rgba(c.gray200),
-        .mainWindowButtonBgActive   = rgba(c.gray300),
-
-        .notificationWindowBg = rgba(c.gray50),
-        .toolbarLineColor     = rgba(c.gray300),
-
-        .widgetTrackInactive = rgba(c.gray500),
-        .toggleKnob          = white,
-
-        .flowgraphBg                           = dark ? rgba(c.gray50) : rgba(c.gray200),
-        .flowgraphNodeBg                       = dark ? rgba(c.gray200) : rgba(c.gray50),
-        .flowgraphNodeBorder                   = rgba(c.gray900),
-        .flowgraphGpu                          = rgba(0xF84000),
-        .flowgraphTpu                          = dark ? rgba(0x26C6DA) : rgba(0x0097A7),
-        .flowgraphHostLink                     = rgba(c.gray700),
-        .flowgraphUiControlHighlight           = rgba(c.blue500),
-        .flowgraphUiControlConnectionIndicator = rgba(c.gray800),
-        .flowgraphUiControlPendingConnection   = rgba(c.blue500),
-        .flowgraphGpuError                     = rgba(c.red700),
-        .flowgraphUiControlUnlink              = rgba(c.red500),
-        .flowgraphUiControlUnlinkPressed       = rgba(c.red700),
-        .flowgraphNodeMenuButtonHovered        = dark ? rgba(c.gray400) : rgba(c.gray200),
-        .flowgraphNodeMenuButtonActive         = dark ? rgba(c.gray500) : rgba(c.gray300),
-
-        .flowgraphBoundingBoxExteriorSelection               = rgba(c.blue400, 0x22),
-        .flowgraphBoundingBoxExteriorSelectionOutline        = rgba(c.blue500),
-        .flowgraphBoundingBoxExteriorSelectionHovered        = rgba(c.blue400, 0x44),
-        .flowgraphBoundingBoxExteriorSelectionOutlineHovered = rgba(c.blue700),
-
-        .flowgraphGrid                = rgba(c.gray400, 0x80),
-        .flowgraphNodeBorderHovered   = rgba(c.gray600),
-        .flowgraphNodeBorderSelected  = rgba(c.blue500),
-        .flowgraphSelectionRect       = rgba(c.blue400, 0x26),
-        .flowgraphSelectionRectBorder = rgba(c.blue500, 0x99),
-        .flowgraphLinkHovered         = rgba(c.blue400),
-        .flowgraphLinkSelected        = rgba(c.blue500),
-        .flowgraphLinkHighlighted     = rgba(c.orange500),
-        .flowgraphPinRect             = rgba(c.blue400, 0x40),
-        .flowgraphPinRectBorder       = rgba(c.blue500, 0x80),
-
-        .rowBgAlt                   = rgba(c.gray200),
-        .highlightedSearchResultsBg = rgba(c.blue400, 0x55),
-        .errorColor                 = rgba(c.red500),
-        .warningColor               = rgba(c.orange500),
-        .successColor               = rgba(c.green500),
-        .currentDashboardPanelBg    = dark ? rgba(c.gray200) : rgba(c.gray50),
-        .clearColor                 = rgba(c.gray100),
-
-        .appHeaderFAIRLogoButton        = {},
-        .appHeaderFAIRLogoButtonHovered = rgba(c.gray200),
-        .appHeaderFAIRLogoButtonActive  = {},
-        .headerMenuButton               = rgba(c.blue500),
-        .devMenuIcon                    = dark ? std::make_optional(rgba(c.gray700)) : std::nullopt,
-        .devMenuButton                  = rgba(c.blue500),
-        .popupMenuButtonIcon            = dark ? std::nullopt : std::make_optional(white),
-        .devMenuQuitButton              = rgba(c.red500),
-
-        .legendButton        = {0, 0, 0, 0},
-        .legendButtonHovered = rgba(c.gray900, 0x14),
-        .legendButtonActive  = rgba(c.gray900, 0x29),
-
-        .keypadButtonColor                      = rgba(c.blue500),
-        .keypadTextColor                        = white,
-        .keypadFunctionKeyButtonColorMultiplier = {.9f, .9f, 1.f, 1.f},
-
-        .notificationSuccess = rgba(c.green500),
-        .notificationWarning = rgba(c.orange500),
-        .notificationError   = rgba(c.red500),
-        .notificationInfo    = rgba(c.blue500),
-        .notificationDefault = rgba(c.gray800),
-
-        .chartTagFishy          = rgba(c.magenta500),
-        .chartTagDroppedSamples = rgba(c.red500),
-    };
-}
-
-void applySpectrumColours(ImGuiStyle& imStyle, LookAndFeel::Style style) {
-    const bool                         dark             = style == LookAndFeel::Style::Dark;
-    const SpectrumSchemeKeywordColors& c                = spectrumRamp(style);
-    ImVec4*                            col              = imStyle.Colors;
-    const ImVec4                       highlight        = rgba(c.blue400, 0x55);
-    const ImVec4                       hoveredHighlight = rgba(c.blue400, 0x88);
-
-    col[ImGuiCol_Text]                      = rgba(c.gray800);
-    col[ImGuiCol_TextDisabled]              = rgba(c.gray500);
-    col[ImGuiCol_WindowBg]                  = rgba(c.gray100);
-    col[ImGuiCol_ChildBg]                   = rgba(c.gray100, 0x00);
-    col[ImGuiCol_PopupBg]                   = rgba(c.gray50);
-    col[ImGuiCol_Border]                    = rgba(c.gray300);
-    col[ImGuiCol_BorderShadow]              = rgba(c.gray300, 0x00);
-    col[ImGuiCol_FrameBg]                   = rgba(c.gray75);
-    col[ImGuiCol_FrameBgHovered]            = rgba(c.gray50);
-    col[ImGuiCol_FrameBgActive]             = rgba(c.gray200);
-    col[ImGuiCol_TitleBg]                   = rgba(c.gray300);
-    col[ImGuiCol_TitleBgActive]             = rgba(c.gray200);
-    col[ImGuiCol_TitleBgCollapsed]          = rgba(c.gray400);
-    col[ImGuiCol_MenuBarBg]                 = rgba(c.gray100);
-    col[ImGuiCol_ScrollbarBg]               = rgba(c.gray100);
-    col[ImGuiCol_ScrollbarGrab]             = rgba(c.gray400);
-    col[ImGuiCol_ScrollbarGrabHovered]      = rgba(c.gray600);
-    col[ImGuiCol_ScrollbarGrabActive]       = rgba(c.gray700);
-    col[ImGuiCol_CheckMark]                 = rgba(c.blue500);
-    col[ImGuiCol_SliderGrab]                = highlight;
-    col[ImGuiCol_SliderGrabActive]          = rgba(c.gray800);
-    col[ImGuiCol_Button]                    = highlight;
-    col[ImGuiCol_ButtonHovered]             = hoveredHighlight;
-    col[ImGuiCol_ButtonActive]              = rgba(c.gray200);
-    col[ImGuiCol_Header]                    = highlight;
-    col[ImGuiCol_HeaderHovered]             = hoveredHighlight;
-    col[ImGuiCol_HeaderActive]              = rgba(c.gray300);
-    col[ImGuiCol_Separator]                 = rgba(c.gray400);
-    col[ImGuiCol_SeparatorHovered]          = rgba(c.gray600);
-    col[ImGuiCol_SeparatorActive]           = rgba(c.gray700);
-    col[ImGuiCol_ResizeGrip]                = rgba(c.gray400);
-    col[ImGuiCol_ResizeGripHovered]         = rgba(c.gray600);
-    col[ImGuiCol_ResizeGripActive]          = rgba(c.gray700);
-    col[ImGuiCol_InputTextCursor]           = rgba(c.gray900);
-    col[ImGuiCol_TabHovered]                = rgba(c.gray50);
-    col[ImGuiCol_Tab]                       = rgba(c.gray200);
-    col[ImGuiCol_TabSelected]               = rgba(c.gray50);
-    col[ImGuiCol_TabSelectedOverline]       = rgba(c.blue500);
-    col[ImGuiCol_TabDimmed]                 = rgba(c.gray200);
-    col[ImGuiCol_TabDimmedSelected]         = rgba(c.gray75);
-    col[ImGuiCol_TabDimmedSelectedOverline] = rgba(c.gray500);
-    col[ImGuiCol_DockingPreview]            = rgba(c.blue400, 0x66);
-    col[ImGuiCol_DockingEmptyBg]            = rgba(c.gray200);
-    col[ImGuiCol_PlotLines]                 = rgba(c.blue400);
-    col[ImGuiCol_PlotLinesHovered]          = rgba(c.blue600);
-    col[ImGuiCol_PlotHistogram]             = rgba(c.blue400);
-    col[ImGuiCol_PlotHistogramHovered]      = rgba(c.blue600);
-    col[ImGuiCol_TableHeaderBg]             = rgba(c.gray200);
-    col[ImGuiCol_TableBorderStrong]         = rgba(c.gray400);
-    col[ImGuiCol_TableBorderLight]          = rgba(c.gray300);
-    col[ImGuiCol_TableRowBg]                = rgba(c.gray50, 0x00);
-    col[ImGuiCol_TableRowBgAlt]             = rgba(c.gray900, 0x08);
-    col[ImGuiCol_TextLink]                  = rgba(c.blue600);
-    col[ImGuiCol_TextSelectedBg]            = rgba(c.blue400, 0x33);
-    col[ImGuiCol_TreeLines]                 = rgba(c.gray400);
-    col[ImGuiCol_DragDropTarget]            = rgba(c.blue400);
-    col[ImGuiCol_DragDropTargetBg]          = rgba(c.blue400, 0x1A);
-    col[ImGuiCol_UnsavedMarker]             = rgba(c.orange500);
-    col[ImGuiCol_NavCursor]                 = rgba(c.blue400);
-    col[ImGuiCol_NavWindowingHighlight]     = {1.f, 1.f, 1.f, .7f};
-    col[ImGuiCol_NavWindowingDimBg]         = {.8f, .8f, .8f, .2f};
-    col[ImGuiCol_ModalWindowDimBg]          = {0.f, 0.f, 0.f, dark ? .6f : .4f};
-}
-
-void applySpectrumPlotColours(ImPlotStyle& plotStyle, LookAndFeel::Style style) {
-    const SpectrumSchemeKeywordColors& c   = spectrumRamp(style);
-    ImVec4*                            col = plotStyle.Colors;
-
-    col[ImPlotCol_PlotBorder]   = rgba(c.gray300);
-    col[ImPlotCol_LegendBg]     = rgba(c.gray50, 0xE6);
-    col[ImPlotCol_LegendBorder] = rgba(c.gray300);
-    col[ImPlotCol_LegendText]   = rgba(c.gray800);
-    col[ImPlotCol_TitleText]    = rgba(c.gray900);
-    col[ImPlotCol_InlayText]    = rgba(c.gray800);
-    col[ImPlotCol_AxisText]     = rgba(c.gray700);
-    col[ImPlotCol_AxisGrid]     = rgba(c.gray400);
-    col[ImPlotCol_AxisTick]     = rgba(c.gray500);
-    col[ImPlotCol_Selection]    = rgba(c.blue500);
-    col[ImPlotCol_Crosshairs]   = rgba(c.gray800, 0x80);
-}
 } // namespace
 
-const SpectrumSchemeKeywordColors& LookAndFeel::spectrumColours() const noexcept { return spectrumRamp(style); }
-
-const Palette& LookAndFeel::palette() const noexcept {
-    static const Palette classicLight  = classicPalette(Style::Light);
-    static const Palette classicDark   = classicPalette(Style::Dark);
-    static const Palette spectrumLight = spectrumPalette(Style::Light);
-    static const Palette spectrumDark  = spectrumPalette(Style::Dark);
-    switch (theme) {
-    case Theme::Classic: return style == Style::Light ? classicLight : classicDark;
-    case Theme::Advanced: return style == Style::Light ? spectrumLight : spectrumDark;
+LookAndFeel::LookAndFeel() {
+    const theme::Mode         mode     = style == Style::Dark ? theme::Mode::dark : theme::Mode::light;
+    const theme::ParsedTheme* advanced = findBundledTheme(kDefaultThemeName, mode);
+    const theme::ParsedTheme* selected = findBundledTheme(themeName, mode);
+    if (advanced != nullptr && selected != nullptr) {
+        applyThemeData(theme::resolveTheme(*selected, advanced));
     }
-    std::unreachable();
 }
 
-void LookAndFeel::applyTheme() {
-    const bool        classic = theme == Theme::Classic;
-    const auto        pick    = [classic]<typename T>(T classicValue, T themedValue) { return classic ? classicValue : themedValue; };
-    const ImGuiStyle  imDefaults;
-    const LookAndFeel lookAndFeelDefaults;
+const theme::ParsedTheme* LookAndFeel::findBundledTheme(std::string_view name, theme::Mode mode) { return lookupBundledTheme(name, mode); }
 
-    ImGuiStyle& im             = ImGui::GetStyle();
-    im.WindowPadding           = pick(imDefaults.WindowPadding, ImVec2{10.f, 10.f});
-    im.WindowRounding          = pick(imDefaults.WindowRounding, 4.f);
-    im.ChildRounding           = pick(imDefaults.ChildRounding, 4.f);
-    im.PopupRounding           = pick(imDefaults.PopupRounding, 4.f);
-    im.FramePadding            = pick(imDefaults.FramePadding, ImVec2{8.f, 4.f});
-    im.FrameRounding           = pick(imDefaults.FrameRounding, 4.f);
-    im.FrameBorderSize         = pick(imDefaults.FrameBorderSize, 1.f);
-    im.ItemSpacing             = pick(imDefaults.ItemSpacing, ImVec2{8.f, 6.f});
-    im.ItemInnerSpacing        = pick(imDefaults.ItemInnerSpacing, ImVec2{6.f, 4.f});
-    im.CellPadding             = pick(imDefaults.CellPadding, ImVec2{6.f, 4.f});
-    im.ScrollbarSize           = pick(imDefaults.ScrollbarSize, 12.f);
-    im.ScrollbarRounding       = pick(imDefaults.ScrollbarRounding, 6.f);
-    im.ScrollbarPadding        = pick(imDefaults.ScrollbarPadding, 3.f);
-    im.GrabRounding            = pick(imDefaults.GrabRounding, 4.f);
-    im.ImageRounding           = pick(imDefaults.ImageRounding, 4.f);
-    im.TabRounding             = pick(imDefaults.TabRounding, 4.f);
-    im.TabBarOverlineSize      = pick(imDefaults.TabBarOverlineSize, 2.f);
-    im.TreeLinesRounding       = pick(imDefaults.TreeLinesRounding, 4.f);
-    im.DragDropTargetRounding  = pick(imDefaults.DragDropTargetRounding, 4.f);
-    im.SeparatorTextBorderSize = pick(imDefaults.SeparatorTextBorderSize, 1.f);
-    im.DisabledAlpha           = pick(imDefaults.DisabledAlpha, .45f);
+std::vector<std::string> LookAndFeel::bundledThemeNames() {
+    std::vector<std::string> names;
+    for (const auto& bundled : bundledThemes()) {
+        if (std::ranges::find(names, bundled.name) == names.end()) {
+            names.push_back(bundled.name);
+        }
+    }
+    return names;
+}
 
-    if (classic) {
-        style == Style::Dark ? ImGui::StyleColorsDark(&im) : ImGui::StyleColorsLight(&im);
-    } else {
-        applySpectrumColours(im, style);
+const SpectrumSchemeKeywordColors& LookAndFeel::spectrumColours() const noexcept { return _ramps; }
+
+const Palette& LookAndFeel::palette() const noexcept { return _palette; }
+
+void LookAndFeel::applyThemeData(const theme::ResolvedTheme& resolved) {
+    for (const auto& binding : kColourBindings) {
+        if (const auto colour = resolved.colour(binding.path); colour && colour->kind == theme::ResolvedColour::Kind::value) {
+            _palette.*binding.member = toImVec4(colour->rgba);
+        }
+    }
+    for (const auto& binding : kOptionalColourBindings) {
+        if (const auto colour = resolved.colour(binding.path)) {
+            _palette.*binding.member = colour->kind == theme::ResolvedColour::Kind::value ? std::make_optional(toImVec4(colour->rgba)) : std::nullopt;
+        }
+    }
+    for (const auto& binding : kRampBindings) {
+        if (const auto colour = resolved.colour(binding.path)) {
+            _ramps.*binding.member = (static_cast<std::uint32_t>(colour->rgba.r) << 16) | (static_cast<std::uint32_t>(colour->rgba.g) << 8) | colour->rgba.b;
+        }
+    }
+    for (const auto& binding : kNumberBindings) {
+        if (const auto value = resolved.number(binding.path)) {
+            binding.set(*this, *value);
+        }
+    }
+    if (const auto colour = resolved.colour("colors.chart.frequencyMarker")) {
+        chartStyle.frequencyMarkerColour = toImVec4(colour->rgba);
+    }
+    for (std::size_t i = 0UZ; i < std::size(kChartOptionalFloats); ++i) {
+        const auto value = resolved.number(kChartOptionalFloats[i].path);
+        if (value.has_value()) {
+            chartStyle.*kChartOptionalFloats[i].member = *value;
+        } else if (_themeOwnedChartOptionals[i]) {
+            chartStyle.*kChartOptionalFloats[i].member = std::nullopt;
+        }
+        _themeOwnedChartOptionals[i] = value.has_value();
+    }
+    for (std::size_t i = 0UZ; i < std::size(kChartOptionalColours); ++i) {
+        const auto colour = resolved.colour(kChartOptionalColours[i].path);
+        if (colour && colour->kind == theme::ResolvedColour::Kind::value) {
+            chartStyle.*kChartOptionalColours[i].member = toImVec4(colour->rgba);
+        } else if (_themeOwnedChartOptionals[std::size(kChartOptionalFloats) + i]) {
+            chartStyle.*kChartOptionalColours[i].member = std::nullopt;
+        }
+        _themeOwnedChartOptionals[std::size(kChartOptionalFloats) + i] = colour.has_value();
+    }
+    if (const auto variant = resolved.text("style.widget.variant")) {
+        widgetVariant = *variant == "spectrum" ? WidgetVariant::spectrum : WidgetVariant::native;
+    }
+    if (const auto palette = resolved.text("signalPalette")) {
+        signalPalette = *palette;
+    }
+    themeWarnings = resolved.warnings;
+    ++themeGeneration;
+}
+
+void LookAndFeel::applyImGuiStyle(const theme::ResolvedTheme& resolved) {
+    ImGuiStyle& im = ImGui::GetStyle();
+    for (const auto& binding : kImGuiNumberBindings) {
+        if (const auto value = resolved.number(binding.path); value.has_value()) {
+            im.*binding.member = *value;
+        }
+    }
+    for (const auto& binding : kImGuiPairBindings) {
+        if (const auto value = resolved.vector(binding.path)) {
+            im.*binding.member = ImVec2{(*value)[0], (*value)[1]};
+        }
+    }
+    for (int i = 0; i < ImGuiCol_COUNT; ++i) {
+        if (const auto colour = resolved.colour(std::format("colors.imgui.{}", ImGui::GetStyleColorName(i))); colour && colour->kind == theme::ResolvedColour::Kind::value) {
+            im.Colors[i] = toImVec4(colour->rgba);
+        }
     }
     im.Colors[ImGuiCol_WindowBg].w = 1.f;
 
     ImPlotStyle& plot = ImPlot::GetStyle();
-    ImPlot::StyleColorsAuto(&plot);
-    if (!classic) {
-        applySpectrumPlotColours(plot, style);
+    ImPlot::StyleColorsAuto(&plot); // `auto` colours follow ImGui's
+    for (int i = 0; i < ImPlotCol_COUNT; ++i) {
+        if (const auto colour = resolved.colour(std::format("colors.implot.{}", ImPlot::GetStyleColorName(i))); colour && colour->kind == theme::ResolvedColour::Kind::value) {
+            plot.Colors[i] = toImVec4(colour->rgba);
+        }
     }
-    // dark style: the plot frame would match a button
-    plot.Colors[ImPlotCol_FrameBg] = im.Colors[ImGuiCol_WindowBg];
+}
 
-    const Flowgraph& fgDefaults      = lookAndFeelDefaults.flowgraph;
-    flowgraph.nodeBorderWidth        = pick(fgDefaults.nodeBorderWidth, 1.f);
-    flowgraph.subgraphBorderWidth    = pick(fgDefaults.subgraphBorderWidth, 2.f);
-    flowgraph.previewBorderThickness = pick(fgDefaults.previewBorderThickness, 1.f);
-    keypadRounding                   = pick(lookAndFeelDefaults.keypadRounding, 4.f);
-    popupMenuButtonRounding          = pick(lookAndFeelDefaults.popupMenuButtonRounding, 4.f);
-    notificationRounding             = pick(lookAndFeelDefaults.notificationRounding, 4.f);
+void LookAndFeel::applyTheme(const theme::ResolvedTheme& resolved) {
+    applyThemeData(resolved);
+    if (ImGui::GetCurrentContext() != nullptr) {
+        applyImGuiStyle(resolved);
+    }
+}
+
+void LookAndFeel::applyTheme() {
+    const theme::Mode         mode     = style == Style::Dark ? theme::Mode::dark : theme::Mode::light;
+    const theme::ParsedTheme* advanced = findBundledTheme(kDefaultThemeName, mode);
+    if (advanced == nullptr) {
+        std::println(stderr, "the bundled {} theme is missing: falling back to ImGui's own colours", kDefaultThemeName);
+        if (ImGui::GetCurrentContext() != nullptr) {
+            style == Style::Dark ? ImGui::StyleColorsDark() : ImGui::StyleColorsLight();
+        }
+        return;
+    }
+    const theme::ParsedTheme* selected = themeLookup ? themeLookup(themeName, mode) : nullptr;
+    if (selected == nullptr) {
+        selected = findBundledTheme(themeName, mode);
+    }
+    if (selected == nullptr) {
+        std::println(stderr, "theme '{}' not found for {} mode: using {}", themeName, theme::modeName(mode), kDefaultThemeName);
+        selected = advanced;
+    }
+    applyTheme(theme::resolveTheme(*selected, advanced));
 }
 
 void LookAndFeel::readTouchscreenDevices() { //
@@ -446,6 +448,7 @@ void LookAndFeel::loadFonts() {
         0, 0};
     static const std::vector<ImWchar> rangeSubscripts        = {0x2080, 0x209C, 0}; // ₀…₉ ₊ ₋ ₌ ₍ ₎ ₐ…ₜ, from Roboto 2.138 (the imgui copy has none)
     static const std::vector<ImWchar> rangeLetterlike        = {0x2100, 0x214F, 0}; // ℃ ℓ Ω ℱ ℒ …, from Noto Sans (Roboto has none)
+    static const std::vector<ImWchar> kCheckMarkRange        = {0x2713, 0x2713, 0}; // Font Awesome supplies ✓, which Roboto lacks
     static const ImWchar              glyphRanges[]          = {                    // pick individual glyphs and specific sub-ranges rather than full range
         0XF002, 0XF2ED,                                       // 0xf002 is "magnifying glass", 0xf005 is "", 0xf2ed is "trash can"
         0X2B, 0X2B,                                           // plus
@@ -478,7 +481,7 @@ void LookAndFeel::loadFonts() {
                 config.MergeMode = false;
             }
             config.MergeMode = true;
-            for (const auto& [path, ranges] : {std::pair{"assets/roboto/Roboto-Medium-subscripts.ttf", &rangeSubscripts}, std::pair{"assets/noto/NotoSans-Medium-letterlike.ttf", &rangeLetterlike}}) {
+            for (const auto& [path, ranges] : {std::pair{"assets/roboto/Roboto-Medium-subscripts.ttf", &rangeSubscripts}, std::pair{"assets/noto/NotoSans-Medium-letterlike.ttf", &rangeLetterlike}, std::pair{"assets/fontawesome/fa-solid-900.otf", &kCheckMarkRange}}) {
                 const auto supplement = cmrc::ui_assets::get_filesystem().open(path);
                 ImGui::GetIO().Fonts->AddFontFromMemoryTTF(const_cast<char*>(supplement.begin()), static_cast<int>(supplement.size()), loadFontSize, &config, ranges->data());
             }

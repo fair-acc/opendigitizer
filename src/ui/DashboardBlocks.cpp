@@ -70,8 +70,8 @@ void applyStyle(LookAndFeel::Style style) {
     LookAndFeel::mutableInstance().applyTheme();
 }
 
-void applyTheme(LookAndFeel::Theme theme) {
-    LookAndFeel::mutableInstance().theme = theme;
+void applyTheme(std::string_view themeName) {
+    LookAndFeel::mutableInstance().themeName = std::string(themeName);
     LookAndFeel::mutableInstance().applyTheme();
 }
 

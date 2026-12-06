@@ -2,6 +2,7 @@
 #define OPENDIGITIZER_UI_DASHBOARD_BLOCKS_HPP_
 
 #include <optional>
+#include <string_view>
 
 #include <gnuradio-4.0/BlockRegistry.hpp>
 
@@ -19,7 +20,7 @@ void registerSinkBlocks(gr::BlockRegistry& registry);         // DashboardBlocks
 void registerFrameSinkBlocks(gr::BlockRegistry& registry);    // DashboardBlocksSinkFrames.cpp: the DataSet and tensor forms, for compile memory
 
 void applyStyle(LookAndFeel::Style style);
-void applyTheme(LookAndFeel::Theme theme);
+void applyTheme(std::string_view themeName);
 
 } // namespace gr::od
 

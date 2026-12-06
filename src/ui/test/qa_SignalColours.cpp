@@ -39,6 +39,37 @@ int main() {
         expect(neq(colours.colour(s1), darkColour1));
     };
 
+    "a named theme palette changes only the requested mode"_test = [] {
+        SignalColours colours;
+        const auto    light = colours.palette();
+        expect(colours.setModePalette(Style::Dark, "matlab-light"));
+        expect(colours.palette() == light);
+        expect(colours.style == Style::Light);
+        colours.style = Style::Dark;
+        expect(eq(colours.colour(0UZ), 0x0072BDU));
+        const auto dark = colours.palette();
+        expect(!colours.setModePalette(Style::Dark, "unknown"));
+        expect(colours.palette() == dark);
+        for (const auto name : {"misc", "adobe", "dell", "equidistant", "tuneviewer", "matlab-light", "matlab-dark"}) {
+            expect(colours.setModePalette(Style::Light, name));
+        }
+    };
+
+    "the E-Ink signal palette contains distinct dark grayscale colours"_test = [] {
+        SignalColours colours;
+        expect(colours.setModePalette(Style::Light, "e-ink"));
+        expect(eq(colours.colour(0UZ), 0x111111U));
+        std::set<std::uint32_t> seen;
+        for (const auto colour : colours.palette()) {
+            const auto red   = (colour >> 16) & 0xFFU;
+            const auto green = (colour >> 8) & 0xFFU;
+            const auto blue  = colour & 0xFFU;
+            expect(red == green && green == blue);
+            expect(red <= 0x77U);
+            expect(seen.insert(colour).second);
+        }
+    };
+
     "an explicit colour claims its palette slot, or appends one"_test = [] {
         SignalColours       colours;
         const std::uint32_t second = colours.palette()[1];

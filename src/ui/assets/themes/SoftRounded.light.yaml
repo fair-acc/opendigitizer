@@ -1,0 +1,48 @@
+# Soft Rounded: geometry only, no colours; shows the per-key fallback to Advanced
+schema: 1
+name: Soft Rounded
+mode: light
+style:
+  imgui:
+    windowPadding:
+      x: 14
+      y: 14
+    framePadding:
+      x: 10
+      y: 6
+    itemSpacing:
+      x: 10
+      y: 8
+    windowRounding: 12
+    childRounding: 10
+    popupRounding: 12
+    frameRounding: 10
+    frameBorderSize: 0
+    grabRounding: 10
+    imageRounding: 10
+    tabRounding: 10
+    treeLinesRounding: 8
+    dragDropTargetRounding: 10
+    scrollbarRounding: 12
+    scrollbarSize: 14
+    scrollbarPadding: 3
+  widget:
+    variant: native
+    keypadRounding: 12
+    popupMenuButtonRounding: 12
+    notificationRounding: 12
+    searchHighlightRounding: 4
+  flowgraph:
+    nodeRounding: 12
+    groupNodeRounding: 12
+    portRounding: 6
+    rectangularPortRounding: 6
+    menuButtonRounding: 8
+  chart:
+    rangeFillAlpha: 0.15
+  dashboard:
+    legendSwatchRounding: 4
+    layoutModePanelRounding: 8
+  dashboardPage:
+    dashboardPreviewRounding: 10
+    dashboardPreviewChartRounding: 4

@@ -203,7 +203,7 @@ int main(int argc, char* argv[]) {
     state.header.loadAssets();
     state.header.requestApplicationSwitchMode  = [](ViewMode) { /* no application used during test */ };
     state.header.requestApplicationSwitchStyle = [](LookAndFeel::Style) { /* no application used during test */ };
-    state.header.requestApplicationSwitchTheme = [](LookAndFeel::Theme) { /* no application used during test */ };
+    state.header.requestOpenThemes             = [] { /* no application used during test */ };
     state.header.requestApplicationStop        = [] { /* no application used during test */ };
 
     const bool result = app.runTests();

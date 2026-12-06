@@ -110,7 +110,7 @@ struct AppHeader {
     std::function<void()>                   requestApplicationStop;
     std::function<void(ViewMode)>           requestApplicationSwitchMode;
     std::function<void(LookAndFeel::Style)> requestApplicationSwitchStyle;
-    std::function<void(LookAndFeel::Theme)> requestApplicationSwitchTheme;
+    std::function<void()>                   requestOpenThemes;
 
     bool     editable = true; // false: the dashboard is locked, without menu and developer button
     AutoHide menuAutoHide;
@@ -333,14 +333,7 @@ struct AppHeader {
                     },
                     LookAndFeel::instance().fontIconsSolidBig, LookAndFeel::instance().style == Dark ? "switch to light mode" : "switch to dark mode", palette.devMenuButton, palette.popupMenuButtonIcon);
 
-                rightMenu.addButton(
-                    "\uF1FC",
-                    [this](MenuButton& button) {
-                        const auto next = magic_enum::enum_next_value_circular(LookAndFeel::instance().theme);
-                        requestApplicationSwitchTheme(next);
-                        button.toolTip = std::format("switch to the {} theme", gr::meta::enumName(magic_enum::enum_next_value_circular(next)).value_or(""));
-                    },
-                    LookAndFeel::instance().fontIconsSolidBig, std::format("switch to the {} theme", gr::meta::enumName(magic_enum::enum_next_value_circular(LookAndFeel::instance().theme)).value_or("")), palette.devMenuButton, palette.popupMenuButtonIcon);
+                rightMenu.addButton("\uF1FC", [this](MenuButton&) { requestOpenThemes(); }, LookAndFeel::instance().fontIconsSolidBig, "themes", palette.devMenuButton, palette.popupMenuButtonIcon);
 
                 rightMenu.addButton(
                     gAppState.prototypeMode ? "" : "",

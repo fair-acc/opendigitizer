@@ -50,6 +50,31 @@ target_link_libraries(qa_ImguiXKCD PRIVATE ut opendigitizer-uilib opendigitizer-
 target_include_directories(qa_ImguiXKCD PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
 add_test(NAME qa_ImguiXKCD COMMAND qa_ImguiXKCD)
 
+add_executable(qa_ThemeLoader qa_ThemeLoader.cpp)
+target_link_libraries(qa_ThemeLoader PRIVATE ut opendigitizer-theme opendigitizer-options)
+target_include_directories(qa_ThemeLoader PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
+add_test(NAME qa_ThemeLoader COMMAND qa_ThemeLoader)
+
+add_executable(qa_BundledThemes qa_BundledThemes.cpp)
+target_link_libraries(
+  qa_BundledThemes
+  PRIVATE ut
+          opendigitizer-theme
+          ui_themes
+          opendigitizer-options)
+target_include_directories(qa_BundledThemes PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
+add_test(NAME qa_BundledThemes COMMAND qa_BundledThemes)
+
+add_executable(qa_ThemeStore qa_ThemeStore.cpp)
+target_link_libraries(qa_ThemeStore PRIVATE ut opendigitizer-theme opendigitizer-options)
+target_include_directories(qa_ThemeStore PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
+add_test(NAME qa_ThemeStore COMMAND qa_ThemeStore)
+
+add_executable(qa_ThemeApply qa_ThemeApply.cpp)
+target_link_libraries(qa_ThemeApply PRIVATE ut opendigitizer-look-and-feel opendigitizer-options)
+target_include_directories(qa_ThemeApply PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
+add_test(NAME qa_ThemeApply COMMAND qa_ThemeApply)
+
 add_executable(qa_DataTypeStyle qa_DataTypeStyle.cpp)
 target_link_libraries(qa_DataTypeStyle PRIVATE ut opendigitizer::dashboard opendigitizer-options)
 add_test(NAME qa_DataTypeStyle COMMAND qa_DataTypeStyle)
@@ -211,6 +236,7 @@ if(ENABLE_IMGUI_TEST_ENGINE)
   add_imgui_test(qa_GraphModel)
   add_imgui_test(qa_StyledWidgets)
   add_imgui_test(qa_ChoiceMenu)
+  add_imgui_test(qa_ThemesDialog)
 endif()
 
 # the WASM UI in headless Chrome, from the superbuild's ui-wasm output (or OD_WASM_WEB_DIR); skipped without it

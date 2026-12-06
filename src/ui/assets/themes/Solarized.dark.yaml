@@ -1,0 +1,40 @@
+# Solarized: ramps only; everything else follows from Advanced through the late-bound references
+schema: 1
+name: Solarized
+mode: dark
+signalPalette: matlab-dark
+ramps:
+  gray:
+    50: "#00212B"
+    75: "#002731"
+    100: "#002B36"
+    200: "#073642"
+    300: "#0F4250"
+    400: "#586E75"
+    500: "#657B83"
+    600: "#839496"
+    700: "#93A1A1"
+    800: "#EEE8D5"
+    900: "#FDF6E3"
+  blue:
+    400: "#268BD2"
+    500: "#3399E0"
+    600: "#4AA6E8"
+    700: "#62B3EF"
+  red:
+    400: "#DC322F"
+    500: "#E5504D"
+    600: "#ED6B68"
+    700: "#F48582"
+  orange:
+    400: "#CB4B16"
+    500: "#D95F2C"
+    600: "#E5773F"
+    700: "#F08F58"
+  green:
+    400: "#859900"
+    500: "#96AB0A"
+    600: "#A8BD1A"
+    700: "#BACE2E"
+  magenta:
+    500: "#E0509A"

@@ -1,0 +1,40 @@
+# Solarized: ramps only; everything else follows from Advanced through the late-bound references
+schema: 1
+name: Solarized
+mode: light
+signalPalette: tuneviewer
+ramps:
+  gray:
+    50: "#FDF6E3"
+    75: "#F7F0DD"
+    100: "#EEE8D5"
+    200: "#E6DFC8"
+    300: "#DDD6C1"
+    400: "#93A1A1"
+    500: "#839496"
+    600: "#657B83"
+    700: "#586E75"
+    800: "#073642"
+    900: "#002B36"
+  blue:
+    400: "#2F94DB"
+    500: "#268BD2"
+    600: "#1F7AB8"
+    700: "#186A9F"
+  red:
+    400: "#E0443F"
+    500: "#DC322F"
+    600: "#C42B28"
+    700: "#A82421"
+  orange:
+    400: "#D65A24"
+    500: "#CB4B16"
+    600: "#B3420F"
+    700: "#9A390D"
+  green:
+    400: "#94A600"
+    500: "#859900"
+    600: "#738500"
+    700: "#637300"
+  magenta:
+    500: "#D33682"
