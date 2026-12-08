@@ -69,15 +69,15 @@ const theme::ParsedTheme* lookupBundledTheme(std::string_view name, theme::Mode 
 
 struct ColourBinding {
     std::string_view path;
-    ImVec4 Palette::* member;
+    ImVec4 Palette::*member;
 };
 struct OptionalColourBinding {
     std::string_view      path;
-    std::optional<ImVec4> Palette::* member;
+    std::optional<ImVec4> Palette::*member;
 };
 struct RampBinding {
     std::string_view path;
-    std::uint32_t SpectrumSchemeKeywordColors::* member;
+    std::uint32_t SpectrumSchemeKeywordColors::*member;
 };
 struct NumberBinding {
     std::string_view path;
@@ -85,11 +85,11 @@ struct NumberBinding {
 };
 struct ImGuiNumberBinding {
     std::string_view path;
-    float ImGuiStyle::* member;
+    float ImGuiStyle::*member;
 };
 struct ImGuiPairBinding {
     std::string_view path;
-    ImVec2 ImGuiStyle::* member;
+    ImVec2 ImGuiStyle::*member;
 };
 
 constexpr auto kColourBindings = std::to_array<ColourBinding>({
@@ -260,7 +260,7 @@ constexpr auto kImGuiNumberBindings = std::to_array<ImGuiNumberBinding>({
     {"style.imgui.separatorTextBorderSize", &ImGuiStyle::SeparatorTextBorderSize},
     {"style.imgui.disabledAlpha", &ImGuiStyle::DisabledAlpha},
 });
-constexpr auto kImGuiPairBindings = std::to_array<ImGuiPairBinding>({
+constexpr auto kImGuiPairBindings   = std::to_array<ImGuiPairBinding>({
     {"style.imgui.windowPadding", &ImGuiStyle::WindowPadding},
     {"style.imgui.framePadding", &ImGuiStyle::FramePadding},
     {"style.imgui.itemSpacing", &ImGuiStyle::ItemSpacing},
@@ -270,14 +270,14 @@ constexpr auto kImGuiPairBindings = std::to_array<ImGuiPairBinding>({
 
 struct ChartOptionalFloat {
     std::string_view     path;
-    std::optional<float> ChartStyle::* member;
+    std::optional<float> ChartStyle::*member;
 };
 struct ChartOptionalColour {
     std::string_view      path;
-    std::optional<ImVec4> ChartStyle::* member;
+    std::optional<ImVec4> ChartStyle::*member;
 };
 // unset in the bundled themes: the host then keeps ImPlot's own look. A theme that sets them owns them until it is replaced.
-constexpr auto kChartOptionalFloats = std::to_array<ChartOptionalFloat>({{"style.chart.lineWidth", &ChartStyle::lineWidth}, {"style.chart.gridAlpha", &ChartStyle::gridAlpha}, {"style.chart.axisAlpha", &ChartStyle::axisAlpha}});
+constexpr auto kChartOptionalFloats  = std::to_array<ChartOptionalFloat>({{"style.chart.lineWidth", &ChartStyle::lineWidth}, {"style.chart.gridAlpha", &ChartStyle::gridAlpha}, {"style.chart.axisAlpha", &ChartStyle::axisAlpha}});
 constexpr auto kChartOptionalColours = std::to_array<ChartOptionalColour>({{"colors.chart.plotBackground", &ChartStyle::plotBackground}, {"colors.chart.axis", &ChartStyle::axisColour}, {"colors.chart.grid", &ChartStyle::gridColour}});
 
 } // namespace
