@@ -1487,9 +1487,6 @@ void FlowgraphEditor::drawBlockContextMenu() {
     if (choiceMenuAction(isFilter ? "Remove filter" : "Filter", {.icon = isFilter ? kRemoveFilterIcon : kFilterIcon})) {
         _filterBlock = isFilter ? nullptr : selectedBlock;
     }
-    if (choiceMenuAction("Delete this block", {.icon = "\u{f1f8}", .color = LookAndFeel::instance().palette().errorColor})) {
-        requestBlockDeletion(selectedBlock->blockUniqueName);
-    }
 
     if ((selectedBlock->isGraph() || selectedBlock->isScheduler()) && choiceMenuAction("Edit block graph...", {.icon = "\u{f044}"})) {
         requestGraphEdit(selectedBlock);
@@ -1511,6 +1508,10 @@ void FlowgraphEditor::drawBlockContextMenu() {
     if (_editorLevel > 0) {
         drawPortExportToggleSubmenu("Exported input ports...", "\u{f2f6}", selectedBlock->_inputPorts, "input");
         drawPortExportToggleSubmenu("Exported output ports...", "\u{f2f5}", selectedBlock->_outputPorts, "output");
+    }
+
+    if (choiceMenuAction("Delete this block", {.icon = "\u{f1f8}", .color = LookAndFeel::instance().palette().errorColor})) {
+        requestBlockDeletion(selectedBlock->blockUniqueName);
     }
 }
 
