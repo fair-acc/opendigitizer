@@ -29,6 +29,7 @@ constexpr std::array<float, 3UZ> kInitialColor{.2f, .4f, .6f};
 
 struct TestState {
     float                sliderValue   = 1.f;
+    float                sliderMax     = kSliderMax;
     std::size_t          comboChoice   = 0UZ;
     std::array<float, 3> color         = kInitialColor;
     bool                 isColorEdited = false; // this should be reset at the beginning of any tests that make use of it
@@ -124,6 +125,48 @@ struct TestApp : public test::ImGuiTestApp {
                 expect(eq(gState->sliderValue, 6.f));
                 expect(!isTextInputActive());
             };
+        };
+
+        ImGuiTest* changingBoundsTest = IM_REGISTER_TEST(engine(), "styledwidgets", "slider whose bounds change while it is dragged");
+
+        changingBoundsTest->GuiFunc = [](ImGuiTestContext*) {
+            ImGui::SetNextWindowPos(kWindowPos);
+            ImGui::SetNextWindowSize(kWindowSize);
+            imw::Window window("Widgets", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+            ImGui::SetNextItemWidth(kSliderWidth);
+            std::ignore = sliderScalar("##slider", {.dataType = ImGuiDataType_Float, .data = &gState->sliderValue, .min = &kSliderMin, .max = &gState->sliderMax, .format = "%.2f"});
+        };
+
+        changingBoundsTest->TestFunc = [](ImGuiTestContext* ctx) {
+            ctx->SetRef("//Widgets");
+            const ImRect sliderRegion = ctx->ItemInfo("##slider").RectFull;
+            const auto   moveMouseTo  = [&](float valueWithInitialBounds) { ctx->MouseMoveToPos(ImVec2(whereToClickToGetValue(sliderRegion, valueWithInitialBounds), sliderRegion.GetCenter().y)); };
+            const float  tolerance    = (kSliderMax - kSliderMin) * ImGui::GetFrameHeight() / sliderRegion.GetWidth();
+            const float  decreasedMax = kSliderMax / 2.f;
+            gState->sliderValue       = 1.f;
+            gState->sliderMax         = kSliderMax;
+
+            "while dragging, the slider maps the cursor with the bounds it had when pressed"_test = [&] {
+                moveMouseTo(2.f);
+                ctx->MouseDown();
+                gState->sliderMax = decreasedMax;
+                moveMouseTo(4.f);
+                expect(std::abs(gState->sliderValue - 4.f) < tolerance) << gState->sliderValue;
+            };
+
+            "while dragging, the value given to the caller is clamped to the current bounds"_test = [&] {
+                moveMouseTo(8.f);
+                expect(eq(gState->sliderValue, decreasedMax));
+                ctx->MouseUp();
+            };
+
+            "after releasing, pressing the slider maps the cursor with its current bounds"_test = [&] {
+                moveMouseTo(8.f);
+                ctx->MouseClick();
+                expect(std::abs(gState->sliderValue - (8.f * decreasedMax / kSliderMax)) < tolerance) << gState->sliderValue;
+            };
+
+            gState->sliderMax = kSliderMax;
         };
 
         ImGuiTest* comboTest = IM_REGISTER_TEST(engine(), "styledwidgets", "combo");
