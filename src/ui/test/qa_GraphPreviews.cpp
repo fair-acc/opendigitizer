@@ -903,6 +903,7 @@ int main(int argc, char* argv[]) {
         expect(complexOfComplex.has_value()) << fatal;
         expect(complexOfComplex->hasImaginarySink);
         expect(GraphPreviewNeededBlockDescription::create(Time, "complex<float32>")->hasImaginarySink) << "the time view shows both parts";
+        expect(defaultChartKindForPortType("complex<float32>") == Complex && defaultChartKindForPortType("float32") == Time) << "a new preview of a complex signal defaults to the complex view";
 
         expect(GraphPreviewNeededBlockDescription::create(Time, "gr::DataSet<float32>").has_value());
         expect(!GraphPreviewNeededBlockDescription::create(Frequency, "gr::DataSet<float32>").has_value()) << "the FFT takes streams, not DataSets";
