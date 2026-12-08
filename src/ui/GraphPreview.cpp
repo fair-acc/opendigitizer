@@ -54,6 +54,8 @@ void sendToScheduler(UiGraphModel& graphModel, const BlockOwners& owners, std::s
     return std::nullopt;
 }
 
+[[nodiscard]] bool isComplexPortType(std::string_view portType) { return portType.starts_with("complex<"); }
+
 [[nodiscard]] std::string plotSinkType(std::string_view valueType) { return std::format("{}ImPlotSink<{}>", kOpendigitizerIdPrefix, valueType); }
 
 [[nodiscard]] gr::property_map hiddenBlockConstraints(std::uint64_t previewId, GraphPreviewBlockRole role, const UiGraphPort& source) {
@@ -384,7 +386,7 @@ void detail::GraphPreviewNeededBlockDescription::makeEmplaceRequests(UiGraphMode
 
 std::optional<detail::GraphPreviewNeededBlockDescription> detail::GraphPreviewNeededBlockDescription::create(GraphPreviewChartKind mode, std::string_view sourcePortType) {
     const std::string sinkType        = plotSinkType(sourcePortType);
-    const bool        isComplexStream = sourcePortType.starts_with("complex<");
+    const bool        isComplexStream = isComplexPortType(sourcePortType);
     // tensors use image display
     if (!plotSinkTypes().contains(sinkType) || sourcePortType.starts_with("gr::Tensor<") || isEventDataType(sourcePortType)) {
         return std::nullopt;
@@ -424,6 +426,8 @@ std::string_view detail::chartTypeForPreviewChartKind(GraphPreviewChartKind mode
     }
     std::unreachable();
 }
+
+GraphPreviewChartKind detail::defaultChartKindForPortType(std::string_view portType) { return isComplexPortType(portType) ? GraphPreviewChartKind::Complex : GraphPreviewChartKind::Time; }
 
 const UiGraphPort* findOutputPortForPreviewOfPort(const UiGraphPort& port) {
     if (port.portDirection == gr::PortDirection::OUTPUT) {
@@ -507,7 +511,8 @@ void GraphPreviews::select(UiGraphModel& graphModel, std::string_view targetBloc
         return;
     }
 
-    auto preview = requestGraphPreview(graphModel, targetBlockUniqueName, GraphPreviewChartKind::Time, lastPreviewId + 1UZ, now);
+    const std::vector<const UiGraphPort*> sources = getPreviewSourcePortsForGraphPreviewTarget(graphModel, targetBlockUniqueName);
+    auto                                  preview = sources.empty() ? std::nullopt : requestGraphPreview(graphModel, targetBlockUniqueName, detail::defaultChartKindForPortType(sources.front()->portType), lastPreviewId + 1UZ, now);
     if (!preview) {
         return;
     }

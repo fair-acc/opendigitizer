@@ -58,6 +58,9 @@ struct GraphPreviewNeededBlockDescription {
 
 [[nodiscard]] std::string_view chartTypeForPreviewChartKind(GraphPreviewChartKind kind);
 
+/// the chart kind a new preview of a port of the given type starts with
+[[nodiscard]] GraphPreviewChartKind defaultChartKindForPortType(std::string_view portType);
+
 [[nodiscard]] std::string graphPreviewAreaLabel(std::uint64_t previewId);
 [[nodiscard]] std::string graphPreviewCloseButtonLabel(std::uint64_t previewId);
 [[nodiscard]] std::string graphPreviewPreviousChartKindButtonLabel(std::uint64_t previewId);

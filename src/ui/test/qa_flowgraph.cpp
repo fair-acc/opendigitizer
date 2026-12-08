@@ -3384,6 +3384,13 @@ int main(int argc, char* argv[]) {
         expect(!GraphPreviewNeededBlockDescription::create(Time, "an unknown type").has_value());
     };
 
+    "a new preview of a complex signal defaults to the complex view"_test = [] {
+        using enum GraphPreviewChartKind;
+        expect(gr::od::detail::defaultChartKindForPortType("complex<float32>") == Complex);
+        expect(gr::od::detail::defaultChartKindForPortType("complex<float64>") == Complex);
+        expect(gr::od::detail::defaultChartKindForPortType("float32") == Time);
+    };
+
     // qa_subgraph.grc uses the singlethreaded simple scheduler
     schedulerRegistry.insert<gr::scheduler::Simple<gr::scheduler::ExecutionPolicy::singleThreaded>>();
 
