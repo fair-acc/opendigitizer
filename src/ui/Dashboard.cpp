@@ -246,7 +246,7 @@ void Dashboard::loadAndThen(std::string_view grcData, std::function<void(gr::Gra
         }
         const gr::property_map& rootMap = yaml.value();
 
-        gr::Graph grGraph(*pluginLoader);
+        gr::Graph grGraph;
         if (const auto loaded = gr::detail::loadGraphFromMap(*pluginLoader, grGraph, rootMap); !loaded) {
             fail(loaded.error().message);
             return;
@@ -741,7 +741,7 @@ std::shared_ptr<gr::BlockModel> Dashboard::emplaceChartBlock(gr::Graph& graph, s
     if (!chartName.empty()) {
         initParams.try_emplace("chart_name", chartName);
     }
-    auto blockModel = graph.emplaceBlock(resolveChartTypeName(chartTypeName), initParams);
+    auto blockModel = graph.emplaceBlock(*pluginLoader, resolveChartTypeName(chartTypeName), initParams);
     return blockModel ? std::move(*blockModel) : nullptr;
 }
 

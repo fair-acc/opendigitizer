@@ -18,6 +18,7 @@
 #pragma GCC diagnostic pop
 #endif
 
+#include <gnuradio-4.0/PluginLoader.hpp>
 #include <gnuradio-4.0/basic/StreamToDataSet.hpp>
 #include <gnuradio-4.0/fourier/fft.hpp>
 #include <gnuradio-4.0/meta/UnitTestHelper.hpp>
