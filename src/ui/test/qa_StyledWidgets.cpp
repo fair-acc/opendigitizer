@@ -28,10 +28,12 @@ constexpr std::array<const char*, 2UZ> kComboChoices{"160 Hz", "440 Hz"};
 constexpr std::array<float, 3UZ> kInitialColor{.2f, .4f, .6f};
 
 struct TestState {
-    float                sliderValue   = 1.f;
-    std::size_t          comboChoice   = 0UZ;
-    std::array<float, 3> color         = kInitialColor;
-    bool                 isColorEdited = false; // this should be reset at the beginning of any tests that make use of it
+    float                sliderValue    = 1.f;
+    float                sliderMax      = kSliderMax;
+    std::size_t          comboChoice    = 0UZ;
+    std::array<float, 3> color          = kInitialColor;
+    bool                 isColorEdited  = false; // this should be reset at the beginning of any tests that make use of it
+    bool                 isSliderEdited = false; // this should be reset at the beginning of any tests that make use of it
 };
 
 TestState* gState = nullptr;
@@ -124,6 +126,56 @@ struct TestApp : public test::ImGuiTestApp {
                 expect(eq(gState->sliderValue, 6.f));
                 expect(!isTextInputActive());
             };
+        };
+
+        ImGuiTest* changingBoundsTest = IM_REGISTER_TEST(engine(), "styledwidgets", "user interacting with slider while its min/max values are actively changing");
+
+        changingBoundsTest->GuiFunc = [](ImGuiTestContext*) {
+            ImGui::SetNextWindowPos(kWindowPos);
+            ImGui::SetNextWindowSize(kWindowSize);
+            imw::Window window("Widgets", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+            ImGui::SetNextItemWidth(kSliderWidth);
+            gState->isSliderEdited |= sliderScalar("##slider", {.dataType = ImGuiDataType_Float, .data = &gState->sliderValue, .min = &kSliderMin, .max = &gState->sliderMax, .format = "%.2f"}) != SliderAction::NotEdited;
+        };
+
+        changingBoundsTest->TestFunc = [](ImGuiTestContext* ctx) {
+            ctx->SetRef("//Widgets");
+            const ImRect sliderRegion = ctx->ItemInfo("##slider").RectFull;
+            const auto   moveMouseTo  = [&](float valueWithInitialBounds) { ctx->MouseMoveToPos(ImVec2(whereToClickToGetValue(sliderRegion, valueWithInitialBounds), sliderRegion.GetCenter().y)); };
+            const float  tolerance    = (kSliderMax - kSliderMin) * ImGui::GetFrameHeight() / sliderRegion.GetWidth();
+            const float  decreasedMax = kSliderMax / 2.f;
+            gState->sliderValue       = 1.f;
+            gState->sliderMax         = kSliderMax;
+
+            "the slider's min/max values (visually) freeze when pressed and do not display changes"_test = [&] {
+                moveMouseTo(2.f);
+                ctx->MouseDown();
+                gState->sliderMax = decreasedMax;
+                moveMouseTo(4.f);
+                expect(std::abs(gState->sliderValue - 4.f) < tolerance) << gState->sliderValue;
+            };
+
+            "the value set by the slider is constrained by the actual min/max values"_test = [&] {
+                moveMouseTo(8.f);
+                expect(eq(gState->sliderValue, decreasedMax));
+            };
+
+            "dragging past the end of the slider is not considered slider input"_test = [&] {
+                gState->isSliderEdited = false;
+                moveMouseTo(9.f);
+                expect(eq(gState->sliderValue, decreasedMax));
+                expect(!gState->isSliderEdited);
+            };
+
+            ctx->MouseUp();
+
+            "releasing mouse after min/max values were changing will remap the value into the new range"_test = [&] {
+                moveMouseTo(8.f);
+                ctx->MouseClick();
+                expect(std::abs(gState->sliderValue - (8.f * decreasedMax / kSliderMax)) < tolerance) << gState->sliderValue;
+            };
+
+            gState->sliderMax = kSliderMax;
         };
 
         ImGuiTest* comboTest = IM_REGISTER_TEST(engine(), "styledwidgets", "combo");

@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <ranges>
 #include <tuple>
 #include <type_traits>
@@ -88,6 +89,16 @@ template<ImGuiNumber T>
     }
 }
 
+struct SliderBounds {
+    ImGuiDataTypeStorage min;
+    ImGuiDataTypeStorage max;
+};
+
+SliderBounds& boundsOfActiveSliderWhilePressed() {
+    static SliderBounds bounds{};
+    return bounds;
+}
+
 /// draw just the slider (not the text input)
 bool sliderImpl([[maybe_unused]] const char* label, ImGuiID id, float width, ImGuiDataType dataType, void* data, const void* min, const void* max, const char* format, ImGuiSliderFlags flags) {
     const bool valueIsNaN = isFloatingPointNaN(dataType, data);
@@ -119,18 +130,35 @@ bool sliderImpl([[maybe_unused]] const char* label, ImGuiID id, float width, ImG
     }
     ImGui::ButtonBehavior(frame, id, nullptr, nullptr, ImGuiButtonFlags_PressedOnClick);
 
-    const float floatSliderDragHandleWidth = ImGui::GetFrameHeight() * lookAndFeel.sliderKnobRadiusFrameHeightRatio;
-    ImRect      imguiDragRect{}; // where imgui would draw the rectangular drag handle
-    const bool  changed = [&] {
+    const std::size_t dataSize           = ImGui::DataTypeGetInfo(dataType)->Size;
+    SliderBounds&     boundsWhilePressed = boundsOfActiveSliderWhilePressed();
+    if (ImGui::IsItemActivated()) {
+        std::memcpy(boundsWhilePressed.min.Data, sliderMin, dataSize);
+        std::memcpy(boundsWhilePressed.max.Data, sliderMax, dataSize);
+    }
+    const bool  isDragged = ImGui::IsItemActive();
+    const void* boundsMin = isDragged ? static_cast<const void*>(boundsWhilePressed.min.Data) : sliderMin;
+    const void* boundsMax = isDragged ? static_cast<const void*>(boundsWhilePressed.max.Data) : sliderMax;
+
+    const float          floatSliderDragHandleWidth = ImGui::GetFrameHeight() * lookAndFeel.sliderKnobRadiusFrameHeightRatio;
+    ImRect               imguiDragRect{}; // where imgui would draw the rectangular drag handle
+    ImGuiDataTypeStorage valueMappedWithBounds;
+    std::memcpy(valueMappedWithBounds.Data, sliderValue, dataSize);
+    const bool sliderValueChanged = [&] {
         imw::StyleFloatVar         grabSize(ImGuiStyleVar_GrabMinSize, floatSliderDragHandleWidth * 2.f);
         const float                validDragAreaLength   = frame.GetWidth() - (floatSliderDragHandleWidth * 2.f);
-        const std::optional<float> stepCount             = getStepCountIfIntegerType(dataType, sliderMin, sliderMax);
+        const std::optional<float> stepCount             = getStepCountIfIntegerType(dataType, boundsMin, boundsMax);
         const float                grabHandleWidth       = stepCount ? ImMax(validDragAreaLength / *stepCount, floatSliderDragHandleWidth * 2.f) : floatSliderDragHandleWidth * 2.f;
         const float                boundingBoxExtraWidth = ((grabHandleWidth / 2.f) - floatSliderDragHandleWidth) + kImGuiSliderGrabHandleClampPadding;
         const ImRect               boundingBox           = {frame.Min - ImVec2(boundingBoxExtraWidth, 0.f), frame.Max + ImVec2(boundingBoxExtraWidth, 0.f)};
-        return ImGui::SliderBehavior(boundingBox, id, dataType, sliderValue, sliderMin, sliderMax, format, flags, &imguiDragRect);
+        return ImGui::SliderBehavior(boundingBox, id, dataType, valueMappedWithBounds.Data, boundsMin, boundsMax, format, flags, &imguiDragRect);
     }();
+    if (sliderValueChanged) {
+        ImGui::DataTypeClamp(dataType, valueMappedWithBounds.Data, sliderMin, sliderMax);
+    }
+    const bool changed = std::memcmp(valueMappedWithBounds.Data, sliderValue, dataSize) != 0;
     if (changed) {
+        std::memcpy(data, valueMappedWithBounds.Data, dataSize);
         ImGui::MarkItemEdited(id);
     }
     suppressSwipeGestureWhileItemActive();
