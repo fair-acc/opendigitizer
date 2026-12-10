@@ -1,18 +1,18 @@
 set(GIT_SHA_GNURADIO4
-    1784fae55fbcb37c022d397b1f5da4f0fd38fef5
-    CACHE STRING "" FORCE) # main as of 2026-11-28
+    57897a72958b9abf57e9418ab42f93b5e1f86b39
+    CACHE STRING "" FORCE) # main as of 2026-12-10
 
 set(GIT_SHA_OPENCMW_CPP
-    1e378d6070acb0da13294c9f3775263392806c90
-    CACHE STRING "" FORCE) # main as of 2026-10-29
+    cf370fdf8ea424db427c449fe4f9bd4eb83b5a65
+    CACHE STRING "" FORCE) # main as of 2026-12-10
 
 set(GIT_SHA_UT
     v2.3.1
     CACHE STRING "" FORCE) # latest version as of 2024-04-03
 
 set(GIT_SHA_GR_DIGITIZERS
-    ccb220841b2cfd820c4a8e7ee8822e385677e472
-    CACHE STRING "" FORCE) # main as of 2026-10-30
+    b74b7f99e7e840ff6232b8ff1668d1c63508151c
+    CACHE STRING "" FORCE) # as of 2026-12-10
 
 set(GIT_SHA_STB
     8b5f1f37b5b75829fc72d38e7b5d4bcbf8a26d55

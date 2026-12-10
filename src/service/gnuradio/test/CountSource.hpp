@@ -57,7 +57,10 @@ struct CountSource : public gr::Block<CountSource<T>> {
             [[maybe_unused]] bool nameEnds;
             std::string           context;
             [[maybe_unused]] bool contextEnds;
-            gr::trigger::detail::parse(std::string_view(segs[1].begin(), segs[1].end()), name, nameEnds, context, contextEnds);
+            if (const auto parsed = gr::trigger::detail::parse(std::string_view(segs[1].begin(), segs[1].end()), name, nameEnds, context, contextEnds); !parsed) {
+                std::println(std::cerr, "Invalid tag '{}': {}", tagStr, parsed.error().message);
+                continue;
+            }
             _pending_tags.push_back(genTrigger(index, name, context));
         }
     }

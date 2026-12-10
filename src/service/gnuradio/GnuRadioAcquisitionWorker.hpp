@@ -595,6 +595,7 @@ private:
                     }
 
                     _scheduler = std::make_unique<scheduler::Simple<scheduler::ExecutionPolicy::singleThreadedBlocking>>();
+                    _scheduler->attachBlockLoader(*_pluginLoader);
 
                     std::ignore            = _scheduler->exchange(std::move(*pendingFlowGraph.value()));
                     _messagesToScheduler   = std::make_unique<MsgPortOut>();

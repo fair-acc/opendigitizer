@@ -29,6 +29,7 @@
 #include <thread>
 
 #include <gnuradio-4.0/Export.hpp>
+#include <gnuradio-4.0/PluginLoader.hpp>
 
 #include <gnuradio-4.0/GrBasicBlocks.hpp>
 #include <gnuradio-4.0/GrElectricalBlocks.hpp>

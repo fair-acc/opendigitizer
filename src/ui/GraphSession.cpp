@@ -34,9 +34,11 @@ class GraphSession::Run {
     std::shared_ptr<JobControl>         _pacerControl = std::make_shared<JobControl>();
 
 public:
-    explicit Run(gr::Graph&& graph) {
+    Run(gr::Graph&& graph, gr::PluginLoader& loader) {
         using TScheduler = gr::scheduler::Simple<gr::scheduler::ExecutionPolicy::multiThreadedBlocking>;
-        _scheduler       = std::make_unique<gr::SchedulerWrapper<TScheduler>>();
+        auto scheduler   = std::make_unique<gr::SchedulerWrapper<TScheduler>>();
+        scheduler->blockRef().attachBlockLoader(loader);
+        _scheduler = std::move(scheduler);
         _scheduler->setGraph(std::move(graph));
         connectAndStart();
     }
@@ -271,7 +273,7 @@ private:
     }
 };
 
-GraphSession::GraphSession() {
+GraphSession::GraphSession(gr::PluginLoader& loader) : _loader(loader) {
     graphModel.sendMessage = [this](gr::Message message) { sendMessage(std::move(message)); };
 }
 
@@ -279,7 +281,7 @@ GraphSession::~GraphSession() = default;
 
 void GraphSession::emplaceGraph(gr::Graph&& graph) {
     _run.reset();
-    _run = std::make_unique<Run>(std::move(graph));
+    _run = std::make_unique<Run>(std::move(graph), _loader);
     graphModel.onTopologyChanged();
 }
 

@@ -120,7 +120,7 @@ struct Dashboard {
     bool                                                   editable    = true;  // .grc dashboard.editable: false starts locked
     gr::property_map                                       windowLayout;
     std::atomic<bool>                                      isInitialised = false;
-    GraphSession                                           session;
+    GraphSession                                           session{*pluginLoader};
     std::unordered_map<std::string, gr::property_map>      pendingCharts; // by chart_name, until in the graph
     std::uint64_t                                          boundChartsTopology = 0;
 

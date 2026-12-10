@@ -4,6 +4,7 @@
 #include <memory>
 
 #include <gnuradio-4.0/Graph.hpp>
+#include <gnuradio-4.0/PluginLoader.hpp>
 
 #include "GraphModel.hpp"
 
@@ -13,12 +14,13 @@ namespace gr::od {
 class GraphSession {
     class Run;
 
+    gr::PluginLoader&    _loader;
     std::unique_ptr<Run> _run;
 
 public:
     UiGraphModel graphModel;
 
-    GraphSession();
+    explicit GraphSession(gr::PluginLoader& loader = gr::globalPluginLoader());
     ~GraphSession();
     GraphSession(const GraphSession&)            = delete;
     GraphSession& operator=(const GraphSession&) = delete;
