@@ -2887,7 +2887,7 @@ connections:
                 editor.selectBlock(complexSource);
                 waitUntilGraphPreviewIsConnected(ctx, graphPreviewIdOfTarget(complexSource), false);
                 waitUntilBlockPanelIsOpenAndStays(ctx, editor);
-                expect(graphPreviews().findByTarget(complexSource.blockUniqueName)->chartKind == Time) << fatal;
+                expect(graphPreviews().findByTarget(complexSource.blockUniqueName)->chartKind == Complex) << fatal;
 
                 const auto clickChartKindButtonAndExpect = [ctx, &complexSource](std::string (*buttonLabelForPreview)(std::uint64_t), GraphPreviewChartKind expectedChartKind) {
                     ctx->ItemClick(std::format("**/{}", buttonLabelForPreview(graphPreviewIdOfTarget(complexSource))).c_str());
@@ -2896,14 +2896,14 @@ connections:
                     waitUntilGraphPreviewIsConnected(ctx, switchedId, /*withFft*/ expectedChartKind == Frequency || expectedChartKind == Spectrogram);
                 };
 
-                "next cycles through every chart kind, then wraps around from Complex to Time"_test = [&] {
-                    for (const GraphPreviewChartKind expectedChartKind : {Frequency, Spectrogram, Complex, Time}) {
+                "next wraps around from Complex to Time, then cycles through every chart kind"_test = [&] {
+                    for (const GraphPreviewChartKind expectedChartKind : {Time, Frequency, Spectrogram, Complex}) {
                         clickChartKindButtonAndExpect(&gr::od::detail::graphPreviewNextChartKindButtonLabel, expectedChartKind);
                     }
                 };
 
-                "previous wraps around from Time to Complex, then cycles backwards through every chart kind"_test = [&] {
-                    for (const GraphPreviewChartKind expectedChartKind : {Complex, Spectrogram, Frequency, Time}) {
+                "previous cycles backwards through every chart kind, then wraps around from Time to Complex"_test = [&] {
+                    for (const GraphPreviewChartKind expectedChartKind : {Spectrogram, Frequency, Time, Complex}) {
                         clickChartKindButtonAndExpect(&gr::od::detail::graphPreviewPreviousChartKindButtonLabel, expectedChartKind);
                     }
                 };
@@ -3299,6 +3299,13 @@ int main(int argc, char* argv[]) {
         expect(!GraphPreviewNeededBlockDescription::create(Frequency, "gr::DataSet<float32>").has_value()) << "the FFT takes streams, not DataSets";
         expect(!GraphPreviewNeededBlockDescription::create(Time, gr::meta::type_name<gr::property_map_view>()).has_value()) << "events are no signal";
         expect(!GraphPreviewNeededBlockDescription::create(Time, "an unknown type").has_value());
+    };
+
+    "complex ports get complex chart type for graph preview"_test = [] {
+        using enum GraphPreviewChartKind;
+        expect(gr::od::detail::defaultChartKindForPortType("complex<float32>") == Complex);
+        expect(gr::od::detail::defaultChartKindForPortType("complex<float64>") == Complex);
+        expect(gr::od::detail::defaultChartKindForPortType("float32") == Time);
     };
 
     // qa_subgraph.grc uses the singlethreaded simple scheduler
