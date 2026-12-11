@@ -116,9 +116,6 @@ struct GraphPreview {
     std::chrono::steady_clock::time_point lastSelectedTime;
     std::shared_ptr<gr::BlockModel>       chart; // if this is nullptr it indicates that we are waiting for the graph blocks we requested to be emplaced
 
-    /// draws the chart above a row with buttons which cycle through the chart kinds that can display the previewed port.
-    /// unless the preview is inline, the text between the buttons includes the name of the previewed block.
-    /// hovering the preview shows a close button in the top right corner of the chart
     [[nodiscard]] GraphPreviewInteraction draw(UiGraphModel& graphModel, ImVec2 size, GraphPreviewStyle style) const;
 };
 

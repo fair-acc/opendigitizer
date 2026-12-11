@@ -587,7 +587,11 @@ GraphPreviewInteraction GraphPreview::draw(UiGraphModel& graphModel, ImVec2 size
     if (chart) {
         ImGui::SetCursorScreenPos(chartRect.Min);
         ImGui::PushClipRect(rect.Min, rect.Max, true);
-        std::ignore = chart->draw(charts::makeChartDrawConfig(charts::ChartMode::View, chartRect.GetSize()));
+        gr::property_map chartConfig = charts::makeChartDrawConfig(charts::ChartMode::View, chartRect.GetSize());
+        if (style == GraphPreviewStyle::Inline) { // dragging a node moves it instead of panning its preview
+            chartConfig.insert_or_assign(std::pmr::string(charts::kChartNoInputsKey), true);
+        }
+        std::ignore = chart->draw(chartConfig);
         ImGui::PopClipRect();
     }
     std::ignore = components::markItemRectForTesting(gr::od::detail::graphPreviewAreaLabel(id).c_str(), rect);
