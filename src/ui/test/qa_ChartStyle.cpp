@@ -181,7 +181,7 @@ struct TestApp : public test::ImGuiTestApp {
             if (!gState->drawn) {
                 return;
             }
-            std::ignore = gState->drawn->draw(charts::chartDrawConfig(gState->mode));
+            std::ignore = gState->drawn->draw(charts::makeChartDrawConfigMap(gState->mode));
         };
 
         t->TestFunc = [](ImGuiTestContext* ctx) {

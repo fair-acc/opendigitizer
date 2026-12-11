@@ -180,7 +180,7 @@ void DashboardView::drawCharts(Mode mode, const Options& options, ImVec2 paneSiz
         const std::shared_ptr<gr::BlockModel>& blockPtr = uiWindow.block;
         windows.push_back(uiWindow.window);
         // the block is captured by value so that it stays alive while it draws
-        uiWindow.window->renderFunc                   = [block = blockPtr, mode] { std::ignore = block->draw(charts::chartDrawConfig(mode)); };
+        uiWindow.window->renderFunc                   = [block = blockPtr, mode] { std::ignore = block->draw(charts::makeChartDrawConfigMap(mode)); };
         uiWindow.window->renderDockingContextMenuFunc = [block = blockPtr] {
             charts::drawDuplicateChartMenuItem(block->uniqueName());
             charts::drawRemoveChartMenuItem(block->uniqueName());

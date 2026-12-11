@@ -461,6 +461,9 @@ struct App {
             auto msg = std::format("unknown view mode {}", static_cast<int>(mainViewMode));
             components::Notification::warning(msg);
         }
+        if (mainViewMode != ViewMode::FLOWGRAPH) {
+            flowgraphPage.updateGraphPreviews(std::chrono::steady_clock::now());
+        }
 
         if (locked() && this->drawViewModeBlockerAndCheckExit(lockedModeBlockerStart)) {
             _forcedEditable.reset();

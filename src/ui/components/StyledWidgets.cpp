@@ -10,7 +10,9 @@
 #include <imgui_toggle_palette.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <ranges>
 #include <tuple>
 #include <type_traits>
@@ -79,8 +81,51 @@ template<ImGuiNumber T>
     }(dataType, min, max, static_cast<ImGuiNumberTypes*>(nullptr));
 }
 
-/// the slider only, without the text input
+[[nodiscard]] bool isFloatingPointNaN(ImGuiDataType dataType, const void* data) {
+    switch (dataType) {
+    case ImGuiDataType_Float: return std::isnan(*static_cast<const float*>(data));
+    case ImGuiDataType_Double: return std::isnan(*static_cast<const double*>(data));
+    default: return false;
+    }
+}
+
+/// the bounds of the slider the user is dragging as they were when the user pressed it, and the value the user has dragged it to
+struct DraggedSlider {
+    ImGuiDataTypeStorage minWhenPressed;
+    ImGuiDataTypeStorage maxWhenPressed;
+    ImGuiDataTypeStorage draggedValue;
+};
+
+DraggedSlider& draggedSlider() {
+    static DraggedSlider slider{}; // only one item can be active at a time, so every slider shares this one
+    return slider;
+}
+
+/// the value the user has dragged the slider with @p sliderId to while they are dragging it, which may be outside of the slider's current bounds, else @p data
+void* valueToDisplayForSlider(ImGuiID sliderId, void* data) { return GImGui->ActiveId == sliderId ? static_cast<void*>(draggedSlider().draggedValue.Data) : data; }
+
+/// draw just the slider (not the text input)
 bool sliderImpl([[maybe_unused]] const char* label, ImGuiID id, float width, ImGuiDataType dataType, void* data, const void* min, const void* max, const char* format, ImGuiSliderFlags flags) {
+    const bool valueIsNaN = isFloatingPointNaN(dataType, data);
+    const bool minIsNaN   = isFloatingPointNaN(dataType, min);
+    const bool maxIsNaN   = isFloatingPointNaN(dataType, max);
+    const bool anyIsNaN   = valueIsNaN || minIsNaN || maxIsNaN;
+
+    struct FloatingPointFallback {
+        float  floatValue;
+        double doubleValue;
+
+        [[nodiscard]] void* pointerFor(ImGuiDataType dataType) { return dataType == ImGuiDataType_Float ? static_cast<void*>(&floatValue) : static_cast<void*>(&doubleValue); }
+    };
+    FloatingPointFallback valueInPlaceOfNaN{.floatValue = 0.f, .doubleValue = 0.0};
+    FloatingPointFallback minInPlaceOfNaN{.floatValue = 0.f, .doubleValue = 0.0};
+    FloatingPointFallback maxInPlaceOfNaN{.floatValue = 1.f, .doubleValue = 1.0};
+
+    void*         sliderValue = valueIsNaN ? valueInPlaceOfNaN.pointerFor(dataType) : data;
+    const void*   sliderMin   = minIsNaN ? minInPlaceOfNaN.pointerFor(dataType) : min;
+    const void*   sliderMax   = maxIsNaN ? maxInPlaceOfNaN.pointerFor(dataType) : max;
+    imw::Disabled disabledWhileNaN(anyIsNaN);
+
     const ImGuiStyle&  style       = ImGui::GetStyle();
     const LookAndFeel& lookAndFeel = LookAndFeel::instance();
     const ImRect       frame       = {ImGui::GetCursorScreenPos(), ImGui::GetCursorScreenPos() + ImVec2(width, ImGui::GetFrameHeight())};
@@ -90,18 +135,36 @@ bool sliderImpl([[maybe_unused]] const char* label, ImGuiID id, float width, ImG
     }
     ImGui::ButtonBehavior(frame, id, nullptr, nullptr, ImGuiButtonFlags_PressedOnClick);
 
+    // while the user drags the slider it keeps the bounds it had when they pressed it, so that the caller changing the bounds does not move
+    // the drag handle out from under the cursor. the value given to the caller is clamped to the bounds the caller currently passes
+    ImGuiContext&     g         = *GImGui;
+    const bool        isDragged = g.ActiveId == id;
+    const std::size_t dataSize  = ImGui::DataTypeGetInfo(dataType)->Size;
+    DraggedSlider&    dragged   = draggedSlider();
+    if (isDragged && g.ActiveIdIsJustActivated) {
+        std::memcpy(dragged.minWhenPressed.Data, sliderMin, dataSize);
+        std::memcpy(dragged.maxWhenPressed.Data, sliderMax, dataSize);
+        std::memcpy(dragged.draggedValue.Data, sliderValue, dataSize);
+    }
+    void*       displayedValue = isDragged ? static_cast<void*>(dragged.draggedValue.Data) : sliderValue;
+    const void* displayedMin   = isDragged ? static_cast<const void*>(dragged.minWhenPressed.Data) : sliderMin;
+    const void* displayedMax   = isDragged ? static_cast<const void*>(dragged.maxWhenPressed.Data) : sliderMax;
+
     const float floatSliderDragHandleWidth = ImGui::GetFrameHeight() * lookAndFeel.sliderKnobRadiusFrameHeightRatio;
     ImRect      imguiDragRect{}; // where imgui would draw the rectangular drag handle
     const bool  changed = [&] {
         imw::StyleFloatVar         grabSize(ImGuiStyleVar_GrabMinSize, floatSliderDragHandleWidth * 2.f);
         const float                validDragAreaLength   = frame.GetWidth() - (floatSliderDragHandleWidth * 2.f);
-        const std::optional<float> stepCount             = getStepCountIfIntegerType(dataType, min, max);
+        const std::optional<float> stepCount             = getStepCountIfIntegerType(dataType, displayedMin, displayedMax);
         const float                grabHandleWidth       = stepCount ? ImMax(validDragAreaLength / *stepCount, floatSliderDragHandleWidth * 2.f) : floatSliderDragHandleWidth * 2.f;
         const float                boundingBoxExtraWidth = ((grabHandleWidth / 2.f) - floatSliderDragHandleWidth) + kImGuiSliderGrabHandleClampPadding;
         const ImRect               boundingBox           = {frame.Min - ImVec2(boundingBoxExtraWidth, 0.f), frame.Max + ImVec2(boundingBoxExtraWidth, 0.f)};
-        return ImGui::SliderBehavior(boundingBox, id, dataType, data, min, max, format, flags, &imguiDragRect);
+        return ImGui::SliderBehavior(boundingBox, id, dataType, displayedValue, displayedMin, displayedMax, format, flags, &imguiDragRect);
     }();
     if (changed) {
+        IM_ASSERT(isDragged); // SliderBehavior() only edits the value of the active item
+        std::memcpy(data, dragged.draggedValue.Data, dataSize);
+        ImGui::DataTypeClamp(dataType, data, min, max);
         ImGui::MarkItemEdited(id);
     }
     suppressSwipeGestureWhileItemActive();
@@ -122,7 +185,10 @@ bool sliderImpl([[maybe_unused]] const char* label, ImGuiID id, float width, ImG
 
     drawList->AddCircle(knobCenter, floatSliderDragHandleWidth - (lookAndFeel.sliderKnobRingThickness / 2.f), filledColor, 0, lookAndFeel.sliderKnobRingThickness);
 
-    [[maybe_unused]] ImGuiContext& g = *GImGui;
+    if (anyIsNaN) {
+        ImGui::SetItemTooltip("NaN");
+    }
+
     IMGUI_TEST_ENGINE_ITEM_INFO(id, label, ImGui::GetItemStatusFlags());
     return changed;
 }
@@ -213,8 +279,10 @@ SliderAction sliderScalar(const char* label, const SliderScalarParameters& param
 
     ImGui::SameLine(0.f, style.ItemInnerSpacing.x);
     {
-        imw::OverrideId scope(id);
-        if (sliderNumberLabelOrTextInput("##value", resolved, allowTyping, rightClicked)) {
+        imw::OverrideId        scope(id);
+        SliderScalarParameters labelParameters = resolved;
+        labelParameters.data                   = valueToDisplayForSlider(id, data);
+        if (sliderNumberLabelOrTextInput("##value", labelParameters, allowTyping, rightClicked)) {
             action = SliderAction::TypedInTextField;
         }
     }

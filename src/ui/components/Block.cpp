@@ -24,7 +24,7 @@ namespace {
 std::size_t countOtherBlocksWithProperty(UiGraphModel& model, const UiGraphBlock& block, const std::string& property) {
     std::size_t count = 0UZ;
     model.recursiveForEachBlock([&](const UiGraphModel::FindBlockResult& element) {
-        if (element.block != std::addressof(model.rootBlock) && element.block != std::addressof(block) && element.block->blockSettings.contains(property)) {
+        if (element.block != std::addressof(model.rootBlock) && element.block != std::addressof(block) && !element.block->isHidden() && element.block->blockSettings.contains(property)) {
             ++count;
         }
     });

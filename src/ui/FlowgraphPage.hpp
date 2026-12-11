@@ -2,6 +2,7 @@
 
 #include "Dashboard.hpp"
 #include "GraphModel.hpp"
+#include "GraphPreview.hpp"
 
 #include "components/Block.hpp"
 #include "components/ComputeDomainTag.hpp"
@@ -12,6 +13,7 @@
 
 #include <imgui_node_editor.h>
 
+#include <chrono>
 #include <functional>
 #include <optional>
 #include <unordered_map>
@@ -55,10 +57,16 @@ struct FlowgraphEditor {
         std::optional<gr::Message> thenEmplaceEdge{}; // edge to create once the port is unexported
     };
 
+    struct GraphPreviewDrawResult {
+        std::uint64_t           previewId = 0;
+        GraphPreviewInteraction interaction;
+    };
+
     struct NodeDrawResult {
         ImVec2 topLeft;
         // to prevent pins from overlapping with other content, only place them on some top portion of the node
-        float pinAreaHeight = 0.F;
+        float                                 pinAreaHeight = 0.F;
+        std::optional<GraphPreviewDrawResult> graphPreviewDrawResult;
     };
 
     struct Buttons {
@@ -73,6 +81,30 @@ struct FlowgraphEditor {
     struct SchedulerGraphPair {
         std::string scheduler;
         std::string graph;
+    };
+
+    struct DrawGraphResult {
+        std::optional<components::BlockDragConnectOverlay> dragConnectOverlay;
+        std::optional<GraphPreviewDrawResult>              inlineGraphPreviewDrawResult;
+    };
+
+    struct GraphDrawContext {
+        const UiGraphBlock*                                                                 exportTarget = nullptr;
+        std::string_view                                                                    graphPreviewHoveredTarget;
+        std::optional<std::string_view>                                                     multiSelectHoveredProperty;
+        const UiGraphBlock*                                                                 multiSelectControl = nullptr;
+        const UiGraphBlock*                                                                 dragSourceControl  = nullptr;
+        std::expected<std::vector<UiGraphModel::BlockPointerPropertyNamePair>, std::string> propertiesControlledByDragSource;
+        const UiGraphBlock*                                                                 dragConnectDropTarget = nullptr;
+
+        [[nodiscard]] bool                                                   isPendingMultiSelectTarget(const UiGraphBlock& block) const;
+        [[nodiscard]] bool                                                   isCompatibleWithDragSource(const UiGraphBlock& candidate) const;
+        [[nodiscard]] std::optional<components::PropertyConnectionIndicator> pendingMultiSelectConnectionIndicator(const UiGraphBlock& block) const;
+    };
+
+    struct GraphPreviewDockResult {
+        std::optional<GraphPreviewDrawResult> drawResult;
+        std::string                           hoveredTargetBlockUniqueName;
     };
 
     std::function<void()> closeRequestedCallback;
@@ -97,6 +129,8 @@ struct FlowgraphEditor {
     std::function<void(UiGraphBlock*)> requestGraphEdit;
 
     std::function<void(const UiGraphBlock&, float)> drawUiControlWidget;
+
+    GraphPreviews* graphPreviews = nullptr;
 
     ax::NodeEditor::Config _editorConfig;
     std::string            _editorName;
@@ -135,6 +169,8 @@ struct FlowgraphEditor {
     std::optional<std::string> _focusBlockRequest;
 
     UiGraphBlock* _blockContextMenuRequest = nullptr;
+
+    std::uint64_t _graphPreviewContextMenuId = 0;
 
     std::unordered_map<const UiGraphPort*, ImVec2>  _pinPivots;
     std::unordered_map<const UiGraphBlock*, ImVec4> _deviceColours; // per frame: the blocks running on a device
@@ -249,7 +285,22 @@ struct FlowgraphEditor {
         style.Colors[StyleColor_PinRectBorder]       = palette.flowgraphPinRectBorder;
     }
 
-    void draw(const ImVec2& contentTopLeft, const ImVec2& contentSize);
+    /// @param graphPreviewDock: what the user did with the graph preview dock, which is drawn before the editor
+    void draw(const ImVec2& contentTopLeft, const ImVec2& contentSize, const GraphPreviewDockResult& graphPreviewDock);
+
+    /// rootBlock(), or when a graph exchange left a stale root block name, the newly loaded graph of the export target scheduler, which becomes the root
+    [[nodiscard]] UiGraphBlock* rootBlockOrAdoptExchangedGraph();
+    [[nodiscard]] Buttons       availableButtons() const;
+    /// all buttons except closeWindow
+    void handleButtonClicks(const Buttons& clicked);
+    void drawExportPortNamePopup();
+    void drawEdgeConflictPopup();
+    void applyEdgeConflictResolution();
+    /// block selection, graph editing on double click, and opening the block and background context menus
+    void handleCanvasMouseClicks(const std::optional<GraphPreviewDrawResult>& graphPreviewDrawResult);
+    void drawBackgroundContextMenu();
+    void forwardPendingGroupBlocksRequest();
+    void requestBlockControlsPanelInSplitPane(ImVec2 contentScreenTopLeft, ImVec2 contentSize, bool horizontalSplit, float splitRatio);
 
     void requestRelayout() { _rearrangeRequested = true; }
 
@@ -259,9 +310,32 @@ struct FlowgraphEditor {
 
     void requestPortExportChange(const UiGraphPort& port, const char* portDirection, bool exported);
 
-    /// what to draw after the graph, above it
-    [[nodiscard]] std::optional<components::BlockDragConnectOverlay> drawGraph(const ImVec2& size);
-    NodeDrawResult                                                   drawNode(                                                         //
+    [[nodiscard]] bool hasGraphPreviews() const { return graphPreviews != nullptr && areGraphPreviewsEnabled(); }
+    [[nodiscard]] bool showsGraphPreviewDock() const { return hasGraphPreviews() && effectiveGraphPreviewStyle() == GraphPreviewStyle::BottomDock && graphPreviews->occupiedCount() > 0UZ; }
+
+    void selectBlock(UiGraphBlock& block);
+
+    [[nodiscard]] bool                   isBlockHovered(std::string_view blockUniqueName);
+    [[nodiscard]] GraphPreviewDockResult drawGraphPreviewDock(ImVec2 screenTopLeft, ImVec2 size);
+    void                                 drawGraphPreviewTargetHighlight(const UiGraphBlock& block);
+    void                                 drawGraphPreviewPortHighlight(const UiGraphBlock& block, const UiGraphBlock* exportTarget);
+    void                                 handleGraphPreviewDrawResult(const GraphPreviewDrawResult& drawResult);
+    void                                 drawGraphPreviewContextMenu();
+
+    /// @param graphPreviewHoveredTarget: unique name of the block which should be highlighted to indicate that its graph preview is hovered/interacted with
+    /// @returns what to draw after the graph, above it
+    [[nodiscard]] DrawGraphResult drawGraph(const ImVec2& size, std::string_view graphPreviewHoveredTarget = {});
+    /// this only makes sense during a call to drawGraph()
+    [[nodiscard]] GraphDrawContext                      makeGraphDrawContext(std::span<UiGraphBlock* const> drawnBlocks, std::string_view graphPreviewHoveredTarget);
+    [[nodiscard]] bool                                  isFilteredOut(const UiGraphBlock& block) const;
+    void                                                restoreStoredNodePositions(std::span<UiGraphBlock* const> graphBlocks);
+    [[nodiscard]] std::optional<GraphPreviewDrawResult> drawGraphBlock(UiGraphBlock& block, const UiGraphModel::ControlledPropertyMap& controlledProperties, const GraphDrawContext& context);
+    [[nodiscard]] bool                                  applyRequestedNodeLayout(UiGraphBlock& rootBlock);
+    void                                                applyFocusBlockRequest(bool canvasResized);
+    void                                                drawEdges(std::span<const UiGraphEdge> edges);
+    void                                                updateBoundingBoxExteriorHoverTime();
+
+    NodeDrawResult drawNode(                                                         //
         UiGraphBlock&                                          block,                //
         const UiGraphModel::ControlledPropertyMap&             controlledProperties, //
         std::span<const UiGraphPort* const>                    inputPorts,           //
@@ -363,7 +437,9 @@ struct FlowgraphPage {
     UiGraphModel* _graphModel            = nullptr;
     bool          _currentTabIsFlowGraph = false;
 
-    std::deque<FlowgraphEditor> _editors;
+    std::deque<FlowgraphEditor>           _editors;
+    GraphPreviews                         _graphPreviews;
+    std::chrono::steady_clock::time_point _graphPreviewsLastShown{};
 
     std::unique_ptr<SignalSelector> _remoteSignalSelector;
     NewBlockSelector                _newBlockSelector;
@@ -377,6 +453,9 @@ struct FlowgraphPage {
     void drawLocalYamlTab();
 
     void draw() noexcept;
+
+    /// this should be called every frame even when the flowgraph is not being displayed
+    void updateGraphPreviews(std::chrono::steady_clock::time_point now);
 
     void setDashboard(Dashboard* dashboard) {
         setGraphModel(dashboard ? std::addressof(dashboard->session.graphModel) : nullptr);
@@ -393,6 +472,8 @@ struct FlowgraphPage {
     auto editorCount() const { return _editors.size(); }
     void pushEditor(std::string name, UiGraphModel& model, UiGraphBlock* rootBlock);
     void popEditor();
+    /// closes and opens subgraph editors until the current editor shows the graph which contains the block, then focuses the block
+    void showGraphOfBlockAndFocusIt(std::string_view blockUniqueName);
 
     void updateStyle(); // reads from LookAndFeel::instance().style
 

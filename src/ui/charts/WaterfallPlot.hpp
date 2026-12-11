@@ -86,6 +86,9 @@ struct WaterfallPlot : gr::Block<WaterfallPlot, gr::Drawable<gr::UICategory::Con
     void settingsChanged(const gr::property_map& /*oldSettings*/, const gr::property_map& newSettings) { applyChartSettings(newSettings); }
 
     gr::work::Status draw(const gr::property_map& config = {}) {
+        if (drawRequestedAxisStandaloneMenu(config)) {
+            return gr::work::Status::OK;
+        }
         [[maybe_unused]] auto [plotFlags, plotSize, showLegend, chartMode, showGrid, chartStyle] = prepareDrawPrologue(config);
 
         // the UI writes n_history directly, bypassing settingsChanged
@@ -118,7 +121,9 @@ struct WaterfallPlot : gr::Block<WaterfallPlot, gr::Drawable<gr::UICategory::Con
         auto [tOldest, tNewest]    = _waterfall.rawTimeBounds();
         auto [timeLo, timeHi]      = timeAxisBounds(tOldest, tNewest, timeScale);
 
-        if (_waterfall.filledRows() > 0 && timeHi > timeLo) {
+        if (!y_auto_scale.value) {
+            ImPlot::SetupAxisLimits(timeAxis, y_min.value, y_max.value, ImPlotCond_Always);
+        } else if (_waterfall.filledRows() > 0 && timeHi > timeLo) {
             ImPlot::SetupAxisLimits(timeAxis, timeLo, timeHi, ImPlotCond_Always);
         }
 
@@ -134,13 +139,19 @@ struct WaterfallPlot : gr::Block<WaterfallPlot, gr::Drawable<gr::UICategory::Con
 
         tooltip::showPlotMouseTooltip();
         updateInteractions(chartMode);
-        TouchHandler<>::endZoomablePlot();
+        endPlotZoomablePlot();
         ImPlot::PopStyleColor();
 
         return gr::work::Status::OK;
     }
 
     void resetRenderState() { _waterfall.clear(); }
+
+    /// function which indicates a mapping of data axes to how they are drawn, this is used to invert the graph axes depending on WaterfallOrientation
+    [[nodiscard]] ImAxis plotAxisOf(AxisKind axis) const noexcept {
+        const bool horizontal = orientation.value == WaterfallOrientation::Horizontal;
+        return (axis == AxisKind::X) != horizontal ? ImAxis_X1 : ImAxis_Y1;
+    }
 
     void setupAxes(const ImVec2& plotSize, bool showGrid) {
         // frequency keeps the "X" dashboard entry, time the "Y" entry; orientation only rotates which screen axis each uses
@@ -162,7 +173,7 @@ struct WaterfallPlot : gr::Block<WaterfallPlot, gr::Drawable<gr::UICategory::Con
         }
 
         // limits are set in draw() after the data push, so axis and image stay synchronised
-        setupTimeAxis(timeAxis, getAxisScale(AxisKind::Y).value_or(AxisScale::LinearReverse), showGrid);
+        setupTimeAxis(timeAxis, getAxisScale(AxisKind::Y).value_or(AxisScale::LinearReverse), showGrid, this->decorated(timeAxis, AxisKind::Y));
     }
 };
 
