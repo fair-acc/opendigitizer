@@ -62,7 +62,7 @@ struct Settings {
     std::string           basePath;
     bool                  checkCertificates{true};
     bool                  darkMode{false};
-    std::string           theme{"Classic"}; // LookAndFeel::Theme name
+    std::string           theme{"Classic"}; // a theme name: bundled (Classic, Advanced, High Contrast, ...) or a user theme
     std::string           wasmServeDir{""};
     std::string           defaultDashboard{"RemoteDemo"};
     std::string           remoteDashboards{"../dashboard/defaultDashboards"};
@@ -93,7 +93,7 @@ private:
             bindAddresses = bindAddressesString | std::views::split(';') | std::views::transform([](auto&& s) { return s | std::ranges::to<std::string>(); }) | std::ranges::to<std::set>();
         }
         darkMode          = getValueFromEnv("DIGITIZER_DARK_MODE", darkMode);
-        theme             = getValueFromEnv("DIGITIZER_THEME", theme); // Classic or Advanced
+        theme             = getValueFromEnv("DIGITIZER_THEME", theme); // name of the theme
         checkCertificates = getValueFromEnv("DIGITIZER_CHECK_CERTIFICATES", checkCertificates);
         if (std::getenv("DIGITIZER_EDIT_MODE") != nullptr) {
             deprecatedEditable = getValueFromEnv("DIGITIZER_EDIT_MODE", true);

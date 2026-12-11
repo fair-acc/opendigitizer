@@ -1,0 +1,299 @@
+# Advanced: every colour a reference into the ramps below; written once from the former C++ palette
+schema: 1
+name: Advanced
+mode: dark
+signalPalette: matlab-dark
+ramps:
+  gray:
+    50: "#252525"
+    75: "#2F2F2F"
+    100: "#323232"
+    200: "#393939"
+    300: "#3E3E3E"
+    400: "#4D4D4D"
+    500: "#5C5C5C"
+    600: "#7B7B7B"
+    700: "#999999"
+    800: "#CDCDCD"
+    900: "#FFFFFF"
+  blue:
+    400: "#2680EB"
+    500: "#378EF0"
+    600: "#4B9CF5"
+    700: "#5AA9FA"
+  red:
+    400: "#E34850"
+    500: "#EC5B62"
+    600: "#F76D74"
+    700: "#FF7B82"
+  orange:
+    400: "#E68619"
+    500: "#F29423"
+    600: "#F9A43F"
+    700: "#FFB55B"
+  green:
+    400: "#2D9D78"
+    500: "#33AB84"
+    600: "#39B990"
+    700: "#3FC89C"
+  magenta:
+    500: "#E2499D"
+colors:
+  chart:
+    frequencyMarker: "#F28C1A"
+    gridLines: "@gray.400"
+    tagDroppedSamples: "@red.500"
+    tagFishy: "@magenta.500"
+  flowgraph:
+    background: "@gray.50"
+    boundingBox: "@blue.400/#22"
+    boundingBoxHover: "@blue.400/#44"
+    boundingBoxOutline: "@blue.500"
+    boundingBoxOutlineHover: "@blue.700"
+    grid: "@gray.400/#80"
+    linkHighlighted: "@orange.500"
+    linkHover: "@blue.400"
+    linkSelected: "@blue.500"
+    node: "@gray.200"
+    nodeBorder: "@gray.900"
+    gpu: "#F84000"
+    tpu: "#26C6DA"
+    hostLink: "@gray.700"
+    gpuError: "@red.700"
+    nodeBorderHover: "@gray.600"
+    nodeBorderSelected: "@blue.500"
+    nodeMenuButtonActive: "@gray.500"
+    nodeMenuButtonHover: "@gray.400"
+    pin: "@blue.400/#40"
+    pinBorder: "@blue.500/#80"
+    selection: "@blue.400/#26"
+    selectionBorder: "@blue.500/#99"
+    subgraphBorder: "@orange.500"
+    subgraphBorderText: "@gray.50"
+    uiControlConnectionIndicator: "@gray.800"
+    uiControlHighlight: "@blue.500"
+    uiControlPendingConnection: "@blue.500"
+    uiControlUnlink: "@red.500"
+    uiControlUnlinkPressed: "@red.700"
+  header:
+    devButton: "@blue.500"
+    devIcon: "@gray.700"
+    logoButton: "#00000000"
+    logoButtonActive: "#00000000"
+    logoButtonHover: "@gray.200"
+    mainButtonBg: "@gray.200/#00"
+    mainButtonBgActive: "@gray.300"
+    mainButtonBgHover: "@gray.200"
+    mainButtonIcon: "@gray.700"
+    menuButton: "@blue.500"
+    popupMenuIcon: text
+    quitButton: "@red.500"
+  imgui:
+    Border: "@gray.300"
+    BorderShadow: "@gray.300/#00"
+    Button: "@blue.400/#55"
+    ButtonActive: "@gray.200"
+    ButtonHovered: "@blue.400/#88"
+    CheckMark: "@blue.500"
+    ChildBg: "@gray.100/#00"
+    DockingEmptyBg: "@gray.200"
+    DockingPreview: "@blue.400/#66"
+    DragDropTarget: "@blue.400"
+    DragDropTargetBg: "@blue.400/#1A"
+    FrameBg: "@gray.75"
+    FrameBgActive: "@gray.200"
+    FrameBgHovered: "@gray.50"
+    Header: "@blue.400/#55"
+    HeaderActive: "@gray.300"
+    HeaderHovered: "@blue.400/#88"
+    InputTextCursor: "@gray.900"
+    MenuBarBg: "@gray.100"
+    ModalWindowDimBg: "#00000099"
+    NavCursor: "@blue.400"
+    NavWindowingDimBg: "#CCCCCC33"
+    NavWindowingHighlight: "#FFFFFFB3"
+    PlotHistogram: "@blue.400"
+    PlotHistogramHovered: "@blue.600"
+    PlotLines: "@blue.400"
+    PlotLinesHovered: "@blue.600"
+    PopupBg: "@gray.50"
+    ResizeGrip: "@gray.400"
+    ResizeGripActive: "@gray.700"
+    ResizeGripHovered: "@gray.600"
+    ScrollbarBg: "@gray.100"
+    ScrollbarGrab: "@gray.400"
+    ScrollbarGrabActive: "@gray.700"
+    ScrollbarGrabHovered: "@gray.600"
+    Separator: "@gray.400"
+    SeparatorActive: "@gray.700"
+    SeparatorHovered: "@gray.600"
+    SliderGrab: "@blue.400/#55"
+    SliderGrabActive: "@gray.800"
+    Tab: "@gray.200"
+    TabDimmed: "@gray.200"
+    TabDimmedSelected: "@gray.75"
+    TabDimmedSelectedOverline: "@gray.500"
+    TabHovered: "@gray.50"
+    TabSelected: "@gray.50"
+    TabSelectedOverline: "@blue.500"
+    TableBorderLight: "@gray.300"
+    TableBorderStrong: "@gray.400"
+    TableHeaderBg: "@gray.200"
+    TableRowBg: "@gray.50/#00"
+    TableRowBgAlt: "@gray.900/#08"
+    Text: "@gray.800"
+    TextDisabled: "@gray.500"
+    TextLink: "@blue.600"
+    TextSelectedBg: "@blue.400/#33"
+    TitleBg: "@gray.300"
+    TitleBgActive: "@gray.200"
+    TitleBgCollapsed: "@gray.400"
+    TreeLines: "@gray.400"
+    UnsavedMarker: "@orange.500"
+    WindowBg: "@gray.100"
+  implot:
+    AxisBg: auto
+    AxisBgActive: auto
+    AxisBgHovered: auto
+    AxisGrid: "@gray.400"
+    AxisText: "@gray.700"
+    AxisTick: "@gray.500"
+    Crosshairs: "@gray.800/#80"
+    ErrorBar: auto
+    Fill: auto
+    FrameBg: "@gray.100"
+    InlayText: "@gray.800"
+    LegendBg: "@gray.50/#E6"
+    LegendBorder: "@gray.300"
+    LegendText: "@gray.800"
+    Line: auto
+    MarkerFill: auto
+    MarkerOutline: auto
+    PlotBg: auto
+    PlotBorder: "@gray.300"
+    Selection: "@blue.500"
+    TitleText: "@gray.900"
+  keypad:
+    button: "@blue.500"
+    functionKeyTint: "#E6E6FF"
+    text: "#FFFFFF"
+  layoutMode:
+    panel: "@blue.400/#40"
+    panelGrabbed: "@green.400/#80"
+    panelHover: "@blue.500/#66"
+  legend:
+    button: "#00000000"
+    buttonActive: "@gray.900/#29"
+    buttonHover: "@gray.900/#14"
+  notification:
+    default: "@gray.800"
+    error: "@red.500"
+    info: "@blue.500"
+    success: "@green.500"
+    warning: "@orange.500"
+    window: "@gray.50"
+  status:
+    error: "@red.500"
+    success: "@green.500"
+    warning: "@orange.500"
+  widget:
+    buttonText: text
+    toggleKnob: "#FFFFFF"
+    trackInactive: "@gray.500"
+  window:
+    clear: "@gray.100"
+    currentDashboardPanel: "@gray.200"
+    rowAlt: "@gray.200"
+    searchHighlight: "@blue.400/#55"
+    toolbarLine: "@gray.300"
+style:
+  imgui:
+    windowPadding:
+      x: 10
+      y: 10
+    windowRounding: 4
+    childRounding: 4
+    popupRounding: 4
+    framePadding:
+      x: 8
+      y: 4
+    frameRounding: 4
+    frameBorderSize: 1
+    itemSpacing:
+      x: 8
+      y: 6
+    itemInnerSpacing:
+      x: 6
+      y: 4
+    cellPadding:
+      x: 6
+      y: 4
+    scrollbarSize: 12
+    scrollbarRounding: 6
+    scrollbarPadding: 3
+    grabRounding: 4
+    imageRounding: 4
+    tabRounding: 4
+    tabBarOverlineSize: 2
+    treeLinesRounding: 4
+    dragDropTargetRounding: 4
+    separatorTextBorderSize: 1
+    disabledAlpha: 0.45
+  widget:
+    variant: spectrum
+    sliderTrackThickness: 4
+    sliderKnobRingThickness: 3
+    comboOutlineThickness: 1.5
+    comboChevronThickness: 2
+    toggleKnobInset: 2
+    searchHighlightRounding: 0
+    selectedLabelRoundingPercentage: 1
+    keypadRounding: 4
+    popupMenuButtonRounding: 4
+    popupMenuButtonAlpha: 1
+    notificationRounding: 4
+    notificationBorderSize: 1
+    devMenuButtonAlpha: 0.9
+    splitterWidth: 6
+  flowgraph:
+    nodeRounding: 6
+    nodePadding: 13
+    nodeBorderWidth: 1
+    subgraphBorderWidth: 2
+    portRounding: 2
+    groupNodeRounding: 6
+    rectangularPortRounding: 2
+    linkStrength: 60
+    newLinkThickness: 1
+    highlightThickness: 2
+    dropTargetOutlineThickness: 4
+    menuButtonRounding: 4
+    uiControlRegionBorderThickness: 2
+    previewBorderThickness: 1
+    boundingBoxOutlineThickness: 1
+    boundingBoxOutlineThicknessHover: 3
+    pinHoverHaloWidth: 2
+    dataTypeIconLineThickness: 1
+    filteredOutBlockAlpha: 0.25
+  chart:
+    tagAlpha: 0.35
+    maxHoldTraceAlpha: 0.9
+    minHoldTraceAlpha: 0.5
+    averageTraceAlpha: 0.7
+    rangeFillAlpha: 0.2
+    rangeLineWidth: 2
+    scatterMarkerSize: 2
+    scatterNewestMarkerSize: 5
+    localisationCurveWidth: 1.5
+  dashboard:
+    legendColorRectBorderThickness: 2
+    legendSwatchRounding: 0
+    layoutModePanelRounding: 0
+    infoTextAlpha: 0.6
+    statusDotUnlitAlpha: 0.3
+    toolbarBlockButtonRoundingRatio: 0.5
+  dashboardPage:
+    dashboardPreviewRounding: 4
+    dashboardPreviewChartRounding: 0
+    loadedDashboardIndicatorBorderThickness: 2
+    dashboardPreviewLineThickness: 1

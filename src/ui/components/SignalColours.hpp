@@ -7,6 +7,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -30,6 +31,28 @@ struct SignalColours {
 
     [[nodiscard]] std::vector<std::uint32_t>&       palette() { return palettes[static_cast<std::size_t>(std::to_underlying(style))]; }
     [[nodiscard]] const std::vector<std::uint32_t>& palette() const { return palettes[static_cast<std::size_t>(std::to_underlying(style))]; }
+
+    [[nodiscard]] bool setModePalette(Style mode, std::string_view name) {
+        static const std::array<std::pair<std::string_view, std::vector<std::uint32_t>>, 8> kNamedPalettes{{
+            {"misc", {0x5DA5DA, 0xF15854, 0xFAA43A, 0x60BD68, 0xF17CB0, 0xB2912F, 0xB276B2, 0xDECF3F, 0x4D4D4D}},
+            {"adobe", {0x00A4E4, 0xFF0000, 0xFBB034, 0xFFDD00, 0xC1D82F, 0x8A7967, 0x6A737B}},
+            {"dell", {0x0085C3, 0x7AB800, 0xF2AF00, 0xDC5034, 0x6E2585, 0x71C6C1, 0x009BBB, 0x444444}},
+            {"equidistant", {0x003F5C, 0x2F4B7C, 0x665191, 0xA05195, 0xD45087, 0xF95D6A, 0xFF7C43, 0xFFA600}},
+            {"tuneviewer", {0x0000C8, 0xC80000, 0x00C800, 0xFFA500, 0xFF00FF, 0x00FFFF, 0xA9A9A9, 0xFFC0CB, 0x000000}},
+            {"matlab-light", {0x0072BD, 0xD95319, 0xEDB120, 0x7E2F8E, 0x77AC30, 0x4DBEEE, 0xA2142F}},
+            {"matlab-dark", {0x5995BD, 0xD97347, 0xEDB120, 0xDA51F5, 0x77AC30, 0x4DBEEE, 0xA2898D}},
+            {"e-ink", {LookAndFeel::kEInkSignalPalette.begin(), LookAndFeel::kEInkSignalPalette.end()}},
+        }};
+        const auto                                                                          found = std::ranges::find(kNamedPalettes, name, &std::pair<std::string_view, std::vector<std::uint32_t>>::first);
+        if (found == kNamedPalettes.end()) {
+            return false;
+        }
+        auto& slots = palettes[static_cast<std::size_t>(std::to_underlying(mode))];
+        if (!std::ranges::equal(slots, found->second)) {
+            slots = found->second;
+        }
+        return true;
+    }
 
     [[nodiscard]] bool isUsed(std::uint32_t colour) const { return std::ranges::contains(_used, colour); }
 

@@ -1,0 +1,179 @@
+# High Contrast: black and white extremes, thick borders and no rounding; every other key comes from Advanced
+schema: 1
+name: High Contrast
+mode: light
+signalPalette: tuneviewer
+ramps:
+  gray:
+    50: "#FFFFFF"
+    75: "#FFFFFF"
+    100: "#FFFFFF"
+    200: "#E8E8E8"
+    300: "#D0D0D0"
+    400: "#404040"
+    500: "#333333"
+    600: "#262626"
+    700: "#1A1A1A"
+    800: "#000000"
+    900: "#000000"
+  blue:
+    400: "#0033CC"
+    500: "#0029A3"
+    600: "#001F7A"
+    700: "#001452"
+  red:
+    400: "#CC0000"
+    500: "#B30000"
+    600: "#990000"
+    700: "#800000"
+  orange:
+    400: "#B35900"
+    500: "#994D00"
+    600: "#804000"
+    700: "#663300"
+  green:
+    400: "#006600"
+    500: "#005C00"
+    600: "#004D00"
+    700: "#003D00"
+  magenta:
+    500: "#B300B3"
+colors:
+  window:
+    clear: "@gray.50"
+    rowAlt: "@gray.200"
+    searchHighlight: "@blue.400/#66"
+    toolbarLine: "@gray.400"
+    currentDashboardPanel: "@gray.200"
+  widget:
+    trackInactive: "@gray.500"
+    toggleKnob: "@gray.50"
+    buttonText: text
+  header:
+    menuButton: "@blue.500"
+    devButton: "@blue.500"
+    quitButton: "@red.500"
+    mainButtonBgHover: "@gray.300"
+  status:
+    error: "@red.500"
+    warning: "@orange.500"
+    success: "@green.500"
+  notification:
+    window: "@gray.50"
+    default: "@gray.800"
+    error: "@red.500"
+    info: "@blue.500"
+  flowgraph:
+    background: "@gray.50"
+    node: "@gray.50"
+    nodeBorder: "@gray.800"
+    nodeBorderHover: "@blue.500"
+    nodeBorderSelected: "@orange.500"
+    grid: "@gray.400/#60"
+    linkSelected: "@orange.500"
+    linkHover: "@blue.500"
+    subgraphBorder: "@orange.500"
+  layoutMode:
+    panel: "@blue.400/#80"
+    panelHover: "@blue.500/#A0"
+    panelGrabbed: "@green.500/#A0"
+  legend:
+    button: "#00000000"
+    buttonHover: "@gray.800/#33"
+    buttonActive: "@gray.800/#55"
+  keypad:
+    button: "@blue.500"
+    text: "@gray.50"
+    functionKeyTint: "#CCCCFF"
+  chart:
+    gridLines: "@gray.400"
+    tagFishy: "@magenta.500"
+    tagDroppedSamples: "@red.500"
+    frequencyMarker: "@orange.500"
+  imgui:
+    Text: "@gray.800"
+    TextDisabled: "@gray.500"
+    Border: "@gray.400"
+    WindowBg: "@gray.50"
+    Button: "@blue.500/#33"
+    ButtonHovered: "@blue.500/#80"
+    CheckMark: "@blue.500"
+    TextLink: "@blue.600"
+    NavCursor: "@orange.500"
+    FrameBg: "@gray.50"
+    Separator: "@gray.400"
+  implot:
+    AxisText: "@gray.800"
+    AxisGrid: "@gray.400"
+    PlotBorder: "@gray.400"
+    LegendBorder: "@gray.400"
+    Crosshairs: "@gray.800/#C0"
+    FrameBg: "@gray.50"
+style:
+  imgui:
+    windowRounding: 0
+    childRounding: 0
+    popupRounding: 0
+    frameRounding: 0
+    frameBorderSize: 2
+    grabRounding: 0
+    imageRounding: 0
+    tabRounding: 0
+    treeLinesRounding: 0
+    dragDropTargetRounding: 0
+    scrollbarRounding: 0
+    scrollbarSize: 16
+    tabBarOverlineSize: 3
+    separatorTextBorderSize: 2
+    disabledAlpha: 0.6
+    framePadding:
+      x: 8
+      y: 5
+  widget:
+    variant: native
+    sliderTrackThickness: 5
+    sliderKnobRingThickness: 4
+    comboOutlineThickness: 2
+    comboChevronThickness: 3
+    keypadRounding: 0
+    popupMenuButtonRounding: 0
+    notificationRounding: 0
+    notificationBorderSize: 2
+  flowgraph:
+    nodeRounding: 0
+    nodeBorderWidth: 3
+    subgraphBorderWidth: 4
+    portRounding: 0
+    groupNodeRounding: 0
+    rectangularPortRounding: 0
+    newLinkThickness: 2
+    highlightThickness: 3
+    uiControlRegionBorderThickness: 3
+    previewBorderThickness: 3
+    boundingBoxOutlineThickness: 2
+    boundingBoxOutlineThicknessHover: 4
+    pinHoverHaloWidth: 3
+    dataTypeIconLineThickness: 2
+    filteredOutBlockAlpha: 0.35
+    menuButtonRounding: 0
+  chart:
+    tagAlpha: 0.5
+    rangeFillAlpha: 0.3
+    rangeLineWidth: 3
+    scatterMarkerSize: 3
+    scatterNewestMarkerSize: 6
+    localisationCurveWidth: 2
+    maxHoldTraceAlpha: 1
+    minHoldTraceAlpha: 0.8
+    averageTraceAlpha: 0.9
+  dashboard:
+    legendColorRectBorderThickness: 3
+    legendSwatchRounding: 0
+    layoutModePanelRounding: 0
+    infoTextAlpha: 0.85
+    statusDotUnlitAlpha: 0.5
+  dashboardPage:
+    dashboardPreviewRounding: 0
+    dashboardPreviewChartRounding: 0
+    loadedDashboardIndicatorBorderThickness: 3
+    dashboardPreviewLineThickness: 2

@@ -1,0 +1,144 @@
+# E-Ink: white surfaces, black text and grayscale accents, with outlined controls
+schema: 1
+name: E-Ink
+mode: light
+signalPalette: e-ink
+ramps:
+  gray:
+    50: "#FFFFFF"
+    75: "#FFFFFF"
+    100: "#FFFFFF"
+    200: "#EEEEEE"
+    300: "#DDDDDD"
+    400: "#BBBBBB"
+    500: "#555555"
+    600: "#444444"
+    700: "#333333"
+    800: "#000000"
+    900: "#000000"
+  blue:
+    400: "#555555"
+    500: "#333333"
+    600: "#111111"
+    700: "#000000"
+  red:
+    400: "#555555"
+    500: "#000000"
+    600: "#000000"
+    700: "#000000"
+  orange:
+    400: "#555555"
+    500: "#333333"
+    600: "#111111"
+    700: "#000000"
+  green:
+    400: "#555555"
+    500: "#333333"
+    600: "#111111"
+    700: "#000000"
+  magenta:
+    500: "#000000"
+colors:
+  window:
+    clear: "@gray.50"
+    toolbarLine: "@gray.800"
+  flowgraph:
+    background: "@gray.50"
+    node: "@gray.50"
+    gpu: "@gray.800"
+    tpu: "@gray.500"
+    hostLink: "@gray.700"
+  chart:
+    frequencyMarker: "@gray.800"
+    plotBackground: "@gray.50"
+    axis: "@gray.800"
+    grid: "@gray.400"
+  header:
+    menuButton: "@gray.800"
+    devButton: "@gray.800"
+    quitButton: "@gray.800"
+  keypad:
+    button: "@gray.800"
+    text: "@gray.50"
+    functionKeyTint: "#CCCCCC"
+  imgui:
+    WindowBg: "@gray.50"
+    PopupBg: "@gray.50"
+    FrameBg: "@gray.50"
+    FrameBgHovered: "@gray.200"
+    FrameBgActive: "@gray.300"
+    Text: "@gray.800"
+    TextDisabled: "@gray.500"
+    Border: "@gray.800"
+    Button: "@gray.300"
+    ButtonHovered: "@gray.400"
+    ButtonActive: "#999999"
+    Header: "@gray.200"
+    HeaderHovered: "@gray.300"
+    HeaderActive: "@gray.400"
+    CheckMark: "@gray.800"
+    SliderGrab: "@gray.800"
+    SliderGrabActive: "@gray.800"
+    Separator: "@gray.800"
+    TextSelectedBg: "@gray.300"
+  implot:
+    FrameBg: "@gray.50"
+    PlotBg: "@gray.50"
+    PlotBorder: "@gray.800"
+    LegendBg: "@gray.50"
+    LegendBorder: "@gray.800"
+    AxisText: "@gray.800"
+    AxisTick: "@gray.800"
+style:
+  imgui:
+    windowRounding: 0
+    childRounding: 0
+    popupRounding: 0
+    frameRounding: 0
+    frameBorderSize: 2
+    scrollbarRounding: 0
+    grabRounding: 0
+    imageRounding: 0
+    tabRounding: 0
+    treeLinesRounding: 0
+    dragDropTargetRounding: 0
+    separatorTextBorderSize: 2
+    disabledAlpha: 0.7
+  widget:
+    variant: native
+    sliderTrackThickness: 4
+    sliderKnobRingThickness: 3
+    comboOutlineThickness: 2
+    comboChevronThickness: 2
+    selectedLabelRoundingPercentage: 0
+    keypadRounding: 0
+    popupMenuButtonRounding: 0
+    notificationRounding: 0
+    notificationBorderSize: 2
+  flowgraph:
+    nodeRounding: 0
+    nodeBorderWidth: 2
+    subgraphBorderWidth: 3
+    portRounding: 0
+    groupNodeRounding: 0
+    rectangularPortRounding: 0
+    menuButtonRounding: 0
+    newLinkThickness: 2
+    previewBorderThickness: 2
+  chart:
+    lineWidth: 2
+    rangeLineWidth: 2
+    localisationCurveWidth: 2
+    maxHoldTraceAlpha: 1
+    minHoldTraceAlpha: 0.8
+    averageTraceAlpha: 0.9
+  dashboard:
+    legendColorRectBorderThickness: 2
+    legendSwatchRounding: 0
+    layoutModePanelRounding: 0
+    infoTextAlpha: 0.85
+  dashboardPage:
+    dashboardPreviewRounding: 0
+    dashboardPreviewChartRounding: 0
+    loadedDashboardIndicatorBorderThickness: 2
+    dashboardPreviewLineThickness: 2

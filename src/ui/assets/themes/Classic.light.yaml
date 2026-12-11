@@ -1,0 +1,264 @@
+# Classic: explicit colours (the former classicPalette() and ImGui::StyleColorsLight); ramps are inherited from Advanced
+schema: 1
+name: Classic
+mode: light
+signalPalette: tuneviewer
+colors:
+  chart:
+    frequencyMarker: "#F28C1A"
+    gridLines: "#00000040"
+    tagDroppedSamples: "#FF3333"
+    tagFishy: "#FF00FF"
+  flowgraph:
+    background: "#FFFFFF"
+    boundingBox: "#8684F533"
+    boundingBoxHover: "#7B69FF55"
+    boundingBoxOutline: "#806AF7"
+    boundingBoxOutlineHover: "#563AE0"
+    grid: "#78787828"
+    linkHighlighted: "#CC6900"
+    linkHover: "#32B0FF"
+    linkSelected: "#FFB032"
+    node: "#EFEAFF"
+    nodeBorder: "#000000"
+    gpu: "#F84000"
+    tpu: "#0097A7"
+    hostLink: "#707070"
+    gpuError: "#D9534F"
+    nodeBorderHover: "#32B0FF"
+    nodeBorderSelected: "#FFB032"
+    nodeMenuButtonActive: "#00000026"
+    nodeMenuButtonHover: "#00000014"
+    pin: "#3CB4FF64"
+    pinBorder: "#3CB4FF80"
+    selection: "#0582FF40"
+    selectionBorder: "#0582FF80"
+    subgraphBorder: "#DFA32B"
+    subgraphBorderText: "#000000"
+    uiControlConnectionIndicator: "#555555"
+    uiControlHighlight: "#1E90FF"
+    uiControlPendingConnection: "#1E90FF"
+    uiControlUnlink: "#D32F2F"
+    uiControlUnlinkPressed: "#FF8A80"
+  header:
+    devButton: "#4D4DFF"
+    devIcon: text
+    logoButton: "#00000000"
+    logoButtonActive: "#00000000"
+    logoButtonHover: "#CCCCCC66"
+    mainButtonBg: "#00000000"
+    mainButtonBgActive: "#00000033"
+    mainButtonBgHover: "#00000020"
+    mainButtonIcon: text
+    menuButton: "#7EBC89"
+    popupMenuIcon: text
+    quitButton: "#FF0000"
+  imgui:
+    Border: "#0000004D"
+    BorderShadow: "#00000000"
+    Button: "#4296FA66"
+    ButtonActive: "#0F87FA"
+    ButtonHovered: "#4296FA"
+    CheckMark: "#4296FA"
+    ChildBg: "#00000000"
+    DockingEmptyBg: "#333333"
+    DockingPreview: "#4296FA37"
+    DragDropTarget: "#4296FAF2"
+    DragDropTargetBg: "#00000000"
+    FrameBg: "#FFFFFF"
+    FrameBgActive: "#4296FAAB"
+    FrameBgHovered: "#4296FA66"
+    Header: "#4296FA4F"
+    HeaderActive: "#4296FA"
+    HeaderHovered: "#4296FACC"
+    InputTextCursor: "#000000"
+    MenuBarBg: "#DBDBDB"
+    ModalWindowDimBg: "#33333359"
+    NavCursor: "#4296FACC"
+    NavWindowingDimBg: "#33333333"
+    NavWindowingHighlight: "#B3B3B3B3"
+    PlotHistogram: "#E6B300"
+    PlotHistogramHovered: "#FF7300"
+    PlotLines: "#636363"
+    PlotLinesHovered: "#FF6E59"
+    PopupBg: "#FFFFFFFA"
+    ResizeGrip: "#5959592B"
+    ResizeGripActive: "#4296FAF2"
+    ResizeGripHovered: "#4296FAAB"
+    ScrollbarBg: "#FAFAFA87"
+    ScrollbarGrab: "#B0B0B0CC"
+    ScrollbarGrabActive: "#7D7D7D"
+    ScrollbarGrabHovered: "#7D7D7DCC"
+    Separator: "#6363639E"
+    SeparatorActive: "#2470CC"
+    SeparatorHovered: "#2470CCC7"
+    SliderGrab: "#4296FAC7"
+    SliderGrabActive: "#758ACC99"
+    Tab: "#C3CBD5ED"
+    TabDimmed: "#EBECEEFB"
+    TabDimmedSelected: "#BDD1E9"
+    TabDimmedSelectedOverline: "#4296FF00"
+    TabHovered: "#4296FACC"
+    TabSelected: "#98BAE1"
+    TabSelectedOverline: "#4296FA"
+    TableBorderLight: "#ADADBD"
+    TableBorderStrong: "#9191A3"
+    TableHeaderBg: "#C7DEFA"
+    TableRowBg: "#00000000"
+    TableRowBgAlt: "#4D4D4D17"
+    Text: "#000000"
+    TextDisabled: "#999999"
+    TextLink: "#4296FA"
+    TextSelectedBg: "#4296FA59"
+    TitleBg: "#F5F5F5"
+    TitleBgActive: "#D1D1D1"
+    TitleBgCollapsed: "#FFFFFF82"
+    TreeLines: "#0000004D"
+    UnsavedMarker: "#000000"
+    WindowBg: "#F0F0F0"
+  implot:
+    AxisBg: auto
+    AxisBgActive: auto
+    AxisBgHovered: auto
+    AxisGrid: auto
+    AxisText: auto
+    AxisTick: auto
+    Crosshairs: auto
+    ErrorBar: auto
+    Fill: auto
+    FrameBg: "#F0F0F0"
+    InlayText: auto
+    LegendBg: auto
+    LegendBorder: auto
+    LegendText: auto
+    Line: auto
+    MarkerFill: auto
+    MarkerOutline: auto
+    PlotBg: auto
+    PlotBorder: auto
+    Selection: auto
+    TitleText: auto
+  keypad:
+    button: "#0B59BF"
+    functionKeyTint: "#9999CC"
+    text: "#FFFFFF"
+  layoutMode:
+    panel: "#9EF7F199"
+    panelGrabbed: "#63E69F99"
+    panelHover: "#6EC9CF99"
+  legend:
+    button: "#00000000"
+    buttonActive: "#00000033"
+    buttonHover: "#0000001A"
+  notification:
+    default: "#FFFFFF"
+    error: "#FF0000"
+    info: "#009DFF"
+    success: "#00FF00"
+    warning: "#FFFF00"
+    window: "#FFFFFF"
+  status:
+    error: "#FF0000"
+    success: "#33BF33"
+    warning: "#FFA600"
+  widget:
+    buttonText: text
+    toggleKnob: "#FFFFFF"
+    trackInactive: "#BDBDBD"
+  window:
+    clear: "#FFFFFF"
+    currentDashboardPanel: "#00000033"
+    rowAlt: "#CCCCCC"
+    searchHighlight: "#FFFF0088"
+    toolbarLine: "#00000040"
+style:
+  imgui:
+    windowPadding:
+      x: 8
+      y: 8
+    windowRounding: 0
+    childRounding: 0
+    popupRounding: 0
+    framePadding:
+      x: 4
+      y: 3
+    frameRounding: 0
+    frameBorderSize: 0
+    itemSpacing:
+      x: 8
+      y: 4
+    itemInnerSpacing:
+      x: 4
+      y: 4
+    cellPadding:
+      x: 4
+      y: 2
+    scrollbarSize: 14
+    scrollbarRounding: 9
+    scrollbarPadding: 2
+    grabRounding: 0
+    imageRounding: 0
+    tabRounding: 5
+    tabBarOverlineSize: 1
+    treeLinesRounding: 0
+    dragDropTargetRounding: 0
+    separatorTextBorderSize: 3
+    disabledAlpha: 0.6
+  widget:
+    variant: native
+    sliderTrackThickness: 4
+    sliderKnobRingThickness: 3
+    comboOutlineThickness: 1.5
+    comboChevronThickness: 2
+    toggleKnobInset: 2
+    searchHighlightRounding: 0
+    selectedLabelRoundingPercentage: 1
+    keypadRounding: 6
+    popupMenuButtonRounding: 6
+    popupMenuButtonAlpha: 1
+    notificationRounding: 0.5
+    notificationBorderSize: 1
+    devMenuButtonAlpha: 0.9
+    splitterWidth: 6
+  flowgraph:
+    nodeRounding: 6
+    nodePadding: 13
+    nodeBorderWidth: 1.5
+    subgraphBorderWidth: 3
+    portRounding: 2
+    groupNodeRounding: 6
+    rectangularPortRounding: 2
+    linkStrength: 60
+    newLinkThickness: 1
+    highlightThickness: 2
+    dropTargetOutlineThickness: 4
+    menuButtonRounding: 4
+    uiControlRegionBorderThickness: 2
+    previewBorderThickness: 2
+    boundingBoxOutlineThickness: 1
+    boundingBoxOutlineThicknessHover: 3
+    pinHoverHaloWidth: 2
+    dataTypeIconLineThickness: 1
+    filteredOutBlockAlpha: 0.25
+  chart:
+    tagAlpha: 0.35
+    maxHoldTraceAlpha: 0.9
+    minHoldTraceAlpha: 0.5
+    averageTraceAlpha: 0.7
+    rangeFillAlpha: 0.2
+    rangeLineWidth: 2
+    scatterMarkerSize: 2
+    scatterNewestMarkerSize: 5
+    localisationCurveWidth: 1.5
+  dashboard:
+    legendColorRectBorderThickness: 2
+    legendSwatchRounding: 0
+    layoutModePanelRounding: 0
+    infoTextAlpha: 0.6
+    statusDotUnlitAlpha: 0.3
+    toolbarBlockButtonRoundingRatio: 0.5
+  dashboardPage:
+    dashboardPreviewRounding: 4
+    dashboardPreviewChartRounding: 0
+    loadedDashboardIndicatorBorderThickness: 2
+    dashboardPreviewLineThickness: 1

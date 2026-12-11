@@ -163,7 +163,7 @@ void ImGuiTestApp::initImGui() {
     ImGuiTestEngine_InstallDefaultCrashHandler();
 
     if (const char* testTheme = std::getenv("OPENDIGITIZER_TEST_THEME"); testTheme != nullptr) {
-        LookAndFeel::mutableInstance().theme = magic_enum::enum_cast<LookAndFeel::Theme>(testTheme, magic_enum::case_insensitive).value_or(LookAndFeel::Theme::Classic);
+        LookAndFeel::mutableInstance().themeName = testTheme;
     }
     const char* testStyle = std::getenv("OPENDIGITIZER_TEST_STYLE");
     initialise(testStyle != nullptr && std::string_view(testStyle) == "light" ? LookAndFeel::Style::Light : LookAndFeel::Style::Dark);

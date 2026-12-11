@@ -113,6 +113,21 @@ cmrc_add_resource_library(
   assets/xkcd/xkcd.otf
   assets/xkcd/xkcd-script.ttf)
 cmrc_add_resource_library(
+  ui_themes
+  NAMESPACE
+  ui_themes
+  assets/themes/Advanced.dark.yaml
+  assets/themes/Advanced.light.yaml
+  assets/themes/Classic.dark.yaml
+  assets/themes/Classic.light.yaml
+  assets/themes/EInk.light.yaml
+  assets/themes/HighContrast.dark.yaml
+  assets/themes/HighContrast.light.yaml
+  assets/themes/SoftRounded.dark.yaml
+  assets/themes/SoftRounded.light.yaml
+  assets/themes/Solarized.dark.yaml
+  assets/themes/Solarized.light.yaml)
+cmrc_add_resource_library(
   fonts
   NAMESPACE
   fonts
@@ -306,11 +321,32 @@ target_link_libraries(
   PRIVATE opendigitizer-options
   PUBLIC implot raii_wrapper digitizer_common_utils)
 
+# themes: YAML parsing, validation and resolution, no ImGui
+add_library(
+  opendigitizer-theme STATIC
+  common/FileIoThemeBackend.cpp
+  common/FileIoThemeBackend.hpp
+  common/Theme.cpp
+  common/Theme.hpp
+  common/ThemeKeys.cpp
+  common/ThemeKeys.hpp
+  common/ThemeStore.cpp
+  common/ThemeStore.hpp)
+target_include_directories(opendigitizer-theme PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>)
+target_link_libraries(
+  opendigitizer-theme
+  PRIVATE opendigitizer-options
+  PUBLIC gnuradio4::gnuradio-core gnuradio4::gnuradio-algorithm)
+
 add_library(opendigitizer-look-and-feel STATIC common/LookAndFeel.cpp)
 target_link_libraries(
   opendigitizer-look-and-feel
   PRIVATE opendigitizer-options
-  PUBLIC opendigitizer-ui-common fonts ui_assets)
+  PUBLIC opendigitizer-ui-common
+         opendigitizer-theme
+         fonts
+         ui_assets
+         ui_themes)
 
 add_library(
   opendigitizer-ui-components STATIC
@@ -341,6 +377,8 @@ add_library(
   components/StyledWidgets.hpp
   components/SwipeGesture.cpp
   components/SwipeGesture.hpp
+  components/ThemesDialog.cpp
+  components/ThemesDialog.hpp
   components/VirtualScrollTable.hpp
   components/ViewModeBlocker.hpp
   components/YesNoPopup.hpp)
