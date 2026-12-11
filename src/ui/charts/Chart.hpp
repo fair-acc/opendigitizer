@@ -1180,9 +1180,10 @@ inline void drawRemoveChartMenuItem(std::string_view uniqueName) {
 
 enum class ChartMode : std::uint8_t { View, Interaction, Layout };
 
-inline constexpr std::string_view kChartModeKey   = "chartMode";
-inline constexpr std::string_view kChartWidthKey  = "chartWidth";
-inline constexpr std::string_view kChartHeightKey = "chartHeight";
+inline constexpr std::string_view kChartModeKey     = "chartMode";
+inline constexpr std::string_view kChartWidthKey    = "chartWidth";
+inline constexpr std::string_view kChartHeightKey   = "chartHeight";
+inline constexpr std::string_view kChartNoInputsKey = "chartNoInputs";
 
 /// @param size: if this is null then the chart will use the available content area
 [[nodiscard]] inline gr::property_map makeChartDrawConfigMap(ChartMode mode, std::optional<ImVec2> size = std::nullopt) {
@@ -1221,6 +1222,9 @@ inline constexpr std::string_view kChartAxisMenuKey = "axisMenu";
     }
     return ImVec2{*width, *height};
 }
+
+/// whether the chart ignores mouse input, so it cannot be panned, zoomed, or box selected
+[[nodiscard]] inline bool chartNoInputsFrom(const gr::property_map& config) { return gr::getProperty<bool>(config, kChartNoInputsKey).value_or(false); }
 
 [[nodiscard]] inline ChartMode chartModeFrom(const gr::property_map& config) {
     const auto it = config.find(kChartModeKey);
@@ -2552,7 +2556,7 @@ struct Chart {
             plotFlags |= ImPlotFlags_NoLegend;
         }
 
-        if (chartMode == ChartMode::Layout) {
+        if (chartMode == ChartMode::Layout || chartNoInputsFrom(config)) {
             plotFlags |= ImPlotFlags_NoInputs | ImPlotFlags_NoBoxSelect;
         }
 

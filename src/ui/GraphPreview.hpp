@@ -173,7 +173,8 @@ struct GraphPreviewInteraction {
 
 /// draws the chart above a row with buttons which cycle through the chart kinds that can display the previewed port.
 /// unless the preview is inline, the text between the buttons includes the name of the previewed block.
-/// hovering the preview shows a close button in the top right corner of the chart
+/// hovering the preview shows a close button in the top right corner of the chart.
+/// the chart of an inline preview cannot be panned or zoomed
 [[nodiscard]] GraphPreviewInteraction drawGraphPreview(UiGraphModel& graphModel, const GraphPreview& preview, ImVec2 size, GraphPreviewStyle style);
 
 struct GraphPreviewMenuChoice {
