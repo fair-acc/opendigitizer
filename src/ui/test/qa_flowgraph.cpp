@@ -6,6 +6,7 @@
 #include "UiControlCompatibilityTarget.hpp"
 
 #include <ToolbarView.hpp>
+#include <common/ImguiNodeEditorWrap.hpp>
 #include <common/LookAndFeel.hpp>
 #include <components/SheetPopup.hpp>
 
@@ -162,7 +163,7 @@ struct TestApp : public test::ImGuiTestApp { // NOSONAR (more methods than autho
         ax::NodeEditor::NavigateToContent(0.0f);
         ctx->Yield();
 
-        auto* editorContext = reinterpret_cast<ax::NodeEditor::Detail::EditorContext*>(editor._editorPtr);
+        auto* editorContext = imw::node_editor::toEditorContextInternal(editor._editorPtr);
         auto* fromPin       = editorContext->FindPin(ax::NodeEditor::PinId(fromPort));
         auto* toPin         = editorContext->FindPin(ax::NodeEditor::PinId(toPort));
         expect(fromPin != nullptr) << fatal;
@@ -312,7 +313,7 @@ struct TestApp : public test::ImGuiTestApp { // NOSONAR (more methods than autho
     }
 
     static bool allNodesAboveButtonBar(FlowgraphEditor& editor, float barPixels) {
-        const auto* context      = reinterpret_cast<ax::NodeEditor::Detail::EditorContext*>(editor._editorPtr);
+        const auto* context      = imw::node_editor::toEditorContextInternal(editor._editorPtr);
         const float barTopCanvas = context->GetViewRect().Max.y - barPixels * context->GetViewRect().GetHeight() / context->GetRect().GetHeight();
         return contentBounds(editor).Max.y <= barTopCanvas;
     }
@@ -338,17 +339,17 @@ struct TestApp : public test::ImGuiTestApp { // NOSONAR (more methods than autho
     }
 
     static float viewZoom(FlowgraphEditor& editor) {
-        const auto* context = reinterpret_cast<ax::NodeEditor::Detail::EditorContext*>(editor._editorPtr);
+        const auto* context = imw::node_editor::toEditorContextInternal(editor._editorPtr);
         return context->GetRect().GetWidth() / context->GetViewRect().GetWidth();
     }
 
     static bool allNodesInView(FlowgraphEditor& editor) {
-        const auto* context = reinterpret_cast<ax::NodeEditor::Detail::EditorContext*>(editor._editorPtr);
+        const auto* context = imw::node_editor::toEditorContextInternal(editor._editorPtr);
         return context->GetViewRect().Contains(contentBounds(editor));
     }
 
     static void waitForSettledView(ImGuiTestContext* ctx, FlowgraphEditor& editor) {
-        const auto* context      = reinterpret_cast<ax::NodeEditor::Detail::EditorContext*>(editor._editorPtr);
+        const auto* context      = imw::node_editor::toEditorContextInternal(editor._editorPtr);
         ImRect      previous     = context->GetViewRect();
         std::size_t stableFrames = 0UZ;
         while (stableFrames < 5UZ) {
@@ -436,7 +437,7 @@ struct TestApp : public test::ImGuiTestApp { // NOSONAR (more methods than autho
 
     static ImVec2 findEmptySpotInFlowgraph(FlowgraphEditor& editor) {
         editor.makeCurrent();
-        const auto*  context = reinterpret_cast<ax::NodeEditor::Detail::EditorContext*>(editor._editorPtr);
+        const auto*  context = imw::node_editor::toEditorContextInternal(editor._editorPtr);
         const ImRect view    = context->GetRect();
         for (const float fractionX : {0.9f, 0.1f, 0.5f}) {
             for (const float fractionY : {0.5f, 0.1f, 0.9f}) {
@@ -473,7 +474,7 @@ struct TestApp : public test::ImGuiTestApp { // NOSONAR (more methods than autho
 
     /// drags a selection from the top-left to the bottom-right corner; after NavigateToContent, where both are empty space and therefore clickable
     static void selectAllVisibleNodes(ImGuiTestContext* ctx, FlowgraphEditor& editor) {
-        const auto*  context = reinterpret_cast<ax::NodeEditor::Detail::EditorContext*>(editor._editorPtr);
+        const auto*  context = imw::node_editor::toEditorContextInternal(editor._editorPtr);
         const ImRect view    = context->GetRect();
         const ImVec2 inset{4.f, 4.f};
         ctx->MouseTeleportToPos(view.Min + inset);
@@ -580,7 +581,7 @@ struct TestApp : public test::ImGuiTestApp { // NOSONAR (more methods than autho
         expect(block != nullptr) << fatal;
         expect(approx(viewZoom(editor), 1.f, 1e-3f)) << std::format("jumping shows {} at 1:1 zoom (line {})", blockName, location.line());
         editor.makeCurrent();
-        const auto*  context                       = reinterpret_cast<ax::NodeEditor::Detail::EditorContext*>(editor._editorPtr);
+        const auto*  context                       = imw::node_editor::toEditorContextInternal(editor._editorPtr);
         const auto   nodeId                        = ax::NodeEditor::NodeId(block);
         const ImVec2 blockCenter                   = ax::NodeEditor::GetNodePosition(nodeId) + ax::NodeEditor::GetNodeSize(nodeId) * 0.5f;
         const ImVec2 offsetOfCameraFromBlockCenter = blockCenter - context->GetViewRect().GetCenter();
@@ -684,7 +685,7 @@ struct TestApp : public test::ImGuiTestApp { // NOSONAR (more methods than autho
                 ctx->Yield();
 
                 auto  pinId         = ax::NodeEditor::PinId(targetPort);
-                auto* editorContext = reinterpret_cast<ax::NodeEditor::Detail::EditorContext*>(editor._editorPtr);
+                auto* editorContext = imw::node_editor::toEditorContextInternal(editor._editorPtr);
                 auto* pin           = editorContext->FindPin(pinId);
                 expect(pin) << fatal;
                 ImVec2 pinCanvasPosition = pin->m_Bounds.GetCenter();
@@ -1399,7 +1400,7 @@ connections:
 
                     // zoomed out, the glyph shrinks with its block: its ink shrinks with the area, under half of it below a zoom of 0.6
                     const auto   glyphAtOne = inkPixels(glyphArea(gpu), palette.flowgraphGpu);
-                    auto*        context    = reinterpret_cast<ax::NodeEditor::Detail::EditorContext*>(editor._editorPtr);
+                    auto*        context    = imw::node_editor::toEditorContextInternal(editor._editorPtr);
                     const ImRect view       = context->GetViewRect();
                     context->NavigateTo(ImRect(view.GetCenter() - view.GetSize(), view.GetCenter() + view.GetSize()), true, 0.f);
                     waitForSettledView(ctx, editor);
@@ -1471,7 +1472,7 @@ connections:
                 auto& smallEditor = loadGraph(ctx, 1UZ);
                 waitForSettledView(ctx, smallEditor);
 
-                auto* context = reinterpret_cast<ax::NodeEditor::Detail::EditorContext*>(smallEditor._editorPtr);
+                auto* context = imw::node_editor::toEditorContextInternal(smallEditor._editorPtr);
                 smallEditor.makeCurrent();
                 context->NavigateTo(ImRect(ImVec2(-3000.f, -3000.f), ImVec2(3000.f, 3000.f)), true, 0.f);
                 waitForSettledView(ctx, smallEditor);

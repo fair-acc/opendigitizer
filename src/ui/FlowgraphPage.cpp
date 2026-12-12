@@ -258,7 +258,7 @@ constexpr float kNavigationZoomMargin = 0.1f;
 
 void navigateWithoutMargin(const ImRect& visible, ImVec2 visibleSize) {
     const float viewMargin = std::max(visibleSize.x, visibleSize.y) * kNavigationZoomMargin / (2.f * (1.f + kNavigationZoomMargin));
-    auto*       editor     = reinterpret_cast<ax::NodeEditor::Detail::EditorContext*>(ax::NodeEditor::GetCurrentEditor());
+    auto*       editor     = imw::node_editor::toEditorContextInternal(ax::NodeEditor::GetCurrentEditor());
     editor->NavigateTo(ImRect(visible.Min + ImVec2(viewMargin, viewMargin), visible.Max - ImVec2(viewMargin, viewMargin)), true);
 }
 
