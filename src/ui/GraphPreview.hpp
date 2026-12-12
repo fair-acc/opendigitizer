@@ -3,6 +3,7 @@
 
 #include "GraphModel.hpp"
 #include "common/LookAndFeel.hpp"
+#include "components/SignalColours.hpp"
 
 #include <imgui.h>
 
@@ -49,7 +50,7 @@ struct GraphPreviewNeededBlockDescription {
     bool operator==(const GraphPreviewNeededBlockDescription&) const = default;
 
     /// @param sinkName: the block name (not the uniqueName) of the block which is getting previewed. used to create unique names for the blocks
-    void makeEmplaceRequests(UiGraphModel& graphModel, const UiGraphBlock& target, const UiGraphPort& source, std::uint64_t graphPreviewId, std::string_view sinkName) const;
+    void makeEmplaceRequests(UiGraphModel& graphModel, const UiGraphBlock& target, const UiGraphPort& source, std::uint64_t graphPreviewId, std::string_view sinkName, std::optional<SignalColours::Brightness> sinkColorBrightness) const;
 
     /// figure out what blocks and edges need to exist for a given chart kind on the given port
     /// @returns null if the given chart kind cannot display the output signal type of the given source port

@@ -131,6 +131,15 @@ namespace {
     return previewedPortIndex == 0UZ ? std::format("{} preview", target.blockName) : std::format("{} input preview", target.blockName);
 }
 
+[[nodiscard]] std::optional<SignalColours::Brightness> sinkColorBrightnessForPreviewedPortIndex(std::size_t previewedPortIndex, std::size_t previewedPortCount) {
+    if (previewedPortCount < 2UZ) {
+        return std::nullopt;
+    }
+    // try to visually distinguish input vs. output signals
+    using enum SignalColours::Brightness;
+    return previewedPortIndex == 0UZ ? Bright : Dark;
+}
+
 /// @returns one entry per source port, in the same order, or null if a graph preview block that the chart kind needs has not arrived yet
 [[nodiscard]] std::optional<std::vector<detail::GraphPreviewBlocksOfPort>> findGraphPreviewBlocksForEveryPreviewedPort(std::span<const UiGraphBlock* const> hiddenBlocks, const GraphPreview& preview, std::span<const UiGraphPort* const> sources) {
     const auto descriptions = blocksNeededForPreview(sources, preview.chartKind);
@@ -211,7 +220,7 @@ constexpr std::array kAllGraphPreviewChartKinds = [] {
         return std::nullopt;
     }
     for (std::size_t i = 0UZ; i < sources.size(); ++i) {
-        (*descriptions)[i].makeEmplaceRequests(graphModel, *target, *sources[i], previewId, sinkNameOfPreviewedPort(*target, i));
+        (*descriptions)[i].makeEmplaceRequests(graphModel, *target, *sources[i], previewId, sinkNameOfPreviewedPort(*target, i), sinkColorBrightnessForPreviewedPortIndex(i, sources.size()));
     }
     return GraphPreview{.targetBlockUniqueName = target->blockUniqueName, .chartKind = chartKind, .id = previewId, .lastSelectedTime = lastSelectedTime, .chart = nullptr};
 }
@@ -340,7 +349,7 @@ std::string detail::graphPreviewPreviousChartKindButtonLabel(std::uint64_t previ
 
 std::string detail::graphPreviewNextChartKindButtonLabel(std::uint64_t previewId) { return std::format("{}##nextGraphPreviewChartKind{}", kNextChartKindCarouselButtonIcon, previewId); }
 
-void detail::GraphPreviewNeededBlockDescription::makeEmplaceRequests(UiGraphModel& graphModel, const UiGraphBlock& target, const UiGraphPort& source, std::uint64_t graphPreviewId, std::string_view sinkName) const {
+void detail::GraphPreviewNeededBlockDescription::makeEmplaceRequests(UiGraphModel& graphModel, const UiGraphBlock& target, const UiGraphPort& source, std::uint64_t graphPreviewId, std::string_view sinkName, std::optional<SignalColours::Brightness> sinkColorBrightness) const {
     const std::optional<SchedulerGraphPair> targetOwners = ownersFor(target);
     assert(targetOwners.has_value());
     const std::string uniqueSinkName = graphModel.nameRegistry.ensureNameIsUnique(sinkName);
@@ -352,8 +361,12 @@ void detail::GraphPreviewNeededBlockDescription::makeEmplaceRequests(UiGraphMode
         };
         graphModel.sendMessage(toScheduler(*targetOwners, gr::scheduler::property::kEmplaceBlock, {{"type", *fftBlockType}, {"properties", fftProperties}}));
     }
+    gr::property_map sinkConstraints = hiddenBlockConstraints(graphPreviewId, GraphPreviewBlockRole::Sink, source);
+    if (sinkColorBrightness) {
+        sinkConstraints[std::pmr::string(SignalColours::kBrightnessUiConstraintsKey)] = std::string(gr::meta::enumName(*sinkColorBrightness).value_or(""));
+    }
     graphModel.sendMessage(toScheduler(*targetOwners, gr::scheduler::property::kEmplaceBlock, //
-        {{"type", sinkBlockType}, {"properties", gr::property_map{{"name", uniqueSinkName}, {"signal_name", uniqueSinkName}, {"ui_constraints", hiddenBlockConstraints(graphPreviewId, GraphPreviewBlockRole::Sink, source)}}}}));
+        {{"type", sinkBlockType}, {"properties", gr::property_map{{"name", uniqueSinkName}, {"signal_name", uniqueSinkName}, {"ui_constraints", std::move(sinkConstraints)}}}}));
 }
 
 std::optional<detail::GraphPreviewNeededBlockDescription> detail::GraphPreviewNeededBlockDescription::create(GraphPreviewChartKind chartKind, std::string_view sourcePortType) {
