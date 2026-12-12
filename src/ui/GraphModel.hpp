@@ -262,6 +262,23 @@ struct UiGraphBlock {
 
 [[nodiscard]] inline gr::Message subscriptionMessageForAllBlocksSettings() { return makeMessage(gr::message::Command::Subscribe, "", gr::block::property::kSetting, {}, "UI"); }
 
+struct SchedulerGraphPair {
+    std::string scheduler;
+    std::string graph;
+};
+
+[[nodiscard]] inline gr::Message toScheduler(const SchedulerGraphPair& owner, std::string endpoint, gr::property_map data) {
+    data.insert_or_assign(std::pmr::string("_targetGraph"), owner.graph);
+    return makeMessage(gr::message::Command::Set, owner.scheduler, std::move(endpoint), std::move(data));
+}
+
+[[nodiscard]] inline std::optional<SchedulerGraphPair> ownersFor(const UiGraphBlock& block) {
+    if (!block.parentBlock) {
+        return {};
+    }
+    return SchedulerGraphPair{block.parentBlock->ownerSchedulerUniqueName(), block.parentBlock->blockUniqueName};
+}
+
 /// the kEmplaceEdge payload the UI sends: minimum buffer 4096, weight 1, name "edge"
 [[nodiscard]] gr::property_map emplaceEdgeData(std::string sourceBlock, std::string sourcePort, std::string destinationBlock, std::string destinationPort);
 

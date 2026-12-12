@@ -70,11 +70,6 @@ struct FlowgraphEditor {
         bool closeWindow : 1              = false;
     };
 
-    struct SchedulerGraphPair {
-        std::string scheduler;
-        std::string graph;
-    };
-
     std::function<void()> closeRequestedCallback;
 
     std::function<void(UiGraphModel*)>            openNewBlockSelectorCallback;
@@ -336,14 +331,6 @@ struct FlowgraphEditor {
             return {};
         };
         return std::visit(gr::meta::overloaded{graphCase, schedulerCase, elseCase}, root->blockCategoryInfo);
-    }
-
-    /// the scheduler and graph containing the block; not ownersForRoot() for UI control blocks, which the root graph always owns
-    static std::optional<SchedulerGraphPair> ownersFor(const UiGraphBlock& block) {
-        if (!block.parentBlock) {
-            return {};
-        }
-        return SchedulerGraphPair{block.parentBlock->ownerSchedulerUniqueName(), block.parentBlock->blockUniqueName};
     }
 };
 

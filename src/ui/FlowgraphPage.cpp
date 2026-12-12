@@ -256,11 +256,6 @@ PinDrawInfo calculatePinDrawInfo(const std::optional<std::string>& displayName, 
 // NavigateTo widens the rect by half of this fraction of its larger dimension per side
 constexpr float kNavigationZoomMargin = 0.1f;
 
-[[nodiscard]] gr::Message toScheduler(const FlowgraphEditor::SchedulerGraphPair& owner, std::string endpoint, gr::property_map data) {
-    data.insert_or_assign(std::pmr::string("_targetGraph"), owner.graph);
-    return makeMessage(gr::message::Command::Set, owner.scheduler, std::move(endpoint), std::move(data));
-}
-
 void navigateWithoutMargin(const ImRect& visible, ImVec2 visibleSize) {
     const float viewMargin = std::max(visibleSize.x, visibleSize.y) * kNavigationZoomMargin / (2.f * (1.f + kNavigationZoomMargin));
     auto*       editor     = reinterpret_cast<ax::NodeEditor::Detail::EditorContext*>(ax::NodeEditor::GetCurrentEditor());
@@ -1605,7 +1600,7 @@ void FlowgraphEditor::exportAllUnusedPorts() {
 }
 
 namespace {
-void sendEmplaceBlockMessage(UiGraphModel& graphModel, const FlowgraphEditor::SchedulerGraphPair& owner, std::string type) { //
+void sendEmplaceBlockMessage(UiGraphModel& graphModel, const SchedulerGraphPair& owner, std::string type) { //
     graphModel.sendMessage(toScheduler(owner, gr::scheduler::property::kEmplaceBlock, {{"type", type}, {"properties", gr::property_map{{"name", graphModel.nameRegistry.ensureNameIsUnique(type)}}}}));
 }
 } // namespace
