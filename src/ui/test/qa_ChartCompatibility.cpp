@@ -167,16 +167,15 @@ struct TestApp : public test::ImGuiTestApp {
                 expect(winInfo.ID);
                 ctx->ItemClick(winInfo.ID, ImGuiMouseButton_Right);
 
-                ImGuiContext& g = *GImGui;
-                expect(g.OpenPopupStack.Size > 0) << "context menu popup should have opened";
-                if (g.OpenPopupStack.Size > 0 && g.OpenPopupStack.back().Window) {
-                    const auto contextMenuID = g.OpenPopupStack.back().Window->ID;
+                expect(frontmostPopupWindow() != nullptr) << "context menu popup should have opened";
+                if (frontmostPopupWindow() != nullptr) {
+                    const auto contextMenuID = frontmostPopupId();
                     ctx->SetRef(contextMenuID);
 
                     ctx->MenuClick("Change Type");
                     ctx->Yield();
 
-                    const auto submenuID = g.OpenPopupStack.back().Window->ID;
+                    const auto submenuID = frontmostPopupId();
                     expect(submenuID && submenuID != contextMenuID) << "Context submenu for changing chart type should have opened";
                     ctx->SetRef(submenuID);
 
@@ -215,16 +214,15 @@ struct TestApp : public test::ImGuiTestApp {
                 expect(winInfo.ID);
                 ctx->ItemClick(winInfo.ID, ImGuiMouseButton_Right);
 
-                ImGuiContext& g = *GImGui;
-                expect(g.OpenPopupStack.Size > 0) << "context menu popup should have opened";
-                if (g.OpenPopupStack.Size > 0 && g.OpenPopupStack.back().Window) {
-                    const auto contextMenuID = g.OpenPopupStack.back().Window->ID;
+                expect(frontmostPopupWindow() != nullptr) << "context menu popup should have opened";
+                if (frontmostPopupWindow() != nullptr) {
+                    const auto contextMenuID = frontmostPopupId();
                     ctx->SetRef(contextMenuID);
 
                     ctx->MenuClick("Change Type");
                     ctx->Yield();
 
-                    const auto submenuID = g.OpenPopupStack.back().Window->ID;
+                    const auto submenuID = frontmostPopupId();
                     expect(submenuID && submenuID != contextMenuID) << "Context submenu for changing chart type should have opened";
                     ctx->SetRef(submenuID);
 

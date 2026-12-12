@@ -180,13 +180,13 @@ struct TestApp : public test::ImGuiTestApp {
 
         colorTest->TestFunc = [](ImGuiTestContext* ctx) {
             ctx->SetRef("//Widgets");
-            const auto isColorPickerSheetFullyOpen = [] { return GImGui->OpenPopupStack.Size > 0 && GImGui->OpenPopupStack.back().Window != nullptr && !gr::od::detail::isAnyPopupSheetAnimating(); };
+            const auto isColorPickerSheetFullyOpen = [] { return frontmostPopupWindow() != nullptr && !gr::od::detail::isAnyPopupSheetAnimating(); };
 
             "opening color picker sheet popup and changing the color value"_test = [&] {
                 gState->isColorEdited = false;
                 ctx->ItemClick("Color/##ColorButton");
                 test::waitUntil(ctx, "the picker sheet is open and does not move", isColorPickerSheetFullyOpen);
-                ctx->SetRef(GImGui->OpenPopupStack.back().Window);
+                ctx->SetRef(frontmostPopupWindow());
                 const ImRect saturationValueRect = ctx->ItemInfo("**/sv").RectFull;
                 ctx->MouseMoveToPos(saturationValueRect.Min + saturationValueRect.GetSize() * ImVec2{.9f, .1f});
                 ctx->MouseClick();

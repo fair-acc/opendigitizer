@@ -229,16 +229,6 @@ struct TestApp : public test::ImGuiTestApp { // NOSONAR (more methods than autho
         ctx->Yield();
     }
 
-    [[nodiscard]] static ImGuiID frontmostPopupId() {
-        const ImGuiContext& g = *GImGui;
-        return g.OpenPopupStack.Size > 0 && g.OpenPopupStack.back().Window ? g.OpenPopupStack.back().Window->ID : 0;
-    }
-
-    [[nodiscard]] static ImGuiWindow* frontmostPopupWindow() {
-        const ImGuiContext& g = *GImGui;
-        return g.OpenPopupStack.Size > 0 ? g.OpenPopupStack.back().Window : nullptr;
-    }
-
     static void clickInBlockContextMenu(ImGuiTestContext* ctx, FlowgraphEditor& editor, const UiGraphBlock* block, const char* menuItem) {
         clickNode(ctx, editor, block, ImGuiMouseButton_Right);
         ctx->Yield();

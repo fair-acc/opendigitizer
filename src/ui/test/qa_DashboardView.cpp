@@ -72,12 +72,7 @@ ImRect chartsBounds() {
     return bounds;
 }
 
-[[nodiscard]] ImGuiWindow* frontmostPopupWindow() {
-    const ImGuiContext& context = *ImGui::GetCurrentContext();
-    return context.OpenPopupStack.Size > 0 ? context.OpenPopupStack.back().Window : nullptr;
-}
-
-[[nodiscard]] bool isSheetOpenAndStill() { return frontmostPopupWindow() != nullptr && !gr::od::detail::isAnyPopupSheetAnimating(); }
+[[nodiscard]] bool isSheetOpenAndStill() { return test::ImGuiTestApp::frontmostPopupWindow() != nullptr && !gr::od::detail::isAnyPopupSheetAnimating(); }
 
 /// a page of the sheet is shown on top of the root page, which has no back button
 [[nodiscard]] bool isSheetPageShown(ImGuiTestContext* ctx) { return ctx->ItemExists(gr::od::detail::kSheetBackButtonLabel); }

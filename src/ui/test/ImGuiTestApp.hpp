@@ -98,6 +98,16 @@ struct ImGuiTestApp {
         return nullptr;
     }
 
+    [[nodiscard]] static ImGuiWindow* frontmostPopupWindow() {
+        const ImGuiContext& context = *ImGui::GetCurrentContext();
+        return context.OpenPopupStack.Size > 0 ? context.OpenPopupStack.back().Window : nullptr;
+    }
+
+    [[nodiscard]] static ImGuiID frontmostPopupId() {
+        const ImGuiWindow* window = frontmostPopupWindow();
+        return window != nullptr ? window->ID : 0;
+    }
+
     // for debugging
     static void printWindows();
 
