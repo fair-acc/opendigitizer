@@ -110,6 +110,8 @@ using Popup = stdex::c_resource<bool, &beginPopup, &endPopup>;
 /// Closes the popup that is currently being drawn, ie. it must be called within the scope of beginPopup and endPopup
 void closeCurrentPopup();
 
+/// a color button followed by `label`, which opens a color picker in a Popup; no inputs are drawn beside the button,
+/// whatever `flags`
 bool colorEdit3(const char* label, float color[3], ImGuiColorEditFlags flags = ImGuiColorEditFlags_None);
 
 bool beginMenu(const char* label);

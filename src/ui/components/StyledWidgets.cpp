@@ -671,9 +671,6 @@ void endMenu() {
 void closePopup(const char* id) { ImGui::GetStateStorage()->SetBool(popupCloseRequestStorageId(ImGui::GetID(id)), true); }
 
 bool colorEdit3(const char* label, float color[3], ImGuiColorEditFlags flags) {
-    if (!LookAndFeel::instance().usesSheetPopups()) {
-        return ImGui::ColorEdit3(label, color, flags);
-    }
     constexpr const char* kPickerPopupId = "picker";
     imw::ChangeStrId      colorEditScope(label);
     // reimplement a bit of ColorEdit3 since we need to customize the latter portion (the popup)

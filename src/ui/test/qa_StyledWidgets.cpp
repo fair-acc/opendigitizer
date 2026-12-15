@@ -39,6 +39,7 @@ struct TestState {
     std::size_t          comboChoice         = 0UZ;
     std::array<float, 3> color               = kInitialColor;
     bool                 isColorEdited       = false; // this should be reset at the beginning of any tests that make use of it
+    ChoiceMenuStyle      colorEditPopupStyle = ChoiceMenuStyle::Sheet;
     std::size_t          selectedTab         = 0UZ;
     std::size_t          selectedVerticalTab = 0UZ;
 };
@@ -293,10 +294,10 @@ struct TestApp : public test::ImGuiTestApp {
             };
         };
 
-        ImGuiTest* colorTest = IM_REGISTER_TEST(engine(), "styledwidgets", "color edit with Sheet popup style");
+        ImGuiTest* colorTest = IM_REGISTER_TEST(engine(), "styledwidgets", "color edit with Sheet and Desktop popup styles");
 
         colorTest->GuiFunc = [](ImGuiTestContext*) {
-            LookAndFeel::mutableInstance().choiceMenuStyle = ChoiceMenuStyle::Sheet;
+            LookAndFeel::mutableInstance().choiceMenuStyle = gState->colorEditPopupStyle;
             ImGui::SetNextWindowPos(kWindowPos);
             ImGui::SetNextWindowSize(kWindowSize);
             imw::Window window("Widgets", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
@@ -305,21 +306,28 @@ struct TestApp : public test::ImGuiTestApp {
 
         colorTest->TestFunc = [](ImGuiTestContext* ctx) {
             ctx->SetRef("//Widgets");
-            const auto isColorPickerSheetFullyOpen = [] { return frontmostPopupWindow() != nullptr && !gr::od::detail::isAnyPopupSheetAnimating(); };
+            for (const ChoiceMenuStyle style : {ChoiceMenuStyle::Sheet, ChoiceMenuStyle::Desktop}) {
+                gState->colorEditPopupStyle = style;
+                gState->color               = kInitialColor;
+                const std::string testName  = std::format("opening the color picker popup in the {} style and changing the color value", style == ChoiceMenuStyle::Sheet ? "sheet" : "desktop");
+                // a sheet slides in, while a desktop popup is in place at once
+                const auto isColorPickerFullyOpen = [style] { return frontmostPopupWindow() != nullptr && (style == ChoiceMenuStyle::Desktop || !gr::od::detail::isAnyPopupSheetAnimating()); };
+                boost::ut::test(testName)         = [ctx, &isColorPickerFullyOpen] {
+                    gState->isColorEdited = false;
+                    ctx->SetRef("//Widgets");
+                    ctx->ItemClick("Color/##ColorButton");
+                    test::waitUntil(ctx, "the picker is open and does not move", isColorPickerFullyOpen);
+                    ctx->SetRef(frontmostPopupWindow());
+                    const ImRect saturationValueRect = ctx->ItemInfo("**/sv").RectFull;
+                    ctx->MouseMoveToPos(saturationValueRect.Min + saturationValueRect.GetSize() * ImVec2{.9f, .1f});
+                    ctx->MouseClick();
+                    expect(gState->isColorEdited);
+                    expect(gState->color != kInitialColor);
+                };
+                ctx->PopupCloseAll();
+            }
 
-            "opening color picker sheet popup and changing the color value"_test = [&] {
-                gState->isColorEdited = false;
-                ctx->ItemClick("Color/##ColorButton");
-                test::waitUntil(ctx, "the picker sheet is open and does not move", isColorPickerSheetFullyOpen);
-                ctx->SetRef(frontmostPopupWindow());
-                const ImRect saturationValueRect = ctx->ItemInfo("**/sv").RectFull;
-                ctx->MouseMoveToPos(saturationValueRect.Min + saturationValueRect.GetSize() * ImVec2{.9f, .1f});
-                ctx->MouseClick();
-                expect(gState->isColorEdited);
-                expect(gState->color != kInitialColor);
-            };
-
-            ctx->PopupCloseAll();
+            gState->colorEditPopupStyle                    = ChoiceMenuStyle::Desktop;
             LookAndFeel::mutableInstance().choiceMenuStyle = ChoiceMenuStyle::Desktop;
         };
     }

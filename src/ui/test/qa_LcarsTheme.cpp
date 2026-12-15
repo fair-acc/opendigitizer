@@ -157,6 +157,7 @@ constexpr const char* kTestPopupText               = "inside the frame";
 constexpr const char* kTestPopupSelectable         = "selectable";
 constexpr const char* kTestSubmenuItem             = "inside the submenu";
 constexpr int         kScrollingTestPopupLineCount = 100;
+constexpr const char* kTestColorEdit               = "testColor";
 
 struct FramedPopupTestState {
     bool    openTestPopup    = false;
@@ -175,6 +176,8 @@ struct FramedPopupTestState {
 
 FramedPopupTestState* gFramedPopupState = nullptr;
 
+std::array<float, 3UZ> gTestColor{1.f, .6f, .2f};
+
 void drawTestPopup() {
     FramedPopupTestState& state = *gFramedPopupState;
     ImGui::SetNextWindowPos(ImVec2{kScreenSize.x * .5f, kScreenSize.y * .5f});
@@ -182,6 +185,7 @@ void drawTestPopup() {
     if (std::exchange(state.openTestPopup, false)) {
         ImGui::OpenPopup(kTestPopup);
     }
+    std::ignore = colorEdit3(kTestColorEdit, gTestColor.data(), ImGuiColorEditFlags_NoInputs);
     if (state.testPopupScrolls) {
         ImGui::SetNextWindowSizeConstraints(ImVec2{}, ImVec2{FLT_MAX, kScreenSize.y * .3f});
     }
@@ -315,6 +319,16 @@ void registerFramedPopupTest(ImGuiTestEngine* engine) {
             capture(ctx);
             closeTopmostPopupByClickingOutsideIt(ctx);
             popupState.testPopupScrolls = false;
+        };
+
+        "a color editor's picker opens in a framed popup"_test = [&] {
+            ctx->SetRef(std::format("//{}", kTestPopupWindow).c_str());
+            ctx->ItemClick(std::format("{}/##ColorButton", kTestColorEdit).c_str());
+            test::waitUntil(ctx, "the picker is shown", [] { return isTopmostPopupShown(); });
+            expect(isPopupContentsWindowInsideItsFrame(test::ImGuiTestApp::frontmostPopupWindow())) << "the picker is in a window inside the popup's frame";
+            ctx->SetRef("//Main Window");
+            capture(ctx);
+            closeTopmostPopupByClickingOutsideIt(ctx);
         };
 
         "the New Chart popup keeps its width"_test = [&] {
