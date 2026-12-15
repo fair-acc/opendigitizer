@@ -4,6 +4,7 @@
 
 #include <common/LookAndFeel.hpp>
 #include <components/AppHeader.hpp>
+#include <components/PopupMenu.hpp>
 
 #include <gnuradio-4.0/meta/utils.hpp>
 

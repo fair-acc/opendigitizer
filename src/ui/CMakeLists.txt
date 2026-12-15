@@ -591,6 +591,7 @@ add_library(
   OpenDashboardPage.hpp
   common/ImGuiHelperSDL.hpp
   common/ImguiXKCD.hpp
+  components/AppHeader.cpp
   components/AppHeader.hpp
   utils/stb_impl.cpp) # STB is a library with linking issues -- impl instantiated only here
 target_link_libraries(
