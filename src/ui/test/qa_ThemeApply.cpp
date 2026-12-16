@@ -205,6 +205,23 @@ style:
         apply("Default", kDark);
     };
 
+    "a theme sets the maximum number of graph previews only where it gives one"_test = [&] {
+        UserThemes users;
+        users.add("schema: 1\nname: Many Previews\nmode: dark\nstyle:\n  flowgraph:\n    graphPreviewMaxCount: 7\n");
+        users.install();
+        std::size_t&      graphPreviewMaxCount = LookAndFeel::mutableInstance().flowgraph.graphPreviewMaxCount;
+        const std::size_t initialMaxCount      = graphPreviewMaxCount;
+
+        graphPreviewMaxCount = 5UZ;
+        apply("Default", kDark);
+        expect(graphPreviewMaxCount == 5UZ) << "Default keeps the maximum chosen at runtime";
+        apply("Many Previews", kDark);
+        expect(graphPreviewMaxCount == 7UZ);
+
+        graphPreviewMaxCount = initialMaxCount;
+        apply("Default", kDark);
+    };
+
     "a theme that is not found keeps the requested mode"_test = [&] {
         apply("No Such Theme", kDark);
         expect(look.themeMode == kDark);

@@ -226,6 +226,7 @@ const std::vector<KeyInfo>& sortedKeys() {
             {"style.flowgraph.dataTypeIconLineThickness", ValueKind::size},
             {"style.flowgraph.dropTargetOutlineThickness", ValueKind::size},
             {"style.flowgraph.filteredOutBlockAlpha", ValueKind::alpha},
+            {"style.flowgraph.graphPreviewMaxCount", ValueKind::size},
             {"style.flowgraph.graphPreviewStyle", ValueKind::choice, "disabled|inline|bottomDock"},
             {"style.flowgraph.groupNodeRounding", ValueKind::size},
             {"style.flowgraph.highlightThickness", ValueKind::size},

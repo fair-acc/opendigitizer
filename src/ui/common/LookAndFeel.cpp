@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <cmath>
 #include <format>
 #include <memory>
 #include <print>
@@ -225,6 +226,7 @@ constexpr auto kNumberBindings = std::to_array<NumberBinding>({
     {"style.flowgraph.menuButtonRounding", [](LookAndFeel& l, float v) { l.flowgraph.menuButtonRounding = v; }},
     {"style.flowgraph.uiControlRegionBorderThickness", [](LookAndFeel& l, float v) { l.flowgraph.uiControlRegionBorderThickness = v; }},
     {"style.flowgraph.previewBorderThickness", [](LookAndFeel& l, float v) { l.flowgraph.previewBorderThickness = v; }},
+    {"style.flowgraph.graphPreviewMaxCount", [](LookAndFeel& l, float v) { l.flowgraph.graphPreviewMaxCount = static_cast<std::size_t>(std::lround(v)); }},
     {"style.flowgraph.boundingBoxOutlineThickness", [](LookAndFeel& l, float v) { l.flowgraph.flowgraphBoundingBoxExteriorSelectionOutlineThickness = v; }},
     {"style.flowgraph.boundingBoxOutlineThicknessHover", [](LookAndFeel& l, float v) { l.flowgraph.flowgraphBoundingBoxExteriorSelectionOutlineThicknessHovered = v; }},
     {"style.flowgraph.pinHoverHaloWidth", [](LookAndFeel& l, float v) { l.flowgraph.pinHoverHaloWidth = v; }},

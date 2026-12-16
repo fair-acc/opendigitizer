@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <format>
 #include <memory>
 #include <tuple>
@@ -55,6 +56,18 @@ void drawGraphPreviewStyleButtons() {
             configuredStyle = style;
         }
         ImGui::SetItemTooltip("%s", toolTip);
+    }
+}
+
+void drawGraphPreviewMaxCountInput() {
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("Maximum graph previews:");
+    ImGui::SameLine();
+    std::size_t& graphPreviewMaxCount = LookAndFeel::mutableInstance().flowgraph.graphPreviewMaxCount;
+    int          shownCount           = static_cast<int>(graphPreviewMaxCount);
+    ImGui::SetNextItemWidth(LookAndFeel::instance().chartStyle.menuSettingWidgetWidth);
+    if (ImGui::InputInt("##graphPreviewMaxCount", &shownCount)) {
+        graphPreviewMaxCount = static_cast<std::size_t>(std::max(0, shownCount));
     }
 }
 } // namespace
@@ -259,8 +272,9 @@ void ThemesDialog::drawDetails() {
         ImGui::SetTooltip("%s", row->builtin ? "Built-in themes cannot be deleted" : "Delete the theme");
     }
 
-    // TODO: this probably belongs in a general settings page
+    // TODO: these probably belong in a general settings page
     drawGraphPreviewStyleButtons();
+    drawGraphPreviewMaxCountInput();
 
     if (const auto warnings = warningsOf(*row); !warnings.empty()) {
         if (ImGui::CollapsingHeader(std::format("Warnings ({})###themeWarnings", warnings.size()).c_str())) {
