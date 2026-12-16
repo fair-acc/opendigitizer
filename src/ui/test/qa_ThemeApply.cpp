@@ -189,6 +189,22 @@ style:
         expect(rgb(look.palette().clearColor) == 0xABCDEFU);
     };
 
+    "a theme sets the graph preview mode only where it gives one"_test = [&] {
+        UserThemes users;
+        users.add("schema: 1\nname: Docked\nmode: dark\nstyle:\n  flowgraph:\n    graphPreviewStyle: bottomDock\n");
+        users.install();
+        GraphPreviewStyle& graphPreviewStyle = LookAndFeel::mutableInstance().flowgraph.graphPreviewStyle;
+
+        graphPreviewStyle = GraphPreviewStyle::Inline;
+        apply("Default", kDark);
+        expect(graphPreviewStyle == GraphPreviewStyle::Inline) << "Default keeps the style chosen at runtime";
+        apply("Docked", kDark);
+        expect(graphPreviewStyle == GraphPreviewStyle::BottomDock);
+
+        graphPreviewStyle = GraphPreviewStyle::Disabled;
+        apply("Default", kDark);
+    };
+
     "a theme that is not found keeps the requested mode"_test = [&] {
         apply("No Such Theme", kDark);
         expect(look.themeMode == kDark);

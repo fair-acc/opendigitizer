@@ -44,8 +44,8 @@ struct BundledTheme {
     return it == themes.end() ? nullptr : &it->parsed;
 }
 
-// unset by design: the host keeps ImPlot's own look unless a theme says otherwise
-constexpr std::array kOptionalKeys{"colors.chart.plotBackground", "colors.chart.axis", "colors.chart.grid", "style.chart.lineWidth", "style.chart.gridAlpha", "style.chart.axisAlpha"};
+// unset by design: the host keeps ImPlot's own look and the graph preview settings the user chose unless a theme says otherwise
+constexpr std::array kOptionalKeys{"colors.chart.plotBackground", "colors.chart.axis", "colors.chart.grid", "style.chart.lineWidth", "style.chart.gridAlpha", "style.chart.axisAlpha", "style.flowgraph.graphPreviewStyle"};
 
 [[nodiscard]] bool isResolved(const ResolvedTheme& theme, const KeyInfo& key) {
     switch (key.kind) {

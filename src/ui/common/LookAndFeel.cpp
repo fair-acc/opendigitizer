@@ -5,6 +5,7 @@
 #include "TouchHandler.hpp"
 
 #include <cmrc/cmrc.hpp>
+#include <magic_enum.hpp>
 
 #include <algorithm>
 #include <array>
@@ -310,7 +311,7 @@ std::vector<std::string> LookAndFeel::bundledThemeNames() { return bundledThemeE
 
 bool LookAndFeel::isThemeKeyBound(std::string_view path) {
     const auto listed = [path](const auto& table) { return std::ranges::any_of(table, [path](const auto& binding) { return binding.path == path; }); };
-    return path.starts_with("ramps.") || path.starts_with("colors.imgui.") || path.starts_with("colors.implot.") || path == "colors.chart.frequencyMarker" || path == "style.widget.variant" || path == "signalPalette" //
+    return path.starts_with("ramps.") || path.starts_with("colors.imgui.") || path.starts_with("colors.implot.") || path == "colors.chart.frequencyMarker" || path == "style.widget.variant" || path == "style.flowgraph.graphPreviewStyle" || path == "signalPalette" //
            || listed(kColourBindings) || listed(kOptionalColourBindings) || listed(kNumberBindings) || listed(kImGuiNumberBindings) || listed(kImGuiPairBindings) || listed(kChartOptionalFloats) || listed(kChartOptionalColours);
 }
 
@@ -365,6 +366,9 @@ void LookAndFeel::applyThemeData(const theme::ResolvedTheme& resolved) {
     }
     if (const auto palette = resolved.text("signalPalette")) {
         signalPalette = *palette;
+    }
+    if (const auto style = resolved.text("style.flowgraph.graphPreviewStyle")) {
+        flowgraph.graphPreviewStyle = magic_enum::enum_cast<GraphPreviewStyle>(*style, magic_enum::case_insensitive).value_or(GraphPreviewStyle::Disabled);
     }
 }
 

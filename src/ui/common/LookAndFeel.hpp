@@ -280,6 +280,8 @@ struct ThemesDialogStyle {
     float  modeSwatchBorderThickness = 1.f;
 };
 
+enum class GraphPreviewStyle { Disabled, Inline, BottomDock };
+
 struct LookAndFeel {
     enum class WidgetVariant { native, spectrum };
 
@@ -356,6 +358,8 @@ struct LookAndFeel {
         float exportAreaHoverFadeSeconds = .4f;
         float exportAreaFadeInSeconds    = 1.f;
         float exportAreaFadeInSpeedup    = 4.f; // while a pin is held
+
+        GraphPreviewStyle graphPreviewStyle = GraphPreviewStyle::Disabled;
 
         bool canvasBackground = true;
         bool canvasGrid       = true;
