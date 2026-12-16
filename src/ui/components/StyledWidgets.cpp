@@ -23,6 +23,7 @@
 namespace gr::od {
 
 namespace {
+bool spectrumWidgets() { return LookAndFeel::instance().widgetVariant == LookAndFeel::WidgetVariant::spectrum; }
 
 using SpectrumColor = std::uint32_t SpectrumSchemeKeywordColors::*;
 
@@ -367,13 +368,7 @@ void endCombo() {
     }
 }
 
-bool treeNodeEx(const char* label, ImGuiTreeNodeFlags flags) {
-    switch (LookAndFeel::instance().theme) {
-    case LookAndFeel::Theme::Classic: return ImGui::TreeNodeEx(label, flags);
-    case LookAndFeel::Theme::Advanced: return spectrumTreeNodeEx(label, flags);
-    }
-    std::unreachable();
-}
+bool treeNodeEx(const char* label, ImGuiTreeNodeFlags flags) { return spectrumWidgets() ? spectrumTreeNodeEx(label, flags) : ImGui::TreeNodeEx(label, flags); }
 
 ImVec4 buttonContentsColor() { return LookAndFeel::instance().palette().buttonContents.value_or(ImGui::GetStyleColorVec4(ImGuiCol_Text)); }
 
@@ -399,7 +394,7 @@ ImVec2 calcTextButtonSize(const char* label) {
 }
 
 ImVec4 selectableBackgroundColor(bool selected, bool hovered, bool held) {
-    if (selected && LookAndFeel::instance().theme == LookAndFeel::Theme::Advanced) {
+    if (selected && spectrumWidgets()) {
         return spectrumSelectedColor(hovered, held);
     }
     return ImGui::GetStyleColorVec4((held && hovered) ? ImGuiCol_HeaderActive : hovered ? ImGuiCol_HeaderHovered : ImGuiCol_Header);

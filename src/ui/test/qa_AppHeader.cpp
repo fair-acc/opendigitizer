@@ -122,7 +122,7 @@ struct TestApp : public test::ImGuiTestApp {
             ImGui::SetNextWindowPos(ImVec2{});
             ImGui::SetNextWindowSize(ImGui::GetMainViewport()->Size);
             imw::Window window("Test Window", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus);
-            state.header.draw(state.title, LookAndFeel::instance().fontLarge(), LookAndFeel::instance().style);
+            state.header.draw(state.title, LookAndFeel::instance().fontLarge(), LookAndFeel::instance().themeMode);
             ImGui::Dummy(ImVec2{}); // the header leaves the cursor beneath itself for the next item
         };
 
@@ -201,10 +201,10 @@ int main(int argc, char* argv[]) {
     TestApp app(options);
     app.initImGui();
     state.header.loadAssets();
-    state.header.requestApplicationSwitchMode  = [](ViewMode) { /* no application used during test */ };
-    state.header.requestApplicationSwitchStyle = [](LookAndFeel::Style) { /* no application used during test */ };
-    state.header.requestApplicationSwitchTheme = [](LookAndFeel::Theme) { /* no application used during test */ };
-    state.header.requestApplicationStop        = [] { /* no application used during test */ };
+    state.header.requestApplicationSwitchMode      = [](ViewMode) { /* no application used during test */ };
+    state.header.requestApplicationSwitchThemeMode = [](theme::Mode) { /* no application used during test */ };
+    state.header.requestOpenThemes                 = [] { /* no application used during test */ };
+    state.header.requestApplicationStop            = [] { /* no application used during test */ };
 
     const bool result = app.runTests();
     gState            = nullptr;

@@ -10,11 +10,9 @@
 #include <iterator>
 #include <limits>
 #include <string>
-#include <system_error>
 #include <tuple>
 
 #ifndef __EMSCRIPTEN__
-#include <filesystem>
 #endif
 
 #include <imgui_internal.h>
@@ -45,11 +43,6 @@ constexpr inline const char* kGlyphSave = "\u{f019}###saveLogToFile"; // downloa
 constexpr inline const char* kGlyphSave = "\u{f0c7}###saveLogToFile"; // floppy-disk
 #endif
 constexpr inline const char* kGlyphClose = "\u{f00d}###closeLogPopup"; // xmark
-
-#ifndef __EMSCRIPTEN__
-constexpr inline const char* kSaveLogPopup          = "Save log to file##statusBarLogSave";
-constexpr inline const char* kSaveLogOverwritePopup = "Overwrite file##statusBarLogOverwrite";
-#endif
 
 ImVec4 colourOf(Level level) {
     switch (level) {
@@ -109,7 +102,7 @@ float StatusBarView::height() const noexcept { return (1.f - _autoHide.hidden) *
 void StatusBarView::updateShown(float hostBottom) {
     constexpr float kUnbounded = std::numeric_limits<float>::max();
     const ImRect    home({-kUnbounded, hostBottom - ImGui::GetFrameHeightWithSpacing()}, {kUnbounded, hostBottom});
-    std::ignore = _autoHide.update(home, logHistory().latestWarningOrWorse().has_value() || _logOpen || _saving.has_value());
+    std::ignore = _autoHide.update(home, logHistory().latestWarningOrWorse().has_value() || _logOpen || _save.isActive());
 }
 
 void StatusBarView::draw(GraphSession* session) {
@@ -202,122 +195,8 @@ std::string StatusBarView::selectedOrAllAsText(const std::vector<gr::log::LogRec
     return text;
 }
 
-void StatusBarView::openSavePopup(std::string text) {
-#ifdef __EMSCRIPTEN__
-    static constexpr std::string_view filename = "download:/opendigitizer.log";
-
-    _saving = SaveData{.pendingText = std::move(text),       //
-        .path                       = std::string(filename), //
-        .writerPath                 = std::string(filename), //
-        .writer                     = {}};
-
-    // no save popup to close on __EMSCRIPTEN__
-    std::ignore = startSavePendingTextToFile();
-
-#else
-    _saving = SaveData{
-        .pendingText = std::move(text),      //
-        .path        = "opendigitizer.log"s, //
-        .writerPath  = ""s,                  //
-        .writer      = {}                    //
-    };
-    ImGui::OpenPopup(kSaveLogPopup);
-#endif
-}
-
-bool StatusBarView::startSavePendingTextToFile() {
-    if (!_saving) {
-        return false;
-    }
-
-    std::vector<std::uint8_t> bytes(_saving->pendingText.begin(), _saving->pendingText.end());
-
-    auto writerExp = gr::algorithm::fileio::writeAsync(_saving->path, bytes);
-    if (!writerExp) {
-        components::Notification::error(std::format("Cannot start write to '{}': {}", _saving->path, writerExp.error().message));
-        return false;
-    }
-
-    _saving->writerPath = _saving->path;
-    _saving->writer     = std::move(*writerExp);
-    _saving->pendingText.clear();
-    return true;
-}
-
-void StatusBarView::pollSaveResult() {
-    if (!_saving || !_saving->writer || !_saving->writer->finished()) {
-        return;
-    }
-    const auto result = _saving->writer->result();
-    if (!result) {
-        components::Notification::error(std::format("Failed to write '{}': {}", _saving->writerPath, result.error().message));
-    } else {
-        components::Notification::info(std::format("Saved log to '{}'", _saving->writerPath));
-    }
-    _saving.reset();
-}
-
-void StatusBarView::drawSavePopup() {
-#ifndef __EMSCRIPTEN__
-    ImGui::SetNextWindowSize({700.f, ImGui::GetFrameHeight() * 4.f}, ImGuiCond_Once);
-    if (auto popup = imw::ModalPopup(kSaveLogPopup, nullptr, 0)) {
-        ImGui::AlignTextToFramePadding();
-        ImGui::Text("Path:");
-        ImGui::SameLine();
-        ImGui::InputText("##saveLogPath", &_saving->path);
-
-        bool       closeSavePopup = false;
-        const bool saveEnabled    = !_saving->path.empty();
-        const bool saveBusy       = _saving->writer.has_value();
-
-        ImGui::Separator();
-        {
-            imw::Disabled disabled(!saveEnabled || saveBusy);
-            if ((ImGui::Button("Save###saveLogConfirm") || (saveEnabled && ImGui::IsKeyPressed(ImGuiKey_Enter))) && saveEnabled && !saveBusy) {
-                std::error_code error;
-                const bool      exists = std::filesystem::exists(_saving->path, error);
-                if (error) {
-                    components::Notification::error(std::format("Cannot inspect '{}': {}", _saving->path, error.message()));
-                } else if (exists) {
-                    ImGui::OpenPopup(kSaveLogOverwritePopup);
-                } else {
-                    closeSavePopup = startSavePendingTextToFile();
-                }
-            }
-        }
-        ImGui::SameLine();
-        if (ImGui::Button("Cancel###saveLogCancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
-            _saving.reset();
-            ImGui::CloseCurrentPopup();
-        }
-
-        ImGui::SetNextWindowSize(ImGui::GetWindowSize(), ImGuiCond_Always);
-        if (auto overwritePopup = imw::ModalPopup(kSaveLogOverwritePopup, nullptr, 0)) {
-            bool closeOverwritePopup = false;
-            ImGui::TextWrapped("'%s' already exists. Overwrite it?", _saving->path.c_str());
-            const bool acceptOverwrite = ImGui::Button("Overwrite###saveLogOverwrite") || (!ImGui::IsWindowAppearing() && ImGui::IsKeyPressed(ImGuiKey_Enter));
-            if (acceptOverwrite && !_saving->writer.has_value()) {
-                closeSavePopup      = startSavePendingTextToFile();
-                closeOverwritePopup = closeSavePopup;
-            }
-            ImGui::SameLine();
-            if (ImGui::Button("Cancel###saveLogOverwriteCancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
-                ImGui::CloseCurrentPopup();
-            }
-            if (closeOverwritePopup) {
-                ImGui::CloseCurrentPopup();
-            }
-        }
-
-        if (closeSavePopup) {
-            ImGui::CloseCurrentPopup();
-        }
-    }
-#endif
-}
-
 void StatusBarView::drawLogPopup() {
-    pollSaveResult();
+    _save.poll();
 
     const ImVec2 barTopLeft = ImGui::GetWindowPos();
     const float  barWidth   = ImGui::GetWindowWidth();
@@ -398,9 +277,9 @@ void StatusBarView::drawLogPopup() {
         }
         ImGui::SameLine();
         {
-            imw::Disabled _(visibleRecords.size() != 0 && (_saving && _saving->writer.has_value()));
+            imw::Disabled _(visibleRecords.size() != 0 && _save.isSaving());
             if (glyphButton(kGlyphSave, std::format("Save {} to file", scope))) {
-                openSavePopup(selectedOrAllAsText(visibleRecords, hasVisibleSelection));
+                _save.open(selectedOrAllAsText(visibleRecords, hasVisibleSelection), "opendigitizer.log");
             }
         }
     }
@@ -409,9 +288,7 @@ void StatusBarView::drawLogPopup() {
         ImGui::CloseCurrentPopup();
     }
 
-#ifndef __EMSCRIPTEN__
-    drawSavePopup();
-#endif
+    _save.draw();
 
     if (const std::uint64_t dropped = logHistory().dropped(); dropped > 0U) {
         ImGui::TextDisabled("(%llu records not kept: logged while the history was read)", static_cast<unsigned long long>(dropped));

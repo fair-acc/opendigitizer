@@ -485,11 +485,31 @@ const boost::ut::suite<"acoustic image"> acousticImageTests = [] {
     "AcousticImage refuses element_positions that do not match the elements the input already showed"_test = [] {
         AcousticImage block;
         block.init(std::make_shared<gr::Sequence>());
-        std::ignore = run(block, lagCurvesOf({0.0, 0.0, 1.0}));
-        expect(block.settings().set({{"element_positions", uma16Rows(std::array{0UZ, 1UZ, 2UZ})}}).empty());
+        std::ignore                            = run(block, lagCurvesOf({0.0, 0.0, 1.0}));
+        const gr::Size_t         originalWidth = block.width;
+        const std::vector<float> originalLags  = block._lags;
+        expect(block.settings().set({{"element_positions", uma16Rows(std::array{0UZ, 1UZ, 2UZ})}, {"width", gr::Size_t{32U}}}).empty());
         std::ignore = block.settings().activateContext();
         std::ignore = block.settings().applyStagedParameters();
         expect(eq(block.element_positions.value.extent(0UZ), 16UZ)) << "the 16-element geometry kept";
+        expect(eq(block.width.value, originalWidth));
+        expect(block._configured && block._lags == originalLags) << "a refused change keeps the configured projection";
+
+        expect(block.settings().set({{"element_positions", gr::Tensor<double>(std::array<std::size_t, 2>{16UZ, 2UZ}, std::vector<double>(32UZ, 0.0))}}).empty());
+        std::ignore = block.settings().activateContext();
+        std::ignore = block.settings().applyStagedParameters();
+        expect(eq(block.element_positions.value.extent(1UZ), 3UZ));
+        expect(block._configured && block._lags == originalLags);
+
+        auto shiftedPositions = gr::algorithm::geometry::uma16();
+        shiftedPositions[0UZ, 0UZ] += 0.001;
+        expect(block.settings().set({{"element_positions", shiftedPositions}}).empty());
+        std::ignore = block.settings().activateContext();
+        std::ignore = block.settings().applyStagedParameters();
+        expect(block.element_positions.value == shiftedPositions);
+        expect(!block._configured);
+        std::ignore = run(block, lagCurvesOf({0.0, 0.0, 1.0}));
+        expect(block._configured && block._lags != originalLags);
     };
 
     "AcousticImage behind PairCrossCorrelation puts a delayed left microphone's source on the right"_test = [] {

@@ -4,6 +4,7 @@
 #include <URI.hpp>
 
 #include <algorithm>
+#include <cctype>
 #include <cstdlib>
 #include <optional>
 #include <print>
@@ -44,6 +45,20 @@ T getValueFromEnv(std::string variableName, T defaultValue) {
     }
 }
 
+/// "High%20Contrast" -> "High Contrast"; malformed escapes are kept as they are
+inline std::string percentDecode(std::string_view text) {
+    std::string result;
+    for (std::size_t i = 0UZ; i < text.size(); ++i) {
+        if (text[i] == '%' && i + 2UZ < text.size() && std::isxdigit(static_cast<unsigned char>(text[i + 1UZ])) != 0 && std::isxdigit(static_cast<unsigned char>(text[i + 2UZ])) != 0) {
+            result.push_back(static_cast<char>(std::stoi(std::string(text.substr(i + 1UZ, 2UZ)), nullptr, 16)));
+            i += 2UZ;
+        } else {
+            result.push_back(text[i]);
+        }
+    }
+    return result;
+}
+
 template<>
 inline bool getValueFromEnv(std::string variableName, bool defaultValue) {
     if (auto value = std::getenv(variableName.c_str()); value) {
@@ -61,8 +76,8 @@ struct Settings {
     std::set<std::string> bindAddresses{"mdp://*:12340", "mds://*:12350", "https://*:8443"};
     std::string           basePath;
     bool                  checkCertificates{true};
-    bool                  darkMode{false};
-    std::string           theme{"Classic"}; // LookAndFeel::Theme name
+    std::optional<bool>   darkMode;         // unset: the desktop or browser decides; DIGITIZER_DARK_MODE or the URL override it
+    std::string           theme{"Default"}; // a theme name, or the path or URL of a theme YAML document
     std::string           wasmServeDir{""};
     std::string           defaultDashboard{"RemoteDemo"};
     std::string           remoteDashboards{"../dashboard/defaultDashboards"};
@@ -92,8 +107,10 @@ private:
         if (std::string bindAddressesString = getValueFromEnv("DIGITIZER_BIND_ADDRESSES", ""s); !bindAddressesString.empty()) {
             bindAddresses = bindAddressesString | std::views::split(';') | std::views::transform([](auto&& s) { return s | std::ranges::to<std::string>(); }) | std::ranges::to<std::set>();
         }
-        darkMode          = getValueFromEnv("DIGITIZER_DARK_MODE", darkMode);
-        theme             = getValueFromEnv("DIGITIZER_THEME", theme); // Classic or Advanced
+        if (std::getenv("DIGITIZER_DARK_MODE") != nullptr) {
+            darkMode = getValueFromEnv("DIGITIZER_DARK_MODE", false);
+        }
+        theme             = getValueFromEnv("DIGITIZER_THEME", theme); // a theme name, or the path or URL of a theme document
         checkCertificates = getValueFromEnv("DIGITIZER_CHECK_CERTIFICATES", checkCertificates);
         if (std::getenv("DIGITIZER_EDIT_MODE") != nullptr) {
             deprecatedEditable = getValueFromEnv("DIGITIZER_EDIT_MODE", true);
@@ -141,26 +158,49 @@ private:
         };
         basePath = extractPrefixBefore(basePath, "web/index.html"); // TODO: workaround for proxy forwarding https://my.proxy.com/prefix/web/index.html -> https://my.localdomain.com//web/index.html; all paths (incl. dashboards) need to be relative to 'prefix'
 
-        auto fragment = url.fragment().value_or("");
-        for (auto param : std::ranges::split_view(fragment, "&"sv)) {
-            auto sv = std::string_view(param.begin(), param.end());
-            if (sv.starts_with("dashboard=")) {
-                defaultDashboard         = sv.substr("dashboard="sv.length());
-                dashboardFromUrlFragment = true;
-            } else if (sv.starts_with("darkMode=")) {
+        // theme and darkMode may be in the query (?theme=...) or the fragment (#theme=...), the fragment wins
+        const auto applyDisplayParam = [this](std::string_view sv) {
+            if (sv.starts_with("darkMode=")) {
                 darkMode = sv.substr("darkMode="sv.length()) == "true"sv;
             } else if (sv.starts_with("darkMode")) {
                 darkMode = true;
             } else if (sv.starts_with("theme=")) {
-                theme = sv.substr("theme="sv.length());
+                theme = percentDecode(sv.substr("theme="sv.length()));
+            } else {
+                return false;
+            }
+            return true;
+        };
+        const std::string query = url.queryParam().value_or("");
+        for (auto param : std::ranges::split_view(query, "&"sv)) {
+            applyDisplayParam(std::string_view(param.begin(), param.end()));
+        }
+
+        auto fragment = url.fragment().value_or("");
+        for (auto param : std::ranges::split_view(fragment, "&"sv)) {
+            auto sv = std::string_view(param.begin(), param.end());
+            if (applyDisplayParam(sv)) {
+                continue;
+            } else if (sv.starts_with("dashboard=")) {
+                defaultDashboard         = sv.substr("dashboard="sv.length());
+                dashboardFromUrlFragment = true;
             } else if (sv == "editable"sv || sv.starts_with("editable="sv)) {
                 deprecatedEditable = sv.substr("editable"sv.length()) != "=false"sv;
                 gr::log::warning("the URL fragment 'editable' is deprecated: set 'editable' in the dashboard section of the .grc");
             }
         }
+        if ((theme.ends_with(".yaml") || theme.ends_with(".yml")) && !theme.contains("://")) { // a theme document is fetched: make it relative to the page
+            if (const auto pathStart = finalURL.find('/', finalURL.find("://") + 3UZ); finalURL.contains("://") && pathStart != std::string::npos) {
+                const std::string origin   = finalURL.substr(0UZ, pathStart);
+                const auto        pathEnd  = finalURL.find_first_of("?#", pathStart);
+                const std::string pagePath = finalURL.substr(pathStart, pathEnd == std::string::npos ? std::string::npos : pathEnd - pathStart);
+                theme                      = theme.starts_with('/') ? origin + theme : origin + pagePath.substr(0UZ, pagePath.rfind('/') + 1UZ) + theme;
+            }
+        }
 #endif
+        const std::string_view modeName = darkMode.transform([](bool isDark) -> std::string_view { return isDark ? "dark" : "light"; }).value_or("system");
         std::println("settings loaded: bindAddresses={}, darkMode={}, theme={}, checkCertificates={}, hostname={}, basePath='{}', wasmServeDir={}, defaultDashboard={}, remoteDashboards={}", //
-            gr::join(bindAddresses), darkMode, theme, checkCertificates, hostname, basePath, wasmServeDir, defaultDashboard, remoteDashboards);
+            gr::join(bindAddresses), modeName, theme, checkCertificates, hostname, basePath, wasmServeDir, defaultDashboard, remoteDashboards);
     }
 
 public:

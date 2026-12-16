@@ -96,7 +96,7 @@ struct SelectedLabelsView {
             }
             remainingContentWidth -= desiredWidth * 1.2f;
 
-            if (xLabel(label.display.c_str(), label.color[LookAndFeel::instance().style == LookAndFeel::Style::Light ? 0 : 1])) {
+            if (xLabel(label.display.c_str(), label.color[LookAndFeel::instance().themeMode == theme::Mode::Light ? 0 : 1])) {
                 toRemove = label.data;
             }
             first = false;

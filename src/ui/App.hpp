@@ -3,9 +3,11 @@
 
 #include <atomic>
 #include <cmath>
+#include <filesystem>
 #include <format>
 #include <memory>
 #include <optional>
+#include <print>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -16,8 +18,13 @@
 #include "common/Imw.hpp"
 #include "common/LookAndFeel.hpp"
 #include "common/SplashScreen.hpp"
+#include "common/SystemTheme.hpp"
 
+#include "common/FileIoThemeBackend.hpp"
+#include "common/ThemeStore.hpp"
 #include "components/AppHeader.hpp"
+#include "components/SignalColours.hpp"
+#include "components/ThemesDialog.hpp"
 #include "components/ViewModeBlocker.hpp"
 #include "components/YesNoPopup.hpp"
 
@@ -115,9 +122,34 @@ struct App {
 
     std::optional<bool> _forcedEditable; // Settings::deprecatedEditable until the user locks or unlocks; never saved to the .grc
 
+    theme::ThemeStore          themeStore{std::make_unique<theme::FileIoThemeBackend>(theme::FileIoThemeBackend::defaultDirectory()), LookAndFeel::bundledThemeNames()};
+    components::ThemesDialog   themesDialog;
+    std::uint64_t              _appliedThemeStoreGeneration = 0U;
+    std::optional<std::string> _externalThemeSource; // the theme document being read, whose theme is applied once it is
+
     App() : openDashboardPage(restClient) {
-        LookAndFeel::mutableInstance().theme = magic_enum::enum_cast<LookAndFeel::Theme>(digitizer::Settings::instance().theme, magic_enum::case_insensitive).value_or(LookAndFeel::Theme::Classic);
-        setStyle(digitizer::Settings::instance().darkMode ? LookAndFeel::Style::Dark : LookAndFeel::Style::Light);
+        const digitizer::Settings& settings = digitizer::Settings::instance();
+
+        LookAndFeel::mutableInstance().themeLookup = [this](std::string_view name, theme::Mode mode) { return themeStore.find(name, mode); };
+        themeStore.refresh();
+        if (theme::isThemeSource(settings.theme)) {
+            _externalThemeSource = externalThemeLocation(settings.theme);
+            themeStore.loadExternal(*_externalThemeSource);
+        } else {
+            LookAndFeel::mutableInstance().themeName = settings.theme;
+        }
+        setThemeMode(settings.darkMode.value_or(systemThemeMode().value_or(theme::Mode::Light) == theme::Mode::Dark) ? theme::Mode::Dark : theme::Mode::Light);
+    }
+
+    ~App() { LookAndFeel::mutableInstance().themeLookup = nullptr; }
+
+    /// a relative path of a theme document is relative to the working directory (in the browser Settings made it a URL already)
+    [[nodiscard]] static std::string externalThemeLocation(const std::string& themeSetting) {
+#ifdef __EMSCRIPTEN__
+        return themeSetting;
+#else
+        return themeSetting.contains("://") ? themeSetting : std::filesystem::absolute(themeSetting).string();
+#endif
     }
 
     void loadEmptyDashboard() { loadDashboard(DashboardDescription::createEmpty("New dashboard")); }
@@ -215,13 +247,25 @@ struct App {
         dashboard       = {};
     }
 
-    void setStyle(LookAndFeel::Style style) {
-        applyStyle(style);
+    static void applySignalPalette() {
+        const auto& paletteName = LookAndFeel::instance().signalPalette;
+        if (paletteName.empty()) {
+            return;
+        }
+        if (!SignalColours::instance().setModePalette(LookAndFeel::instance().themeMode, paletteName)) {
+            std::println(stderr, "theme: unknown signal palette '{}'", paletteName);
+        }
+    }
+
+    void setThemeMode(theme::Mode mode) {
+        applyThemeMode(mode);
+        applySignalPalette();
         flowgraphPage.updateStyle();
     }
 
-    void setTheme(LookAndFeel::Theme theme) {
-        applyTheme(theme);
+    void setTheme(std::string_view themeName) {
+        applyTheme(themeName);
+        applySignalPalette();
         flowgraphPage.updateStyle();
     }
 
@@ -247,15 +291,17 @@ struct App {
 
         header.requestApplicationSwitchMode = [this](ViewMode mode) { mainViewMode = mode; };
         // executeLater: the style must not switch inside a push/pop of another theme's style var
-        header.requestApplicationSwitchStyle = [this](LookAndFeel::Style style) {
-            EventLoop::instance().executeLater([this, style] {
-                setStyle(style);
+        header.requestApplicationSwitchThemeMode = [this](theme::Mode themeMode) {
+            EventLoop::instance().executeLater([this, themeMode] {
+                setThemeMode(themeMode);
                 globalFramePacer().requestFrame();
             });
         };
-        header.requestApplicationSwitchTheme = [this](LookAndFeel::Theme theme) {
-            EventLoop::instance().executeLater([this, theme] {
-                setTheme(theme);
+        header.requestOpenThemes       = [this] { themesDialog.open(); };
+        themesDialog.requestApplyTheme = [this](const std::string& themeName, theme::Mode mode) {
+            EventLoop::instance().executeLater([this, themeName, mode] {
+                LookAndFeel::mutableInstance().themeName = themeName;
+                setThemeMode(mode);
                 globalFramePacer().requestFrame();
             });
         };
@@ -369,12 +415,28 @@ struct App {
 
     void drawFrame() {
         statusBarView.updateShown(ImGui::GetMainViewport()->Pos.y + ImGui::GetMainViewport()->Size.y);
+        themeStore.update();
+        if (_externalThemeSource && !themeStore.isLoadingExternal(*_externalThemeSource)) {
+            if (const auto name = themeStore.externalThemeName(*_externalThemeSource)) {
+                setTheme(*name);
+            } else {
+                std::println(stderr, "theme '{}' could not be loaded, using {}", *_externalThemeSource, LookAndFeel::instance().themeName);
+            }
+            _externalThemeSource.reset();
+        }
+        if (themeStore.generation() != _appliedThemeStoreGeneration) {
+            _appliedThemeStoreGeneration = themeStore.generation();
+            const LookAndFeel& look      = LookAndFeel::instance();
+            if (themeStore.isReady() && (themeStore.find(look.themeName, theme::Mode::Light) != nullptr || themeStore.find(look.themeName, theme::Mode::Dark) != nullptr)) {
+                setTheme(look.themeName);
+            }
+        }
         {
             imw::Window window("Main Window", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoScrollWithMouse);
 
             const char* title = prepareForANewDashboardToLoad ? "Loading..." : dashboard ? dashboard->description->name.data() : "OpenDigitizer";
             header.editable   = !locked();
-            header.draw(title, LookAndFeel::instance().fontLarge(), LookAndFeel::instance().style);
+            header.draw(title, LookAndFeel::instance().fontLarge(), LookAndFeel::instance().themeMode);
 
             if (mainViewMode != ViewMode::OPEN_SAVE_DASHBOARD && dashboard && dashboard->isInitialised && !prepareForANewDashboardToLoad) {
                 toolbarView.draw(dashboard->session, dashboard->schedulerUi);
@@ -388,6 +450,7 @@ struct App {
             }
             const bool withGraph = dashboard && dashboard->isInitialised;
             statusBarView.draw(withGraph ? &dashboard->session : nullptr);
+            themesDialog.draw(themeStore);
         }
         reportLaunch();
 

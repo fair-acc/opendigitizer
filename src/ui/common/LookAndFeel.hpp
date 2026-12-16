@@ -2,9 +2,16 @@
 #define OPENDIGITIZER_UI_LOOK_AND_FEEL_H
 
 #include <array>
+#include <bitset>
 #include <chrono>
 #include <cstdint>
+#include <functional>
 #include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "Theme.hpp"
 
 #include <imgui.h>
 #include <implot.h>
@@ -263,9 +270,18 @@ struct OpenDashboardPageStyle {
     float  addSourcePopupWidth                     = 600.f;
 };
 
+struct ThemesDialogStyle {
+    ImVec2 size                      = {920.f, 640.f}; // clamped to the viewport; the whole viewport when compact or portrait
+    float  listWidthRatio            = .36f;           // of the dialogue's width, when side by side
+    float  compactListHeight         = 160.f;
+    float  pasteBoxMinHeight         = 160.f;
+    float  modeSwatchDiameter        = 14.f;
+    float  modeSwatchGap             = 4.f;
+    float  modeSwatchBorderThickness = 1.f;
+};
+
 struct LookAndFeel {
-    enum class Style { Light, Dark };
-    enum class Theme { Classic, Advanced };
+    enum class WidgetVariant { native, spectrum };
 
     struct Flowgraph {
         float  pinWidth      = 16;
@@ -356,12 +372,12 @@ struct LookAndFeel {
     float                  compactEnterShortSide = 600.f;
     float                  compactLeaveShortSide = 640.f;
     float                  compactFontScale      = .75f;
-    ImFont*                fontIcons;
-    ImFont*                fontIconsBig;
-    ImFont*                fontIconsSolid;
-    ImFont*                fontIconsSolidBig;
-    ImFont*                fontIconsSolidLarge;
-    ImFont*                fontGlyphs; // OpenDigitizer's own glyphs (ProcessorGlyphs.hpp)
+    ImFont*                fontIcons             = nullptr;
+    ImFont*                fontIconsBig          = nullptr;
+    ImFont*                fontIconsSolid        = nullptr;
+    ImFont*                fontIconsSolidBig     = nullptr;
+    ImFont*                fontIconsSolidLarge   = nullptr;
+    ImFont*                fontGlyphs            = nullptr; // OpenDigitizer's own glyphs (ProcessorGlyphs.hpp)
     std::chrono::seconds   editPaneCloseDelay{15};
     float                  editPaneCloseBarHeight                  = 3.f;
     float                  requiredDragDistanceForWindowUndock     = 30.f;
@@ -453,22 +469,12 @@ struct LookAndFeel {
     float                  sheetAnimationDurationSeconds            = .25f;
     float                  colorPickerWidthFrameHeightRatio         = 12.f; // default value is taken from ImGui::ColorEdit4() which uses 12*FrameHeight
 
-    Style style = Style::Light;
-    Theme theme = Theme::Classic;
-
-    std::array<ImFont*, 2> _fontTiny   = {nullptr, nullptr}; // [0] production, [1] prototype
-    std::array<ImFont*, 2> _fontSmall  = {nullptr, nullptr}; // [0] production, [1] prototype
-    std::array<ImFont*, 2> _fontNormal = {nullptr, nullptr}; // [0] production, [1] prototype
-    std::array<ImFont*, 2> _fontBig    = {nullptr, nullptr}; // [0] production, [1] prototype
-    std::array<ImFont*, 2> _fontBigger = {nullptr, nullptr}; // [0] production, [1] prototype
-    std::array<ImFont*, 2> _fontLarge  = {nullptr, nullptr}; // [0] production, [1] prototype
+    ThemesDialogStyle themesDialogStyle;
 
     bool _isTouchscreenPrimaryPointer = false; // isTouchscreenPrimaryPointer() at the start of the current frame
 
-    LookAndFeel() {}
-
     [[nodiscard]] const Palette&                     palette() const noexcept;
-    [[nodiscard]] const SpectrumSchemeKeywordColors& spectrumColours() const noexcept; // for the current style, also while theme is Classic
+    [[nodiscard]] const SpectrumSchemeKeywordColors& spectrumColours() const noexcept; // of the applied theme
     [[nodiscard]] float                              mainWindowIconButtonSize() const noexcept;
 
     /// whether popups that can be drawn as a sheet, like Popup and Menu, are drawn as one
@@ -492,6 +498,14 @@ struct LookAndFeel {
         return face && normal ? ImGui::GetStyle().FontSizeBase * face->LegacySize / normal->LegacySize : 0.f;
     }
 
+    theme::Mode   themeMode     = theme::Mode::Light;
+    std::string   themeName     = "Default";
+    WidgetVariant widgetVariant = WidgetVariant::native;
+    std::string   signalPalette; // ColourManager palette name the theme asks for
+
+    // finds user themes by name and mode; bundled themes are looked up when it is empty or finds nothing
+    std::function<const theme::ParsedTheme*(std::string_view, theme::Mode)> themeLookup;
+
     static LookAndFeel&       mutableInstance();
     static const LookAndFeel& instance();
 
@@ -509,11 +523,34 @@ struct LookAndFeel {
     void loadFonts();
     void applyTheme();
     /// this should be called every frame to detect whether to use mobile styles
-    void readTouchscreenDevices();
+    void                                                readTouchscreenDevices();
+    void                                                applyTheme(const theme::ResolvedTheme& resolved);
+    [[nodiscard]] static std::vector<theme::ThemeEntry> bundledThemeEntries();
+    [[nodiscard]] static std::vector<std::string>       bundledThemeNames();
+    /// whether a key of the theme schema reaches the look; the ramps are inputs of the colour references and count as bound
+    [[nodiscard]] static bool                      isThemeKeyBound(std::string_view path);
+    [[nodiscard]] static const theme::ParsedTheme* findBundledTheme(std::string_view name, theme::Mode mode);
+
     void updateFormFactor(ImVec2 viewportSize);
     /// Desired size of fonts for things like charts and the signal legend which need to fit on smaller screens
     /// This smaller size may result in zooming being needed to look at the affected elements.
     [[nodiscard]] float contentFontScale() const noexcept { return gAppState.compact ? compactFontScale : 1.f; }
+
+private:
+    std::array<ImFont*, 2> _fontTiny   = {nullptr, nullptr}; // [0] production, [1] prototype
+    std::array<ImFont*, 2> _fontSmall  = {nullptr, nullptr}; // [0] production, [1] prototype
+    std::array<ImFont*, 2> _fontNormal = {nullptr, nullptr}; // [0] production, [1] prototype
+    std::array<ImFont*, 2> _fontBig    = {nullptr, nullptr}; // [0] production, [1] prototype
+    std::array<ImFont*, 2> _fontBigger = {nullptr, nullptr}; // [0] production, [1] prototype
+    std::array<ImFont*, 2> _fontLarge  = {nullptr, nullptr}; // [0] production, [1] prototype
+
+    Palette                     _palette;
+    SpectrumSchemeKeywordColors _ramps{};
+    std::bitset<6>              _themeOwnedChartOptionals;
+
+    LookAndFeel();
+    void applyThemeData(const theme::ResolvedTheme& resolved);
+    void applyImGuiStyle(const theme::ResolvedTheme& resolved);
 };
 
 } // namespace gr::od

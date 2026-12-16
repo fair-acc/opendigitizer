@@ -107,10 +107,10 @@ struct AppHeader {
     static constexpr const char* kUtcClockLabel            = "##UTC clock";
     static constexpr const char* kDeveloperMenuButtonLabel = "\u{f085}##developer menu button"; // gears
 
-    std::function<void()>                   requestApplicationStop;
-    std::function<void(ViewMode)>           requestApplicationSwitchMode;
-    std::function<void(LookAndFeel::Style)> requestApplicationSwitchStyle;
-    std::function<void(LookAndFeel::Theme)> requestApplicationSwitchTheme;
+    std::function<void()>            requestApplicationStop;
+    std::function<void(ViewMode)>    requestApplicationSwitchMode;
+    std::function<void(theme::Mode)> requestApplicationSwitchThemeMode;
+    std::function<void()>            requestOpenThemes;
 
     bool     editable = true; // false: the dashboard is locked, without menu and developer button
     AutoHide menuAutoHide;
@@ -123,7 +123,7 @@ struct AppHeader {
         ImVec2            size{0.f, 0.f};
         shader::Texture2D texture{shader::Texture2D::Options{.minFilter = GL_LINEAR, .magFilter = GL_LINEAR}};
     };
-    std::array<MenuLogo, 2UZ> menuLogos; // menu_logo.svg and menu_logo_dark.svg beside the page, by LookAndFeel::Style
+    std::array<MenuLogo, 2UZ> menuLogos; // menu_logo.svg and menu_logo_dark.svg beside the page, by theme::Mode
     bool                      _menuLogosPending = false;
 
     void loadAssets() {
@@ -192,7 +192,7 @@ struct AppHeader {
     void receiveMenuLogos() {}
 #endif
 
-    void draw(std::string_view title, ImFont* titleFont, LookAndFeel::Style style) {
+    void draw(std::string_view title, ImFont* titleFont, theme::Mode style) {
         using namespace detail;
         imw::ChangeStrId idScope(kIdScope);
         const auto       lastItemRect = [] { return ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax()); };
@@ -232,7 +232,7 @@ struct AppHeader {
 
         receiveMenuLogos();
         const MenuLogo& styled        = menuLogos[static_cast<std::size_t>(std::to_underlying(style))];
-        const MenuLogo& light         = menuLogos[static_cast<std::size_t>(std::to_underlying(LookAndFeel::Style::Light))];
+        const MenuLogo& light         = menuLogos[static_cast<std::size_t>(std::to_underlying(theme::Mode::Light))];
         const MenuLogo* custom        = styled.size.y > 0.f ? &styled : light.size.y > 0.f ? &light : nullptr;
         const ImVec2    shown         = custom != nullptr ? custom->size : logoSize;
         const ImVec2    localLogoSize = shown * (headerHeight / shown.y);
@@ -292,7 +292,7 @@ struct AppHeader {
             imw::StyleColor hoveredStyle(ImGuiCol_ButtonHovered, palette.appHeaderFAIRLogoButtonHovered);
             imw::StyleColor activeStyle(ImGuiCol_ButtonActive, palette.appHeaderFAIRLogoButtonActive);
             imw::StyleVar   noPadding(ImGuiStyleVar_FramePadding, ImVec2{});
-            const auto      imgLogo = (custom != nullptr ? custom->texture : style == LookAndFeel::Style::Dark ? imgFairLogoDark : imgFairLogo).id();
+            const auto      imgLogo = (custom != nullptr ? custom->texture : style == theme::Mode::Dark ? imgFairLogoDark : imgFairLogo).id();
             ImGui::ImageButton(kLogoLabel, imgLogo, localLogoSize);
         }
 
@@ -323,24 +323,17 @@ struct AppHeader {
             }
 
             {
-                using enum LookAndFeel::Style;
-                rightMenu.addButton((LookAndFeel::instance().style == Light) ? "" : "",
+                using enum theme::Mode;
+                rightMenu.addButton((LookAndFeel::instance().themeMode == Light) ? "" : "",
                     [this](MenuButton& button) {
-                        const bool isDarkMode = LookAndFeel::instance().style == Dark;
-                        requestApplicationSwitchStyle(isDarkMode ? Light : Dark);
+                        const bool isDarkMode = LookAndFeel::instance().themeMode == Dark;
+                        requestApplicationSwitchThemeMode(isDarkMode ? Light : Dark);
                         button.label   = isDarkMode ? "" : "";
                         button.toolTip = isDarkMode ? "switch to dark mode" : "switch to light mode";
                     },
-                    LookAndFeel::instance().fontIconsSolidBig, LookAndFeel::instance().style == Dark ? "switch to light mode" : "switch to dark mode", palette.devMenuButton, palette.popupMenuButtonIcon);
+                    LookAndFeel::instance().fontIconsSolidBig, LookAndFeel::instance().themeMode == Dark ? "switch to light mode" : "switch to dark mode", palette.devMenuButton, palette.popupMenuButtonIcon);
 
-                rightMenu.addButton(
-                    "\uF1FC",
-                    [this](MenuButton& button) {
-                        const auto next = magic_enum::enum_next_value_circular(LookAndFeel::instance().theme);
-                        requestApplicationSwitchTheme(next);
-                        button.toolTip = std::format("switch to the {} theme", gr::meta::enumName(magic_enum::enum_next_value_circular(next)).value_or(""));
-                    },
-                    LookAndFeel::instance().fontIconsSolidBig, std::format("switch to the {} theme", gr::meta::enumName(magic_enum::enum_next_value_circular(LookAndFeel::instance().theme)).value_or("")), palette.devMenuButton, palette.popupMenuButtonIcon);
+                rightMenu.addButton("\uF1FC", [this](MenuButton&) { requestOpenThemes(); }, LookAndFeel::instance().fontIconsSolidBig, "themes", palette.devMenuButton, palette.popupMenuButtonIcon);
 
                 rightMenu.addButton(
                     gAppState.prototypeMode ? "" : "",
