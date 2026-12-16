@@ -73,7 +73,7 @@ struct TestApp : public test::ImGuiTestApp {
             ImGui::SetNextWindowPos(viewport->Pos);
             ImGui::SetNextWindowSize(viewport->Size);
             imw::Window window("Main Window", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus);
-            state.header.draw(state.dashboard->description->name, LookAndFeel::instance().fontLarge(), LookAndFeel::instance().style);
+            state.header.draw(state.dashboard->description->name, LookAndFeel::instance().fontLarge(), LookAndFeel::instance().themeMode);
             imw::Child pageArea("##pageArea", ImVec2{}, ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoBackground);
             if (state.showSelection) {
                 state.selection->draw(state.dashboard.get(), state.page.get());

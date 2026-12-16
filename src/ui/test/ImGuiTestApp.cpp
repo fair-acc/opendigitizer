@@ -163,10 +163,24 @@ void ImGuiTestApp::initImGui() {
     ImGuiTestEngine_InstallDefaultCrashHandler();
 
     if (const char* testTheme = std::getenv("OPENDIGITIZER_TEST_THEME"); testTheme != nullptr) {
-        LookAndFeel::mutableInstance().theme = magic_enum::enum_cast<LookAndFeel::Theme>(testTheme, magic_enum::case_insensitive).value_or(LookAndFeel::Theme::Classic);
+        LookAndFeel::mutableInstance().themeName = testTheme;
     }
     const char* testStyle = std::getenv("OPENDIGITIZER_TEST_STYLE");
-    initialise(testStyle != nullptr && std::string_view(testStyle) == "light" ? LookAndFeel::Style::Light : LookAndFeel::Style::Dark);
+    initialise(testStyle != nullptr && std::string_view(testStyle) == "light" ? theme::Mode::Light : theme::Mode::Dark);
+
+    if (std::getenv("OPENDIGITIZER_TEST_THEME") == nullptr) {
+        // Pixel and layout regressions use the former Classic baseline; theme tests apply their own theme.
+        ImGui::GetStyle() = ImGuiStyle{};
+        testStyle != nullptr&& std::string_view(testStyle) == "light" ? ImGui::StyleColorsLight() : ImGui::StyleColorsDark();
+        ImPlot::StyleColorsAuto();
+        ImPlot::GetStyle().Colors[ImPlotCol_FrameBg] = ImGui::GetStyle().Colors[ImGuiCol_WindowBg];
+        auto&                        look            = LookAndFeel::mutableInstance();
+        const LookAndFeel::Flowgraph defaults;
+        look.widgetVariant                    = LookAndFeel::WidgetVariant::native;
+        look.flowgraph.nodeBorderWidth        = defaults.nodeBorderWidth;
+        look.flowgraph.subgraphBorderWidth    = defaults.subgraphBorderWidth;
+        look.flowgraph.previewBorderThickness = defaults.previewBorderThickness;
+    }
 
     // Currently tests rely on the Desktop style being used, except for the ones that explicitly test mobile styles.
     // To make the tests run under all styles, we would need to make them

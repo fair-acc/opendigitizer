@@ -126,7 +126,7 @@ std::unique_ptr<Broker<>> setupBroker(const digitizer::Settings& settings) {
                 };
 
                 auto       cmrcFs   = std::make_shared<cmrc::embedded_filesystem>(cmrc::assets::get_filesystem());
-                const auto mainPath = std::format("web/index.html#dashboard={}{}", settings.defaultDashboard, settings.darkMode ? "&darkMode=true" : "");
+                const auto mainPath = std::format("web/index.html#dashboard={}{}", settings.defaultDashboard, settings.darkMode.value_or(false) ? "&darkMode=true" : "");
 
                 auto redirectHandler = [](auto from, auto to) {
                     return rest::Handler{.method = "GET", .path = from, .handler = [to](const rest::Request&) {

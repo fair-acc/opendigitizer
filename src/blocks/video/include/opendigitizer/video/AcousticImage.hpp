@@ -13,6 +13,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <expected>
 #include <format>
 #include <numbers>
 #include <span>
@@ -57,9 +58,12 @@ Row m of `element_positions` is the microphone behind input channel m; the defau
 
     [[nodiscard]] gr::work::Status processBulk(gr::InputSpanLike auto& inSpan, gr::OutputSpanLike auto& outSpan) { return image::forEachFrame(*this, inSpan, outSpan); }
 
-    void settingsChanged(const gr::property_map& oldSettings, const gr::property_map& newSettings) {
-        gr::algorithm::refuseGeometry(*this, oldSettings, newSettings, _inputElements);
+    std::expected<void, gr::Error> settingsChanged(const gr::property_map& /*oldSettings*/, const gr::property_map& newSettings) {
+        if (std::expected<void, gr::Error> geometry = gr::algorithm::checkGeometry(*this, newSettings, _inputElements); !geometry) {
+            return geometry;
+        }
         _configured = false;
+        return {};
     }
 
     [[nodiscard]] std::array<std::size_t, 2> extentsFor(const auto& /*curves*/) const noexcept { return {std::max<gr::Size_t>(height, 1U), std::max<gr::Size_t>(width, 1U)}; }

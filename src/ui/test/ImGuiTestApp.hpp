@@ -111,10 +111,10 @@ struct ImGuiTestApp {
 template<typename Condition>
 bool waitUntil(ImGuiTestContext* ctx, std::string_view what, Condition&& condition, std::source_location location = std::source_location::current()) {
     std::println("\twaiting until {} ({}:{})", what, location.file_name(), location.line());
-    while (!condition()) {
+    while (!ctx->IsError() && !condition()) {
         ctx->Yield();
     }
-    return true;
+    return !ctx->IsError();
 }
 
 /// resizes the SDL window to trigger also resizing of the main viewport and re-layout-ing of the UI

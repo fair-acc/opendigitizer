@@ -2,6 +2,7 @@
 #define OPENDIGITIZER_UI_DASHBOARD_BLOCKS_HPP_
 
 #include <optional>
+#include <string_view>
 
 #include <gnuradio-4.0/BlockRegistry.hpp>
 
@@ -9,7 +10,7 @@
 
 namespace gr::od {
 
-void initialise(std::optional<LookAndFeel::Style> style = {}); // once, after the ImGui context exists; no style: the host's
+void initialise(std::optional<theme::Mode> mode = {}); // once, after the ImGui context exists; no style: the host's
 
 void registerDashboardBlocks(gr::BlockRegistry& registry);
 void registerVideoBlocks(gr::BlockRegistry& registry);        // DashboardBlocksVideo.cpp: a translation unit of its own, for compile memory
@@ -18,8 +19,8 @@ void registerSignalBlocks(gr::BlockRegistry& registry);       // DashboardBlocks
 void registerSinkBlocks(gr::BlockRegistry& registry);         // DashboardBlocksSinks.cpp, likewise
 void registerFrameSinkBlocks(gr::BlockRegistry& registry);    // DashboardBlocksSinkFrames.cpp: the DataSet and tensor forms, for compile memory
 
-void applyStyle(LookAndFeel::Style style);
-void applyTheme(LookAndFeel::Theme theme);
+void applyTheme(std::string_view themeName);
+void applyThemeMode(theme::Mode mode);
 
 } // namespace gr::od
 

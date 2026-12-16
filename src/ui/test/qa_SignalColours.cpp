@@ -7,7 +7,6 @@
 int main() {
     using namespace boost::ut;
     using namespace gr::od;
-    using Style = SignalColours::Style;
 
     "slots are handed out in palette order and reused after release"_test = [] {
         SignalColours colours;
@@ -25,9 +24,9 @@ int main() {
         expect(eq(colours.acquire(), 2UZ));
     };
 
-    "each style has its own palette"_test = [] {
+    "each mode has its own palette"_test = [] {
         SignalColours colours;
-        colours.style                   = Style::Dark;
+        colours.themeMode               = theme::Mode::Dark;
         const std::size_t   s1          = colours.acquire();
         const std::size_t   s2          = colours.acquire();
         const std::uint32_t darkColour1 = colours.colour(s1);
@@ -35,8 +34,24 @@ int main() {
         colours.release(s1);
         expect(eq(colours.acquire(), s1));
 
-        colours.style = Style::Light;
+        colours.themeMode = theme::Mode::Light;
         expect(neq(colours.colour(s1), darkColour1));
+    };
+
+    "a named theme palette changes only the requested mode"_test = [] {
+        SignalColours colours;
+        const auto    light = colours.palette();
+        expect(colours.setModePalette(theme::Mode::Dark, "matlab-light"));
+        expect(colours.palette() == light);
+        expect(colours.themeMode == theme::Mode::Light);
+        colours.themeMode = theme::Mode::Dark;
+        expect(eq(colours.colour(0UZ), 0x0072BDU));
+        const auto dark = colours.palette();
+        expect(!colours.setModePalette(theme::Mode::Dark, "unknown"));
+        expect(colours.palette() == dark);
+        for (const auto name : {"misc", "adobe", "dell", "equidistant", "tuneviewer", "matlab-light", "matlab-dark"}) {
+            expect(colours.setModePalette(theme::Mode::Light, name));
+        }
     };
 
     "an explicit colour claims its palette slot, or appends one"_test = [] {
@@ -60,8 +75,8 @@ int main() {
     "overflow colours are deterministic, distinct and never 0"_test = [] {
         SignalColours first;
         SignalColours second;
-        first.style  = Style::Dark;
-        second.style = Style::Dark;
+        first.themeMode  = theme::Mode::Dark;
+        second.themeMode = theme::Mode::Dark;
 
         const std::size_t       paletteSize = first.palette().size();
         std::set<std::uint32_t> seen(first.palette().begin(), first.palette().end());
@@ -90,13 +105,13 @@ int main() {
         expect(eq(sc3._localSlot, 0UZ)) << "the destructors released their slots";
     };
 
-    "ManagedColour follows the style of the shared instance"_test = [] {
+    "ManagedColour follows the mode of the shared instance"_test = [] {
         auto&               shared = SignalColours::instance();
         const ManagedColour sc;
         const std::uint32_t lightColour = sc.colour();
-        shared.style                    = Style::Dark;
+        shared.themeMode                = theme::Mode::Dark;
         const std::uint32_t darkColour  = sc.colour();
-        shared.style                    = Style::Light;
+        shared.themeMode                = theme::Mode::Light;
         expect(neq(lightColour, 0U));
         expect(neq(darkColour, 0U));
         expect(neq(darkColour, lightColour));

@@ -65,17 +65,17 @@ void registerDashboardBlocks(gr::BlockRegistry& blockRegistry) {
     gr::blocklib::initGrAudioBlocks(blockRegistry);
 }
 
-void applyStyle(LookAndFeel::Style style) {
-    LookAndFeel::mutableInstance().style = style;
+void applyThemeMode(theme::Mode themeMode) {
+    LookAndFeel::mutableInstance().themeMode = themeMode;
     LookAndFeel::mutableInstance().applyTheme();
 }
 
-void applyTheme(LookAndFeel::Theme theme) {
-    LookAndFeel::mutableInstance().theme = theme;
+void applyTheme(std::string_view themeName) {
+    LookAndFeel::mutableInstance().themeName = std::string(themeName);
     LookAndFeel::mutableInstance().applyTheme();
 }
 
-void initialise(std::optional<LookAndFeel::Style> style) {
+void initialise(std::optional<theme::Mode> themeMode) {
     assert(ImGui::GetCurrentContext() != nullptr && "initialise() needs the host's ImGui context");
     if (ImPlot::GetCurrentContext() == nullptr) {
         ImPlot::CreateContext();
@@ -89,8 +89,8 @@ void initialise(std::optional<LookAndFeel::Style> style) {
     std::ignore = SignalColours::instance();
     registerDashboardBlocks(gr::globalBlockRegistry());
     std::ignore = logHistory();
-    if (style) {
-        applyStyle(*style);
+    if (themeMode) {
+        applyThemeMode(*themeMode);
     }
 }
 

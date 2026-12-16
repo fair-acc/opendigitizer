@@ -85,7 +85,7 @@ struct FilterComboBoxes {
             }
             remainingContentWidth -= desiredWidth * LookAndFeel::instance().filterComboWrapScale;
 
-            if (FilterTag* currentResult = colorComboBox(combo.id.data(), combo.label, combo.color[LookAndFeel::instance().style == LookAndFeel::Style::Light ? 0 : 1], desiredWidth, combo.items)) {
+            if (FilterTag* currentResult = colorComboBox(combo.id.data(), combo.label, combo.color[LookAndFeel::instance().themeMode == theme::Mode::Light ? 0 : 1], desiredWidth, combo.items)) {
                 result = currentResult;
             }
             first = false;

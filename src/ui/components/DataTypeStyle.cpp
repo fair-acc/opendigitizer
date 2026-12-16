@@ -13,7 +13,7 @@ using namespace std::string_view_literals;
 namespace gr::od {
 
 uint32_t darkenOrLighten(uint32_t color) {
-    if (LookAndFeel::instance().style == LookAndFeel::Style::Light) {
+    if (LookAndFeel::instance().themeMode == theme::Mode::Light) {
         uint32_t r = color & 0xff000000;
         for (int i = 0; i < 3; ++i) {
             int shift = 8 * i;
