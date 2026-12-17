@@ -10,6 +10,7 @@
 #include <Dashboard.hpp>
 #include <LogHistory.hpp>
 #include <StatusBarView.hpp>
+#include <components/AppHeader.hpp>
 #include <components/ImGuiNotify.hpp>
 #include <components/ViewModeBlocker.hpp>
 
@@ -69,8 +70,11 @@ constexpr ImVec2 kHostSize{900.f, 500.f};
 constexpr float  kRoundingTolerance = .01f; // of screen coordinates computed as position + size
 
 struct TestState : test::TestDashboardRunner {
-    StatusBarView view;
-    bool          viewModeLocked = false;
+    components::AppHeader header;
+    ToolbarView           toolbar;
+    StatusBarView         view;
+    bool                  viewModeLocked = false;
+    ImRect                pageRegion; // of the last frame
 };
 
 TestState* gState = nullptr;
@@ -130,13 +134,20 @@ struct TestApp : public test::ImGuiTestApp {
             {
                 imw::Window window("Host", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
                 state.dashboard->session.receiveMessages();
-                state.view.updateShown(kHostPos.y + kHostSize.y);
-                ImGui::Dummy(ImVec2(0.f, ImGui::GetContentRegionAvail().y - state.view.height()));
-                const bool withGraph = state.dashboard->isInitialised;
-                state.view.draw(withGraph ? &state.dashboard->session : nullptr);
+                const AppLayoutContents contents{
+                    .header            = state.header,
+                    .toolbar           = state.toolbar,
+                    .statusBar         = state.view,
+                    .session           = state.dashboard->isInitialised ? &state.dashboard->session : nullptr,
+                    .title             = "status bar",
+                    .editable          = true,
+                    .showToolbar       = false,
+                    .schedulerControls = false,
+                };
+                state.pageRegion = drawAppLayout(defaultAppLayout(), contents).pageRegion;
             }
             if (state.viewModeLocked) {
-                std::ignore = components::drawViewModeBlocker(ImRect(kHostPos, kHostPos + kHostSize - ImVec2(0.f, state.view.height())));
+                std::ignore = components::drawViewModeBlocker(state.pageRegion);
             }
         };
 
@@ -160,15 +171,16 @@ struct TestApp : public test::ImGuiTestApp {
 
             "without a warning or worse the bar slides out of sight after the auto-hide delay, until the pointer nears the bottom edge"_test = [&] {
                 logHistory().clear();
+                const float shownPageBottom = state.pageRegion.Max.y;
                 ctx->MouseMoveToPos(farFromBottom);
                 state.waitUntil(ctx, "the bar hides", [ctx] { return !ctx->ItemExists("**/###statusLine"); });
-                expect(eq(state.view.height(), 0.f)) << "a hidden bar reserves nothing";
+                expect(gt(state.pageRegion.Max.y, shownPageBottom)) << "the page grows into the room of the hidden bar";
                 gr::log::info("routine");
                 expect(!ctx->ItemExists("**/###statusLine")) << "an info record keeps it hidden";
 
                 ctx->MouseMoveToPos(nearBottom);
                 state.waitUntil(ctx, "the pointer shows the bar", [ctx] { return ctx->ItemExists("**/###statusLine"); });
-                expect(gt(state.view.height(), 0.f)) << "a shown bar reserves its height";
+                state.waitUntil(ctx, "the page leaves room for the shown bar again", [&state, shownPageBottom] { return state.pageRegion.Max.y == shownPageBottom; });
 
                 ctx->MouseMoveToPos(farFromBottom);
                 gr::log::warning("valve stuck");
@@ -239,8 +251,8 @@ struct TestApp : public test::ImGuiTestApp {
                 state.waitUntil(ctx, "the log popup is open", [ctx] { return ctx->ItemExists("**/clearLogs"); });
                 expect(ctx->ItemExists("**/clearLogs")) << fatal << "the log popup is open";
                 const ImGuiWindow* logWindow = ctx->ItemInfo("**/clearLogs").Window;
-                const ImGuiWindow* barWindow = ctx->ItemInfo("**/###statusLine").Window;
-                expect(std::abs(logWindow->Size.x - barWindow->Size.x) < 1.f && std::abs(logWindow->Pos.x - barWindow->Pos.x) < 1.f) << std::format("the log spans the bar: {} px at {}, bar {} px at {}", logWindow->Size.x, logWindow->Pos.x, barWindow->Size.x, barWindow->Pos.x);
+                const ImRect       errorDot  = ctx->ItemInfo("**/##errorDot").RectFull;
+                expect(std::abs(logWindow->Pos.x - errorDot.Min.x) < 1.f && std::abs(logWindow->Pos.y + logWindow->Size.y - errorDot.Min.y) < 1.f) << std::format("the log opens above the bar at its left edge: at {} {} px high, the bar at {} {}", logWindow->Pos.x, logWindow->Size.y, errorDot.Min.x, errorDot.Min.y);
                 ctx->ItemClick("**/clearLogs", ImGuiMouseButton_Left, ImGuiTestOpFlags_NoFocusWindow);
                 state.waitUntil(ctx, "the history is cleared", [] { return logHistory().snapshot().empty(); });
                 expect(logHistory().snapshot().empty()) << "history cleared";

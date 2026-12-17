@@ -9,9 +9,13 @@
 #include <imgui.h>
 #include <imgui_internal.h>
 
+#include "../GraphSession.hpp"
+#include "../StatusBarView.hpp"
+#include "../ToolbarView.hpp"
 #include "../common/AppState.hpp"
 #include "../common/LookAndFeel.hpp"
 #include "../common/ViewMode.hpp"
+#include "../layout/SvgLayout.hpp"
 #include "../utils/ShaderHelper.hpp"
 
 #include "AutoHide.hpp"
@@ -95,8 +99,6 @@ struct AppHeader {
     [[nodiscard]] static ImVec2                  calculateDeveloperMenuButtonPreferredSize();
     [[nodiscard]] static DeveloperMenuResult     drawDeveloperMenuButtonAndMenu(const ImRect& region);
 
-    [[nodiscard]] AppHeaderResult draw(std::string_view title, bool editable) const;
-
     /// may return nullptr if no custom logo has been provided
     [[nodiscard]] const MenuLogo* customMenuLogo() const;
 };
@@ -109,5 +111,32 @@ struct AppHeaderResult {
 };
 
 } // namespace gr::od::components
+
+namespace gr::od {
+
+struct AppLayoutContents {
+    const components::AppHeader& header;
+    ToolbarView&                 toolbar;
+    StatusBarView&               statusBar;
+    GraphSession*                session; // may be nullptr
+    std::string_view             title;
+    bool                         editable;
+    bool                         showToolbar;
+    bool                         schedulerControls; // should we include play/stop/pause in the toolbar?
+};
+
+struct AppLayoutResult {
+    components::AppHeaderResult header;
+    /// the region of the screen where the flowgraph/opendashboardpage/dashboardpage should be drawn
+    ImRect pageRegion;
+};
+
+/// assets/layouts/App.svg
+[[nodiscard]] const layout::SvgLayout& defaultAppLayout();
+[[nodiscard]] const layout::SvgLayout& appLayoutOfTheme();
+
+[[nodiscard]] AppLayoutResult drawAppLayout(const layout::SvgLayout& appLayout, const AppLayoutContents& contents);
+
+} // namespace gr::od
 
 #endif

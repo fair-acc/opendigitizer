@@ -1,20 +1,35 @@
 #include "ImGuiTestApp.hpp"
+#include "ThemeTestSupport.hpp"
 
 #include <boost/ut.hpp>
 
+#include <LogHistory.hpp>
+#include <StatusBarView.hpp>
+#include <ToolbarView.hpp>
 #include <common/LookAndFeel.hpp>
 #include <components/AppHeader.hpp>
 #include <components/PopupMenu.hpp>
+#include <components/ThemeLayout.hpp>
+#include <layout/SvgLayout.hpp>
+
+#include <cmrc/cmrc.hpp>
 
 #include <gnuradio-4.0/meta/utils.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <format>
+#include <fstream>
 #include <limits>
 #include <optional>
 #include <string>
+#include <string_view>
+#include <tuple>
+#include <utility>
 #include <vector>
+
+CMRC_DECLARE(ui_test_assets);
 
 using namespace gr::od;
 
@@ -23,6 +38,7 @@ using namespace boost::ut;
 
 namespace {
 using components::AppHeader;
+using CapturedPixels = test::ImGuiTestApp::CapturedPixels;
 
 constexpr std::array kPhoneScreenSizes{
     ImVec2{320.f, 568.f},
@@ -37,12 +53,17 @@ constexpr std::array kPhoneScreenSizes{
 constexpr ImVec2 kDesktopScreenSize{1600.f, 1000.f};
 constexpr float  kWidthSweepStep      = 10.f;
 constexpr float  kNarrowestSweptWidth = 300.f;
-constexpr float  kRoundingTolerance   = .01f; // of screen coordinates computed as position + size
+constexpr float  kRoundingTolerance   = 1.f; // the app layout rounds the edges of a rect to whole pixels
 
 struct TestState {
     AppHeader                                  header;
+    ToolbarView                                toolbar;
+    StatusBarView                              statusBar;
     std::string                                title = "Pulsed power converter acquisition overview";
     std::optional<components::AppHeaderResult> firstClickResult; // the first result of a frame in which something in the header was clicked
+    const layout::SvgLayout*                   appLayout = nullptr;
+    bool                                       editable  = true;
+    ImRect                                     pageRegion; // of the last frame
 };
 
 [[nodiscard]] bool isSomethingClicked(const components::AppHeaderResult& result) {
@@ -127,6 +148,45 @@ std::vector<NamedRect> popupButtonRects(ImGuiTestContext* ctx, const char* popup
     }
     return rects;
 }
+
+constexpr ImVec2 kLandscapeScreenSize{1600.f, 1000.f};
+constexpr ImVec2 kPortraitScreenSize{700.f, 1000.f};
+constexpr float  kShortAutoHideDelaySeconds = .001f; // over after a frame; with 0 even items held in place would slide
+
+[[nodiscard]] std::string textOfFixture(std::string_view name) {
+    const cmrc::file file = cmrc::ui_test_assets::get_filesystem().open(std::format("examples/layouts/{}", name));
+    return std::string(file.begin(), file.end());
+}
+
+[[nodiscard]] layout::SvgLayout parseFixtureLayout(std::string_view name) {
+    auto parsed = layout::parseSvgLayout(textOfFixture(name));
+    expect(parsed.has_value()) << fatal << std::format("the fixture {} parses", name);
+    return std::move(*parsed);
+}
+
+[[nodiscard]] bool isHeaderItemDrawn(ImGuiTestContext* ctx, std::string_view label) { return drawnItemRect(ctx, label).GetArea() > 0.f; }
+
+/// draws `appLayout` until its items are where it puts them: a layout measures some of them in the frame before
+void showLayout(ImGuiTestContext* ctx, const layout::SvgLayout& appLayout, bool editable, ImVec2 screenSize) {
+    gState->appLayout = std::addressof(appLayout);
+    gState->editable  = editable;
+    test::resizeViewport(ctx, screenSize);
+    ImRect previousPage{};
+    test::waitUntil(ctx, "the page region is the same in two frames", [&previousPage] { return std::exchange(previousPage, gState->pageRegion).Min == gState->pageRegion.Min && previousPage.Max == gState->pageRegion.Max; });
+}
+
+/// the layout which `loader` gives for `uri` once its bytes are read
+[[nodiscard]] const layout::SvgLayout& layoutOfUriOnceRead(ImGuiTestContext* ctx, components::LayoutOfUri& loader, std::string_view uri) {
+    test::waitUntil(ctx, std::format("{} is read", uri), [&loader, uri] {
+        std::ignore = loader.layoutOfUri(uri);
+        return !loader.isReading();
+    });
+    return loader.layoutOfUri(uri);
+}
+
+[[nodiscard]] bool hasNodeOfWidget(const layout::SvgLayout& appLayout, std::string_view widget) {
+    return std::ranges::any_of(appLayout.nodes, [widget](const layout::LayoutNode& node) { return node.widget == widget; });
+}
 } // namespace
 
 struct TestApp : public test::ImGuiTestApp {
@@ -139,13 +199,24 @@ struct TestApp : public test::ImGuiTestApp {
             auto& state = *gState;
             ImGui::SetNextWindowPos(ImVec2{});
             ImGui::SetNextWindowSize(ImGui::GetMainViewport()->Size);
-            imw::Window                       window("Test Window", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus);
-            const components::AppHeaderResult result = state.header.draw(state.title, true);
-            state.header.applyAutoHideOfResult(result);
-            if (!state.firstClickResult && isSomethingClicked(result)) {
-                state.firstClickResult = result;
+            imw::Window             window("Test Window", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus);
+            const AppLayoutContents contents{
+                .header            = state.header,
+                .toolbar           = state.toolbar,
+                .statusBar         = state.statusBar,
+                .session           = nullptr,
+                .title             = state.title,
+                .editable          = state.editable,
+                .showToolbar       = false,
+                .schedulerControls = false,
+            };
+            const AppLayoutResult layout = drawAppLayout(*state.appLayout, contents);
+            state.header.applyAutoHideOfResult(layout.header);
+            state.pageRegion = layout.pageRegion;
+            if (!state.firstClickResult && isSomethingClicked(layout.header)) {
+                state.firstClickResult = layout.header;
             }
-            ImGui::Dummy(ImVec2{}); // the header leaves the cursor beneath itself for the next item
+            ImGui::Dummy(ImVec2{}); // the layout leaves the cursor at the page for the next item
         };
 
         t->TestFunc = [](ImGuiTestContext* ctx) { // NOSONAR test lambda length
@@ -188,7 +259,7 @@ struct TestApp : public test::ImGuiTestApp {
 
                 const float logoHeight = drawnItemRect(ctx, AppHeader::kLogoLabel).GetHeight();
                 expect(gt(logoHeight, 0.f)) << fatal << "the logo is drawn";
-                expectDrawnSize(AppHeader::kLogoLabel, ImVec2{state.header.calculateLogoWidthPerHeight() * logoHeight, logoHeight});
+                expectDrawnSize(AppHeader::kLogoLabel, ImVec2{logoHeight * state.header.calculateLogoWidthPerHeight(), logoHeight});
             };
 
             "on phone screens the clock shows the UTC time only, at its preferred height"_test = [&] {
@@ -260,6 +331,118 @@ struct TestApp : public test::ImGuiTestApp {
 
             LookAndFeel::mutableInstance().autoHideDelaySeconds = autoHideDelaySeconds;
         };
+
+        ImGuiTest* layouts = IM_REGISTER_TEST(engine(), "app_header", "the application is laid out from SVG layouts");
+        layouts->GuiFunc   = t->GuiFunc;
+        layouts->TestFunc  = [](ImGuiTestContext* ctx) { // NOSONAR test lambda length
+            TestState&  state                                   = *gState;
+            const float autoHideDelaySeconds                    = LookAndFeel::instance().autoHideDelaySeconds;
+            LookAndFeel::mutableInstance().autoHideDelaySeconds = std::numeric_limits<float>::infinity();
+            gr::on_scope_exit restore                           = [autoHideDelaySeconds] {
+                LookAndFeel::mutableInstance().autoHideDelaySeconds = autoHideDelaySeconds;
+                gState->appLayout                                   = std::addressof(defaultAppLayout());
+                gState->editable                                    = true;
+            };
+            ctx->SetRef("//Test Window");
+
+            "an embedded layout is read at once, a layout file once its bytes arrive"_test = [&] {
+                components::LayoutOfUri  loader("", "page");
+                const layout::SvgLayout& fallback = loader.defaultLayout();
+                const layout::SvgLayout& embedded = loader.layoutOfUri("embedded:assets/layouts/App.svg");
+                expect(&embedded != &fallback && !loader.isReading()) << "the embedded default layout";
+                expect(hasNodeOfWidget(embedded, "statusBarBlocks")) << "with the widgets of the default layout";
+
+                const test::TemporaryDirectory directory;
+                const std::string              path = (directory.path / "duplicates.svg").string();
+                std::ofstream(path) << textOfFixture("qa_app_duplicate_widgets.svg");
+                expect(&loader.layoutOfUri(path) == &fallback) << "the default layout while the file is read";
+                const layout::SvgLayout& fromFile = layoutOfUriOnceRead(ctx, loader, path);
+                expect(&fromFile != &fallback && std::ranges::count(fromFile.nodes, std::string{"clock"}, &layout::LayoutNode::widget) == 2) << "the layout of the file";
+            };
+
+            "the theme's layouts.app names the layout of the application"_test = [&] {
+                const test::TemporaryDirectory directory;
+                const std::string              path = (directory.path / "conditions.svg").string();
+                std::ofstream(path) << textOfFixture("qa_app_conditions.svg");
+                const std::string defaultUri                = std::exchange(LookAndFeel::mutableInstance().appLayoutUri, path);
+                const auto        isConditionsFixtureLayout = [] { return !hasNodeOfWidget(appLayoutOfTheme(), "statusBarBlocks") && hasNodeOfWidget(appLayoutOfTheme(), "page"); };
+                test::waitUntil(ctx, "the theme's layout is read", isConditionsFixtureLayout);
+                LookAndFeel::mutableInstance().appLayoutUri = defaultUri;
+                expect(hasNodeOfWidget(appLayoutOfTheme(), "statusBarBlocks")) << "the default layout once the theme names it again";
+            };
+
+            "a layout that cannot be read or parsed, or lacks a required widget, falls back to the default layout"_test = [&] {
+                const test::TemporaryDirectory directory;
+                for (const std::string_view fixture : {"qa_app_unparsable.svg", "qa_app_without_page.svg"}) {
+                    const std::string path = (directory.path / fixture).string();
+                    std::ofstream(path) << textOfFixture(fixture);
+                    components::LayoutOfUri loader("", "page");
+                    expect(&layoutOfUriOnceRead(ctx, loader, path) == &loader.defaultLayout()) << fixture;
+                }
+                components::LayoutOfUri loader("", "page");
+                expect(&layoutOfUriOnceRead(ctx, loader, (directory.path / "missing.svg").string()) == &loader.defaultLayout()) << "a missing file";
+                expect(&loader.layoutOfUri("embedded:assets/layouts/Missing.svg") == &loader.defaultLayout()) << "a missing embedded file";
+            };
+
+            "of the displayed nodes of a widget, the first draws it"_test = [&] {
+                const layout::SvgLayout duplicates = parseFixtureLayout("qa_app_duplicate_widgets.svg");
+                showLayout(ctx, duplicates, true, kLandscapeScreenSize);
+                const ImRect clock = drawnItemRect(ctx, AppHeader::kUtcClockLabel);
+                expect(clock.GetArea() > 0.f && le(clock.Max.x, state.pageRegion.Min.x)) << "the clock left of the page";
+            };
+
+            "conditions show and hide nodes by the state of the application and the shape of the window"_test = [&] {
+                const layout::SvgLayout conditions = parseFixtureLayout("qa_app_conditions.svg");
+                showLayout(ctx, conditions, true, kLandscapeScreenSize);
+                expect(isHeaderItemDrawn(ctx, AppHeader::kMenuButtonLabel) && !isHeaderItemDrawn(ctx, AppHeader::kDeveloperMenuButtonLabel)) << "editable: the menu button only";
+                expect(isHeaderItemDrawn(ctx, AppHeader::kTitleLabel) && !isHeaderItemDrawn(ctx, AppHeader::kUtcClockLabel)) << "a landscape window: the title, no clock";
+
+                showLayout(ctx, conditions, false, kPortraitScreenSize);
+                expect(!isHeaderItemDrawn(ctx, AppHeader::kMenuButtonLabel) && isHeaderItemDrawn(ctx, AppHeader::kDeveloperMenuButtonLabel)) << "locked: the developer menu button only";
+                expect(!isHeaderItemDrawn(ctx, AppHeader::kTitleLabel) && isHeaderItemDrawn(ctx, AppHeader::kUtcClockLabel)) << "a locked portrait window: the clock, no title";
+            };
+
+            "the widgets of a node are drawn in the color of its data-text-color"_test = [&] {
+                // the version is drawn in the disabled text color, faded by infoTextAlpha
+                gr::on_scope_exit       restoreAlpha = [infoTextAlpha = std::exchange(LookAndFeel::mutableInstance().dashboardStyle.infoTextAlpha, 1.f)] { LookAndFeel::mutableInstance().dashboardStyle.infoTextAlpha = infoTextAlpha; };
+                const layout::SvgLayout textColor    = parseFixtureLayout("qa_app_text_color.svg");
+                showLayout(ctx, textColor, true, kLandscapeScreenSize);
+                const ImRect clock       = drawnItemRect(ctx, AppHeader::kUtcClockLabel);
+                const ImVec4 color       = LookAndFeel::instance().palette().errorColor;
+                const auto   isTextColor = [&color](unsigned int pixel) {
+                    const CapturedPixels::Rgb rgb = CapturedPixels::rgb(pixel);
+                    return std::abs(rgb.red - static_cast<int>(std::lround(color.x * 255.f))) <= 1 && std::abs(rgb.green - static_cast<int>(std::lround(color.y * 255.f))) <= 1 && std::abs(rgb.blue - static_cast<int>(std::lround(color.z * 255.f))) <= 1;
+                };
+                expect(std::ranges::any_of(test::ImGuiTestApp::captureSettledPixels(*ctx, clock).rgba, isTextColor)) << "the clock is drawn in the color of status.error";
+                const ImRect version(0.f, clock.Max.y, state.pageRegion.Min.x, clock.Max.y + ImGui::GetFrameHeight());
+                expect(std::ranges::any_of(test::ImGuiTestApp::captureSettledPixels(*ctx, version).rgba, isTextColor)) << "the version's disabled text too";
+            };
+
+            "an item slides out of sight only towards a free window edge, and its neighbors move along"_test = [&] {
+                const layout::SvgLayout blocked = parseFixtureLayout("qa_app_blocked_menu.svg");
+                showLayout(ctx, blocked, true, kLandscapeScreenSize);
+                logHistory().clear();
+                ctx->MouseMoveToPos(state.pageRegion.GetCenter());
+                LookAndFeel::mutableInstance().autoHideDelaySeconds = kShortAutoHideDelaySeconds;
+                test::waitUntil(ctx, "the developer menu button is out of sight", [&state] { return state.header.developerMenuAutoHide.hidden >= 1.f; });
+                expect(eq(state.header.menuAutoHide.hidden, 0.f)) << "a decoration between the menu button and the left edge keeps it in place";
+                expect(eq(state.statusBar.hiddenFraction(), 0.f)) << "a decoration below the status bar keeps it in place";
+                LookAndFeel::mutableInstance().autoHideDelaySeconds = std::numeric_limits<float>::infinity();
+
+                showLayout(ctx, defaultAppLayout(), true, kLandscapeScreenSize);
+                test::waitUntil(ctx, "the menu buttons are back", [&state] { return state.header.menuAutoHide.hidden <= 0.f && state.header.developerMenuAutoHide.hidden <= 0.f; });
+                const float shownLogoLeft                           = drawnItemRect(ctx, AppHeader::kLogoLabel).Min.x;
+                LookAndFeel::mutableInstance().autoHideDelaySeconds = kShortAutoHideDelaySeconds;
+                test::waitUntil(ctx, "the menu button is out of sight", [&state] { return state.header.menuAutoHide.hidden >= 1.f; });
+                const float hiddenLogoLeft = drawnItemRect(ctx, AppHeader::kLogoLabel).Min.x;
+                const float menuWithGap    = AppHeader::calculateMenuButtonPreferredSize().x + LookAndFeel::instance().appHeaderMenuToLogoGap;
+                expect(std::abs(shownLogoLeft - hiddenLogoLeft - menuWithGap) <= kRoundingTolerance) << std::format("the logo moved from {} to {}, by the width of the menu button and its gap", shownLogoLeft, hiddenLogoLeft);
+
+                LookAndFeel::mutableInstance().autoHideDelaySeconds = std::numeric_limits<float>::infinity();
+                ctx->MouseMoveToPos(ImVec2{1.f, 1.f});
+                test::waitUntil(ctx, "the menu buttons are back", [&state] { return state.header.menuAutoHide.hidden <= 0.f && state.header.developerMenuAutoHide.hidden <= 0.f; });
+            };
+        };
     }
 };
 
@@ -272,6 +455,7 @@ int main(int argc, char* argv[]) {
     TestApp app(options);
     app.initImGui();
     state.header.loadAssets();
+    state.appLayout = std::addressof(defaultAppLayout());
 
     const bool result = app.runTests();
     gState            = nullptr;

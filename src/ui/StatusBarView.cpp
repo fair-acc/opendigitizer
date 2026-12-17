@@ -99,40 +99,10 @@ Records filterRecords(const Records& records, std::optional<Level> levelFilter, 
 
 } // namespace
 
-float StatusBarView::height() const noexcept { return (1.f - _autoHide.hidden) * ImGui::GetFrameHeightWithSpacing(); }
-
-void StatusBarView::updateShown(float hostBottom) {
+void StatusBarView::updateShown(float hostBottom, bool isAtHostBottom) {
     constexpr float kUnbounded = std::numeric_limits<float>::max();
     const ImRect    home({-kUnbounded, hostBottom - ImGui::GetFrameHeightWithSpacing()}, {kUnbounded, hostBottom});
-    std::ignore = _autoHide.update(home, logHistory().latestWarningOrWorse().has_value() || _logOpen || _save.isActive());
-}
-
-void StatusBarView::draw(GraphSession* session) {
-    if (_autoHide.hidden >= 1.f) {
-        return;
-    }
-    // the bar's top part, at the bottom edge: it slides out of sight downwards
-    imw::Child   bar("##StatusBar", ImVec2(ImGui::GetContentRegionAvail().x, (1.f - _autoHide.hidden) * ImGui::GetFrameHeight()), false, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-    const ImRect barRegion(ImGui::GetWindowPos(), ImGui::GetWindowPos() + ImGui::GetWindowSize());
-    ImGui::GetWindowDrawList()->AddLine(barRegion.GetTL(), barRegion.GetTR(), ImGui::ColorConvertFloat4ToU32(LookAndFeel::instance().palette().toolbarLineColor));
-
-    const ImGuiStyle& style    = ImGui::GetStyle();
-    const ImVec2      origin   = ImGui::GetCursorScreenPos();
-    const float       barRight = origin.x + ImGui::GetContentRegionAvail().x;
-
-    drawTrafficLights(origin);
-
-    // the log preview and the blocks take nine tenths of the bar, the version the rest
-    const float logAndBlocksRight = origin.x + .9f * (barRight - origin.x);
-    const float logPreviewLeft    = origin.x + calculateTrafficLightsPreferredSize().x + style.ItemInnerSpacing.x;
-    const float logPreviewRight   = std::max(logPreviewLeft + 1.f, logAndBlocksRight - calculateBlocksPreferredSize().x - style.ItemSpacing.x);
-    drawLogPreview(ImRect(logPreviewLeft, origin.y, logPreviewRight, origin.y + calculateLogPreviewPreferredSize().y));
-    drawLogPopup(barRegion);
-
-    const float blocksLeft  = logPreviewRight + style.ItemSpacing.x;
-    const float blocksWidth = drawBlocks(session, ImVec2{blocksLeft, origin.y});
-    const float itemsRight  = blocksWidth > 0.f ? blocksLeft + blocksWidth : logPreviewRight;
-    drawVersionText(ImVec2{std::max(itemsRight + style.ItemSpacing.x, barRight - calculateVersionTextPreferredSize().x), origin.y});
+    std::ignore = _autoHide.update(home, !isAtHostBottom || logHistory().latestWarningOrWorse().has_value() || _logOpen || _save.isActive());
 }
 
 bool StatusBarView::isInfoDotLit(std::uint64_t latestInfoOrDebugNanos, std::uint64_t nowNanos) noexcept { return nowNanos < latestInfoOrDebugNanos + static_cast<std::uint64_t>(std::chrono::nanoseconds(LookAndFeel::instance().infoDotLifetime).count()); }

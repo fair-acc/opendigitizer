@@ -36,12 +36,11 @@ struct StatusBarView {
     bool                   _logOpen = false;
     components::AutoHide   _autoHide;
 
-    /// slides out of sight like the header's menus unless the log holds a warning or worse, its log is open, or the pointer
-    /// is near `hostBottom`; always shown without a call
-    void updateShown(float hostBottom);
-    void draw(GraphSession* session); // nullptr: log only
+    /// slides out of sight like the header's menus unless the log holds a warning or worse, its log is open, the pointer
+    /// is near `hostBottom`, or `isAtHostBottom` is false; always shown without a call
+    void updateShown(float hostBottom, bool isAtHostBottom);
 
-    [[nodiscard]] float       height() const noexcept; // the bar and the item spacing above it, for the host to reserve
+    [[nodiscard]] float       hiddenFraction() const noexcept { return _autoHide.hidden; } // 0: in place, 1: out of sight
     [[nodiscard]] static bool isInfoDotLit(std::uint64_t latestInfoOrDebugNanos, std::uint64_t nowNanos) noexcept;
 
     [[nodiscard]] static ImVec2 calculateTrafficLightsPreferredSize();

@@ -24,6 +24,7 @@
 #include "../common/Imw.hpp"
 #include "../common/TouchHandler.hpp"
 #include "PopupMenu.hpp"
+#include "ThemeLayout.hpp"
 
 CMRC_DECLARE(ui_assets);
 
@@ -374,65 +375,207 @@ const AppHeader::MenuLogo* AppHeader::customMenuLogo() const {
     return nullptr;
 }
 
-AppHeaderResult AppHeader::draw(std::string_view title, bool editable) const {
-    using enum ClockLines;
-    AppHeaderResult result{.pickedMode = std::nullopt, .developerMenu = {}, .menuAutoHide = menuAutoHide, .developerMenuAutoHide = developerMenuAutoHide};
+} // namespace gr::od::components
 
-    const LookAndFeel& lookAndFeel = LookAndFeel::instance();
-    const ImGuiStyle&  style       = ImGui::GetStyle();
-    const ImVec2       topLeft     = ImGui::GetCursorScreenPos();
-    const float        windowLeft  = ImGui::GetWindowPos().x;
-    const float        windowRight = windowLeft + ImGui::GetWindowSize().x;
+namespace gr::od {
 
-    // in the compact layout the clock shows one line, but the header keeps the height of both
-    const float headerHeight        = calculateClockTextPreferredSize(LocalAndUtc).y;
-    const auto  verticallyCenteredY = [&topLeft, headerHeight](float itemHeight) { return topLeft.y + .5f * (headerHeight - itemHeight); };
+namespace {
 
-    const ClockLines clockLines              = gAppState.compact ? UtcOnly : LocalAndUtc;
-    const ImVec2     clockSize               = calculateClockTextPreferredSize(clockLines);
-    const ImVec2     menuButtonSize          = calculateMenuButtonPreferredSize();
-    const ImVec2     developerMenuButtonSize = calculateDeveloperMenuButtonPreferredSize();
-    const ImVec2     drawnLogoSize           = ImVec2{calculateLogoWidthPerHeight() * headerHeight, headerHeight};
+using components::AppHeader;
+using components::AppHeaderResult;
 
-    const ImVec2 developerMenuButtonHome{windowRight - style.WindowPadding.x - developerMenuButtonSize.x, verticallyCenteredY(developerMenuButtonSize.y)};
-    const float  developerMenuHidden     = editable ? result.developerMenuAutoHide.update(ImRect(developerMenuButtonHome, developerMenuButtonHome + developerMenuButtonSize)) : 1.f;
-    const bool   showDeveloperMenuButton = developerMenuHidden < 1.f;
+constexpr std::string_view kDefaultAppLayoutPath = "assets/layouts/App.svg";
 
-    const float clockRight = showDeveloperMenuButton ? developerMenuButtonHome.x - style.ItemSpacing.x : windowRight - style.ItemSpacing.x;
-    const float titleLeft  = topLeft.x + (editable ? menuButtonSize.x + lookAndFeel.appHeaderMenuToLogoGap : 0.f) + drawnLogoSize.x + style.ItemSpacing.x;
-    const float titleRight = clockRight - clockSize.x - style.ItemSpacing.x;
-    {
-        imw::Font titleFont(lookAndFeel.fontLarge());
-        if (gAppState.compact) {
-            drawTitle(title, lookAndFeel.fontNormal()->LegacySize, ImRect(titleLeft, topLeft.y, titleRight, topLeft.y + headerHeight));
-        } else {
-            // the title stays centered on the window, not between logo and clock
-            const float windowCenter       = .5f * (windowLeft + windowRight);
-            const float halfAvailableWidth = std::min(windowCenter - titleLeft, titleRight - windowCenter);
-            drawTitle(title, lookAndFeel.fontLarge()->LegacySize, ImRect(windowCenter - halfAvailableWidth, topLeft.y, windowCenter + halfAvailableWidth, topLeft.y + headerHeight));
-        }
-    }
-    drawClockText(clockLines, ImRect(clockRight - clockSize.x, topLeft.y, clockRight, topLeft.y + headerHeight));
-
-    float menuHidden = 0.f;
-    if (editable) {
-        const ImVec2 menuButtonHome{topLeft.x, verticallyCenteredY(menuButtonSize.y)};
-        menuHidden = result.menuAutoHide.update(ImRect(menuButtonHome, menuButtonHome + menuButtonSize));
-        const ImVec2 menuButtonTopLeft{menuButtonHome.x - menuHidden * (menuButtonHome.x - windowLeft + menuButtonSize.x), menuButtonHome.y};
-        result.pickedMode = drawMenuButtonAndMenu(ImRect{menuButtonTopLeft, menuButtonTopLeft + menuButtonSize});
-    }
-
-    const float  logoLeft = editable ? topLeft.x + (1.f - menuHidden) * (menuButtonSize.x + lookAndFeel.appHeaderMenuToLogoGap) : topLeft.x;
-    const ImVec2 logoTopLeft{logoLeft, verticallyCenteredY(drawnLogoSize.y)};
-    drawLogo(ImRect(logoTopLeft, logoTopLeft + drawnLogoSize));
-
-    if (showDeveloperMenuButton) {
-        const ImVec2 developerMenuButtonTopLeft{developerMenuButtonHome.x + developerMenuHidden * (windowRight - developerMenuButtonHome.x), developerMenuButtonHome.y};
-        result.developerMenu = drawDeveloperMenuButtonAndMenu(ImRect{developerMenuButtonTopLeft, developerMenuButtonTopLeft + developerMenuButtonSize});
-    }
-
-    ImGui::SetCursorScreenPos(ImVec2{windowLeft, topLeft.y + headerHeight + style.ItemSpacing.y});
-    return result;
+[[nodiscard]] components::LayoutOfUri& appLayoutLoader() {
+    static components::LayoutOfUri loader(kDefaultAppLayoutPath, "page");
+    return loader;
 }
 
-} // namespace gr::od::components
+enum class SlideDirection { Left, Right, Down };
+
+[[nodiscard]] AppHeader::ClockLines clockLinesOfFormFactor() { return gAppState.compact ? AppHeader::ClockLines::UtcOnly : AppHeader::ClockLines::LocalAndUtc; }
+
+[[nodiscard]] float toolbarPreferredHeight(const AppLayoutContents& contents) { return contents.session != nullptr ? contents.toolbar.calculatePreferredHeight(*contents.session, contents.schedulerControls) : 0.f; }
+
+[[nodiscard]] std::vector<components::LayoutCondition> appLayoutConditionsThatHold(const AppLayoutContents& contents, const ImRect& root) {
+    using enum components::LayoutCondition;
+    std::vector<components::LayoutCondition> conditions;
+    if (contents.editable) {
+        conditions.push_back(Editable);
+    }
+    if (contents.session != nullptr) {
+        conditions.push_back(HasSession);
+    }
+    if (contents.showToolbar && toolbarPreferredHeight(contents) > 0.f) {
+        conditions.push_back(ShowToolbar);
+    }
+    if (gAppState.compact) {
+        conditions.push_back(Compact);
+    }
+    if (root.GetWidth() > root.GetHeight()) {
+        conditions.push_back(IsLandscape);
+    }
+    return conditions;
+}
+
+/// the menu button and the gap before the logo
+[[nodiscard]] ImVec2 menuButtonPreferredSizeWithGap() { return AppHeader::calculateMenuButtonPreferredSize() + ImVec2{LookAndFeel::instance().appHeaderMenuToLogoGap, 0.f}; }
+
+/// the developer menu button and the item spacing after the clock
+[[nodiscard]] ImVec2 developerMenuButtonPreferredSizeWithGap() { return AppHeader::calculateDeveloperMenuButtonPreferredSize() + ImVec2{ImGui::GetStyle().ItemSpacing.x, 0.f}; }
+
+/// the width of a menu button and its gap shrinks while it slides out of sight, so that its neighbors move along; its
+/// height does not count for its row, as the header keeps the height of the clock
+[[nodiscard]] layout::PreferredSize preferredSizeOfMenuButton(ImVec2 size, float hiddenFraction) { return {.size = ImVec2{(1.f - hiddenFraction) * size.x, 0.f}, .widthPerHeight = 0.f}; }
+
+[[nodiscard]] layout::PreferredSizes appLayoutPreferredSizes(const AppLayoutContents& contents) {
+    const ImVec2 titleSize = [&contents] {
+        imw::Font titleFont(LookAndFeel::instance().fontLarge());
+        return AppHeader::calculateTitlePreferredSize(contents.title);
+    }();
+    // in the compact layout the clock shows one line, but keeps the height of both
+    const ImVec2 clockSize{AppHeader::calculateClockTextPreferredSize(clockLinesOfFormFactor()).x, AppHeader::calculateClockTextPreferredSize(AppHeader::ClockLines::LocalAndUtc).y};
+    const float  statusBarShownFraction = 1.f - contents.statusBar.hiddenFraction();
+    const auto   statusBarItem          = [statusBarShownFraction](ImVec2 size) { return layout::PreferredSize{.size = ImVec2{size.x, statusBarShownFraction * size.y}, .widthPerHeight = 0.f}; };
+    return {
+        {"menuButton", preferredSizeOfMenuButton(menuButtonPreferredSizeWithGap(), contents.header.menuAutoHide.hidden)},
+        {"logo", {.size = ImVec2{}, .widthPerHeight = contents.header.calculateLogoWidthPerHeight()}},
+        {"title", {.size = titleSize, .widthPerHeight = 0.f}},
+        {"clock", {.size = clockSize, .widthPerHeight = 0.f}},
+        {"developerMenu", preferredSizeOfMenuButton(developerMenuButtonPreferredSizeWithGap(), contents.header.developerMenuAutoHide.hidden)},
+        {"toolbar", {.size = ImVec2{0.f, toolbarPreferredHeight(contents)}, .widthPerHeight = 0.f}},
+        {"trafficLights", statusBarItem(StatusBarView::calculateTrafficLightsPreferredSize())},
+        {"logPreview", statusBarItem(StatusBarView::calculateLogPreviewPreferredSize())},
+        {"statusBarBlocks", statusBarItem(contents.statusBar.calculateBlocksPreferredSize())},
+        {"version", statusBarItem(contents.statusBar.calculateVersionTextPreferredSize())},
+    };
+}
+
+/// whether no displayed widget or decoration other than `node` lies between `rect`, where `node` is drawn, and the edge of
+/// `window` in `direction`
+[[nodiscard]] bool isNothingBetweenNodeAndWindowEdge(const layout::SvgLayout& appLayout, const layout::NodeRegionRects& placed, std::size_t node, const ImRect& rect, const ImRect& window, SlideDirection direction) {
+    const ImRect between = [&rect, &window, direction] {
+        switch (direction) {
+        case SlideDirection::Left: return ImRect(window.Min.x, rect.Min.y, rect.Min.x, rect.Max.y);
+        case SlideDirection::Right: return ImRect(rect.Max.x, rect.Min.y, window.Max.x, rect.Max.y);
+        case SlideDirection::Down: return ImRect(rect.Min.x, rect.Max.y, rect.Max.x, window.Max.y);
+        }
+        std::unreachable();
+    }();
+    for (std::size_t other = 0UZ; other < appLayout.nodes.size(); ++other) {
+        const layout::LayoutNode& otherNode = appLayout.nodes[other];
+        const bool                isVisible = !otherNode.widget.empty() || !otherNode.fillColor.empty();
+        if (other != node && isVisible && placed[other] && placed[other]->Overlaps(between)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/// Where a menu button of `size` (without its gap) is drawn: at the edge of `rect` facing `direction`, as high as `rect` if
+/// that is higher and centered on it vertically, moved by the fraction of `autoHide` until it is past the edge of `window`. Updates `autoHide` for the next frame: the button slides
+/// out of sight only when nothing lies between it and that edge.
+[[nodiscard]] ImRect drawnRectOfMenuButton(const layout::SvgLayout& appLayout, const layout::NodeRegionRects& placed, std::size_t node, ImVec2 size, components::AutoHide& autoHide, SlideDirection direction, const ImRect& window) {
+    const ImRect& rect   = *placed[node];
+    const float   height = std::max(rect.GetHeight(), size.y);
+    const float   top    = rect.GetCenter().y - .5f * height;
+    const float   left   = direction == SlideDirection::Left ? rect.Min.x : rect.Max.x - size.x;
+    const ImRect  shown(left, top, left + size.x, top + height);
+    ImRect        drawn = shown;
+    drawn.TranslateX(direction == SlideDirection::Left ? -autoHide.hidden * (shown.Max.x - window.Min.x) : autoHide.hidden * (window.Max.x - shown.Min.x));
+    std::ignore = autoHide.update(shown, !isNothingBetweenNodeAndWindowEdge(appLayout, placed, node, shown, window, direction));
+    return drawn;
+}
+
+void drawAppWidgetInRect(const AppLayoutContents& contents, std::string_view widget, const ImRect& rect) {
+    if (widget == "logo") {
+        contents.header.drawLogo(rect);
+    } else if (widget == "title") {
+        imw::Font titleFont(LookAndFeel::instance().fontLarge());
+        AppHeader::drawTitle(contents.title, (gAppState.compact ? LookAndFeel::instance().fontNormal() : LookAndFeel::instance().fontLarge())->LegacySize, rect);
+    } else if (widget == "clock") {
+        AppHeader::drawClockText(clockLinesOfFormFactor(), rect);
+    } else if (widget == "toolbar" && contents.session != nullptr) {
+        contents.toolbar.draw(*contents.session, contents.schedulerControls, rect);
+    } else if (widget == "trafficLights") {
+        StatusBarView::drawTrafficLights(rect.Min);
+    } else if (widget == "logPreview") {
+        StatusBarView::drawLogPreview(rect);
+    } else if (widget == "statusBarBlocks") {
+        std::ignore = contents.statusBar.drawBlocks(contents.session, rect.Min);
+    } else if (widget == "version") {
+        contents.statusBar.drawVersionText(rect.Min);
+    }
+}
+
+[[nodiscard]] std::optional<std::size_t> firstPlacedStatusBarNode(const layout::SvgLayout& appLayout, const layout::NodeRegionRects& placed) {
+    for (std::size_t node = 0UZ; node < appLayout.nodes.size(); ++node) {
+        if (appLayout.nodes[node].isStatusBar && placed[node]) {
+            return node;
+        }
+    }
+    return std::nullopt;
+}
+
+[[nodiscard]] bool isNodeInSubtreeOfNode(const layout::SvgLayout& appLayout, std::size_t node, std::size_t subtreeRoot) {
+    for (std::optional<std::size_t> ancestor = node; ancestor; ancestor = appLayout.nodes[*ancestor].parent) {
+        if (*ancestor == subtreeRoot) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// `placed` without the nodes of the status bar while it is out of sight: its preferred height shrank to nothing, but
+/// pixel-sized decorations keep their size
+[[nodiscard]] layout::NodeRegionRects withoutStatusBarOutOfSight(const layout::SvgLayout& appLayout, layout::NodeRegionRects placed, std::optional<std::size_t> statusBarNode, const StatusBarView& statusBar) {
+    if (!statusBarNode || statusBar.hiddenFraction() < 1.f) {
+        return placed;
+    }
+    for (std::size_t node = 0UZ; node < appLayout.nodes.size(); ++node) {
+        if (isNodeInSubtreeOfNode(appLayout, node, *statusBarNode)) {
+            placed[node].reset();
+        }
+    }
+    return placed;
+}
+
+} // namespace
+
+const layout::SvgLayout& defaultAppLayout() { return appLayoutLoader().defaultLayout(); }
+
+const layout::SvgLayout& appLayoutOfTheme() { return appLayoutLoader().layoutOfUri(LookAndFeel::instance().appLayoutUri); }
+
+AppLayoutResult drawAppLayout(const layout::SvgLayout& appLayout, const AppLayoutContents& contents) {
+    const ImRect                         window(ImGui::GetWindowPos(), ImGui::GetWindowPos() + ImGui::GetWindowSize());
+    const components::LayoutAndPlacement laidOut        = appLayoutLoader().place(appLayout, appLayoutConditionsThatHold(contents, window), window, appLayoutPreferredSizes(contents));
+    const layout::SvgLayout&             svgLayout      = laidOut.svgLayout;
+    const std::optional<std::size_t>     statusBarNode  = firstPlacedStatusBarNode(svgLayout, laidOut.placed);
+    const layout::NodeRegionRects        drawnPlacement = withoutStatusBarOutOfSight(svgLayout, laidOut.placed, statusBarNode, contents.statusBar);
+    AppHeaderResult                      header{.pickedMode = std::nullopt, .developerMenu = {}, .menuAutoHide = contents.header.menuAutoHide, .developerMenuAutoHide = contents.header.developerMenuAutoHide};
+    ImRect                               pageRegion;
+    components::drawPlacedLayout(svgLayout, drawnPlacement, [&svgLayout, &drawnPlacement, &contents, &window, &header, &pageRegion](std::size_t node, const ImRect& rect) {
+        const std::string_view widget = svgLayout.nodes[node].widget;
+        if (widget == "menuButton" || widget == "developerMenu") {
+            // at least as high as wide, a menu button reaches past the row it is placed in
+            ImGui::PushClipRect(window.Min, window.Max, false);
+            if (widget == "menuButton") {
+                header.pickedMode = AppHeader::drawMenuButtonAndMenu(drawnRectOfMenuButton(svgLayout, drawnPlacement, node, AppHeader::calculateMenuButtonPreferredSize(), header.menuAutoHide, SlideDirection::Left, window));
+            } else {
+                header.developerMenu = AppHeader::drawDeveloperMenuButtonAndMenu(drawnRectOfMenuButton(svgLayout, drawnPlacement, node, AppHeader::calculateDeveloperMenuButtonPreferredSize(), header.developerMenuAutoHide, SlideDirection::Right, window));
+            }
+            ImGui::PopClipRect();
+        } else if (widget == "page") {
+            pageRegion = rect;
+        } else {
+            drawAppWidgetInRect(contents, widget, rect);
+        }
+    });
+
+    // above the status bar, or above the bottom edge of the window in a layout without one
+    contents.statusBar.drawLogPopup(statusBarNode ? *laidOut.placed[*statusBarNode] : ImRect(window.GetBL(), window.Max));
+    contents.statusBar.updateShown(window.Max.y, statusBarNode && isNothingBetweenNodeAndWindowEdge(svgLayout, laidOut.placed, *statusBarNode, *laidOut.placed[*statusBarNode], window, SlideDirection::Down));
+    return AppLayoutResult{.header = header, .pageRegion = pageRegion};
+}
+
+} // namespace gr::od

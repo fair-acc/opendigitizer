@@ -169,7 +169,14 @@ if(ENABLE_IMGUI_TEST_ENGINE)
     examples/qa_property_limits.grc
     examples/qa_toolbar.grc
     examples/qa_host_composition.grc
+    examples/layouts/qa_app_blocked_menu.svg
+    examples/layouts/qa_app_conditions.svg
+    examples/layouts/qa_app_duplicate_widgets.svg
+    examples/layouts/qa_app_text_color.svg
+    examples/layouts/qa_app_unparsable.svg
+    examples/layouts/qa_app_without_page.svg
     examples/layouts/qa_decorations.svg
+    examples/layouts/qa_host_composition.svg
     baselines/dashboard_layout.txt)
 
   # Code shared between all tests

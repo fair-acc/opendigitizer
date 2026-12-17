@@ -107,6 +107,7 @@ cmrc_add_resource_library(
   assets/fair-logo/FAIR_Logo_rgb_72dpi_dark.png
   assets/fontawesome/fa-regular-400.otf
   assets/fontawesome/fa-solid-900.otf
+  assets/layouts/App.svg
   assets/noto/NotoSans-Medium-letterlike.ttf
   assets/odglyphs/od-glyphs.ttf
   assets/roboto/Roboto-Medium-subscripts.ttf
@@ -378,6 +379,8 @@ add_library(
   components/StyledWidgets.hpp
   components/SwipeGesture.cpp
   components/SwipeGesture.hpp
+  components/ThemeLayout.cpp
+  components/ThemeLayout.hpp
   components/ThemesDialog.cpp
   components/ThemesDialog.hpp
   components/VirtualScrollTable.hpp

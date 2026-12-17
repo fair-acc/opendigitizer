@@ -397,15 +397,9 @@ struct App {
         }
     }
 
-    [[nodiscard]] bool drawViewModeBlockerAndCheckExit(float startHeight) const noexcept {
-        const ImVec2 viewportSize = ImGui::GetMainViewport()->Size;
-        return components::drawViewModeBlocker(ImRect({0.f, startHeight}, {viewportSize.x, viewportSize.y - statusBarView.height()}));
-    }
-
     [[nodiscard]] bool locked() const noexcept { return dashboard != nullptr && !_forcedEditable.value_or(dashboard->editable); }
 
     void drawFrame() {
-        statusBarView.updateShown(ImGui::GetMainViewport()->Pos.y + ImGui::GetMainViewport()->Size.y);
         themeStore.update();
         if (_externalThemeSource && !themeStore.isLoadingExternal(*_externalThemeSource)) {
             if (const auto name = themeStore.externalThemeName(*_externalThemeSource)) {
@@ -428,21 +422,24 @@ struct App {
             imw::Window window("Main Window", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoScrollWithMouse);
 
             const char* title = prepareForANewDashboardToLoad ? "Loading..." : dashboard ? dashboard->description->name.data() : "OpenDigitizer";
-            headerResult      = header.draw(title, !locked());
 
-            if (mainViewMode != ViewMode::OPEN_SAVE_DASHBOARD && dashboard && dashboard->isInitialised && !prepareForANewDashboardToLoad) {
-                const ImVec2 toolbarTopLeft = ImGui::GetCursorScreenPos();
-                toolbarView.draw(dashboard->session, dashboard->schedulerUi, ImRect(toolbarTopLeft, toolbarTopLeft + ImVec2(ImGui::GetContentRegionAvail().x, toolbarView.calculatePreferredHeight(dashboard->session, dashboard->schedulerUi))));
-            }
-
-            const float lockedModeBlockerStart = ImGui::GetCursorScreenPos().y;
-
+            const AppLayoutContents contents{
+                .header            = header,
+                .toolbar           = toolbarView,
+                .statusBar         = statusBarView,
+                .session           = dashboard && dashboard->isInitialised ? &dashboard->session : nullptr,
+                .title             = title,
+                .editable          = !locked(),
+                .showToolbar       = mainViewMode != ViewMode::OPEN_SAVE_DASHBOARD && !prepareForANewDashboardToLoad,
+                .schedulerControls = dashboard && dashboard->schedulerUi,
+            };
+            const AppLayoutResult layout = drawAppLayout(appLayoutOfTheme(), contents);
             {
-                imw::Child pageArea("##pageArea", ImVec2(0.f, -statusBarView.height()), false, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoBackground);
-                drawPage(lockedModeBlockerStart);
+                ImGui::SetCursorScreenPos(layout.pageRegion.Min);
+                imw::Child pageArea("##pageArea", layout.pageRegion.GetSize(), false, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoBackground);
+                drawPage(layout.pageRegion);
             }
-            const bool withGraph = dashboard && dashboard->isInitialised;
-            statusBarView.draw(withGraph ? &dashboard->session : nullptr);
+            headerResult = layout.header;
             themesDialog.draw(themeStore);
         }
         previousViewMode = mainViewMode;
@@ -480,7 +477,8 @@ struct App {
         }
     }
 
-    void drawPage(float lockedModeBlockerStart) {
+    /// a locked dashboard's page is covered by the view mode blocker in `pageRegion`
+    void drawPage(const ImRect& pageRegion) {
         if (prepareForANewDashboardToLoad) {
             prepareForANewDashboardToLoad = false;
             return;
@@ -551,7 +549,7 @@ struct App {
             flowgraphPage.updateGraphPreviews(std::chrono::steady_clock::now());
         }
 
-        if (locked() && this->drawViewModeBlockerAndCheckExit(lockedModeBlockerStart)) {
+        if (locked() && components::drawViewModeBlocker(pageRegion)) {
             _forcedEditable.reset();
             dashboard->editable = true;
         }

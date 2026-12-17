@@ -10,6 +10,8 @@
 #include <Dashboard.hpp>
 #include <DashboardPage.hpp>
 #include <OpenDashboardPage.hpp>
+#include <StatusBarView.hpp>
+#include <ToolbarView.hpp>
 #include <components/AppHeader.hpp>
 
 #include <cmrc/cmrc.hpp>
@@ -35,6 +37,8 @@ struct TestState : test::TestDashboardRunner {
     std::unique_ptr<DashboardPage>     page;
     std::unique_ptr<OpenDashboardPage> selection;
     components::AppHeader              header;
+    ToolbarView                        toolbar;
+    StatusBarView                      statusBar;
     bool                               showSelection = false;
 };
 
@@ -72,9 +76,21 @@ struct TestApp : public test::ImGuiTestApp {
             const ImGuiViewport* viewport = ImGui::GetMainViewport();
             ImGui::SetNextWindowPos(viewport->Pos);
             ImGui::SetNextWindowSize(viewport->Size);
-            imw::Window window("Main Window", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus);
-            state.header.applyAutoHideOfResult(state.header.draw(state.dashboard->description->name, true));
-            imw::Child pageArea("##pageArea", ImVec2{}, ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoBackground);
+            imw::Window             window("Main Window", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus);
+            const AppLayoutContents contents{
+                .header            = state.header,
+                .toolbar           = state.toolbar,
+                .statusBar         = state.statusBar,
+                .session           = nullptr,
+                .title             = state.dashboard->description->name,
+                .editable          = true,
+                .showToolbar       = false,
+                .schedulerControls = false,
+            };
+            const AppLayoutResult layout = drawAppLayout(defaultAppLayout(), contents);
+            state.header.applyAutoHideOfResult(layout.header);
+            ImGui::SetCursorScreenPos(layout.pageRegion.Min);
+            imw::Child pageArea("##pageArea", layout.pageRegion.GetSize(), ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoBackground);
             if (state.showSelection) {
                 state.selection->draw(state.dashboard.get(), state.page.get());
             } else {

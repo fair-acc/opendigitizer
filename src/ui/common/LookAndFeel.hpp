@@ -522,6 +522,7 @@ struct LookAndFeel {
     std::string   themeName     = "Default";
     WidgetVariant widgetVariant = WidgetVariant::native;
     std::string   signalPalette; // ColourManager palette name the theme asks for
+    std::string   appLayoutUri;  // of the SVG laying out the application's window
 
     // finds user themes by name and mode; bundled themes are looked up when it is empty or finds nothing
     std::function<const theme::ParsedTheme*(std::string_view, theme::Mode)> themeLookup;

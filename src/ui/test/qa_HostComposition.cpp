@@ -17,7 +17,9 @@
 #include <ToolbarView.hpp>
 #include <cmrc/cmrc.hpp>
 #include <common/LookAndFeel.hpp>
+#include <components/AppHeader.hpp>
 #include <gnuradio-4.0/meta/utils.hpp>
+#include <layout/SvgLayout.hpp>
 
 #include <chrono>
 #include <format>
@@ -47,6 +49,8 @@ struct HostGraph {
 
 struct HostTestState {
     std::unique_ptr<HostGraph>     host;
+    components::AppHeader          header;
+    layout::SvgLayout              hostLayout; // the toolbar above the editor, the status-bar blocks below it
     ToolbarView                    toolbar;
     std::unique_ptr<StatusBarView> statusBar;
     std::unique_ptr<FlowgraphPage> editor;
@@ -83,13 +87,21 @@ struct TestApp : public test::ImGuiTestApp {
             gr::on_scope_exit popHostColours = [nHostColours] { ImGui::PopStyleColor(nHostColours); };
             imw::Window       window("Host", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
             state.host->session.receiveMessages();
-            test::drawToolbarAtCursor(state.toolbar, state.host->session, true);
-            {
-                imw::Child editorArea("##editor", ImVec2(0.f, -state.statusBar->height()), false, ImGuiWindowFlags_NoScrollbar);
-                state.editorRect = ImRect(ImGui::GetWindowPos(), ImGui::GetWindowPos() + ImGui::GetWindowSize());
-                state.editor->draw();
-            }
-            state.statusBar->draw(&state.host->session);
+            const AppLayoutContents contents{
+                .header            = state.header,
+                .toolbar           = state.toolbar,
+                .statusBar         = *state.statusBar,
+                .session           = &state.host->session,
+                .title             = "host",
+                .editable          = true,
+                .showToolbar       = true,
+                .schedulerControls = true,
+            };
+            const AppLayoutResult layout = drawAppLayout(state.hostLayout, contents);
+            ImGui::SetCursorScreenPos(layout.pageRegion.Min);
+            imw::Child editorArea("##editor", layout.pageRegion.GetSize(), false, ImGuiWindowFlags_NoScrollbar);
+            state.editorRect = ImRect(ImGui::GetWindowPos(), ImGui::GetWindowPos() + ImGui::GetWindowSize());
+            state.editor->draw();
         };
 
         t->TestFunc = [](ImGuiTestContext* ctx) {
@@ -217,9 +229,11 @@ int main(int argc, char* argv[]) {
     gr::blocklib::initGrBasicBlocks(registry);
     registerWithIdPrefix<test::TestPropertySetterButton>(registry, kOpendigitizerIdPrefix);
 
-    state.host      = std::make_unique<HostGraph>();
-    state.statusBar = std::make_unique<StatusBarView>();
-    state.editor    = std::make_unique<FlowgraphPage>();
+    const auto hostLayout = cmrc::ui_test_assets::get_filesystem().open("examples/layouts/qa_host_composition.svg");
+    state.hostLayout      = layout::parseSvgLayout(std::string_view(hostLayout.begin(), hostLayout.size())).value();
+    state.host            = std::make_unique<HostGraph>();
+    state.statusBar       = std::make_unique<StatusBarView>();
+    state.editor          = std::make_unique<FlowgraphPage>();
     state.editor->setGraphModel(std::addressof(state.host->session.graphModel));
 
     const bool result = app.runTests();

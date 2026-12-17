@@ -86,6 +86,10 @@ struct NumberBinding {
     std::string_view path;
     void (*set)(LookAndFeel&, float);
 };
+struct TextBinding {
+    std::string_view path;
+    std::string LookAndFeel::*member;
+};
 struct ImGuiNumberBinding {
     std::string_view path;
     float ImGuiStyle::*member;
@@ -254,6 +258,10 @@ constexpr auto kNumberBindings = std::to_array<NumberBinding>({
     {"style.dashboardPage.dashboardPreviewLineThickness", [](LookAndFeel& l, float v) { l.openDashboardPageStyle.dashboardPreviewLineThickness = v; }},
 });
 
+constexpr auto kTextBindings = std::to_array<TextBinding>({
+    {"layouts.app", &LookAndFeel::appLayoutUri},
+});
+
 constexpr auto kImGuiNumberBindings = std::to_array<ImGuiNumberBinding>({
     {"style.imgui.windowRounding", &ImGuiStyle::WindowRounding},
     {"style.imgui.childRounding", &ImGuiStyle::ChildRounding},
@@ -322,7 +330,7 @@ std::vector<std::string> LookAndFeel::bundledThemeNames() { return bundledThemeE
 bool LookAndFeel::isThemeKeyBound(std::string_view path) {
     const auto listed = [path](const auto& table) { return std::ranges::any_of(table, [path](const auto& binding) { return binding.path == path; }); };
     return path.starts_with("ramps.") || path.starts_with("colors.imgui.") || path.starts_with("colors.implot.") || path == "colors.chart.frequencyMarker" || path == "style.widget.variant" || path == "style.flowgraph.graphPreviewStyle" || path == "signalPalette" //
-           || listed(kColourBindings) || listed(kOptionalColourBindings) || listed(kNumberBindings) || listed(kImGuiNumberBindings) || listed(kImGuiPairBindings) || listed(kChartOptionalFloats) || listed(kChartOptionalColours);
+           || listed(kColourBindings) || listed(kOptionalColourBindings) || listed(kNumberBindings) || listed(kTextBindings) || listed(kImGuiNumberBindings) || listed(kImGuiPairBindings) || listed(kChartOptionalFloats) || listed(kChartOptionalColours);
 }
 
 const SpectrumSchemeKeywordColors& LookAndFeel::spectrumColours() const noexcept { return _ramps; }
@@ -390,6 +398,11 @@ void LookAndFeel::applyThemeData(const theme::ResolvedTheme& resolved) {
             chartStyle.*kChartOptionalColours[i].member = std::nullopt;
         }
         _themeOwnedChartOptionals[std::size(kChartOptionalFloats) + i] = colour.has_value();
+    }
+    for (const auto& binding : kTextBindings) {
+        if (const auto text = resolved.text(binding.path)) {
+            this->*binding.member = *text;
+        }
     }
     if (const auto variant = resolved.text("style.widget.variant")) {
         widgetVariant = *variant == "spectrum" ? WidgetVariant::spectrum : WidgetVariant::native;

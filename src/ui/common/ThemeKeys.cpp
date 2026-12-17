@@ -173,6 +173,7 @@ const std::vector<KeyInfo>& sortedKeys() {
             {"colors.window.rowAlt", ValueKind::colour},
             {"colors.window.searchHighlight", ValueKind::colour},
             {"colors.window.toolbarLine", ValueKind::colour},
+            {"layouts.app", ValueKind::text},
             {"ramps.blue.400", ValueKind::rampColour},
             {"ramps.blue.500", ValueKind::rampColour},
             {"ramps.blue.600", ValueKind::rampColour},

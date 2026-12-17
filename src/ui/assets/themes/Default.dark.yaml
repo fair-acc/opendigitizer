@@ -38,6 +38,8 @@ ramps:
     700: "#3FC89C"
   magenta:
     500: "#E2499D"
+layouts:
+  app: "embedded:assets/layouts/App.svg"
 colors:
   chart:
     frequencyMarker: "#F28C1A"
