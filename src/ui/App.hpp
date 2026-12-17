@@ -288,7 +288,7 @@ struct App {
 #endif
 
         flowgraphPage.requestApplyGraph         = [this](std::string graphYaml) { graphToApply = std::move(graphYaml); };
-        flowgraphPage.requestBlockControlsPanel = [&](components::BlockControlsPanelContext& panelContext, const ImVec2& pos, const ImVec2& size, bool horizontalSplit) { components::blockControlsPanel(panelContext, pos, size, horizontalSplit); };
+        flowgraphPage.requestBlockControlsPanel = &components::blockControlsPanel;
 
         themesDialog.requestApplyTheme = [this](const std::string& themeName, theme::Mode mode) {
             EventLoop::instance().executeLater([this, themeName, mode] {

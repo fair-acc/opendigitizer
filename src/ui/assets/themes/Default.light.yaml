@@ -40,6 +40,8 @@ ramps:
     500: "#CE2783"
 layouts:
   app: "embedded:assets/layouts/App.svg"
+  blockPanel: "embedded:assets/layouts/BlockPanel.svg"
+  flowgraphPage: "embedded:assets/layouts/FlowgraphPage.svg"
 colors:
   chart:
     frequencyMarker: "#F28C1A"

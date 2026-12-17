@@ -13,9 +13,11 @@
 
 #include <imgui_node_editor.h>
 
+#include <array>
 #include <chrono>
 #include <functional>
 #include <optional>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -130,7 +132,7 @@ struct FlowgraphEditor {
     bool showEditorControls  = true;
     bool showUiControlBlocks = true;
 
-    std::function<void(components::BlockControlsPanelContext&, const ImVec2&, const ImVec2&, bool)> requestBlockControlsPanel;
+    std::function<void(components::BlockControlsPanelContext&, const ImVec2&, const ImVec2&)> requestBlockControlsPanel;
 
     std::function<void(UiGraphBlock*)> requestGraphEdit;
 
@@ -428,12 +430,17 @@ struct FlowgraphPage {
     bool showEditorControls  = true;
     bool showUiControlBlocks = true;
 
-    std::function<void(components::BlockControlsPanelContext&, const ImVec2&, const ImVec2&, bool)> requestBlockControlsPanel;
-    std::function<void(std::string)>                                                                requestApplyGraph; // the YAML tab's Apply; unset: the scheduler exchanges its graph in place
+    std::function<void(components::BlockControlsPanelContext&, const ImVec2&, const ImVec2&)> requestBlockControlsPanel;
+    std::function<void(std::string)>                                                          requestApplyGraph; // the YAML tab's Apply; unset: the scheduler exchanges its graph in place
 
-    Dashboard*    _dashboard             = nullptr;
-    UiGraphModel* _graphModel            = nullptr;
-    bool          _currentTabIsFlowGraph = false;
+    enum class Tab {
+        LocalGraph,
+        LocalYaml,
+    };
+
+    Dashboard*    _dashboard   = nullptr;
+    UiGraphModel* _graphModel  = nullptr;
+    Tab           _selectedTab = Tab::LocalGraph;
 
     std::deque<FlowgraphEditor>           _editors;
     GraphPreviews                         _graphPreviews;
@@ -446,9 +453,11 @@ struct FlowgraphPage {
     ~FlowgraphPage();
 
     void drawUiControlWidget(const UiGraphBlock& control, float maxWidth);
-    void drawNodeEditorTab();
-    void drawLocalNodeEditor();
-    void drawLocalYamlTab();
+    void drawNodeEditorTab(ImVec2 contentSize);
+    void drawLocalNodeEditor(ImVec2 size);
+    void drawLocalYamlTab(const ImRect& rect);
+    void drawWidgetOfPageLayout(std::string_view widget, const ImRect& rect);
+    void requestLocalYamlRefresh();
 
     void draw() noexcept;
 

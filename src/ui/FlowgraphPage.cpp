@@ -38,6 +38,7 @@
 #include "components/OverlayButton.hpp"
 #include "components/Splitter.hpp"
 #include "components/StyledWidgets.hpp"
+#include "components/ThemeLayout.hpp"
 #include "components/YesNoPopup.hpp"
 
 #include <gnuradio-4.0/meta/utils.hpp>
@@ -1430,10 +1431,10 @@ void FlowgraphEditor::requestBlockControlsPanelInSplitPane(ImVec2 contentScreenT
     const float halfSplitterWidth = LookAndFeel::instance().splitterWidth / 2.f;
     if (horizontalSplit) {
         const float panelWidth = contentSize.x * splitRatio;
-        requestBlockControlsPanel(_editPaneContext, {contentScreenTopLeft.x + contentSize.x - panelWidth + halfSplitterWidth, contentScreenTopLeft.y}, {panelWidth - halfSplitterWidth, contentSize.y}, true);
+        requestBlockControlsPanel(_editPaneContext, {contentScreenTopLeft.x + contentSize.x - panelWidth + halfSplitterWidth, contentScreenTopLeft.y}, {panelWidth - halfSplitterWidth, contentSize.y});
     } else {
         const float panelHeight = contentSize.y * splitRatio;
-        requestBlockControlsPanel(_editPaneContext, {contentScreenTopLeft.x, contentScreenTopLeft.y + contentSize.y - panelHeight + halfSplitterWidth}, {contentSize.x, panelHeight - halfSplitterWidth}, false);
+        requestBlockControlsPanel(_editPaneContext, {contentScreenTopLeft.x, contentScreenTopLeft.y + contentSize.y - panelHeight + halfSplitterWidth}, {contentSize.x, panelHeight - halfSplitterWidth});
     }
 }
 
@@ -1955,10 +1956,9 @@ void FlowgraphPage::updateStyle() {
     }
 }
 
-void FlowgraphPage::drawLocalNodeEditor() {
+void FlowgraphPage::drawLocalNodeEditor(ImVec2 size) {
     if (!_editors.empty()) {
-        _currentTabIsFlowGraph = true;
-        drawNodeEditorTab();
+        drawNodeEditorTab(size);
     } else if (_graphModel && !_graphModel->rootBlock.blockUniqueName.empty()) {
         pushEditor("rootBlock node editor", *_graphModel, std::addressof(_graphModel->rootBlock));
     }
@@ -1978,8 +1978,7 @@ void FlowgraphPage::drawUiControlWidget(const UiGraphBlock& control, float maxWi
     }
 }
 
-void FlowgraphPage::drawNodeEditorTab() {
-    auto         contentSize          = ImGui::GetContentRegionAvail();
+void FlowgraphPage::drawNodeEditorTab(ImVec2 contentSize) {
     auto         contentTopLeft       = ImGui::GetCursorPos();
     const ImVec2 contentScreenTopLeft = ImGui::GetCursorScreenPos();
 
@@ -2047,15 +2046,17 @@ void FlowgraphPage::jumpViewToBlock(std::string_view blockUniqueName) {
     currentEditor().requestFocusOnBlock(std::string(blockUniqueName));
 }
 
-void FlowgraphPage::drawLocalYamlTab() {
-    if (textButton("Reset") || _currentTabIsFlowGraph) {
-        _currentTabIsFlowGraph = false;
-
-        if (!_editors.empty()) {
-            if (auto owner = _editors.front().ownersForRoot()) {
-                _graphModel->send(gr::message::Command::Get, owner->scheduler, gr::scheduler::property::kGraphGRC);
-            }
+void FlowgraphPage::requestLocalYamlRefresh() {
+    if (!_editors.empty()) {
+        if (auto owner = _editors.front().ownersForRoot()) {
+            _graphModel->send(gr::message::Command::Get, owner->scheduler, gr::scheduler::property::kGraphGRC);
         }
+    }
+}
+
+void FlowgraphPage::drawLocalYamlTab(const ImRect& rect) {
+    if (textButton("Reset")) {
+        requestLocalYamlRefresh();
     }
 
     ImGui::SameLine();
@@ -2079,7 +2080,33 @@ void FlowgraphPage::drawLocalYamlTab() {
         _graphModel->localFlowgraphGrc = std::move(*pasted);
     }
 
-    ImGui::InputTextMultiline("##grc", &_graphModel->localFlowgraphGrc, ImGui::GetContentRegionAvail());
+    ImGui::InputTextMultiline("##grc", &_graphModel->localFlowgraphGrc, rect.Max - ImGui::GetCursorScreenPos());
+}
+
+namespace {
+
+constexpr std::string_view kDefaultFlowgraphPageLayoutPath = "assets/layouts/FlowgraphPage.svg";
+constexpr const char*      kLocalTabLabel                  = "Local";
+constexpr const char*      kLocalYamlTabLabel              = "Local - YAML";
+
+} // namespace
+
+void FlowgraphPage::drawWidgetOfPageLayout(std::string_view widget, const ImRect& rect) {
+    using enum Tab;
+    ImGui::SetCursorScreenPos(rect.Min);
+    if (widget == "flowgraphLocalTab" && tabButton(kLocalTabLabel, _selectedTab == LocalGraph, rect.GetSize())) {
+        _selectedTab = LocalGraph;
+    } else if (widget == "flowgraphYamlTab" && tabButton(kLocalYamlTabLabel, _selectedTab == LocalYaml, rect.GetSize())) {
+        if (_selectedTab != LocalYaml) {
+            requestLocalYamlRefresh();
+        }
+        _selectedTab = LocalYaml;
+    } else if (widget == "flowgraphTabContents") {
+        switch (_selectedTab) {
+        case LocalGraph: drawLocalNodeEditor(rect.GetSize()); break;
+        case LocalYaml: drawLocalYamlTab(rect); break;
+        }
+    }
 }
 
 void FlowgraphPage::draw() noexcept {
@@ -2090,19 +2117,18 @@ void FlowgraphPage::draw() noexcept {
     updateGraphPreviews(_graphPreviewsLastShown);
 
     if (!showEditorControls) {
-        drawLocalNodeEditor();
+        drawLocalNodeEditor(ImGui::GetContentRegionAvail());
         return;
     }
 
-    imw::TabBar tabBar("maintabbar", 0);
-
-    if (auto item = imw::TabItem("Local", nullptr, 0)) {
-        drawLocalNodeEditor();
-    }
-
-    if (auto item = imw::TabItem("Local - YAML", nullptr, 0)) {
-        drawLocalYamlTab();
-    }
+    const ImRect                 root(ImGui::GetCursorScreenPos(), ImGui::GetCursorScreenPos() + ImGui::GetContentRegionAvail());
+    const layout::PreferredSizes preferredSizes{
+        {"flowgraphLocalTab", {.size = calculateTabButtonPreferredSize(kLocalTabLabel), .widthPerHeight = 0.f}},
+        {"flowgraphYamlTab", {.size = calculateTabButtonPreferredSize(kLocalYamlTabLabel), .widthPerHeight = 0.f}},
+    };
+    static components::LayoutOfUri       loader(kDefaultFlowgraphPageLayoutPath, "flowgraphTabContents");
+    const components::LayoutAndPlacement pageLayout = loader.place(loader.layoutOfUri(LookAndFeel::instance().flowgraphPageLayoutUri), root.GetWidth() > root.GetHeight() ? std::vector{components::LayoutCondition::IsLandscape} : std::vector<components::LayoutCondition>{}, root, preferredSizes);
+    components::drawPlacedLayout(pageLayout.svgLayout, pageLayout.placed, [this, &pageLayout](std::size_t node, const ImRect& rect) { drawWidgetOfPageLayout(pageLayout.svgLayout.nodes[node].widget, rect); });
 }
 
 } // namespace gr::od

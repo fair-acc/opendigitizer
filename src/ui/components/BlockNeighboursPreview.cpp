@@ -75,24 +75,58 @@ std::set<UiGraphBlock*> neighbourBlocks(const UiGraphModel& model, const UiGraph
     return model.rootBlock.childEdges | std::views::filter(isConnectedEdgeInGivenDirection) | std::views::transform(edgeToNeighborBlock) | std::views::filter(isNotHiddenBlock) | std::ranges::to<std::set>();
 }
 
+namespace {
+
+constexpr float kPreviewFontScale = .7f;
+
+/// the width of the widest block name of `blocks` and the padding around it, in the current font
+[[nodiscard]] float widthOfWidestPreviewBlock(const std::set<UiGraphBlock*>& blocks) {
+    float maxWidth = 0.0f;
+    for (const auto& block : blocks) {
+        maxWidth = std::max(maxWidth, ImGui::CalcTextSize(block->blockName.c_str()).x);
+    }
+    return maxWidth + LookAndFeel::instance().flowgraph.previewBlockInnerPadding * 2;
+}
+
+/// the size of the graph of `leftBlocks`, the selected block and `rightBlocks`, in the current font
+[[nodiscard]] ImVec2 sizeOfNeighboursGraph(const std::set<UiGraphBlock*>& leftBlocks, const std::set<UiGraphBlock*>& rightBlocks) {
+    const auto& flowgraphLookAndFeel = LookAndFeel::instance().flowgraph;
+    const auto  maxRects             = static_cast<float>(std::max(leftBlocks.size(), rightBlocks.size()));
+    const float topMargin            = flowgraphLookAndFeel.previewMargin.y;
+    const float totalHeight          = std::max(maxRects * flowgraphLookAndFeel.previewBlockHeight + (maxRects - 1.0f) * flowgraphLookAndFeel.previewVerticalSpacing + (topMargin * 2), flowgraphLookAndFeel.previewCenterBlockSize + (topMargin * 2));
+    float       totalWidth           = flowgraphLookAndFeel.previewCenterBlockSize + flowgraphLookAndFeel.previewMargin.x * 2;
+    if (!leftBlocks.empty()) {
+        totalWidth += widthOfWidestPreviewBlock(leftBlocks) + flowgraphLookAndFeel.previewBlockSpacing;
+    }
+    if (!rightBlocks.empty()) {
+        totalWidth += widthOfWidestPreviewBlock(rightBlocks) + flowgraphLookAndFeel.previewBlockSpacing;
+    }
+    return {totalWidth, totalHeight};
+}
+
+[[nodiscard]] bool isNeighboursPreviewShown(const BlockControlsPanelContext& context) {
+    // no graph model while the chart view shows block properties
+    return context.graphModel != nullptr && context.showNeighboursPreview && context.selectedBlock() != nullptr;
+}
+
+} // namespace
+
+ImVec2 calculateBlockNeighboursPreviewPreferredSize(const BlockControlsPanelContext& context) {
+    if (!isNeighboursPreviewShown(context)) {
+        return {};
+    }
+    ScaleFont    font(kPreviewFontScale);
+    const ImVec2 graphSize = sizeOfNeighboursGraph(neighbourBlocks(*context.graphModel, *context.selectedBlock(), gr::PortDirection::INPUT), neighbourBlocks(*context.graphModel, *context.selectedBlock(), gr::PortDirection::OUTPUT));
+    return {graphSize.x, graphSize.y + ImGui::GetStyle().ScrollbarSize};
+}
+
 void blockNeighboursPreview(BlockControlsPanelContext& context, ImVec2 availableSize) {
     // drawn by hand: ax::NodeEditor would need private API to disable interaction, panning (which crashed) and zoom (which was flaky)
-
-    if (!context.graphModel) {
-        // no graph model while the chart view shows block properties
+    if (!isNeighboursPreviewShown(context)) {
         return;
     }
 
-    if (!context.showNeighboursPreview) {
-        return;
-    }
-
-    if (!context.selectedBlock()) {
-        assert(false);
-        return;
-    }
-
-    ScaleFont font(0.7f);
+    ScaleFont font(kPreviewFontScale);
 
     const auto leftBlocks  = neighbourBlocks(*context.graphModel, *context.selectedBlock(), gr::PortDirection::INPUT);
     const auto rightBlocks = neighbourBlocks(*context.graphModel, *context.selectedBlock(), gr::PortDirection::OUTPUT);
@@ -105,51 +139,25 @@ void blockNeighboursPreview(BlockControlsPanelContext& context, ImVec2 available
     auto leftEdges  = context.graphModel->rootBlock.childEdges | std::views::filter(isLeftEdge);
     auto rightEdges = context.graphModel->rootBlock.childEdges | std::views::filter(isRightEdge);
 
-    auto maxBlockTextSize = [](auto blocks) {
-        float maxWidth = 0.0f;
-        for (const auto& block : blocks) {
-            const ImVec2 textSize = ImGui::CalcTextSize(block->blockName.c_str());
-            maxWidth              = std::max(maxWidth, textSize.x);
-        }
-        return maxWidth;
-    };
-
     const auto& flowgraphLookAndFeel = LookAndFeel::instance().flowgraph;
-    const float blockInnerPadding    = flowgraphLookAndFeel.previewBlockInnerPadding * 2;
-    const float leftRectsMaxWidth    = maxBlockTextSize(leftBlocks) + blockInnerPadding;
-    const float rightRectsMaxWidth   = maxBlockTextSize(rightBlocks) + blockInnerPadding;
+    const float leftRectsMaxWidth    = widthOfWidestPreviewBlock(leftBlocks);
+    const float rightRectsMaxWidth   = widthOfWidestPreviewBlock(rightBlocks);
     const float blockHeight          = flowgraphLookAndFeel.previewBlockHeight;
     const float blockSpacing         = flowgraphLookAndFeel.previewBlockSpacing;
     const float verticalSpacing      = flowgraphLookAndFeel.previewVerticalSpacing;
-    const auto  numBlocksLeft        = leftBlocks.size();
-    const auto  numBlocksRight       = rightBlocks.size();
-    const auto  maxRects             = static_cast<float>(std::max(numBlocksLeft, numBlocksRight));
-
-    const float portWidth  = flowgraphLookAndFeel.previewPortSize.x;
-    const float portHeight = flowgraphLookAndFeel.previewPortSize.y;
+    const float portWidth            = flowgraphLookAndFeel.previewPortSize.x;
+    const float portHeight           = flowgraphLookAndFeel.previewPortSize.y;
 
     const float centerBlockWidth  = flowgraphLookAndFeel.previewCenterBlockSize;
     const float centerBlockHeight = centerBlockWidth;
 
-    const bool hasLeft  = numBlocksLeft;
-    const bool hasRight = numBlocksRight;
+    const bool hasLeft = !leftBlocks.empty();
 
-    const float topMargin        = flowgraphLookAndFeel.previewMargin.y;
-    const float horizontalMargin = flowgraphLookAndFeel.previewMargin.x;
-    const float totalHeight      = std::max(maxRects * blockHeight + (maxRects - 1.0f) * verticalSpacing + (topMargin * 2), centerBlockHeight + (topMargin * 2));
-    const float totalWidth       = [&] {
-        float result = centerBlockWidth;
-
-        if (hasLeft) {
-            result += leftRectsMaxWidth + blockSpacing;
-        }
-
-        if (hasRight) {
-            result += rightRectsMaxWidth + blockSpacing;
-        }
-
-        return result + (horizontalMargin * 2);
-    }();
+    const float  topMargin        = flowgraphLookAndFeel.previewMargin.y;
+    const float  horizontalMargin = flowgraphLookAndFeel.previewMargin.x;
+    const ImVec2 graphSize        = sizeOfNeighboursGraph(leftBlocks, rightBlocks);
+    const float  totalHeight      = graphSize.y;
+    const float  totalWidth       = graphSize.x;
 
     const float scrollbarHeight = ImGui::GetStyle().ScrollbarSize;
 

@@ -20,7 +20,8 @@ struct BlockControlsPanelContext;
 /// @returns the blocks directly connected to a given block (excluding hidden blocks)
 [[nodiscard]] std::set<UiGraphBlock*> neighbourBlocks(const UiGraphModel& model, const UiGraphBlock& block, gr::PortDirection direction);
 
-void blockNeighboursPreview(BlockControlsPanelContext&, ImVec2 availableSize);
+[[nodiscard]] ImVec2 calculateBlockNeighboursPreviewPreferredSize(const BlockControlsPanelContext& context);
+void                 blockNeighboursPreview(BlockControlsPanelContext&, ImVec2 availableSize);
 
 } // namespace gr::od::components
 

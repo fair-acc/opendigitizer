@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="700" data-display-mode="vbox">
+  <!-- the block panel in the Default theme: 6 px inner item spacing between the tabs, 8 x 6 px item spacing -->
+  <g data-widget="closeCountdown" data-h-size="auto"/>
+  <g data-v-size="6px"/>
+  <g data-display-mode="hbox" data-h-size="auto" data-v-size="auto">
+    <g data-display-mode="vbox" data-v-size="auto" data-display-conditions="isLandscape">
+      <g data-widget="blockNeighboursPreview"/>
+      <g data-v-size="auto"/>
+    </g>
+    <g data-h-size="8px" data-display-conditions="isLandscape"/>
+    <g data-display-mode="vbox" data-h-size="auto" data-v-size="auto">
+      <g data-display-mode="hbox" data-h-size="auto" data-display-conditions="!isLandscape">
+        <g data-widget="blockNeighboursPreview"/>
+        <g data-h-size="auto"/>
+      </g>
+      <g data-v-size="6px" data-display-conditions="!isLandscape"/>
+      <g data-display-mode="stack" data-h-size="auto" data-display-conditions="hasVisibleSettings">
+        <g data-display-mode="hbox" data-h-size="auto">
+          <g data-widget="blockSettingsTab"/>
+          <g data-h-size="6px"/>
+          <g data-widget="blockMoreTab"/>
+          <g data-h-size="auto"/>
+        </g>
+        <g data-display-mode="vbox" data-h-size="auto" data-v-size="auto">
+          <g data-v-size="auto"/>
+          <rect data-fill-color="imgui.TabSelected" data-h-size="auto" data-v-size="1px" x="0" y="0" width="400" height="1"/>
+        </g>
+      </g>
+      <g data-v-size="6px" data-display-conditions="hasVisibleSettings"/>
+      <g data-widget="blockPropertiesEditor" data-h-size="auto" data-v-size="auto"/>
+    </g>
+  </g>
+</svg>

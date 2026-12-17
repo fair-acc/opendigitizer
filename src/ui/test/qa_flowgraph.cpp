@@ -10,6 +10,8 @@
 #include <common/ImguiNodeEditorWrap.hpp>
 #include <common/LookAndFeel.hpp>
 #include <components/SheetPopup.hpp>
+#include <components/ThemeLayout.hpp>
+#include <layout/SvgLayout.hpp>
 
 #include <imgui_node_editor_internal.h>
 
@@ -63,11 +65,14 @@ constexpr const char* kSimpleGraph = "connections: []\n"
 
 using namespace test;
 
+constexpr ImVec2 kUiControlWindowSize{1024.f, 800.f};
+ImVec2           gUiControlWindowSize = kUiControlWindowSize; // of the test window of the UI control tests
+
 struct TestApp : public FlowgraphTestApp { // NOSONAR (more methods than authorized)
     using FlowgraphTestApp::FlowgraphTestApp;
 
     static constexpr std::array  kEditingButtons{"Add block...", "Add sub graph...", "Add remote signal...", "Rearrange blocks"};
-    static constexpr const char* kLocalTabRef = "//Fit Window/maintabbar/Local";
+    static constexpr const char* kLocalTabRef = "//Fit Window/Local";
 
     static constexpr auto fitGuiFunc = [](ImGuiTestContext*) {
         imw::Window window("Fit Window", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoSavedSettings);
@@ -1338,7 +1343,7 @@ connections:
         constexpr auto uiControlGuiFunc = [](ImGuiTestContext*) {
             imw::Window window("Test Window", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoSavedSettings);
             ImGui::SetWindowPos({0, 0});
-            ImGui::SetWindowSize(ImVec2(1024, 800));
+            ImGui::SetWindowSize(gUiControlWindowSize);
             if (gState->dashboard) {
                 if (gState->dashboard->isInitialised) {
                     test::drawToolbarAtCursor(gState->toolbar, gState->dashboard->session, false);
@@ -2206,6 +2211,64 @@ connections:
                 openBlockPropertyPanelWaitMetainfo(ctx, editor, "doubleToNumericLimit");
 
                 "control exists"_test = [&] { expect(ctx->ItemExists("**/##parameter_value")); };
+
+                finishUiControlTest();
+            };
+        }
+
+        {
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "flowgraph", "the block panel places its widgets by the theme's layout, beside and below the graph");
+            t->GuiFunc   = uiControlGuiFunc;
+
+            t->TestFunc = [](ImGuiTestContext* ctx) {
+                const auto windowNamed = [](std::string_view part) -> const ImGuiWindow* {
+                    for (const ImGuiWindow* window : ImGui::GetCurrentContext()->Windows) {
+                        if (window->WasActive && std::string_view(window->Name).starts_with("BlockControlsPanel/") && std::string_view(window->Name).contains(part)) {
+                            return window;
+                        }
+                    }
+                    return nullptr;
+                };
+                const auto rectOfWindow = [](const ImGuiWindow* window) { return window != nullptr ? ImRect(window->Pos, window->Pos + window->Size) : ImRect{}; };
+                auto&      editor       = loadUiControlGraph(ctx, "examples/qa_property_limits.grc");
+                openBlockPropertyPanelWaitMetainfo(ctx, editor, "doubleToNumericLimit");
+
+                "a panel beside the graph has the neighbors preview above the tabs, and the tabs above the editor"_test = [&] {
+                    const ImRect preview     = rectOfWindow(windowNamed("scroll_area"));
+                    const ImRect editorChild = rectOfWindow(windowNamed("Settings"));
+                    const ImRect settingsTab = ctx->ItemInfo("**/settings_tabs/Settings").RectFull;
+                    const ImRect moreTab     = ctx->ItemInfo("**/settings_tabs/more...").RectFull;
+                    expect(preview.GetArea() > 0.f && editorChild.GetArea() > 0.f) << fatal << "the preview and the editor are drawn";
+                    expect(le(preview.Max.y, settingsTab.Min.y) && le(settingsTab.Max.y, editorChild.Min.y)) << "preview, tabs, editor from top to bottom";
+                    expect(le(settingsTab.Max.x, moreTab.Min.x) && eq(settingsTab.Min.y, moreTab.Min.y)) << "the tabs side by side";
+                };
+
+                "the more... tab shows the settings that are not visible"_test = [&] {
+                    expect(ctx->ItemExists("**/##parameter_value")) << "the visible setting on the Settings tab";
+                    ctx->ItemClick("**/settings_tabs/more...");
+                    gState->waitUntil(ctx, "the visible setting is gone", [ctx] { return !ctx->ItemExists("**/##parameter_value"); });
+                    ctx->ItemClick("**/settings_tabs/Settings");
+                    gState->waitUntil(ctx, "the visible setting is back", [ctx] { return ctx->ItemExists("**/##parameter_value"); });
+                };
+
+                "a panel below the graph has the neighbors preview beside the tabs and the editor"_test = [&] {
+                    gUiControlWindowSize = ImVec2{700.f, 900.f};
+                    gState->waitUntil(ctx, "the panel below the graph has the preview left of the editor", [&] {
+                        const ImRect preview     = rectOfWindow(windowNamed("scroll_area"));
+                        const ImRect editorChild = rectOfWindow(windowNamed("Settings"));
+                        return preview.GetArea() > 0.f && editorChild.GetArea() > 0.f && preview.Max.x <= editorChild.Min.x;
+                    });
+                    gUiControlWindowSize = kUiControlWindowSize;
+                };
+
+                "a block without visible settings has no tabs"_test = [] {
+                    const layout::SvgLayout            panelLayout = components::readAndParseLayout("assets/layouts/BlockPanel.svg");
+                    const layout::NodeIsDisplayedBools displayed   = layout::resolveDisplayedNodes(panelLayout, {{"hasVisibleSettings", false}, {"isLandscape", false}});
+                    for (std::size_t node = 0UZ; node < panelLayout.nodes.size(); ++node) {
+                        const std::string& widget = panelLayout.nodes[node].widget;
+                        expect(!displayed.isDisplayed[node] || (widget != "blockSettingsTab" && widget != "blockMoreTab")) << widget;
+                    }
+                };
 
                 finishUiControlTest();
             };

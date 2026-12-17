@@ -194,7 +194,7 @@ inline int runTestsWithFlowgraphTestState(test::ImGuiTestApp& app) {
     gState = std::addressof(state);
 
     // let the flowgraph editors draw the block properties panel, as the application does
-    state.flowgraphPage.requestBlockControlsPanel = [](components::BlockControlsPanelContext& panelContext, const ImVec2& pos, const ImVec2& size, bool verticalLayout) { components::blockControlsPanel(panelContext, pos, size, verticalLayout); };
+    state.flowgraphPage.requestBlockControlsPanel = &components::blockControlsPanel;
 
     state.reload(cmrc::ui_test_assets::get_filesystem(), "examples/qa_chart.grc");
 

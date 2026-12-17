@@ -380,10 +380,10 @@ DashboardPage::LegendItemClickResult DashboardPage::drawChartsLegendAndEditPane(
 
     if (horizontalSplit) {
         const float w = size.x * ratio;
-        components::blockControlsPanel(_editPane, {screenTopLeft.x + size.x - w + halfSplitterWidth, screenTopLeft.y}, {w - halfSplitterWidth, size.y}, true);
+        components::blockControlsPanel(_editPane, {screenTopLeft.x + size.x - w + halfSplitterWidth, screenTopLeft.y}, {w - halfSplitterWidth, size.y});
     } else {
         const float h = size.y * ratio;
-        components::blockControlsPanel(_editPane, {screenTopLeft.x, screenTopLeft.y + size.y - h + halfSplitterWidth}, {size.x, h - halfSplitterWidth}, false);
+        components::blockControlsPanel(_editPane, {screenTopLeft.x, screenTopLeft.y + size.y - h + halfSplitterWidth}, {size.x, h - halfSplitterWidth});
     }
 
     return legendClickResult;

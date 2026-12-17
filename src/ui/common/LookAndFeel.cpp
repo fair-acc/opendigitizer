@@ -260,6 +260,8 @@ constexpr auto kNumberBindings = std::to_array<NumberBinding>({
 
 constexpr auto kTextBindings = std::to_array<TextBinding>({
     {"layouts.app", &LookAndFeel::appLayoutUri},
+    {"layouts.blockPanel", &LookAndFeel::blockPanelLayoutUri},
+    {"layouts.flowgraphPage", &LookAndFeel::flowgraphPageLayoutUri},
 });
 
 constexpr auto kImGuiNumberBindings = std::to_array<ImGuiNumberBinding>({

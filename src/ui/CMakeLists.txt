@@ -108,6 +108,8 @@ cmrc_add_resource_library(
   assets/fontawesome/fa-regular-400.otf
   assets/fontawesome/fa-solid-900.otf
   assets/layouts/App.svg
+  assets/layouts/BlockPanel.svg
+  assets/layouts/FlowgraphPage.svg
   assets/noto/NotoSans-Medium-letterlike.ttf
   assets/odglyphs/od-glyphs.ttf
   assets/roboto/Roboto-Medium-subscripts.ttf
