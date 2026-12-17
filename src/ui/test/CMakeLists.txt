@@ -169,6 +169,7 @@ if(ENABLE_IMGUI_TEST_ENGINE)
     examples/qa_property_limits.grc
     examples/qa_toolbar.grc
     examples/qa_host_composition.grc
+    examples/layouts/qa_decorations.svg
     baselines/dashboard_layout.txt)
 
   # Code shared between all tests
@@ -262,6 +263,8 @@ if(ENABLE_IMGUI_TEST_ENGINE)
   add_imgui_test(qa_StyledWidgets)
   add_imgui_test(qa_ChoiceMenu)
   add_imgui_test(qa_ThemesDialog)
+  add_imgui_test(qa_SvgLayoutDecorations)
+  target_link_libraries(qa_SvgLayoutDecorations PRIVATE opendigitizer-ui-components)
 endif()
 
 # the WASM UI in headless Chrome, from the superbuild's ui-wasm output (or OD_WASM_WEB_DIR); skipped without it

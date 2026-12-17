@@ -327,6 +327,26 @@ const SpectrumSchemeKeywordColors& LookAndFeel::spectrumColours() const noexcept
 
 const Palette& LookAndFeel::palette() const noexcept { return _palette; }
 
+std::optional<ImVec4> LookAndFeel::colorOfPaletteKey(std::string_view paletteKey) const {
+    const std::string path = std::format("colors.{}", paletteKey);
+    if (const auto binding = std::ranges::find(kColourBindings, path, &ColourBinding::path); binding != kColourBindings.end()) {
+        return _palette.*binding->member;
+    }
+    if (const auto binding = std::ranges::find(kOptionalColourBindings, path, &OptionalColourBinding::path); binding != kOptionalColourBindings.end()) {
+        return (_palette.*binding->member).value_or(ImGui::GetStyleColorVec4(ImGuiCol_Text));
+    }
+    constexpr std::string_view kImGuiColorPrefix = "imgui.";
+    if (!paletteKey.starts_with(kImGuiColorPrefix)) {
+        return std::nullopt;
+    }
+    for (int color = 0; color < ImGuiCol_COUNT; ++color) {
+        if (paletteKey.substr(kImGuiColorPrefix.size()) == ImGui::GetStyleColorName(color)) {
+            return ImGui::GetStyleColorVec4(color);
+        }
+    }
+    return std::nullopt;
+}
+
 void LookAndFeel::applyThemeData(const theme::ResolvedTheme& resolved) {
     for (const auto& binding : kColourBindings) {
         if (const auto colour = resolved.colour(binding.path); colour && colour->kind == theme::ResolvedColour::Kind::value) {

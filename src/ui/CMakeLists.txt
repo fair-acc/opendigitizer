@@ -384,6 +384,8 @@ add_library(
   components/ViewModeBlocker.hpp
   components/YesNoPopup.hpp
   layout/SvgLayout.hpp
+  layout/SvgLayoutDecorations.cpp
+  layout/SvgLayoutDecorations.hpp
   layout/SvgLayoutSolver.cpp
   layout/SvgLayoutParser.cpp
   layout/SvgRasterizer.cpp

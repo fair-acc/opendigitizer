@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100" height="40" data-display-mode="hbox">
+  <rect id="filled" data-fill-color="status.success" data-h-size="20%" data-v-size="auto" x="0" y="0" width="20" height="40"/>
+  <path id="topLeftTriangle" data-fill-color="imgui.TabSelected" data-h-size="20%" data-v-size="auto" d="M 20 0 L 40 0 L 20 40 Z"/>
+  <rect id="unknownColor" data-fill-color="noSuchGroup.noSuchColor" data-h-size="20%" data-v-size="auto" x="40" y="0" width="20" height="40"/>
+  <g id="halfHeight" data-display-mode="vbox" data-h-size="10%" data-v-size="50%">
+    <rect id="twiceAsHigh" data-fill-color="status.success" data-h-size="auto" data-v-size="200%" x="60" y="0" width="10" height="40"/>
+  </g>
+  <rect id="contents" data-widget="contents" data-h-size="auto" data-v-size="auto" x="60" y="0" width="40" height="40"/>
+</svg>

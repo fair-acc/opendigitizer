@@ -491,6 +491,9 @@ struct LookAndFeel {
     [[nodiscard]] const SpectrumSchemeKeywordColors& spectrumColours() const noexcept; // of the applied theme
     [[nodiscard]] float                              mainWindowIconButtonSize() const noexcept;
 
+	/// given the yaml key, for example "window.toolbarLine", return the color in the palette, or null if it is not a color or invalid
+    [[nodiscard]] std::optional<ImVec4> colorOfPaletteKey(std::string_view paletteKey) const;
+
     /// whether popups that can be drawn as a sheet, like Popup and Menu, are drawn as one
     [[nodiscard]] bool usesSheetPopups() const;
     [[nodiscard]] bool touchscreenIsPrimaryPointer() const { return _isTouchscreenPrimaryPointer; }
