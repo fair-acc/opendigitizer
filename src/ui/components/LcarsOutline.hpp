@@ -6,6 +6,7 @@
 
 #include <array>
 #include <span>
+#include <vector>
 
 namespace gr::od::lcars {
 
@@ -28,6 +29,7 @@ struct Segment {
 
 void                                  drawOutline(ImDrawList* drawList, const Outline& outline, std::span<const Segment> segments);
 [[nodiscard]] std::array<ImRect, 3UZ> regionsOfThreeSegmentsAlongAxis(const ImRect& outer, ImGuiAxis axis, float middleFraction, float gap);
+[[nodiscard]] std::vector<ImRect>     regionsOfColumnBetweenGaps(const ImRect& column, std::span<const ImRect> gaps, float margin);
 [[nodiscard]] ImRect                  makeRectPixelAligned(const ImRect& rect);
 
 } // namespace gr::od::lcars

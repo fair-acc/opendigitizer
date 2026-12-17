@@ -30,6 +30,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 CMRC_DECLARE(sample_dashboards);
 CMRC_DECLARE(ui_assets);
@@ -330,6 +331,81 @@ void registerFramedPopupTest(ImGuiTestEngine* engine) {
     };
 }
 
+} // namespace
+
+// ---- outlined nodes ----
+
+namespace {
+
+/// a block of the editor's graph whose node is drawn, with a name which needs no change to be the node's title
+[[nodiscard]] UiGraphBlock* findDrawnBlockWithPlainName(FlowgraphEditor& editor) {
+    UiGraphBlock* root = editor.rootBlock();
+    if (root == nullptr) {
+        return nullptr;
+    }
+    editor.makeCurrent();
+    for (auto& child : root->childBlocks) {
+        if (!child->isHidden() && !child->blockName.contains("::") && ax::NodeEditor::GetNodeSize(ax::NodeEditor::NodeId(child.get())).x > 0.f) {
+            return child.get();
+        }
+    }
+    return nullptr;
+}
+
+/// in the node editor's canvas coordinates, in which the items inside the editor lie too
+[[nodiscard]] ImRect measureNodeInCanvas(FlowgraphEditor& editor, const UiGraphBlock& block) {
+    editor.makeCurrent();
+    const ax::NodeEditor::NodeId nodeId(std::addressof(block));
+    const ImVec2                 position = ax::NodeEditor::GetNodePosition(nodeId);
+    return ImRect{position, position + ax::NodeEditor::GetNodeSize(nodeId)};
+}
+
+void registerOutlinedNodeTest(ImGuiTestEngine* engine) {
+    ImGuiTest* t = IM_REGISTER_TEST(engine, "lcars_theme", "the LCARS theme draws nodes inside an outline, with the menu button inside it");
+    t->GuiFunc   = [](ImGuiTestContext*) { drawLcarsApp(); };
+    t->TestFunc  = [](ImGuiTestContext* ctx) {
+        App& app = startAppInLcarsTheme(ctx);
+
+        "the regions of a column between gaps never touch a gap or its margin, whatever the order of the gaps"_test = [] {
+            constexpr float               kMargin = 6.f;
+            const ImRect                  column{ImVec2{0.f, 0.f}, ImVec2{16.f, 300.f}};
+            const std::array<ImRect, 3UZ> gaps{ImRect{ImVec2{0.f, 160.f}, ImVec2{16.f, 176.f}}, ImRect{ImVec2{0.f, 100.f}, ImVec2{16.f, 116.f}}, ImRect{ImVec2{0.f, 110.f}, ImVec2{16.f, 126.f}}}; // unsorted, the last two overlapping
+            const std::vector<ImRect>     regions = lcars::regionsOfColumnBetweenGaps(column, gaps, kMargin);
+            expect(eq(regions.size(), 3UZ)) << "a region above, between and below the gaps";
+            for (const ImRect& region : regions) {
+                expect(column.Contains(region)) << "the regions lie in the column";
+                for (const ImRect& gap : gaps) {
+                    const ImRect gapWithMargin{gap.Min - ImVec2{0.f, kMargin}, gap.Max + ImVec2{0.f, kMargin}};
+                    expect(!region.Overlaps(gapWithMargin)) << "a segment of the side does not reach over a port";
+                }
+            }
+        };
+
+        "the menu button of a node is inside its outline"_test = [&] {
+            app.mainViewMode = ViewMode::FLOWGRAPH;
+            test::waitUntil(ctx, "the flowgraph editor exists", [&app] { return app.flowgraphPage.editorCount() > 0UZ; });
+            FlowgraphEditor& editor = app.flowgraphPage.currentEditor();
+            UiGraphBlock*    block  = nullptr;
+            test::waitUntil(ctx, "a node is drawn", [&editor, &block] {
+                block = findDrawnBlockWithPlainName(editor);
+                return block != nullptr;
+            });
+            const auto&  flowgraph = LookAndFeel::instance().flowgraph;
+            const ImRect node      = measureNodeInCanvas(editor, *block);
+            const ImRect button    = ctx->ItemInfo(std::format("**/{}.menuButton", block->blockName).c_str()).RectFull;
+            expect(ge(button.Min.x, node.Min.x + flowgraph.nodeOutlineSideBand)) << "the button is right of the left band";
+            expect(le(button.Max.x, node.Max.x - flowgraph.nodeOutlineSideBand)) << "the button is left of the right band";
+            expect(ge(button.Min.y, node.Min.y + flowgraph.nodeOutlineEdgeBand)) << "the button is below the top band";
+            expect(le(button.Max.y, node.Max.y - flowgraph.nodeOutlineEdgeBand)) << "the button is above the bottom band";
+            expect(le(button.Min.y, node.Min.y + flowgraph.nodeOutlineEdgeBand + flowgraph.nodeOutlineInnerPadding)) << "the button is at the top of the contents, which begin right below the top band";
+            capture(ctx);
+            app.mainViewMode = ViewMode::INTERACTION;
+        };
+
+        closeLcarsApp(ctx);
+    };
+}
+
 void registerGraphPreviewOutlineTest(ImGuiTestEngine* engine) {
     ImGuiTest* t = IM_REGISTER_TEST(engine, "lcars_theme", "the LCARS theme outlines graph previews");
     t->GuiFunc   = [](ImGuiTestContext*) { drawLcarsApp(); };
@@ -400,6 +476,7 @@ struct TestApp : test::ImGuiTestApp {
     void registerTests() override {
         registerFramedPopupTest(engine());
         registerGraphPreviewOutlineTest(engine());
+        registerOutlinedNodeTest(engine());
         ImGuiTest* t = IM_REGISTER_TEST(engine(), "lcars_theme", "the LCARS theme lays the application out in an outline of bands");
         t->GuiFunc   = [](ImGuiTestContext*) { drawLcarsApp(); };
         t->TestFunc  = [](ImGuiTestContext* ctx) { // NOSONAR test lambda length

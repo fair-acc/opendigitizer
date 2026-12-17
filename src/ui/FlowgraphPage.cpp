@@ -520,21 +520,13 @@ FlowgraphEditor::NodeDrawResult FlowgraphEditor::drawNode(                      
     const auto  blockScreenPosition = ImGui::GetCursorScreenPos();
     const float nodeTopScreenY      = blockScreenPosition.y - ax::NodeEditor::GetStyle().NodePadding.y;
 
-    // less padding at the top: the font has empty space above its glyphs
-    ImGui::SetCursorScreenPos(blockScreenPosition - ImVec2{0.f, ImGui::GetFontBaked()->FindGlyph('H')->Y0});
-    ImGui::TextUnformatted(withoutNamespaceQualifiers(block.blockName).c_str());
-    {
-        const float menuButtonWidthInsideNode = -components::nodeMenuButtonRect(ImVec2{}).Min.x;
-        const float titleRightPadding         = std::max(0.f, menuButtonWidthInsideNode - ax::NodeEditor::GetStyle().NodePadding.z) + ImGui::GetStyle().ItemInnerSpacing.x;
-        ImGui::SameLine(0.f, 0.f);
-        ImGui::Dummy(ImVec2{titleRightPadding, 0.f});
-    }
+    drawNodeTitle(withoutNamespaceQualifiers(block.blockName));
     auto blockSize = ax::NodeEditor::GetNodeSize(blockId);
 
     const auto&  nodeEditorStyle = ax::NodeEditor::GetStyle();
-    const ImVec2 nodeTopRight    = ImVec2{blockScreenPosition.x - nodeEditorStyle.NodePadding.x + blockSize.x, blockScreenPosition.y - nodeEditorStyle.NodePadding.y};
+    const ImVec2 nodeTopLeft     = blockScreenPosition - ImVec2{nodeEditorStyle.NodePadding.x, nodeEditorStyle.NodePadding.y};
 
-    if (components::drawMenuButton(std::format("{}.menuButton", block.blockName).c_str(), components::nodeMenuButtonRect(nodeTopRight)).clicked) {
+    if (drawNodeMenuButton(std::format("{}.menuButton", block.blockName).c_str(), ImRect{nodeTopLeft, nodeTopLeft + blockSize}).clicked) {
         // defer opening the popup so that we always open it from the same context in the ID stack (same as when doing right click)
         _blockContextMenuRequest = std::addressof(block);
     }
@@ -576,8 +568,8 @@ FlowgraphEditor::NodeDrawResult FlowgraphEditor::drawNode(                      
         connectionIndicators.push_back(std::move(*connectionPreview));
     }
 
-    std::optional<std::string> propertyToUnlink; // defer unlinking until drawing is done, since drawing observes block settings
-    drawIncomingPropertyConnectionIndicators(
+    std::optional<std::string>  propertyToUnlink; // defer unlinking until drawing is done, since drawing observes block settings
+    const std::optional<ImRect> incomingConnectionIndicatorsRect = drawIncomingPropertyConnectionIndicators(
         block, blockScreenPosition, connectionIndicators,                                                                           //
         [this](const components::PropertyConnectionIndicator& indicator) { this->requestFocusOnBlock(indicator.blockUniqueName); }, //
         [&propertyToUnlink](const components::PropertyConnectionIndicator& indicator) { propertyToUnlink = indicator.propertyName; });
@@ -590,7 +582,6 @@ FlowgraphEditor::NodeDrawResult FlowgraphEditor::drawNode(                      
         if (drawUiControlWidget) {
             drawUiControlWidget(block, blockSize.x);
         }
-        const ImVec2 nodeTopLeft = blockScreenPosition - ImVec2{nodeEditorStyle.NodePadding.x, nodeEditorStyle.NodePadding.y};
         if (const auto heldHandleCenter = components::drawUiControlTargetList(*_graphModel, block, ImRect{nodeTopLeft, nodeTopLeft + blockSize}); heldHandleCenter && !_blockDragConnect) {
             _blockDragConnect.emplace(block.blockUniqueName, *heldHandleCenter);
         }
@@ -623,19 +614,27 @@ FlowgraphEditor::NodeDrawResult FlowgraphEditor::drawNode(                      
         const float blockY  = position.y - ax::NodeEditor::GetStyle().NodePadding.y;
         const bool  isInput = pinType == ax::NodeEditor::PinKind::Input;
 
+        std::vector<ImRect> pinRects;
+        pinRects.reserve(ports.size());
         for (std::size_t i = 0; i < ports.size(); ++i) {
             auto portDisplayName = exportedPortShortenedDisplayName(ports[i], exportTarget);
             auto info            = calculatePinDrawInfo(portDisplayName, i, ports.size(), position.x, blockY, pinAreaHeight, isInput);
             auto pinPos          = isInput ? ImVec2{info.topLeft.x + info.size.x, info.topLeft.y} : info.topLeft;
             _pinPivots[ports[i]] = addPin(ax::NodeEditor::PinId(ports[i]), pinType, pinPos, info.size, portDisplayName ? nullptr : &styleForDataType(ports[i]->portType));
+            pinRects.emplace_back(info.topLeft, info.topLeft + info.size);
         }
+        return pinRects;
     };
 
     ImVec2 position = {blockScreenPosition.x - ax::NodeEditor::GetStyle().NodePadding.x, blockScreenPosition.y};
-    registerPins(inputPorts, position, ax::NodeEditor::PinKind::Input);
-    registerPins(outputPorts, blockScreenPosition, ax::NodeEditor::PinKind::Output);
-
-    return NodeDrawResult{.topLeft = position, .pinAreaHeight = pinAreaHeight, .graphPreviewDrawResult = graphPreviewDrawResult};
+    return NodeDrawResult{
+        .topLeft                          = position,
+        .pinAreaHeight                    = pinAreaHeight,
+        .graphPreviewDrawResult           = graphPreviewDrawResult,
+        .inputPortRects                   = registerPins(inputPorts, position, ax::NodeEditor::PinKind::Input),
+        .outputPortRects                  = registerPins(outputPorts, blockScreenPosition, ax::NodeEditor::PinKind::Output),
+        .incomingConnectionIndicatorsRect = incomingConnectionIndicatorsRect,
+    };
 }
 
 std::optional<components::BlockDragConnectOverlay> FlowgraphEditor::updateUiControlDragConnect(std::span<UiGraphBlock* const> drawnBlocks) {
@@ -1031,6 +1030,14 @@ std::optional<FlowgraphEditor::GraphPreviewDrawResult> FlowgraphEditor::drawGrap
 
     const auto blockDrawResult = this->drawNode(block, controlledProperties, inputPorts, outputPorts, context.pendingMultiSelectConnectionIndicator(block));
     const auto blockSize       = ax::NodeEditor::GetNodeSize(blockId);
+
+    drawNodeOutline(blockId, NodeOutline{
+                                 .deviceColor                      = runningDeviceColour(block, blockComputeDomain(block)),
+                                 .isGroup                          = block.isScheduler() || block.isGraph(),
+                                 .inputPortRects                   = blockDrawResult.inputPortRects,
+                                 .outputPortRects                  = blockDrawResult.outputPortRects,
+                                 .incomingConnectionIndicatorsRect = blockDrawResult.incomingConnectionIndicatorsRect,
+                             });
 
     const std::optional<GraphPreviewDrawResult>& inlineGraphPreview        = blockDrawResult.graphPreviewDrawResult;
     const bool                                   graphPreviewHoveredInDock = !context.graphPreviewHoveredTarget.empty() && block.blockUniqueName == context.graphPreviewHoveredTarget;

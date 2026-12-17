@@ -250,6 +250,7 @@ const std::vector<KeyInfo>& sortedKeys() {
             {"style.flowgraph.highlightThickness", ValueKind::size},
             {"style.flowgraph.linkStrength", ValueKind::size},
             {"style.flowgraph.menuButtonRounding", ValueKind::size},
+            {"style.flowgraph.minimumPinGap", ValueKind::size},
             {"style.flowgraph.newLinkThickness", ValueKind::size},
             {"style.flowgraph.nodeBorderWidth", ValueKind::size},
             {"style.flowgraph.nodePadding", ValueKind::size},

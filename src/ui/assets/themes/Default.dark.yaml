@@ -291,6 +291,7 @@ style:
     nodePadding: 13
     nodeBorderWidth: 1
     subgraphBorderWidth: 2
+    minimumPinGap: 10
     portRounding: 2
     groupNodeRounding: 6
     rectangularPortRounding: 2

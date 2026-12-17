@@ -469,7 +469,7 @@ void drawUiControlRegionBackgroundRect(const ImRect& region) {
     drawList->ChannelsSetCurrent(blockDrawChannel);
 }
 
-void drawIncomingPropertyConnectionIndicators(                                                      //
+std::optional<ImRect> drawIncomingPropertyConnectionIndicators(                                     //
     UiGraphBlock&                                                              block,               //
     ImVec2                                                                     blockScreenPosition, //
     std::span<const components::PropertyConnectionIndicator>                   indicators,          //
@@ -477,9 +477,10 @@ void drawIncomingPropertyConnectionIndicators(                                  
     const std::function<void(const components::PropertyConnectionIndicator&)>& onNotchClicked       //
 ) {
     if (indicators.empty()) {
-        return;
+        return std::nullopt;
     }
-    imw::Font font(LookAndFeel::instance().fontSmall());
+    imw::Font   font(LookAndFeel::instance().fontSmall());
+    const float top = ImGui::GetCursorScreenPos().y;
 
     // blockSettings order, not indicator order: as the properties are drawn when not connected
     for (const auto& [propertyKey, propertyValue] : block.blockSettings) {
@@ -512,6 +513,9 @@ void drawIncomingPropertyConnectionIndicators(                                  
             ImGui::Dummy(ImVec2{0.F, drawLeftHandSideNotchAndBlockName(indicator, 0.F)});
         }
     }
+    const auto& flowgraph = LookAndFeel::instance().flowgraph;
+    const float blockLeft = blockScreenPosition.x - ax::NodeEditor::GetStyle().NodePadding.x;
+    return ImRect{ImVec2{blockLeft - flowgraph.uiControlNotchLengthOutwards, top}, ImVec2{blockLeft + flowgraph.uiControlNotchLengthInwards, ImGui::GetCursorScreenPos().y - ImGui::GetStyle().ItemSpacing.y}};
 }
 
 } // namespace gr::od::components

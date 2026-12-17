@@ -7,6 +7,7 @@
 #include "components/Block.hpp"
 #include "components/ComputeDomainTag.hpp"
 #include "components/NewBlockSelector.hpp"
+#include "components/Node.hpp"
 #include "components/SignalSelector.hpp"
 #include "components/Splitter.hpp"
 #include "components/UiControlInteractionComponents.hpp"
@@ -69,6 +70,9 @@ struct FlowgraphEditor {
         // to prevent pins from overlapping with other content, only place them on some top portion of the node
         float                                 pinAreaHeight = 0.F;
         std::optional<GraphPreviewDrawResult> graphPreviewDrawResult;
+        std::vector<ImRect>                   inputPortRects;
+        std::vector<ImRect>                   outputPortRects;
+        std::optional<ImRect>                 incomingConnectionIndicatorsRect;
     };
 
     struct Buttons {
@@ -267,21 +271,15 @@ struct FlowgraphEditor {
         const auto& flowgraphLookAndFeel = LookAndFeel::instance().flowgraph;
         const auto& palette              = LookAndFeel::instance().palette();
 
-        auto& style           = ax::NodeEditor::GetStyle();
-        style.NodePadding     = ImVec4{flowgraphLookAndFeel.nodePadding, flowgraphLookAndFeel.nodePadding, flowgraphLookAndFeel.nodePadding, flowgraphLookAndFeel.nodePadding};
-        style.NodeRounding    = flowgraphLookAndFeel.nodeRounding;
-        style.NodeBorderWidth = flowgraphLookAndFeel.nodeBorderWidth;
-        style.PinRounding     = flowgraphLookAndFeel.imguiNodeEditorPortRounding;
-        style.GroupRounding   = flowgraphLookAndFeel.imguiNodeEditorGroupNodeRounding;
-        style.LinkStrength    = flowgraphLookAndFeel.linkStrength;
+        auto& style = ax::NodeEditor::GetStyle();
+        applyNodeStyle(style);
+        style.PinRounding   = flowgraphLookAndFeel.imguiNodeEditorPortRounding;
+        style.GroupRounding = flowgraphLookAndFeel.imguiNodeEditorGroupNodeRounding;
+        style.LinkStrength  = flowgraphLookAndFeel.linkStrength;
 
         using enum ax::NodeEditor::StyleColor;
         style.Colors[StyleColor_Bg]                  = canvasBackgroundColor().value_or(ImVec4{});
         style.Colors[StyleColor_Grid]                = flowgraphLookAndFeel.canvasGrid ? palette.flowgraphGrid : ImVec4{};
-        style.Colors[StyleColor_NodeBg]              = palette.flowgraphNodeBg;
-        style.Colors[StyleColor_NodeBorder]          = palette.flowgraphNodeBorder;
-        style.Colors[StyleColor_HovNodeBorder]       = palette.flowgraphNodeBorderHovered;
-        style.Colors[StyleColor_SelNodeBorder]       = palette.flowgraphNodeBorderSelected;
         style.Colors[StyleColor_NodeSelRect]         = palette.flowgraphSelectionRect;
         style.Colors[StyleColor_NodeSelRectBorder]   = palette.flowgraphSelectionRectBorder;
         style.Colors[StyleColor_HovLinkBorder]       = palette.flowgraphLinkHovered;

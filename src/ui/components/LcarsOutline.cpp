@@ -136,4 +136,21 @@ std::array<ImRect, 3UZ> regionsOfThreeSegmentsAlongAxis(const ImRect& outer, ImG
     return {regionBetween(outer.Min[axis], middleStart - .5f * gap), regionBetween(middleStart + .5f * gap, middleEnd - .5f * gap), regionBetween(middleEnd + .5f * gap, outer.Max[axis])};
 }
 
+std::vector<ImRect> regionsOfColumnBetweenGaps(const ImRect& column, std::span<const ImRect> gaps, float margin) {
+    std::vector<ImRect> sortedGaps(gaps.begin(), gaps.end());
+    std::ranges::sort(sortedGaps, {}, [](const ImRect& gap) { return gap.Min.y; });
+    std::vector<ImRect> regions;
+    float               regionTop = column.Min.y;
+    for (const ImRect& gap : sortedGaps) {
+        if (const float regionBottom = std::min(gap.Min.y - margin, column.Max.y); regionBottom > regionTop) {
+            regions.push_back(makeRectPixelAligned(ImRect{ImVec2{column.Min.x, regionTop}, ImVec2{column.Max.x, regionBottom}}));
+        }
+        regionTop = std::max(regionTop, gap.Max.y + margin);
+    }
+    if (column.Max.y > regionTop) {
+        regions.push_back(makeRectPixelAligned(ImRect{ImVec2{column.Min.x, regionTop}, column.Max}));
+    }
+    return regions;
+}
+
 } // namespace gr::od::lcars

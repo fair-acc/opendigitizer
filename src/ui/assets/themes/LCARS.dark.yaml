@@ -35,6 +35,9 @@ layouts:
   flowgraphPage: "embedded:assets/layouts/LCARS/FlowgraphPage.svg"
   popupFrame: "embedded:assets/layouts/LCARS/Popup.svg"
 colors:
+  flowgraph:
+    nodeBorderHover: "@blue.600"
+    nodeBorderSelected: "#D47737"
   header:
     devIcon: text
     iconButtonBg: "#00000000"
@@ -78,6 +81,10 @@ style:
     labelAlign:
       x: 1
       y: 0.5
+  flowgraph:
+    nodeRounding: 16
+    subgraphBorderWidth: 0 # the outline is the border of a sub-graph
+    minimumPinGap: 20
   dashboard:
     infoTextAlpha: 1
     statusDotUnlitAlpha: 0 # an unlit light shows only its background

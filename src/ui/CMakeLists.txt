@@ -597,7 +597,9 @@ add_library(
   components/NewBlockSelector.cpp
   components/NewBlockSelector.hpp
   components/NewBlockSelectorFuzzySearch.cpp
-  components/NewBlockSelectorFuzzySearch.hpp)
+  components/NewBlockSelectorFuzzySearch.hpp
+  components/Node.cpp
+  components/Node.hpp)
 target_link_libraries(
   opendigitizer-flowgraph-editor
   PRIVATE opendigitizer-options

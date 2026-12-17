@@ -237,6 +237,7 @@ constexpr auto kNumberBindings = std::to_array<NumberBinding>({
     {"style.flowgraph.nodePadding", [](LookAndFeel& l, float v) { l.flowgraph.nodePadding = v; }},
     {"style.flowgraph.nodeBorderWidth", [](LookAndFeel& l, float v) { l.flowgraph.nodeBorderWidth = v; }},
     {"style.flowgraph.subgraphBorderWidth", [](LookAndFeel& l, float v) { l.flowgraph.subgraphBorderWidth = v; }},
+    {"style.flowgraph.minimumPinGap", [](LookAndFeel& l, float v) { l.flowgraph.minimumPinGap = v; }},
     {"style.flowgraph.portRounding", [](LookAndFeel& l, float v) { l.flowgraph.imguiNodeEditorPortRounding = v; }},
     {"style.flowgraph.groupNodeRounding", [](LookAndFeel& l, float v) { l.flowgraph.imguiNodeEditorGroupNodeRounding = v; }},
     {"style.flowgraph.rectangularPortRounding", [](LookAndFeel& l, float v) { l.flowgraph.rectangularPortRounding = v; }},

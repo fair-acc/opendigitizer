@@ -163,7 +163,8 @@ struct PropertyConnectionIndicator {
 
 /// draws block name, notch and property name, extending over the left of the block
 /// "{indicator.blockName} - {indicator.propertyName}"
-void drawIncomingPropertyConnectionIndicators(                                          //
+/// @returns the region of the notches across the block's left edge, unset without indicators
+std::optional<ImRect> drawIncomingPropertyConnectionIndicators(                         //
     UiGraphBlock&                                                  block,               //
     ImVec2                                                         blockScreenPosition, //
     std::span<const PropertyConnectionIndicator>                   indicators,          //

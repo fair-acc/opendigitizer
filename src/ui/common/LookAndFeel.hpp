@@ -411,7 +411,16 @@ struct LookAndFeel {
         float graphPreviewOutlineEdgeBand       = 2.f;
         float graphPreviewOutlineOuterRounding  = 8.f;
         float graphPreviewOutlineInnerRounding  = 4.f;
-        float graphPreviewOutlineMiddleFraction = .3f; // fraction of the total width of the graph preview
+        float graphPreviewOutlineMiddleFraction = .3f;  // fraction of the total width of the graph preview
+        float nodeOutlineSideBand               = 12.f; // the thickness of the left and the right band
+        float nodeOutlineEdgeBand               = 4.f;  // the thickness of the top and the bottom band
+        float nodeOutlineInnerRounding          = 5.f;  // the outer rounding is nodeRounding
+        float nodeOutlineInnerPadding           = 8.f;  // between the outline and the node's contents
+        float nodeOutlinePortGap                = 6.f;  // between a port and the side segments above and below it, and between those and the notches of connected UI controls
+        float nodeOutlineMiddleFraction         = .5f;  // of the node's width, the segments of the top and the bottom band between those of the sides
+        float nodeOutlineMenuButtonSize         = 20.f; // the side of a node's menu button, in a column of its own right of the contents
+        float nodeOutlineHoveredGrowth          = 2.f;  // how far the outline of a hovered node reaches beyond the node on each side
+        float nodeOutlineSelectedGrowth         = 4.f;
 
         bool canvasBackground = true;
         bool canvasGrid       = true;
