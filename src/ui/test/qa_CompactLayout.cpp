@@ -127,9 +127,7 @@ struct TestApp : public test::ImGuiTestApp {
             };
 
             "charts stack in a column in portrait and in a grid in landscape, and the stored layout is saved"_test = [&] {
-                while (state.dashboard->session.graphModel.recursiveGatherPlotSinks().size() < 6UZ) {
-                    ctx->Yield();
-                }
+                test::waitUntil(ctx, "the dashboard's six plot sinks are known", [&state] { return state.dashboard->session.graphModel.recursiveGatherPlotSinks().size() >= 6UZ; });
                 test::waitUntilAllSamplesDrawn(ctx, *state.dashboard);
                 test::waitForStableCharts(ctx, *state.dashboard);
 
@@ -153,9 +151,7 @@ struct TestApp : public test::ImGuiTestApp {
 
             "the selection page fits the window, with icon buttons, and the filters behind a toggle in the compact layout"_test = [&] {
                 state.showSelection = true;
-                while (!ctx->ItemExists("**/###Open a new Digitizer Window")) {
-                    ctx->Yield();
-                }
+                test::waitUntil(ctx, "the selection page's \"Open a new Digitizer Window\" button is drawn", [ctx] { return ctx->ItemExists("**/###Open a new Digitizer Window"); });
                 const auto openNewWindowButton = ctx->ItemInfo("**/###Open a new Digitizer Window");
                 expect(openNewWindowButton.ID != 0) << fatal;
                 expect(viewportRect().Contains(openNewWindowButton.RectFull)) << "the bottom buttons on screen";
@@ -164,9 +160,7 @@ struct TestApp : public test::ImGuiTestApp {
                     expect(info.ID != 0 && viewportRect().Contains(info.RectFull)) << std::format("'{}' on screen", button);
                 }
                 ctx->MouseMove("**/###Open empty dashboard");
-                while (activeWindowNamed("##Tooltip") == nullptr) {
-                    ctx->Yield();
-                }
+                test::waitUntil(ctx, "the tooltip of \"Open empty dashboard\" is shown", [] { return activeWindowNamed("##Tooltip") != nullptr; });
                 ctx->MouseMove("**/##dashboardSearch");
 
                 if (!expectedCompact()) {
@@ -179,17 +173,13 @@ struct TestApp : public test::ImGuiTestApp {
                 captureScreenshot(*ctx, viewportRect());
 
                 ctx->ItemClick("**/###Filter and view options");
-                while (activeWindowNamed("##dashboardFilters") == nullptr) {
-                    ctx->Yield();
-                }
+                test::waitUntil(ctx, "the filters are shown", [] { return activeWindowNamed("##dashboardFilters") != nullptr; });
                 const ImGuiWindow* filters = activeWindowNamed("##dashboardFilters");
                 expect(filters != nullptr) << fatal << "filters shown after the toggle";
                 expect(viewportRect().Contains(ImRect(filters->Pos, filters->Pos + filters->Size))) << "filters on screen";
                 captureScreenshot(*ctx, viewportRect());
                 ctx->ItemClick("**/###Filter and view options");
-                while (activeWindowNamed("##dashboardFilters") != nullptr) {
-                    ctx->Yield();
-                }
+                test::waitUntil(ctx, "the filters are hidden", [] { return activeWindowNamed("##dashboardFilters") == nullptr; });
             };
             state.showSelection = false;
         };

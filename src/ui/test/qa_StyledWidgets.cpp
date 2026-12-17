@@ -112,11 +112,7 @@ struct TestApp : public test::ImGuiTestApp {
             };
 
             const auto isTextInputActive        = [&] { return ImGui::TempInputIsActive(ctx->GetID("##slider/##value")); };
-            const auto waitUntilTextInputActive = [&] {
-                while (!isTextInputActive()) {
-                    ctx->Yield();
-                }
-            };
+            const auto waitUntilTextInputActive = [&] { test::waitUntil(ctx, "the slider's text input is active", isTextInputActive); };
 
             "right-clicking the slider turns the number label into a text input"_test = [&] {
                 expect(!isTextInputActive());

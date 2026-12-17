@@ -97,9 +97,7 @@ inline void waitForStableCharts(ImGuiTestContext* ctx, const Dashboard& dashboar
 inline void waitUntilAllSamplesDrawn(ImGuiTestContext* ctx, const Dashboard& dashboard) {
     const auto isChart     = [&dashboard](const auto& block) { return std::ranges::contains(dashboard.uiWindows, block, &Dashboard::UIWindow::block); };
     const auto hasFinished = [&isChart](const auto& block) { return isChart(block) || block->state() == gr::lifecycle::State::STOPPED; }; // chart blocks run until the scheduler stops
-    while (!std::ranges::all_of(dashboard.session.graph().blocks(), hasFinished)) {
-        ctx->Yield();
-    }
+    waitUntil(ctx, "every block other than the charts has stopped", [&dashboard, &hasFinished] { return std::ranges::all_of(dashboard.session.graph().blocks(), hasFinished); });
     waitForStableCharts(ctx, dashboard);
 }
 

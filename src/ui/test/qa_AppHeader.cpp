@@ -127,10 +127,7 @@ void expectRectsAreVisibleAndNonOverlapping(const std::vector<NamedRect>& items,
     }
 }
 
-void showScreen(ImGuiTestContext* ctx, ImVec2 screenSize) {
-    test::resizeViewport(ctx, screenSize);
-    ctx->Yield();
-}
+void showScreen(ImGuiTestContext* ctx, ImVec2 screenSize) { test::resizeViewport(ctx, screenSize); }
 
 bool isWindowActive(const char* windowName) {
     const ImGuiWindow* window = ImGui::FindWindowByName(windowName);

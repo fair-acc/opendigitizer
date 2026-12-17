@@ -472,9 +472,7 @@ struct TestApp : public test::ImGuiTestApp {
         remoteTest->TestFunc  = [](ImGuiTestContext* ctx) {
             "a remote signal gets a source, a sink fed by it, and a chart showing the sink"_test = [ctx] {
                 auto& graphModel = gState->dashboard->session.graphModel;
-                while (graphModel.recursiveGatherPlotSinks().size() < 6UZ) {
-                    ctx->Yield();
-                }
+                test::waitUntil(ctx, "the dashboard's six plot sinks are known", [&graphModel] { return graphModel.recursiveGatherPlotSinks().size() >= 6UZ; });
                 SignalData signal{};
                 signal.signalName  = "qa_remote_signal";
                 signal.unit        = "V";
@@ -501,11 +499,11 @@ struct TestApp : public test::ImGuiTestApp {
                 };
                 UiGraphBlock* source = nullptr;
                 UiGraphBlock* sink   = nullptr;
-                while (!source || !sink || !chartFor(sink->blockName) || std::ranges::none_of(graphModel.rootBlock.childBlocks[0]->childEdges, [&](const UiGraphEdge& edge) { return edge.edgeSourcePort && edge.edgeDestinationPort && edge.edgeSourcePort->ownerBlock == source && edge.edgeDestinationPort->ownerBlock == sink; })) {
-                    ctx->Yield();
+                test::waitUntil(ctx, "the remote signal's source, its sink, the edge between them and the sink's chart exist", [&] {
                     source = findBlock([](const UiGraphBlock& block) { return block.blockTypeName.starts_with("opendigitizer::RemoteStreamSource"); });
                     sink   = source ? findBlock([source](const UiGraphBlock& block) { return block.isPlotSink() && block.blockName == registeredUniqueName(source->blockUniqueName) + "_sink"; }) : nullptr;
-                }
+                    return source && sink && chartFor(sink->blockName) && std::ranges::any_of(graphModel.rootBlock.childBlocks[0]->childEdges, [&](const UiGraphEdge& edge) { return edge.edgeSourcePort && edge.edgeDestinationPort && edge.edgeSourcePort->ownerBlock == source && edge.edgeDestinationPort->ownerBlock == sink; });
+                });
                 expect(sink->blockTypeName == "opendigitizer::ImPlotSink<float32>") << sink->blockTypeName;
             };
             gState->page.reset();
