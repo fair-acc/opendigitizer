@@ -10,6 +10,7 @@
 #include <imgui_toggle_palette.h>
 
 #include <algorithm>
+#include <cfloat>
 #include <cmath>
 #include <cstdarg>
 #include <cstdint>
@@ -470,6 +471,29 @@ bool tabButton(const char* label, bool selected, ImVec2 size) {
     }();
     ImGui::GetWindowDrawList()->AddRectFilled(tabRect.Min, tabRect.Max, ImGui::GetColorU32(color), style.TabRounding, ImDrawFlags_RoundCornersTop);
     ImGui::RenderTextClipped(tabRect.Min + style.FramePadding, tabRect.Max - style.FramePadding, label, nullptr, nullptr, style.ButtonTextAlign);
+    return clicked;
+}
+
+namespace {
+
+[[nodiscard]] ImVec2 calculateIconSize(const char* icon) {
+    ImFont* iconFont = LookAndFeel::instance().fontIconsSolidLarge;
+    return iconFont->CalcTextSizeA(iconFont->LegacySize, FLT_MAX, 0.f, icon);
+}
+
+} // namespace
+
+ImVec2 calculateIconTabButtonPreferredSize(const char* icon, const char* label) {
+    const ImVec2 labelTab = calculateTabButtonPreferredSize(label);
+    return ImVec2{calculateIconSize(icon).x + ImGui::GetStyle().FramePadding.x + labelTab.x, labelTab.y};
+}
+
+bool iconTabButton(const char* icon, const char* label, bool selected, ImVec2 size) {
+    const bool   clicked = tabButton(label, selected, size);
+    const ImRect tab(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
+    ImFont*      iconFont = LookAndFeel::instance().fontIconsSolidLarge;
+    const ImVec2 iconTopLeft{tab.Min.x + ImGui::GetStyle().FramePadding.x, tab.GetCenter().y - .5f * calculateIconSize(icon).y};
+    ImGui::GetWindowDrawList()->AddText(iconFont, iconFont->LegacySize, ImFloor(iconTopLeft), ImGui::GetColorU32(ImGuiCol_Text), icon);
     return clicked;
 }
 

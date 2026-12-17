@@ -393,6 +393,11 @@ constexpr std::string_view kDefaultAppLayoutPath = "assets/layouts/App.svg";
 
 enum class SlideDirection { Left, Right, Down };
 
+[[nodiscard]] bool isPageShownInMode(const components::ApplicationPageButton& page, ViewMode shownMode) {
+    // the layout mode is the dashboard's page too
+    return page.mode == shownMode || (page.mode == ViewMode::INTERACTION && shownMode == ViewMode::LAYOUT);
+}
+
 [[nodiscard]] AppHeader::ClockLines clockLinesOfFormFactor() { return gAppState.compact ? AppHeader::ClockLines::UtcOnly : AppHeader::ClockLines::LocalAndUtc; }
 
 [[nodiscard]] float toolbarPreferredHeight(const AppLayoutContents& contents) { return contents.session != nullptr ? contents.toolbar.calculatePreferredHeight(*contents.session, contents.schedulerControls) : 0.f; }
@@ -437,7 +442,8 @@ enum class SlideDirection { Left, Right, Down };
     const ImVec2 clockSize{AppHeader::calculateClockTextPreferredSize(clockLinesOfFormFactor()).x, AppHeader::calculateClockTextPreferredSize(AppHeader::ClockLines::LocalAndUtc).y};
     const float  statusBarShownFraction = 1.f - contents.statusBar.hiddenFraction();
     const auto   statusBarItem          = [statusBarShownFraction](ImVec2 size) { return layout::PreferredSize{.size = ImVec2{size.x, statusBarShownFraction * size.y}, .widthPerHeight = 0.f}; };
-    return {
+
+    layout::PreferredSizes sizes{
         {"menuButton", preferredSizeOfMenuButton(menuButtonPreferredSizeWithGap(), contents.header.menuAutoHide.hidden)},
         {"logo", {.size = ImVec2{}, .widthPerHeight = contents.header.calculateLogoWidthPerHeight()}},
         {"title", {.size = titleSize, .widthPerHeight = 0.f}},
@@ -449,6 +455,10 @@ enum class SlideDirection { Left, Right, Down };
         {"statusBarBlocks", statusBarItem(contents.statusBar.calculateBlocksPreferredSize())},
         {"version", statusBarItem(contents.statusBar.calculateVersionTextPreferredSize())},
     };
+    for (const components::ApplicationPageButton& page : components::kPageButtons) {
+        sizes.emplace(page.tabWidget, layout::PreferredSize{.size = calculateIconTabButtonPreferredSize(page.icon, page.label), .widthPerHeight = 0.f});
+    }
+    return sizes;
 }
 
 /// whether no displayed widget or decoration other than `node` lies between `rect`, where `node` is drawn, and the edge of
@@ -567,6 +577,11 @@ AppLayoutResult drawAppLayout(const layout::SvgLayout& appLayout, const AppLayou
             ImGui::PopClipRect();
         } else if (widget == "page") {
             pageRegion = rect;
+        } else if (const auto page = std::ranges::find(components::kPageButtons, widget, &components::ApplicationPageButton::tabWidget); page != components::kPageButtons.end()) {
+            ImGui::SetCursorScreenPos(rect.Min);
+            if (iconTabButton(page->icon, page->label, isPageShownInMode(*page, contents.shownMode), rect.GetSize())) {
+                header.pickedMode = page->mode;
+            }
         } else {
             drawAppWidgetInRect(contents, widget, rect);
         }

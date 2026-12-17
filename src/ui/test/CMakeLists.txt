@@ -173,6 +173,7 @@ if(ENABLE_IMGUI_TEST_ENGINE)
     examples/layouts/qa_app_conditions.svg
     examples/layouts/qa_app_duplicate_widgets.svg
     examples/layouts/qa_app_text_color.svg
+    examples/layouts/qa_app_title_and_page_tabs.svg
     examples/layouts/qa_app_unparsable.svg
     examples/layouts/qa_app_without_page.svg
     examples/layouts/qa_decorations.svg

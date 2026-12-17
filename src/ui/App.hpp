@@ -430,6 +430,7 @@ struct App {
                 .session           = dashboard && dashboard->isInitialised ? &dashboard->session : nullptr,
                 .title             = title,
                 .editable          = !locked(),
+                .shownMode         = mainViewMode,
                 .showToolbar       = mainViewMode != ViewMode::OPEN_SAVE_DASHBOARD && !prepareForANewDashboardToLoad,
                 .schedulerControls = dashboard && dashboard->schedulerUi,
             };

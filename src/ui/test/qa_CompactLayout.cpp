@@ -84,6 +84,7 @@ struct TestApp : public test::ImGuiTestApp {
                 .session           = nullptr,
                 .title             = state.dashboard->description->name,
                 .editable          = true,
+                .shownMode         = state.showSelection ? ViewMode::OPEN_SAVE_DASHBOARD : ViewMode::INTERACTION,
                 .showToolbar       = false,
                 .schedulerControls = false,
             };

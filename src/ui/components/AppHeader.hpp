@@ -27,15 +27,17 @@ constexpr const char* kFlowgraphPageIcon  = "\u{f542}";
 constexpr const char* kDashboardsPageIcon = "\u{f802}";
 
 struct ApplicationPageButton {
-    const char* icon;
-    const char* tooltip;
-    ViewMode    mode;
+    const char*      icon;
+    const char*      label;
+    std::string_view tabWidget; // the widget id of the page's tab in app layouts
+    const char*      tooltip;
+    ViewMode         mode;
 };
 
 inline constexpr std::array kPageButtons{
-    ApplicationPageButton{.icon = kChartsPageIcon, .tooltip = "switch to chart view", .mode = ViewMode::INTERACTION},
-    ApplicationPageButton{.icon = kFlowgraphPageIcon, .tooltip = "click to edit flow-graph", .mode = ViewMode::FLOWGRAPH},
-    ApplicationPageButton{.icon = kDashboardsPageIcon, .tooltip = "click to open/save new dashboards", .mode = ViewMode::OPEN_SAVE_DASHBOARD},
+    ApplicationPageButton{.icon = kChartsPageIcon, .label = "Charts", .tabWidget = "dashboardPageTab", .tooltip = "switch to chart view", .mode = ViewMode::INTERACTION},
+    ApplicationPageButton{.icon = kFlowgraphPageIcon, .label = "Flowgraph", .tabWidget = "flowgraphPageTab", .tooltip = "click to edit flow-graph", .mode = ViewMode::FLOWGRAPH},
+    ApplicationPageButton{.icon = kDashboardsPageIcon, .label = "Dashboards", .tabWidget = "openDashboardPageTab", .tooltip = "click to open/save new dashboards", .mode = ViewMode::OPEN_SAVE_DASHBOARD},
 };
 
 struct AppHeaderResult;
@@ -121,6 +123,7 @@ struct AppLayoutContents {
     GraphSession*                session; // may be nullptr
     std::string_view             title;
     bool                         editable;
+    ViewMode                     shownMode;
     bool                         showToolbar;
     bool                         schedulerControls; // should we include play/stop/pause in the toolbar?
 };

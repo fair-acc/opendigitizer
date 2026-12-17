@@ -207,6 +207,7 @@ struct TestApp : public test::ImGuiTestApp {
                 .session           = nullptr,
                 .title             = state.title,
                 .editable          = state.editable,
+                .shownMode         = ViewMode::INTERACTION,
                 .showToolbar       = false,
                 .schedulerControls = false,
             };
@@ -416,6 +417,18 @@ struct TestApp : public test::ImGuiTestApp {
                 expect(std::ranges::any_of(test::ImGuiTestApp::captureSettledPixels(*ctx, clock).rgba, isTextColor)) << "the clock is drawn in the color of status.error";
                 const ImRect version(0.f, clock.Max.y, state.pageRegion.Min.x, clock.Max.y + ImGui::GetFrameHeight());
                 expect(std::ranges::any_of(test::ImGuiTestApp::captureSettledPixels(*ctx, version).rgba, isTextColor)) << "the version's disabled text too";
+            };
+
+            "the tabs of the pages pick a page, and the tab of the shown page is selected"_test = [&] {
+                const layout::SvgLayout pageTabs = parseFixtureLayout("qa_app_title_and_page_tabs.svg");
+                showLayout(ctx, pageTabs, true, kLandscapeScreenSize);
+                for (const components::ApplicationPageButton& page : components::kPageButtons) {
+                    expect(ctx->ItemExists(page.label)) << page.label;
+                }
+                state.firstClickResult.reset();
+                ctx->ItemClick(components::kPageButtons[1].label);
+                test::waitUntil(ctx, "the click is returned", [&state] { return state.firstClickResult.has_value(); });
+                expect(state.firstClickResult.transform([](const components::AppHeaderResult& result) { return result.pickedMode == components::kPageButtons[1].mode; }).value_or(false)) << "the page of the tab is picked";
             };
 
             "an item slides out of sight only towards a free window edge, and its neighbors move along"_test = [&] {

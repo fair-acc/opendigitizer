@@ -94,6 +94,7 @@ struct TestApp : public test::ImGuiTestApp {
                 .session           = &state.host->session,
                 .title             = "host",
                 .editable          = true,
+                .shownMode         = ViewMode::INTERACTION,
                 .showToolbar       = true,
                 .schedulerControls = true,
             };
