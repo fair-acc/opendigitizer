@@ -1,5 +1,6 @@
 #include "DashboardPage.hpp"
 
+#include <cfloat>
 #include <exception>
 #include <format>
 #include <gnuradio-4.0/Logger.hpp>
@@ -208,7 +209,7 @@ void DashboardPage::addSinkForRemoteSource(const SignalData& selectedRemoteSigna
 void DashboardPage::drawBarLeading(LegendItemClickResult& clickResult) noexcept {
     const float plotButtonSize = LookAndFeel::instance().mainWindowIconButtonSize();
     namespace dnd              = charts::dnd;
-    if (barControl(plotButtonSize, [&] { return plotSquareIconButton("\u{F201}", "create new chart", plotButtonSize); })) {
+    if (barControl(plotButtonSize, [&] { return plotSquareIconButton(kNewChartButtonIcon, "create new chart", plotButtonSize); })) {
         clickResult.shouldOpenNewPlotModal = true;
     }
     const bool dropped = dnd::acceptDrop(
@@ -441,7 +442,7 @@ void DashboardPage::drawNewPlotModal() {
         }
 
         ImGui::Separator();
-        if (textButton("Cancel", ImVec2(ImGui::GetWindowSize().x - (ImGui::GetStyle().WindowPadding.x * 2.f), 0))) {
+        if (textButton("Cancel", ImVec2(-FLT_MIN, 0.f))) {
             closeCurrentPopup();
         }
     }
