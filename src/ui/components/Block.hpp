@@ -56,7 +56,6 @@ struct BlockControlsPanelContext {
 
     Mode mode = Mode::None;
 
-    bool wantsSelectedBlockTab = true;
     bool showNeighboursPreview = false;
 
     std::chrono::time_point<std::chrono::system_clock> closeTime;

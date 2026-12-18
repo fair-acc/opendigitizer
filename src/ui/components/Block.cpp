@@ -373,12 +373,7 @@ void blockControlsPanel(BlockControlsPanelContext& panelContext, const ImVec2& p
         ImGui::ProgressBar(1.f - duration, {size.x, LookAndFeel::instance().editPaneCloseBarHeight});
     }
 
-    imw::TabBar tabBar("blockControlsPanel##", ImGuiTabBarFlags_None);
-
-    const ImGuiTabItemFlags selectedBlockFlags = std::exchange(panelContext.wantsSelectedBlockTab, false) ? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None;
-    if (auto item = imw::TabItem("Selected Block", nullptr, selectedBlockFlags)) {
-        blockControlsPanelImpl(panelContext, verticalLayout);
-    }
+    blockControlsPanelImpl(panelContext, verticalLayout);
 
     if (panelContext.modifyConnectionsDialog && !panelContext.modifyConnectionsDialog->draw(panelContext.graphModel)) {
         panelContext.modifyConnectionsDialog.reset();
@@ -631,8 +626,7 @@ void BlockControlsPanelContext::blockClicked(UiGraphBlock* block) {
 void BlockControlsPanelContext::close() {
     graphModel = nullptr;
     targetGraph.clear();
-    mode                  = Mode::None;
-    wantsSelectedBlockTab = true;
+    mode = Mode::None;
     modifyConnectionsDialog.reset();
     jumpToControlPopup.reset();
 }
@@ -645,7 +639,6 @@ void BlockControlsPanelContext::setSelectedBlock(UiGraphBlock* block, UiGraphMod
     graphModel = model;
     if (graphModel) {
         graphModel->selectedBlock = block;
-        wantsSelectedBlockTab     = true;
     }
 }
 
