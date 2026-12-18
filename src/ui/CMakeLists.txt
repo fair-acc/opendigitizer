@@ -370,6 +370,8 @@ add_library(
   components/FramedPopup.hpp
   components/Keypad.cpp
   components/Keypad.hpp
+  components/LcarsOutline.cpp
+  components/LcarsOutline.hpp
   components/PopupMenu.hpp
   components/RadialMenu.cpp
   components/RadialMenu.hpp

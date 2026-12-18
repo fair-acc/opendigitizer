@@ -60,6 +60,7 @@ colors:
     background: "@blue.400"
     text: "@gray.100"
 style:
+  isLcars: true
   imgui:
     windowRounding: 8
     childRounding: 8 # the inner corners of the block panel's and the flowgraph page's bands

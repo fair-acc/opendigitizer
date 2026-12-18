@@ -8,12 +8,15 @@
 #include <components/AppHeader.hpp>
 #include <components/Block.hpp>
 #include <components/FramedPopup.hpp>
+#include <components/LcarsOutline.hpp>
 #include <components/StyledWidgets.hpp>
 #include <components/ThemeLayout.hpp>
 #include <layout/SvgLayout.hpp>
 #include <stdex/tolower.hpp>
 
 #include <cmrc/cmrc.hpp>
+
+#include <gnuradio-4.0/meta/utils.hpp>
 
 #include <algorithm>
 #include <array>
@@ -327,6 +330,68 @@ void registerFramedPopupTest(ImGuiTestEngine* engine) {
     };
 }
 
+void registerGraphPreviewOutlineTest(ImGuiTestEngine* engine) {
+    ImGuiTest* t = IM_REGISTER_TEST(engine, "lcars_theme", "the LCARS theme outlines graph previews");
+    t->GuiFunc   = [](ImGuiTestContext*) { drawLcarsApp(); };
+    t->TestFunc  = [](ImGuiTestContext* ctx) {
+        App& app = startAppInLcarsTheme(ctx);
+
+        "an outline's curved corners round their inner corner along the quarter circle of the inner rounding"_test = [] {
+            const lcars::Outline outline{
+                 .outer             = ImRect{ImVec2{}, ImVec2{200.f, 100.f}},
+                 .sideBandThickness = 30.f,
+                 .edgeBandThickness = 10.f,
+                 .outerRounding     = 20.f,
+                 .innerRounding     = 5.f,
+            };
+            ImDrawList drawList(ImGui::GetDrawListSharedData());
+            drawList._ResetForNewFrame();
+            drawList.PushClipRectFullScreen();
+            drawList.Flags &= ~ImDrawListFlags_AntiAliasedFill; // only the vertices of the shapes, without their anti-aliased edges
+            const std::array segments{lcars::Segment{.region = outline.outer, .color = IM_COL32_WHITE}};
+            lcars::drawOutline(&drawList, outline, segments);
+
+            const ImRect inside = outline.inner();
+            for (const ImVec2 innerCorner : {inside.Min, inside.GetTR(), inside.Max, inside.GetBL()}) {
+                const ImVec2 inward{innerCorner.x == inside.Min.x ? 1.f : -1.f, innerCorner.y == inside.Min.y ? 1.f : -1.f};
+                const ImVec2 center = innerCorner + inward * outline.innerRounding;
+                const ImRect roundedSquare{ImMin(innerCorner, center), ImMax(innerCorner, center)};
+                const auto   isInRoundedSquare = [&roundedSquare](const ImDrawVert& vertex) { return roundedSquare.Contains(vertex.pos); };
+                const auto   isOnTheCircle     = [&center, &outline](const ImDrawVert& vertex) { return std::abs(std::sqrt(ImLengthSqr(vertex.pos - center)) - outline.innerRounding) < .01f; };
+                expect(std::ranges::count_if(drawList.VtxBuffer, isInRoundedSquare) > 2) << std::format("the inner corner at {} {} is rounded", innerCorner.x, innerCorner.y);
+                expect(std::ranges::all_of(drawList.VtxBuffer, [&isInRoundedSquare, &isOnTheCircle](const ImDrawVert& vertex) { return !isInRoundedSquare(vertex) || isOnTheCircle(vertex); })) << std::format("the inner corner at {} {} follows the circle", innerCorner.x, innerCorner.y);
+            }
+        };
+
+        "three segments follow each other along an axis, the middle one centered and a fraction of the length long"_test = [] {
+            constexpr float kMiddleFraction = .2f;
+            constexpr float kGap            = 4.f;
+            const ImRect    outer{ImVec2{10.f, 20.f}, ImVec2{110.f, 520.f}};
+            const auto [first, middle, last] = lcars::regionsOfThreeSegmentsAlongAxis(outer, ImGuiAxis_Y, kMiddleFraction, kGap);
+            expect(eq(first.Min.y, outer.Min.y) && eq(last.Max.y, outer.Max.y)) << "the segments span the whole length";
+            expect(eq(first.Min.x, outer.Min.x) && eq(first.Max.x, outer.Max.x)) << "the segments span the whole width";
+            expect(ge(middle.Min.y - first.Max.y, kGap - 1.f) && ge(last.Min.y - middle.Max.y, kGap - 1.f)) << "the segments are a gap apart, give or take the rounding to whole pixels";
+            expect(lt(std::abs(middle.GetCenter().y - outer.GetCenter().y), 1.f)) << "the middle segment is centered";
+            expect(lt(std::abs(middle.GetHeight() + kGap - kMiddleFraction * outer.GetHeight()), 2.f)) << "the middle segment is a fraction of the length long, less the gaps beside it";
+        };
+
+        "a graph preview in the dock lies inside its outline"_test = [&] {
+            GraphPreviewStyle& graphPreviewStyle   = LookAndFeel::mutableInstance().flowgraph.graphPreviewStyle;
+            gr::on_scope_exit  restorePreviewStyle = [&graphPreviewStyle, previous = std::exchange(graphPreviewStyle, GraphPreviewStyle::BottomDock)] { graphPreviewStyle = previous; };
+            app.mainViewMode                       = ViewMode::FLOWGRAPH;
+            test::waitUntil(ctx, "the flowgraph editor exists", [&app] { return app.flowgraphPage.editorCount() > 0UZ; });
+            FlowgraphEditor& editor = app.flowgraphPage.currentEditor();
+            editor.selectBlock(waitForBlockNamedWithKnownSettings(ctx, editor, "sineSum"));
+            test::waitUntil(ctx, "the dock shows the block's preview", [&editor] { return editor.showsGraphPreviewDock(); });
+            capture(ctx);
+            editor._editPaneContext.closeTime = std::chrono::system_clock::now();
+            app.mainViewMode                  = ViewMode::INTERACTION;
+        };
+
+        closeLcarsApp(ctx);
+    };
+}
+
 } // namespace
 
 struct TestApp : test::ImGuiTestApp {
@@ -334,6 +399,7 @@ struct TestApp : test::ImGuiTestApp {
 
     void registerTests() override {
         registerFramedPopupTest(engine());
+        registerGraphPreviewOutlineTest(engine());
         ImGuiTest* t = IM_REGISTER_TEST(engine(), "lcars_theme", "the LCARS theme lays the application out in an outline of bands");
         t->GuiFunc   = [](ImGuiTestContext*) { drawLcarsApp(); };
         t->TestFunc  = [](ImGuiTestContext* ctx) { // NOSONAR test lambda length

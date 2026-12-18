@@ -9,6 +9,7 @@
 #include "charts/YYChart.hpp"
 #include "common/Imw.hpp"
 #include "components/DataTypeStyle.hpp"
+#include "components/LcarsOutline.hpp"
 #include "components/OverlayButton.hpp"
 #include "components/StyledWidgets.hpp"
 
@@ -641,6 +642,38 @@ GraphPreviewInteraction GraphPreview::draw(UiGraphModel& graphModel, ImVec2 size
         return None;
     }();
     return GraphPreviewInteraction{.hovered = hovered, .action = action, .requestedChartKind = requestedChartKind.value_or(chartKind)};
+}
+
+GraphPreviewInteraction drawDockedGraphPreview(UiGraphModel& graphModel, const GraphPreview& preview, const ImRect& slot, bool highlighted) {
+    const LookAndFeel& lookAndFeel = LookAndFeel::instance();
+    if (!lookAndFeel.isLcars) {
+        ImGui::SetCursorScreenPos(slot.Min);
+        const GraphPreviewInteraction interaction = preview.draw(graphModel, slot.GetSize(), GraphPreviewStyle::BottomDock);
+        if (highlighted) {
+            ImGui::GetWindowDrawList()->AddRect(slot.Min, slot.Max, LookAndFeel::getColorU32ImGui(&Palette::flowgraphGraphPreviewTarget), lookAndFeel.flowgraph.graphPreviewRounding, ImDrawFlags_None, lookAndFeel.flowgraph.highlightThickness);
+        }
+        return interaction;
+    }
+    // a [ on the left, a short middle segment in the top and the bottom band and a ] on the right, all of them in the
+    // hovered color while the preview's target block is hovered
+    const lcars::Outline outline{
+        .outer             = slot,
+        .sideBandThickness = lookAndFeel.flowgraph.graphPreviewOutlineSideBand,
+        .edgeBandThickness = lookAndFeel.flowgraph.graphPreviewOutlineEdgeBand,
+        .outerRounding     = lookAndFeel.flowgraph.graphPreviewOutlineOuterRounding,
+        .innerRounding     = lookAndFeel.flowgraph.graphPreviewOutlineInnerRounding,
+    };
+    const auto [left, middle, right] = lcars::regionsOfThreeSegmentsAlongAxis(slot, ImGuiAxis_X, lookAndFeel.flowgraph.graphPreviewOutlineMiddleFraction, lookAndFeel.flowgraph.outlineSegmentGap);
+    const auto       segmentColor    = [highlighted](ImVec4 Palette::*color) { return LookAndFeel::getColorU32ImGui(highlighted ? &Palette::highlight04 : color); };
+    const std::array segments{
+        lcars::Segment{.region = left, .color = segmentColor(&Palette::highlight02)},
+        lcars::Segment{.region = middle, .color = segmentColor(&Palette::highlight03)},
+        lcars::Segment{.region = right, .color = segmentColor(&Palette::highlight01)},
+    };
+    lcars::drawOutline(ImGui::GetWindowDrawList(), outline, segments);
+    const ImRect inside = outline.inner();
+    ImGui::SetCursorScreenPos(inside.Min);
+    return preview.draw(graphModel, inside.GetSize(), GraphPreviewStyle::BottomDock);
 }
 
 bool drawGraphPreviewChoiceMenuItems(const GraphPreview& preview) {

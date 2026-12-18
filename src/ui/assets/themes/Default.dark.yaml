@@ -226,6 +226,7 @@ colors:
     searchHighlight: "@blue.400/#55"
     toolbarLine: "@gray.300"
 style:
+  isLcars: false
   imgui:
     windowPadding:
       x: 10

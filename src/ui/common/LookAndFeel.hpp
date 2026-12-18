@@ -405,6 +405,14 @@ struct LookAndFeel {
         float                graphPreviewDockHeight = 150.f;
         float                graphPreviewRounding   = 4.f;
 
+        // the outlines of the LCARS theme
+        float outlineSegmentGap                 = 4.f; // between two neighboring segments of a band
+        float graphPreviewOutlineSideBand       = 6.f;
+        float graphPreviewOutlineEdgeBand       = 2.f;
+        float graphPreviewOutlineOuterRounding  = 8.f;
+        float graphPreviewOutlineInnerRounding  = 4.f;
+        float graphPreviewOutlineMiddleFraction = .3f; // fraction of the total width of the graph preview
+
         bool canvasBackground = true;
         bool canvasGrid       = true;
         bool canvasBorder     = true;
@@ -562,6 +570,7 @@ struct LookAndFeel {
     std::string   blockPanelLayoutUri;    // of the SVG laying out the panel of the selected block
     std::string   flowgraphPageLayoutUri; // of the SVG laying out the flowgraph page
     std::string   popupFrameLayoutUri;    // of the SVG framing desktop popups, empty: they are not framed
+    bool          isLcars = false;        // nodes and graph previews are drawn in the LCARS theme's outlines, which no layout declares
 
     // finds user themes by name and mode; bundled themes are looked up when it is empty or finds nothing
     std::function<const theme::ParsedTheme*(std::string_view, theme::Mode)> themeLookup;

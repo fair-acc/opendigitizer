@@ -6,6 +6,7 @@
 #include "components/SignalColours.hpp"
 
 #include <imgui.h>
+#include <imgui_internal.h>
 
 #include <algorithm>
 #include <chrono>
@@ -119,6 +120,9 @@ struct GraphPreview {
 
     [[nodiscard]] GraphPreviewInteraction draw(UiGraphModel& graphModel, ImVec2 size, GraphPreviewStyle style) const;
 };
+
+/// a graph preview in the dock, filling `slot`, with the highlight of `highlighted`; in the LCARS theme inside an outline
+[[nodiscard]] GraphPreviewInteraction drawDockedGraphPreview(UiGraphModel& graphModel, const GraphPreview& preview, const ImRect& slot, bool highlighted);
 
 struct GraphPreviews {
     std::vector<std::optional<GraphPreview>> previewPool;

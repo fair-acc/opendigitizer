@@ -284,6 +284,7 @@ const std::vector<KeyInfo>& sortedKeys() {
             {"style.imgui.treeLinesRounding", ValueKind::size},
             {"style.imgui.windowPadding", ValueKind::size2},
             {"style.imgui.windowRounding", ValueKind::size},
+            {"style.isLcars", ValueKind::boolean},
             {"style.tab.labelAlign", ValueKind::size2},
             {"style.tab.labelFontScale", ValueKind::size},
             {"style.tab.labelTypeface", ValueKind::choice, "regular|condensed"},

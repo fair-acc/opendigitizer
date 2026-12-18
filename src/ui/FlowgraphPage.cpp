@@ -699,11 +699,10 @@ FlowgraphEditor::GraphPreviewDockResult FlowgraphEditor::drawGraphPreviewDock(Im
         return result;
     }
 
-    const auto&  flowgraphLookAndFeel = LookAndFeel::instance().flowgraph;
-    const ImVec2 padding              = ImGui::GetStyle().WindowPadding;
-    const float  spacing              = ImGui::GetStyle().ItemSpacing.x;
-    const auto   previewCount         = static_cast<float>(std::max(graphPreviews->previewCount(), 1UZ));
-    const ImVec2 available            = ImGui::GetWindowSize() - padding * 2.f;
+    const ImVec2 padding      = ImGui::GetStyle().WindowPadding;
+    const float  spacing      = ImGui::GetStyle().ItemSpacing.x;
+    const auto   previewCount = static_cast<float>(std::max(graphPreviews->previewCount(), 1UZ));
+    const ImVec2 available    = ImGui::GetWindowSize() - padding * 2.f;
     const ImVec2 previewSize{std::max(0.f, (available.x - spacing * (previewCount - 1.f)) / previewCount), std::max(0.f, available.y)};
     const ImVec2 origin = ImGui::GetWindowPos() + padding;
 
@@ -711,11 +710,7 @@ FlowgraphEditor::GraphPreviewDockResult FlowgraphEditor::drawGraphPreviewDock(Im
     for (const GraphPreview& preview : graphPreviews->previewsView()) {
         const ImVec2 slotTopLeft = origin + ImVec2{offsetX, 0.f};
         offsetX += previewSize.x + spacing;
-        ImGui::SetCursorScreenPos(slotTopLeft);
-        const auto interaction = preview.draw(*_graphModel, previewSize, GraphPreviewStyle::BottomDock);
-        if (isBlockHovered(preview.targetBlockUniqueName)) {
-            ImGui::GetWindowDrawList()->AddRect(slotTopLeft, slotTopLeft + previewSize, LookAndFeel::getColorU32ImGui(&Palette::flowgraphGraphPreviewTarget), flowgraphLookAndFeel.graphPreviewRounding, ImDrawFlags_None, flowgraphLookAndFeel.highlightThickness);
-        }
+        const auto interaction = drawDockedGraphPreview(*_graphModel, preview, ImRect{slotTopLeft, slotTopLeft + previewSize}, isBlockHovered(preview.targetBlockUniqueName));
         if (interaction.hovered) {
             result.hoveredTargetBlockUniqueName = preview.targetBlockUniqueName;
         }

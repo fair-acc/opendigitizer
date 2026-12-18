@@ -285,6 +285,7 @@ constexpr auto kTextBindings = std::to_array<TextBinding>({
 constexpr auto kBooleanBindings = std::to_array<BooleanBinding>({
     {"style.header.titleCapitalsFillHeight", [](LookAndFeel& l, bool v) { l.titleStyle.capitalsFillHeight = v; }},
     {"style.header.uppercase", [](LookAndFeel& l, bool v) { l.titleStyle.uppercase = v; }},
+    {"style.isLcars", [](LookAndFeel& l, bool v) { l.isLcars = v; }},
 });
 
 constexpr auto kImGuiNumberBindings = std::to_array<ImGuiNumberBinding>({
