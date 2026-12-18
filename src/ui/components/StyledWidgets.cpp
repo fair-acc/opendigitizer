@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdarg>
 #include <cstdint>
 #include <cstring>
 #include <ranges>
@@ -177,7 +178,7 @@ bool sliderImpl([[maybe_unused]] const char* label, ImGuiID id, float width, ImG
     drawList->AddCircle(knobCenter, floatSliderDragHandleWidth - (lookAndFeel.sliderKnobRingThickness / 2.f), filledColor, 0, lookAndFeel.sliderKnobRingThickness);
 
     if (anyIsNaN) {
-        ImGui::SetItemTooltip("NaN");
+        setItemTooltip("NaN");
     }
 
     [[maybe_unused]] ImGuiContext& g = *GImGui;
@@ -510,6 +511,57 @@ bool menuItem(const char* label, const char* shortcut, bool selected, bool enabl
         closeCurrentPopupSheet();
     }
     return isClicked;
+}
+
+namespace {
+constexpr int kTooltipColorCount = 2;
+
+void pushTooltipColors() {
+    const Palette& palette = LookAndFeel::instance().palette();
+    ImGui::PushStyleColor(ImGuiCol_PopupBg, palette.tooltipBackground);
+    ImGui::PushStyleColor(ImGuiCol_Text, palette.tooltipText);
+}
+} // namespace
+
+void setTooltip(const char* format, ...) {
+    pushTooltipColors();
+    va_list arguments;
+    va_start(arguments, format);
+    ImGui::SetTooltipV(format, arguments);
+    va_end(arguments);
+    ImGui::PopStyleColor(kTooltipColorCount);
+}
+
+void setItemTooltip(const char* format, ...) {
+    pushTooltipColors();
+    va_list arguments;
+    va_start(arguments, format);
+    ImGui::SetItemTooltipV(format, arguments);
+    va_end(arguments);
+    ImGui::PopStyleColor(kTooltipColorCount);
+}
+
+bool beginTooltip() {
+    pushTooltipColors();
+    if (!ImGui::BeginTooltip()) {
+        ImGui::PopStyleColor(kTooltipColorCount);
+        return false;
+    }
+    return true;
+}
+
+bool beginItemTooltip() {
+    pushTooltipColors();
+    if (!ImGui::BeginItemTooltip()) {
+        ImGui::PopStyleColor(kTooltipColorCount);
+        return false;
+    }
+    return true;
+}
+
+void endTooltip() {
+    ImGui::EndTooltip();
+    ImGui::PopStyleColor(kTooltipColorCount);
 }
 
 namespace {

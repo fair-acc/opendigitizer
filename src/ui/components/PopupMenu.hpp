@@ -12,6 +12,7 @@
 
 #include "../common/Imw.hpp"
 #include "../common/LookAndFeel.hpp"
+#include "StyledWidgets.hpp"
 
 namespace gr::od {
 
@@ -75,7 +76,7 @@ struct MenuButton {
         }
 
         if (ImGui::IsItemHovered() && !toolTip.empty()) {
-            ImGui::SetTooltip("%s", toolTip.c_str());
+            setTooltip("%s", toolTip.c_str());
         }
 
         return isClicked;

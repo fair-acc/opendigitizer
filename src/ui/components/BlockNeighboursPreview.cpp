@@ -4,6 +4,7 @@
 #include "../common/LookAndFeel.hpp"
 #include "Block.hpp"
 #include "DataTypeStyle.hpp"
+#include "StyledWidgets.hpp"
 
 #include <imgui.h>
 #include <ranges>
@@ -181,7 +182,7 @@ void blockNeighboursPreview(BlockControlsPanelContext& context, ImVec2 available
 
     auto drawPort = [drawList, portWidth, portHeight](ImVec2 portPosition, UiGraphPort& port) { //
         if (drawPin(drawList, portPosition, ImVec2(portWidth, portHeight), port.portType)) {
-            ImGui::SetTooltip("%s (%s)", port.portName.c_str(), port.portType.c_str());
+            setTooltip("%s (%s)", port.portName.c_str(), port.portType.c_str());
         }
     };
 
@@ -213,7 +214,7 @@ void blockNeighboursPreview(BlockControlsPanelContext& context, ImVec2 available
     drawList->AddRect(centerBlockTopLeft - ImVec2(1, 1), centerBlockBottomRight + ImVec2(1, 1), outerBorderColor, lookAndFeel.flowgraph.nodeRounding, 0, borderThickness);
     drawList->AddRect(centerBlockTopLeft, centerBlockBottomRight, borderColor, lookAndFeel.flowgraph.nodeRounding, 0, borderThickness);
     if (ImGui::IsMouseHoveringRect(centerBlockTopLeft, centerBlockBottomRight)) {
-        ImGui::SetTooltip("%s", context.selectedBlock()->blockName.c_str());
+        setTooltip("%s", context.selectedBlock()->blockName.c_str());
     }
 
     auto drawNeighbourBlock = [&](UiGraphBlock& block, bool isLeft, float blockX, size_t index) {

@@ -55,7 +55,7 @@ void drawGraphPreviewStyleButtons() {
         if (textButton(buttonLabel.c_str())) {
             configuredStyle = style;
         }
-        ImGui::SetItemTooltip("%s", toolTip);
+        setItemTooltip("%s", toolTip);
     }
 }
 
@@ -259,7 +259,7 @@ void ThemesDialog::drawDetails() {
     if (const theme::ParsedTheme* shown = _selectedMode == theme::Mode::Light ? row->light : row->dark; glyphButton(kGlyphExport) && shown != nullptr) {
         _export.open(shown->source, std::format("{}.{}.yaml", theme::themeFileSlug(row->name), theme::modeName(_selectedMode)));
     }
-    ImGui::SetItemTooltip("Export the theme to a file");
+    setItemTooltip("Export the theme to a file");
     ImGui::SameLine();
     {
         imw::Disabled disabled(row->builtin);
@@ -269,7 +269,7 @@ void ThemesDialog::drawDetails() {
         }
     }
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-        ImGui::SetTooltip("%s", row->builtin ? "Built-in themes cannot be deleted" : "Delete the theme");
+        setTooltip("%s", row->builtin ? "Built-in themes cannot be deleted" : "Delete the theme");
     }
 
     // TODO: these probably belong in a general settings page

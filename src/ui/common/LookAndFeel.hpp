@@ -135,6 +135,9 @@ struct Palette {
     ImVec4 currentDashboardPanelBg;
     ImVec4 clearColor;
 
+    ImVec4 tooltipBackground;
+    ImVec4 tooltipText;
+
     ImVec4                appHeaderFAIRLogoButton;
     ImVec4                appHeaderFAIRLogoButtonHovered;
     ImVec4                appHeaderFAIRLogoButtonActive;

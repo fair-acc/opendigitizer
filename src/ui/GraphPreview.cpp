@@ -265,7 +265,7 @@ bool drawCarouselButton(const std::string& label, const std::string& tooltip, Gr
     }
     // TODO: fix or find a way to draw tooltips and popups from flowgraph canvas space
     if (style != GraphPreviewStyle::Inline) {
-        ImGui::SetItemTooltip("%s", tooltip.c_str());
+        setItemTooltip("%s", tooltip.c_str());
     }
     return pressed;
 }

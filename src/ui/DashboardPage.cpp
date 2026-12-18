@@ -40,7 +40,7 @@ bool plotSquareIconButton(const char* glyph, const char* tooltip, float buttonSi
     }();
 
     if (ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("%s", tooltip);
+        setTooltip("%s", tooltip);
     }
 
     return ret;
@@ -79,7 +79,7 @@ DashboardPage::PropertyControlWindowContextMenuAction DashboardPage::drawPropert
         if (choiceMenuAction("Remove", {.icon = menu_icons::kRemove})) {
             params.removeList.push_back(params.windowId);
         }
-        ImGui::SetItemTooltip("Removes the window");
+        setItemTooltip("Removes the window");
         if (choiceMenuAction("Change Label", {.icon = menu_icons::kFormat})) {
             this->_propertyControlWindowID = params.windowId;
             action                         = PropertyControlWindowContextMenuAction::OpenChangeLabelPopup;

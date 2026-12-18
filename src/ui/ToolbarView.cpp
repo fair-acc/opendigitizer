@@ -24,7 +24,7 @@ void drawSchedulerControls(GraphSession& session) {
             imw::Font font(LookAndFeel::instance().fontIconsSolid);
             pressed = gr::od::button(label, ImVec2{buttonSide, buttonSide});
         }
-        ImGui::SetItemTooltip("%s", tooltip);
+        setItemTooltip("%s", tooltip);
         ImGui::SameLine();
         return pressed;
     };

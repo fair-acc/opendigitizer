@@ -158,7 +158,7 @@ void StatusBarView::drawTrafficLights(ImVec2 screenPosition) {
         } else {
             ImGui::GetWindowDrawList()->AddCircle(centre, radius, ImGui::ColorConvertFloat4ToU32(ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled) * ImVec4(1.f, 1.f, 1.f, LookAndFeel::instance().dashboardStyle.statusDotUnlitAlpha)));
         }
-        ImGui::SetItemTooltip("%llu", static_cast<unsigned long long>(count));
+        setItemTooltip("%llu", static_cast<unsigned long long>(count));
     };
     ImGui::SetCursorScreenPos(screenPosition);
     levelDot("##errorDot", errors > 0U, LookAndFeel::instance().palette().errorColor, errors);
@@ -192,7 +192,7 @@ void StatusBarView::drawLogPreview(const ImRect& region) {
         ImGui::RenderTextClipped(region.Min, region.Max, renderedText.data(), renderedText.data() + renderedText.size(), nullptr, ImVec2{}, &region);
     }
     if (latest) {
-        ImGui::SetItemTooltip("%s:%u", latest->location, latest->line);
+        setItemTooltip("%s:%u", latest->location, latest->line);
     }
 }
 
@@ -223,7 +223,7 @@ void StatusBarView::drawVersionText(ImVec2 screenPosition) const {
     ImGui::AlignTextToFramePadding();
     ImGui::TextColored(ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled) * ImVec4(1.f, 1.f, 1.f, LookAndFeel::instance().dashboardStyle.infoTextAlpha), "%s", version.c_str());
     if (!versionDetails.empty()) {
-        ImGui::SetItemTooltip("%s", versionDetails.c_str());
+        setItemTooltip("%s", versionDetails.c_str());
     }
 }
 
@@ -266,7 +266,7 @@ void StatusBarView::drawLogPopup(const ImRect& anchorRegion) {
             imw::Font glyphs(LookAndFeel::instance().fontIconsSolid);
             clicked = button(label, glyphButtonSize);
         }
-        ImGui::SetItemTooltip("%s", tooltip.c_str());
+        setItemTooltip("%s", tooltip.c_str());
         return clicked;
     };
     const std::string scope = hasVisibleSelection ? std::format("{} selected", selected) : std::string("all");

@@ -267,7 +267,9 @@ static void blockContextComboBox(UiGraphBlock* block) {
             ImGui::OpenPopup(kRemoveContextPopupId);
         }
     }
-    imw::detail::setItemTooltip("Remove context");
+    if (ImGui::IsItemHovered()) {
+        setTooltip("%s", "Remove context");
+    }
 
     {
         ImGui::SameLine();
@@ -276,7 +278,9 @@ static void blockContextComboBox(UiGraphBlock* block) {
             ImGui::OpenPopup(kAddContextPopupId);
         }
     }
-    imw::detail::setItemTooltip("Add new context");
+    if (ImGui::IsItemHovered()) {
+        setTooltip("%s", "Add new context");
+    }
 
     drawAddContextPopup(block);
     if (drawRemoveContextPopup(activeContext.context)) {
@@ -550,9 +554,9 @@ static void drawSettingRow(BlockControlsPanelContext& panelContext, const std::s
 
     if (ImGui::IsItemHovered()) {
         if (metaInfo.minValue && metaInfo.maxValue) {
-            ImGui::SetTooltip("%s [%.4g \x{e2}\x{80}\x{93} %.4g]", key.c_str(), *metaInfo.minValue, *metaInfo.maxValue);
+            setTooltip("%s [%.4g \x{e2}\x{80}\x{93} %.4g]", key.c_str(), *metaInfo.minValue, *metaInfo.maxValue);
         } else {
-            ImGui::SetTooltip("%s", key.c_str());
+            setTooltip("%s", key.c_str());
         }
     }
 }
@@ -613,7 +617,7 @@ void blockSettingsControls(BlockControlsPanelContext& panelContext, UiGraphBlock
         block->ownerGraph->sendMessage(std::move(message));
     }
     if (ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("Reset all settings to defaults");
+        setTooltip("Reset all settings to defaults");
     }
 }
 

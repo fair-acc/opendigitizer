@@ -396,7 +396,7 @@ void drawComputeDomainGlyph(const UiGraphBlock& block, const components::Compute
         drawList->AddLine({min.x, max.y}, {max.x, min.y}, colour, flowgraph.computeDomainGlyphSlashWidth * size);
     }
     if (ImGui::IsMouseHoveringRect(min, max)) {
-        ImGui::SetTooltip("%s", components::computeDomainTooltip(style.name, tag).c_str());
+        setTooltip("%s", components::computeDomainTooltip(style.name, tag).c_str());
     }
 }
 } // namespace
@@ -451,7 +451,7 @@ void FlowgraphEditor::drawBoundingBoxExterior(const BoundingBox& canvasSpacingBo
             this->_timeSpentHoldingPin += ImGui::GetIO().DeltaTime * LookAndFeel::instance().flowgraph.exportAreaFadeInSpeedup;
         }
         ax::NodeEditor::Suspend();
-        if (auto tooltip = imw::ToolTip{}) {
+        if (auto tooltip = Tooltip{}) {
             ImGui::TextUnformatted("Release to export this pin...");
         }
         ax::NodeEditor::Resume();
@@ -922,7 +922,7 @@ void drawPortDecorations(ImDrawList* drawList, std::span<const UiGraphPort* cons
             if (ImGui::IsMouseHoveringRect(info.topLeft, info.topLeft + info.size)) {
                 // node editor tooltips need a suspended canvas, see imgui-node-editor/examples/widgets-example
                 ax::NodeEditor::Suspend();
-                ImGui::SetTooltip("%s (%s)", ports[i]->portName.c_str(), ports[i]->portType.c_str());
+                setTooltip("%s (%s)", ports[i]->portName.c_str(), ports[i]->portType.c_str());
                 ax::NodeEditor::Resume();
             }
             continue;

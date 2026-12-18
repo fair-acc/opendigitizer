@@ -163,6 +163,8 @@ const std::vector<KeyInfo>& sortedKeys() {
             {"colors.status.error", ValueKind::colour},
             {"colors.status.success", ValueKind::colour},
             {"colors.status.warning", ValueKind::colour},
+            {"colors.tooltip.background", ValueKind::colour},
+            {"colors.tooltip.text", ValueKind::colour},
             {"colors.widget.buttonText", ValueKind::colourOrText},
             {"colors.widget.toggleKnob", ValueKind::colour},
             {"colors.widget.trackInactive", ValueKind::colour},

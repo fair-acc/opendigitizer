@@ -196,6 +196,9 @@ colors:
     error: "@red.500"
     success: "@green.500"
     warning: "@orange.500"
+  tooltip:
+    background: "@gray.50"
+    text: "@gray.800"
   widget:
     buttonText: text
     toggleKnob: "#FFFFFF"

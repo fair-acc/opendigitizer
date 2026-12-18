@@ -145,6 +145,8 @@ constexpr auto kColourBindings = std::to_array<ColourBinding>({
     {"colors.status.success", &Palette::successColor},
     {"colors.window.currentDashboardPanel", &Palette::currentDashboardPanelBg},
     {"colors.window.clear", &Palette::clearColor},
+    {"colors.tooltip.background", &Palette::tooltipBackground},
+    {"colors.tooltip.text", &Palette::tooltipText},
     {"colors.header.logoButton", &Palette::appHeaderFAIRLogoButton},
     {"colors.header.logoButtonHover", &Palette::appHeaderFAIRLogoButtonHovered},
     {"colors.header.logoButtonActive", &Palette::appHeaderFAIRLogoButtonActive},

@@ -991,7 +991,7 @@ inline void showPlotMouseTooltip(double onDelay = LookAndFeel::instance().plotTo
         const auto& lnf                       = LookAndFeel::instance();
         const auto [tooltipFace, tooltipSize] = chartTextFont(lnf.fontSmall());
         imw::FontWithSize font(tooltipFace, tooltipSize);
-        imw::ToolTip      tip;
+        Tooltip           tip;
         for (ImAxis axis = ImAxis_X1; axis <= ImAxis_Y3; ++axis) {
             drawAxisTooltip(plot, axis);
         }
@@ -1381,14 +1381,14 @@ void drawAutoFitControls(bool& autoFit, TOnToggled&& onToggled, TOnFitOnce&& onF
         onToggled();
     }
     if (ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("Auto-fit axis range");
+        setTooltip("Auto-fit axis range");
     }
     ImGui::SameLine();
     if (textButton("Fit once")) {
         onFitOnce();
     }
     if (ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("Fit axis to data once, then return to manual mode");
+        setTooltip("Fit axis to data once, then return to manual mode");
     }
 }
 
@@ -2900,7 +2900,7 @@ struct Chart {
                         drawList->AddRectFilledMultiColor(ImVec2(pos.x + step * static_cast<float>(s), pos.y), ImVec2(pos.x + step * static_cast<float>(s + 1), pos.y + lineHeight), ImGui::GetColorU32(c0), ImGui::GetColorU32(c1), ImGui::GetColorU32(c1), ImGui::GetColorU32(c0));
                     }
                     if (ImGui::IsItemHovered()) {
-                        ImGui::SetTooltip("%s", ImPlot::GetColormapName(i));
+                        setTooltip("%s", ImPlot::GetColormapName(i));
                     }
                     if (selected) {
                         ImGui::SetItemDefaultFocus();
