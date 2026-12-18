@@ -452,6 +452,26 @@ ImVec2 calcTextButtonSize(const char* label) {
     return imw::calcButtonSize(label);
 }
 
+ImVec2 calculateTabButtonPreferredSize(const char* label) { return ImGui::CalcTextSize(label, nullptr, true) + ImGui::GetStyle().FramePadding * 2.f; }
+
+bool tabButton(const char* label, bool selected, ImVec2 size) {
+    const ImVec2 preferredSize = calculateTabButtonPreferredSize(label);
+    const bool   clicked       = ImGui::InvisibleButton(label, ImMax(ImGui::CalcItemSize(size, preferredSize.x, preferredSize.y), ImVec2{1.f, 1.f}));
+    const bool   highlighted   = ImGui::IsItemHovered() || ImGui::IsItemActive();
+
+    const ImGuiStyle& style   = ImGui::GetStyle();
+    const ImRect      tabRect = {ImGui::GetItemRectMin(), ImGui::GetItemRectMax()};
+    const ImGuiCol    color   = [selected, highlighted] {
+        if (highlighted) {
+            return ImGuiCol_TabHovered;
+        }
+        return selected ? ImGuiCol_TabSelected : ImGuiCol_Tab;
+    }();
+    ImGui::GetWindowDrawList()->AddRectFilled(tabRect.Min, tabRect.Max, ImGui::GetColorU32(color), style.TabRounding, ImDrawFlags_RoundCornersTop);
+    ImGui::RenderTextClipped(tabRect.Min + style.FramePadding, tabRect.Max - style.FramePadding, label, nullptr, nullptr, style.ButtonTextAlign);
+    return clicked;
+}
+
 ImVec4 selectableBackgroundColor(bool selected, bool hovered, bool held) {
     if (selected && spectrumWidgets()) {
         return spectrumSelectedColor(hovered, held);

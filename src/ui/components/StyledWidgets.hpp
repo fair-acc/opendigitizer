@@ -66,6 +66,10 @@ bool   smallButton(const char* label);
 bool   textButton(const char* label, const ImVec2& size = ImVec2{0.f, 0.f});
 ImVec2 calcTextButtonSize(const char* label);
 
+[[nodiscard]] ImVec2 calculateTabButtonPreferredSize(const char* label);
+/// @param size: if this is zero it will use its preferred size, if it is negative then it will try to fill available area
+bool tabButton(const char* label, bool selected, ImVec2 size = ImVec2{0.f, 0.f});
+
 ImVec4 selectableBackgroundColor(bool selected, bool hovered, bool held);
 ImVec4 selectableTextColor(bool selected);
 bool   selectable(const char* label, bool selected = false, ImGuiSelectableFlags flags = 0, const ImVec2& size = ImVec2{0.f, 0.f});

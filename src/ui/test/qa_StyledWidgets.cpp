@@ -27,12 +27,20 @@ constexpr std::array<const char*, 2UZ> kComboChoices{"160 Hz", "440 Hz"};
 
 constexpr std::array<float, 3UZ> kInitialColor{.2f, .4f, .6f};
 
+constexpr ImVec2                       kTabsWindowSize{460.f, 240.f};
+constexpr float                        kVerticalTabWidth = 120.f;
+constexpr std::array<const char*, 3UZ> kTabLabels{"First", "Second", "Third"};
+constexpr std::array<const char*, 3UZ> kVerticalTabLabels{"First##vertical", "Second##vertical", "Third##vertical"};
+constexpr std::array<const char*, 3UZ> kTabContentLabels{"Content of First", "Content of Second", "Content of Third"};
+
 struct TestState {
-    float                sliderValue   = 1.f;
-    float                sliderMax     = kSliderMax;
-    std::size_t          comboChoice   = 0UZ;
-    std::array<float, 3> color         = kInitialColor;
-    bool                 isColorEdited = false; // this should be reset at the beginning of any tests that make use of it
+    float                sliderValue         = 1.f;
+    float                sliderMax           = kSliderMax;
+    std::size_t          comboChoice         = 0UZ;
+    std::array<float, 3> color               = kInitialColor;
+    bool                 isColorEdited       = false; // this should be reset at the beginning of any tests that make use of it
+    std::size_t          selectedTab         = 0UZ;
+    std::size_t          selectedVerticalTab = 0UZ;
 };
 
 TestState* gState = nullptr;
@@ -208,6 +216,68 @@ struct TestApp : public test::ImGuiTestApp {
                 const float cap = ImGui::GetFontSize() * LookAndFeel::instance().comboTextMaxWidthEms;
                 expect(lt(comboWidthForText(cap / 2.f), comboWidthForText(cap)));
                 expect(eq(comboWidthForText(cap), comboWidthForText(2.f * cap)));
+            };
+        };
+
+        ImGuiTest* tabTest = IM_REGISTER_TEST(engine(), "styledwidgets", "tab buttons");
+
+        tabTest->GuiFunc = [](ImGuiTestContext*) {
+            ImGui::SetNextWindowPos(kWindowPos);
+            ImGui::SetNextWindowSize(kTabsWindowSize);
+            imw::Window window("Tabs", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+            for (std::size_t index = 0UZ; index < kTabLabels.size(); ++index) {
+                if (index > 0UZ) {
+                    ImGui::SameLine(0.f, ImGui::GetStyle().ItemInnerSpacing.x);
+                }
+                if (tabButton(kTabLabels[index], gState->selectedTab == index)) {
+                    gState->selectedTab = index;
+                }
+            }
+            std::ignore = ImGui::Button(kTabContentLabels[gState->selectedTab]);
+            for (std::size_t index = 0UZ; index < kVerticalTabLabels.size(); ++index) {
+                if (tabButton(kVerticalTabLabels[index], gState->selectedVerticalTab == index, ImVec2{kVerticalTabWidth, 0.f})) {
+                    gState->selectedVerticalTab = index;
+                }
+            }
+        };
+
+        tabTest->TestFunc = [](ImGuiTestContext* ctx) {
+            ctx->SetRef("//Tabs");
+            const auto isShowingContentsOf = [ctx](std::size_t index) { return ctx->ItemExists(kTabContentLabels[index]); };
+            const auto tabRect             = [ctx](const char* label) { return ctx->ItemInfo(label).RectFull; };
+
+            "clicking a tab makes the caller select it"_test = [&] {
+                expect(isShowingContentsOf(0UZ));
+                ctx->ItemClick(kTabLabels[1]);
+                expect(eq(gState->selectedTab, 1UZ));
+                expect(isShowingContentsOf(1UZ));
+                expect(!isShowingContentsOf(0UZ));
+            };
+
+            "clicking the selected tab keeps it selected"_test = [&] {
+                ctx->ItemClick(kTabLabels[1]);
+                expect(eq(gState->selectedTab, 1UZ));
+            };
+
+            "the tabs of a row sit side by side at their preferred size"_test = [&] {
+                const ImRect first     = tabRect(kTabLabels[0]);
+                const ImRect second    = tabRect(kTabLabels[1]);
+                const ImVec2 preferred = calculateTabButtonPreferredSize(kTabLabels[0]);
+                expect(eq(first.Min.y, second.Min.y));
+                expect(le(first.Max.x, second.Min.x)) << "the tabs do not overlap";
+                expect(eq(first.GetWidth(), preferred.x));
+                expect(eq(first.GetHeight(), preferred.y));
+            };
+
+            "vertical tabs are stacked and as wide as asked"_test = [&] {
+                const ImRect first  = tabRect(kVerticalTabLabels[0]);
+                const ImRect second = tabRect(kVerticalTabLabels[1]);
+                expect(eq(first.Min.x, second.Min.x));
+                expect(le(first.Max.y, second.Min.y)) << "the tabs do not overlap";
+                expect(eq(first.GetWidth(), kVerticalTabWidth));
+                expect(eq(second.GetWidth(), kVerticalTabWidth));
+                ctx->ItemClick(kVerticalTabLabels[2]);
+                expect(eq(gState->selectedVerticalTab, 2UZ));
             };
         };
 
