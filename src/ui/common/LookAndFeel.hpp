@@ -339,7 +339,6 @@ struct LookAndFeel {
         float uiControlTargetRowSpacing            = 2.f;
         float previewBorderThickness               = 2.f;
         float filteredOutBlockAlpha                = .25f;
-        float controlsBarHeight                    = 37.f;
         float controlsBarPadding                   = 16.f;
         float nestedEditorInset                    = 16.f;
         float computeDomainTagMaxOffset            = 30.f; // from the left edge of the subgraph

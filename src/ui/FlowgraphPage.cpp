@@ -262,6 +262,11 @@ void navigateWithoutMargin(const ImRect& visible, ImVec2 visibleSize) {
     editor->NavigateTo(ImRect(visible.Min + ImVec2(viewMargin, viewMargin), visible.Max - ImVec2(viewMargin, viewMargin)), true);
 }
 
+constexpr const char* kAddBlockButtonLabel = "Add block...";
+
+/// the "controls bar" refers to the floating container of buttons at the bottom of the flowgraph view
+[[nodiscard]] float calculateControlsBarHeight() { return calcTextButtonSize(kAddBlockButtonLabel).y + 2.f * ImGui::GetStyle().WindowPadding.y; }
+
 } // namespace
 
 FlowgraphEditor::Buttons FlowgraphEditor::drawButtons(const ImVec2& contentScreenTopLeft, const ImVec2& contentSize, Buttons buttons, float horizontalSplitRatio) {
@@ -273,7 +278,7 @@ FlowgraphEditor::Buttons FlowgraphEditor::drawButtons(const ImVec2& contentScree
     imw::PushCursorPosition _;
 
     const float padding = LookAndFeel::instance().flowgraph.controlsBarPadding;
-    const float height  = LookAndFeel::instance().flowgraph.controlsBarHeight;
+    const float height  = calculateControlsBarHeight();
 
     {
         ImGui::SetNextWindowPos({contentScreenTopLeft.x, contentScreenTopLeft.y + contentSize.y - height - padding});
@@ -290,7 +295,7 @@ FlowgraphEditor::Buttons FlowgraphEditor::drawButtons(const ImVec2& contentScree
             ImGui::SetCursorPosX(padding);
 
             if (buttons.openNewBlockDialog) {
-                if (textButton("Add block...")) {
+                if (textButton(kAddBlockButtonLabel)) {
                     result.openNewBlockDialog = true;
                 }
                 ImGui::SameLine();
@@ -1073,7 +1078,7 @@ bool FlowgraphEditor::applyRequestedNodeLayout(UiGraphBlock& rootBlock) {
         _fitRequested = true;
     } else if (_fitRequested) {
         _fitRequested = false;
-        fitIntoView(rootBlock, showEditorControls || closeRequestedCallback ? LookAndFeel::instance().flowgraph.controlsBarHeight + LookAndFeel::instance().flowgraph.controlsBarPadding : 0.f);
+        fitIntoView(rootBlock, showEditorControls || closeRequestedCallback ? calculateControlsBarHeight() + LookAndFeel::instance().flowgraph.controlsBarPadding : 0.f);
         _fitJustApplied = true;
     }
     return canvasResized;

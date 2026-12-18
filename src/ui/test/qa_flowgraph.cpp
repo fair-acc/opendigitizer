@@ -1265,8 +1265,11 @@ connections:
                 auto& editor = loadGraph(ctx, 2UZ);
                 waitForSettledView(ctx, editor);
 
+                const ImGuiWindow* buttonOverlay = ctx->GetWindowByRef("//Button Overlay");
                 for (const char* label : kEditingButtons) {
                     expect(ctx->ItemExists(std::format("//Button Overlay/{}", label).c_str())) << std::format("'{}' shown by default", label);
+                    const ImRect button = ctx->ItemInfo(std::format("//Button Overlay/{}", label).c_str()).RectFull;
+                    expect(buttonOverlay != nullptr && buttonOverlay->InnerClipRect.Contains(button)) << std::format("'{}' is not cut off by the bar", label);
                 }
                 expect(ctx->ItemExists(kLocalTabRef)) << "tab bar shown by default";
 
