@@ -15,6 +15,7 @@ struct TestApp : public test::ImGuiTestApp {
         struct TestState {
             bool         okEnabled = true;
             DialogButton pressedButton;
+            float        windowScrollMaxY = 0.f;
         };
 
         ImGuiTest* t = IM_REGISTER_TEST(engine(), "dialog", "testButtonStates");
@@ -30,6 +31,7 @@ struct TestApp : public test::ImGuiTestApp {
             if (button != DialogButton::None) {
                 vars.pressedButton = button;
             }
+            vars.windowScrollMaxY = ImGui::GetScrollMaxY();
         };
 
         t->TestFunc = [](ImGuiTestContext* ctx) {
@@ -61,6 +63,10 @@ struct TestApp : public test::ImGuiTestApp {
                 ut::expect(vars.pressedButton == DialogButton::Ok);
                 ctx->KeyPress(ImGuiKey_Escape);
                 ut::expect(vars.pressedButton == DialogButton::Cancel);
+            };
+
+            ut::test("the buttons at the bottom of the window fit inside it") = [ctx] { //
+                ut::expect(ut::eq(ctx->GetVars<TestState>().windowScrollMaxY, 0.f)) << "the window has nothing to scroll to, so it shows no scrollbar";
             };
         };
     }

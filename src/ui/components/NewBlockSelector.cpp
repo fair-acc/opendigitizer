@@ -335,15 +335,13 @@ void NewBlockSelector::draw() {
     gr::on_scope_exit _([this] { this->_wasOpenLastFrame = true; });
 
     const ImVec2 listSize = [&windowSize] {
+        const ImGuiStyle& style     = ImGui::GetStyle();
+        const ImVec2      available = ImGui::GetContentRegionAvail();
+        const float height = available.y - style.ItemSpacing.y - components::dialogButtonsHeight();
         if (LookAndFeel::instance().usesSheetPopups()) {
-            constexpr float   kSeparatorThickness = 1.f; // of ImGui::Separator()
-            const ImGuiStyle& style               = ImGui::GetStyle();
-            const ImVec2      available           = ImGui::GetContentRegionAvail();
-            // need to leave space for the dialog buttons at the bottom
-            const float dialogButtonsHeight = 2.f * style.ItemSpacing.y + kSeparatorThickness + ImGui::GetFrameHeight();
-            return ImVec2{(available.x - style.ItemSpacing.x) / 2.f, available.y - dialogButtonsHeight};
+            return ImVec2{(available.x - style.ItemSpacing.x) / 2.f, height};
         }
-        return ImVec2{(windowSize.x - 64.f) / 2.f, windowSize.y - 64.f};
+        return ImVec2{(windowSize.x - 64.f) / 2.f, height};
     }();
 
     this->drawNamespaceTree(listSize);
