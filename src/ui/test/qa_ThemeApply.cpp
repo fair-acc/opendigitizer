@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdint>
 #include <memory>
+#include <set>
 #include <string>
 #include <tuple>
 #include <vector>
@@ -62,12 +63,17 @@ const boost::ut::suite<"LookAndFeelThemes"> lookAndFeelThemeTests = [] {
     using namespace boost::ut;
     const auto& look = LookAndFeel::instance();
 
-    "the default theme is bundled for both modes"_test = [] {
+    "Default is bundled for both modes, LCARS for the dark mode"_test = [] {
         const auto names = LookAndFeel::bundledThemeNames();
-        expect(names == std::vector<std::string>{"Default"});
-        const auto entries = LookAndFeel::bundledThemeEntries();
-        expect(entries.size() == 1UZ && entries.front().name == "Default" && entries.front().light != nullptr && entries.front().dark != nullptr);
-        expect(entries.front().light->mode == theme::Mode::Light && entries.front().dark->mode == theme::Mode::Dark);
+        expect(std::set<std::string>(names.begin(), names.end()) == std::set<std::string>{"Default", "LCARS"});
+        const auto entries      = LookAndFeel::bundledThemeEntries();
+        const auto defaultEntry = std::ranges::find(entries, "Default", &theme::ThemeEntry::name);
+        expect(defaultEntry != entries.end() && defaultEntry->light != nullptr && defaultEntry->dark != nullptr);
+        if (defaultEntry != entries.end() && defaultEntry->light != nullptr && defaultEntry->dark != nullptr) {
+            expect(defaultEntry->light->mode == theme::Mode::Light && defaultEntry->dark->mode == theme::Mode::Dark);
+        }
+        const auto lcarsEntry = std::ranges::find(entries, "LCARS", &theme::ThemeEntry::name);
+        expect(lcarsEntry != entries.end() && lcarsEntry->light == nullptr && lcarsEntry->dark != nullptr);
         for (const char* name : {"Default", "default", "DEFAULT"}) {
             expect(LookAndFeel::findBundledTheme(name, theme::Mode::Light) != nullptr) << name;
             expect(LookAndFeel::findBundledTheme(name, theme::Mode::Dark) != nullptr) << name;
@@ -147,6 +153,14 @@ style:
         expect(look.signalPalette == "tuneviewer");
         apply("Default", kDark);
         expect(look.signalPalette == "matlab-dark");
+    };
+
+    "LCARS lays the application out in its own layout, in the dark mode only"_test = [&] {
+        apply("LCARS", kLight);
+        expect(look.themeMode == kDark) << "the theme has only the dark mode";
+        expect(look.appLayoutUri.contains("LCARS"));
+        apply("Default", kDark);
+        expect(!look.appLayoutUri.contains("LCARS"));
     };
 
     "every key of the schema reaches the look"_test = [] {

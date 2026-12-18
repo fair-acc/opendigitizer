@@ -48,6 +48,7 @@ struct StatusBarView {
     [[nodiscard]] static ImVec2 calculateLogPreviewPreferredSize();
     /// @param region: area where the preview text is drawn and also the clip rect
     static void          drawLogPreview(const ImRect& region);
+    [[nodiscard]] bool   hasBlocksForSession(const GraphSession& session) { return !_blocks.of(session).empty(); }
     [[nodiscard]] ImVec2 calculateBlocksPreferredSize() const noexcept;
     /// @returns the width used by the widgets drawn for the statusbar blocks
     float                drawBlocks(GraphSession* session, ImVec2 screenPosition);

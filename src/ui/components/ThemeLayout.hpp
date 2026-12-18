@@ -19,7 +19,7 @@ void                                printLayoutWarningsOnce(std::span<const std:
 [[nodiscard]] std::optional<ImRect> rectOfWidgetInPlacedLayout(const layout::SvgLayout& svgLayout, const layout::NodeRegionRects& placed, std::string_view widget);
 [[nodiscard]] bool                  isWidgetPlaced(const layout::SvgLayout& svgLayout, const layout::NodeRegionRects& placed, std::string_view widget);
 
-enum class LayoutCondition { Editable, HasSession, ShowToolbar, Compact, IsLandscape, HasVisibleSettings };
+enum class LayoutCondition { Editable, HasSession, HasStatusBarBlocks, ShowToolbar, Compact, IsLandscape, HasVisibleSettings };
 
 struct LayoutAndPlacement {
     const layout::SvgLayout& svgLayout;

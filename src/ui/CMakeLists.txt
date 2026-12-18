@@ -111,6 +111,9 @@ cmrc_add_resource_library(
   assets/layouts/App.svg
   assets/layouts/BlockPanel.svg
   assets/layouts/FlowgraphPage.svg
+  assets/layouts/LCARS/App.svg
+  assets/layouts/LCARS/BlockPanel.svg
+  assets/layouts/LCARS/FlowgraphPage.svg
   assets/noto/NotoSans-Medium-letterlike.ttf
   assets/odglyphs/od-glyphs.ttf
   assets/roboto/Roboto-Medium-subscripts.ttf
@@ -121,7 +124,8 @@ cmrc_add_resource_library(
   NAMESPACE
   ui_themes
   assets/themes/Default.dark.yaml
-  assets/themes/Default.light.yaml)
+  assets/themes/Default.light.yaml
+  assets/themes/LCARS.dark.yaml)
 cmrc_add_resource_library(
   fonts
   NAMESPACE

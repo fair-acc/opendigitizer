@@ -492,6 +492,9 @@ void drawTitleOfTheme(std::string_view title, const ImRect& rect) {
     if (contents.session != nullptr) {
         conditions.push_back(HasSession);
     }
+    if (contents.session != nullptr && contents.statusBar.hasBlocksForSession(*contents.session)) {
+        conditions.push_back(HasStatusBarBlocks);
+    }
     if (contents.showToolbar && toolbarPreferredHeight(contents) > 0.f) {
         conditions.push_back(ShowToolbar);
     }

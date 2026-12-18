@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <format>
 #include <map>
 #include <set>
 #include <string>
@@ -74,15 +75,14 @@ const boost::ut::suite<"BundledThemes"> bundledThemesTests = [] {
         for (const auto& theme : themes) {
             files.insert(theme.file);
         }
-        const std::set<std::string> expected{"Default.dark.yaml", "Default.light.yaml"};
+        const std::set<std::string> expected{"Default.dark.yaml", "Default.light.yaml", "LCARS.dark.yaml"};
         expect(files == expected);
     };
 
-    "the default theme parses without warnings and exists in both modes"_test = [&] {
+    "the bundled themes parse without warnings, are named after their files, and Default exists in both modes"_test = [&] {
         for (const auto& theme : themes) {
             expect(theme.parsed.warnings.empty()) << theme.file << (theme.parsed.warnings.empty() ? "" : ": " + theme.parsed.warnings.front().path + ": " + theme.parsed.warnings.front().message);
-            expect(theme.parsed.name == "Default") << theme.file;
-            expect(theme.file.find(std::string(modeName(theme.parsed.mode))) != std::string::npos) << theme.file;
+            expect(theme.file == std::format("{}.{}.yaml", theme.parsed.name, modeName(theme.parsed.mode))) << theme.file;
         }
         expect(find(themes, "Default", Mode::Light) != nullptr);
         expect(find(themes, "Default", Mode::Dark) != nullptr);
