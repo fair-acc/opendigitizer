@@ -26,6 +26,7 @@ struct DashboardPage {
     using Mode = charts::ChartMode;
 
     static constexpr const char* kAddChartPopupId                    = "New Chart";
+    static constexpr const char* kNewChartButtonIcon                 = "\u{f201}";
     static constexpr const char* kEnterViewOnlyModePopupId           = "Set dashboard to locked mode?##lockMode";
     static constexpr const char* kChangeLabelPopupId                 = "##Change property control window label";
     static constexpr const char* kPropertyControlWindowContextMenuId = "propertyControlWindowContextMenu";

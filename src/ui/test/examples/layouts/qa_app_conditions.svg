@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600" data-display-mode="vbox">
+  <g data-display-mode="hbox" data-h-size="auto">
+    <g data-widget="menuButton" data-display-conditions="editable"/>
+    <g data-widget="developerMenu" data-display-conditions="!editable"/>
+    <g data-widget="title" data-h-size="auto" data-v-size="auto" data-display-conditions="isLandscape"/>
+    <g data-h-size="auto" data-display-conditions="!isLandscape"/>
+    <g data-widget="clock" data-v-size="auto" data-display-conditions="!isLandscape,!editable"/>
+  </g>
+  <g data-widget="page" data-h-size="auto" data-v-size="auto"/>
+</svg>

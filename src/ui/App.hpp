@@ -19,6 +19,7 @@
 #include "common/LookAndFeel.hpp"
 #include "common/SplashScreen.hpp"
 #include "common/SystemTheme.hpp"
+#include "common/TouchHandler.hpp"
 
 #include "common/FileIoThemeBackend.hpp"
 #include "common/ThemeStore.hpp"
@@ -287,17 +288,8 @@ struct App {
 #endif
 
         flowgraphPage.requestApplyGraph         = [this](std::string graphYaml) { graphToApply = std::move(graphYaml); };
-        flowgraphPage.requestBlockControlsPanel = [&](components::BlockControlsPanelContext& panelContext, const ImVec2& pos, const ImVec2& size, bool horizontalSplit) { components::blockControlsPanel(panelContext, pos, size, horizontalSplit); };
+        flowgraphPage.requestBlockControlsPanel = &components::blockControlsPanel;
 
-        header.requestApplicationSwitchMode = [this](ViewMode mode) { mainViewMode = mode; };
-        // executeLater: the style must not switch inside a push/pop of another theme's style var
-        header.requestApplicationSwitchThemeMode = [this](theme::Mode themeMode) {
-            EventLoop::instance().executeLater([this, themeMode] {
-                setThemeMode(themeMode);
-                globalFramePacer().requestFrame();
-            });
-        };
-        header.requestOpenThemes       = [this] { themesDialog.open(); };
         themesDialog.requestApplyTheme = [this](const std::string& themeName, theme::Mode mode) {
             EventLoop::instance().executeLater([this, themeName, mode] {
                 LookAndFeel::mutableInstance().themeName = themeName;
@@ -305,7 +297,6 @@ struct App {
                 globalFramePacer().requestFrame();
             });
         };
-        header.requestApplicationStop = [this] { isRunning = false; };
         header.loadAssets();
 
         auto resolveDefaultDashboardPath = [&settings]() -> std::string {
@@ -406,15 +397,9 @@ struct App {
         }
     }
 
-    [[nodiscard]] bool drawViewModeBlockerAndCheckExit(float startHeight) const noexcept {
-        const ImVec2 viewportSize = ImGui::GetMainViewport()->Size;
-        return components::drawViewModeBlocker(ImRect({0.f, startHeight}, {viewportSize.x, viewportSize.y - statusBarView.height()}));
-    }
-
     [[nodiscard]] bool locked() const noexcept { return dashboard != nullptr && !_forcedEditable.value_or(dashboard->editable); }
 
     void drawFrame() {
-        statusBarView.updateShown(ImGui::GetMainViewport()->Pos.y + ImGui::GetMainViewport()->Size.y);
         themeStore.update();
         if (_externalThemeSource && !themeStore.isLoadingExternal(*_externalThemeSource)) {
             if (const auto name = themeStore.externalThemeName(*_externalThemeSource)) {
@@ -431,33 +416,70 @@ struct App {
                 setTheme(look.themeName);
             }
         }
+        header.receiveMenuLogos();
+        components::AppHeaderResult headerResult;
         {
             imw::Window window("Main Window", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoScrollWithMouse);
 
             const char* title = prepareForANewDashboardToLoad ? "Loading..." : dashboard ? dashboard->description->name.data() : "OpenDigitizer";
-            header.editable   = !locked();
-            header.draw(title, LookAndFeel::instance().fontLarge(), LookAndFeel::instance().themeMode);
 
-            if (mainViewMode != ViewMode::OPEN_SAVE_DASHBOARD && dashboard && dashboard->isInitialised && !prepareForANewDashboardToLoad) {
-                toolbarView.draw(dashboard->session, dashboard->schedulerUi);
-            }
-
-            const float lockedModeBlockerStart = ImGui::GetCursorScreenPos().y;
-
+            const AppLayoutContents contents{
+                .header            = header,
+                .toolbar           = toolbarView,
+                .statusBar         = statusBarView,
+                .session           = dashboard && dashboard->isInitialised ? &dashboard->session : nullptr,
+                .title             = title,
+                .editable          = !locked(),
+                .shownMode         = mainViewMode,
+                .showToolbar       = mainViewMode != ViewMode::OPEN_SAVE_DASHBOARD && !prepareForANewDashboardToLoad,
+                .schedulerControls = dashboard && dashboard->schedulerUi,
+            };
+            const AppLayoutResult layout = drawAppLayout(appLayoutOfTheme(), contents);
             {
-                imw::Child pageArea("##pageArea", ImVec2(0.f, -statusBarView.height()), false, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoBackground);
-                drawPage(lockedModeBlockerStart);
+                ImGui::SetCursorScreenPos(layout.pageRegion.Min);
+                imw::Child pageArea("##pageArea", layout.pageRegion.GetSize(), false, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoBackground);
+                drawPage(layout.pageRegion);
             }
-            const bool withGraph = dashboard && dashboard->isInitialised;
-            statusBarView.draw(withGraph ? &dashboard->session : nullptr);
+            headerResult = layout.header;
             themesDialog.draw(themeStore);
         }
-        reportLaunch();
-
         previousViewMode = mainViewMode;
+        applyAppHeaderResult(headerResult); // it is important not to switch these during draw as there would be weird bugs due to style push/pop pairs
+        reportLaunch();
     }
 
-    void drawPage(float lockedModeBlockerStart) {
+    /// applies to the application and to the header what the user did in the header
+    void applyAppHeaderResult(const components::AppHeaderResult& result) {
+        header.applyAutoHideOfResult(result);
+        if (result.pickedMode) {
+            mainViewMode = *result.pickedMode;
+        }
+        const components::DeveloperMenuResult& developerMenu = result.developerMenu;
+        if (developerMenu.themeMode) {
+            setThemeMode(*developerMenu.themeMode);
+            globalFramePacer().requestFrame();
+        }
+        if (developerMenu.openThemes) {
+            themesDialog.open();
+        }
+        if (developerMenu.windowMode) {
+            gAppState.windowMode = *developerMenu.windowMode;
+        }
+        if (developerMenu.prototypeMode) {
+            gAppState.prototypeMode    = *developerMenu.prototypeMode;
+            ImGui::GetIO().FontDefault = LookAndFeel::instance().fontNormal();
+        }
+        if (developerMenu.touchDiagnostics) {
+            TouchHandler<>::diagnostics = *developerMenu.touchDiagnostics;
+        }
+        if (developerMenu.stop) {
+            std::print("requesting exit\n");
+            isRunning = false;
+        }
+    }
+
+    /// a locked dashboard's page is covered by the view mode blocker in `pageRegion`
+    void drawPage(const ImRect& pageRegion) {
         if (prepareForANewDashboardToLoad) {
             prepareForANewDashboardToLoad = false;
             return;
@@ -524,8 +546,11 @@ struct App {
             auto msg = std::format("unknown view mode {}", static_cast<int>(mainViewMode));
             components::Notification::warning(msg);
         }
+        if (mainViewMode != ViewMode::FLOWGRAPH) {
+            flowgraphPage.updateGraphPreviews(std::chrono::steady_clock::now());
+        }
 
-        if (locked() && this->drawViewModeBlockerAndCheckExit(lockedModeBlockerStart)) {
+        if (locked() && components::drawViewModeBlocker(pageRegion)) {
             _forcedEditable.reset();
             dashboard->editable = true;
         }

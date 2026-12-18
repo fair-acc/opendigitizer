@@ -66,10 +66,25 @@ bool   smallButton(const char* label);
 bool   textButton(const char* label, const ImVec2& size = ImVec2{0.f, 0.f});
 ImVec2 calcTextButtonSize(const char* label);
 
+[[nodiscard]] ImVec2 calculateTabButtonPreferredSize(const char* label);
+/// @param size: if this is zero it will use its preferred size, if it is negative then it will try to fill available area
+bool                 tabButton(const char* label, bool selected, ImVec2 size = ImVec2{0.f, 0.f});
+[[nodiscard]] ImVec2 calculateIconTabButtonPreferredSize(const char* icon, const char* label);
+bool                 iconTabButton(const char* icon, const char* label, bool selected, ImVec2 size = ImVec2{0.f, 0.f});
+
 ImVec4 selectableBackgroundColor(bool selected, bool hovered, bool held);
 ImVec4 selectableTextColor(bool selected);
 bool   selectable(const char* label, bool selected = false, ImGuiSelectableFlags flags = 0, const ImVec2& size = ImVec2{0.f, 0.f});
 bool   menuItem(const char* label, const char* shortcut = nullptr, bool selected = false, bool enabled = true);
+
+/// ImGui's tooltip functions in the tooltip colors of the LookAndFeel, whatever text color the caller pushed
+void setTooltip(const char* format, ...) IM_FMTARGS(1);
+void setItemTooltip(const char* format, ...) IM_FMTARGS(1);
+bool beginTooltip();
+bool beginItemTooltip();
+void endTooltip();
+using Tooltip     = stdex::c_resource<bool, &beginTooltip, &endTooltip>;
+using ItemTooltip = stdex::c_resource<bool, &beginItemTooltip, &endTooltip>;
 
 enum class PopupFlags : std::uint32_t {
     None = 0,
@@ -95,6 +110,8 @@ using Popup = stdex::c_resource<bool, &beginPopup, &endPopup>;
 /// Closes the popup that is currently being drawn, ie. it must be called within the scope of beginPopup and endPopup
 void closeCurrentPopup();
 
+/// a color button followed by `label`, which opens a color picker in a Popup; no inputs are drawn beside the button,
+/// whatever `flags`
 bool colorEdit3(const char* label, float color[3], ImGuiColorEditFlags flags = ImGuiColorEditFlags_None);
 
 bool beginMenu(const char* label);

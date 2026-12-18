@@ -38,6 +38,11 @@ ramps:
     700: "#3FC89C"
   magenta:
     500: "#E2499D"
+layouts:
+  app: "embedded:assets/layouts/App.svg"
+  blockPanel: "embedded:assets/layouts/BlockPanel.svg"
+  flowgraphPage: "embedded:assets/layouts/FlowgraphPage.svg"
+  popupFrame: "" # popups are not framed
 colors:
   chart:
     frequencyMarker: "#F28C1A"
@@ -50,6 +55,12 @@ colors:
     boundingBoxHover: "@blue.400/#44"
     boundingBoxOutline: "@blue.500"
     boundingBoxOutlineHover: "@blue.700"
+    graphPreviewBackground: "@gray.100"
+    graphPreviewCloseButton: "@red.500"
+    graphPreviewCloseButtonActive: "@red.700"
+    graphPreviewCloseButtonHover: "@red.700"
+    graphPreviewCloseButtonIcon: "#FFFFFF"
+    graphPreviewTarget: "@blue.500"
     grid: "@gray.400/#80"
     linkHighlighted: "@orange.500"
     linkHover: "@blue.400"
@@ -76,6 +87,10 @@ colors:
   header:
     devButton: "@blue.500"
     devIcon: "@gray.700"
+    iconButtonBg: "@gray.200/#00"
+    iconButtonBgActive: "@gray.300"
+    iconButtonBgHover: "@gray.200"
+    iconButtonBorder: "@gray.300"
     logoButton: "#00000000"
     logoButtonActive: "#00000000"
     logoButtonHover: "@gray.200"
@@ -86,6 +101,10 @@ colors:
     menuButton: "@blue.500"
     popupMenuIcon: text
     quitButton: "@red.500"
+  highlight01: "@blue.500"
+  highlight02: "@blue.400"
+  highlight03: "@orange.500"
+  highlight04: "@blue.700"
   imgui:
     Border: "@gray.300"
     BorderShadow: "@gray.300/#00"
@@ -188,8 +207,14 @@ colors:
     window: "@gray.50"
   status:
     error: "@red.500"
+    logPreviewActive: "@gray.300"
+    logPreviewHover: "@blue.400/#88"
     success: "@green.500"
+    trafficLightBackground: "#00000000"
     warning: "@orange.500"
+  tooltip:
+    background: "@gray.50"
+    text: "@gray.800"
   widget:
     buttonText: text
     toggleKnob: "#FFFFFF"
@@ -201,6 +226,7 @@ colors:
     searchHighlight: "@blue.400/#55"
     toolbarLine: "@gray.300"
 style:
+  isLcars: false
   imgui:
     windowPadding:
       x: 10
@@ -249,11 +275,23 @@ style:
     notificationBorderSize: 1
     devMenuButtonAlpha: 0.9
     splitterWidth: 6
+    pillShapedFrames: false
+  header:
+    titleTypeface: regular
+    titleCapitalsFillHeight: false
+    uppercase: false
+  tab:
+    labelTypeface: regular
+    labelFontScale: 1
+    labelAlign:
+      x: 0.5
+      y: 0.5
   flowgraph:
     nodeRounding: 6
     nodePadding: 13
     nodeBorderWidth: 1
     subgraphBorderWidth: 2
+    minimumPinGap: 10
     portRounding: 2
     groupNodeRounding: 6
     rectangularPortRounding: 2
@@ -285,6 +323,7 @@ style:
     layoutModePanelRounding: 0
     infoTextAlpha: 0.6
     statusDotUnlitAlpha: 0.3
+    trafficLightRingThicknessEms: 0
   dashboardPage:
     dashboardPreviewRounding: 4
     dashboardPreviewChartRounding: 0

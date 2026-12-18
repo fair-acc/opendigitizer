@@ -1,6 +1,8 @@
 #ifndef OPENDIGITIZER_PLUGIN_PATHS_H
 #define OPENDIGITIZER_PLUGIN_PATHS_H
 
+#include "stdex/trim.hpp"
+
 #include <array>
 #include <cctype>
 #include <cstdlib>
@@ -14,25 +16,11 @@
 
 namespace digitizer {
 
-inline std::string trimWhitespace(std::string_view text) {
-    std::size_t start = 0;
-    while (start < text.size() && std::isspace(static_cast<unsigned char>(text[start])) != 0) {
-        start++;
-    }
-
-    std::size_t end = text.size();
-    while (end > start && std::isspace(static_cast<unsigned char>(text[end - 1])) != 0) {
-        end--;
-    }
-
-    return std::string(text.substr(start, end - start));
-}
-
 struct SearchPaths {
     std::vector<std::string> paths;
 
     inline static std::string normalisePath(std::string_view path) {
-        auto trimmedPath = trimWhitespace(path);
+        std::string trimmedPath(utils::trimWhitespace(path));
         if (trimmedPath.empty() || trimmedPath.starts_with("http://") || trimmedPath.starts_with("https://")) {
             return trimmedPath;
         }

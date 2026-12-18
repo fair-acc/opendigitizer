@@ -14,17 +14,24 @@ struct OverlayButtonState {
     bool clicked = false;
 };
 
+/// This enables the size of an item to be accessed from tests, which is useful for making sure layouts behave correctly at different sizes
+inline bool markItemRectForTesting(const char* label, const ImRect& rect) {
+    ImGuiContext& g  = *ImGui::GetCurrentContext(); // IMGUI_TEST_ENGINE_ITEM_INFO macro uses this variable
+    const ImGuiID id = ImGui::GetID(label);
+    if (!ImGui::ItemAdd(rect, id, nullptr, ImGuiItemFlags_NoNav)) {
+        return false;
+    }
+    IMGUI_TEST_ENGINE_ITEM_INFO(id, label, g.LastItemData.StatusFlags);
+    return true;
+}
+
 /// a button that does not affect layout: unlike ImGui::InvisibleButton, it can sit outside a node or on top of a node's content without changing the node's size.
 /// It only behaves, it does not draw; unlike ImGui::ButtonBehavior, it declares a clipping area test engine info for addressability in tests.
 inline OverlayButtonState overlayButtonBehavior(const char* strId, const ImRect& rect) {
-    ImGuiContext&      g  = *GImGui;
-    const ImGuiID      id = ImGui::GetID(strId);
     OverlayButtonState state;
-    if (!ImGui::ItemAdd(rect, id, nullptr, ImGuiItemFlags_NoNav)) {
-        return state;
+    if (markItemRectForTesting(strId, rect)) {
+        state.clicked = ImGui::ButtonBehavior(rect, ImGui::GetID(strId), &state.hovered, &state.held);
     }
-    state.clicked = ImGui::ButtonBehavior(rect, id, &state.hovered, &state.held);
-    IMGUI_TEST_ENGINE_ITEM_INFO(id, strId, g.LastItemData.StatusFlags);
     return state;
 }
 

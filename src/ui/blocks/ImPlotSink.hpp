@@ -187,10 +187,16 @@ struct ImPlotSink : gr::Block<ImPlotSink<T>, gr::Drawable<gr::UICategory::Conten
         }
     }
 
+    [[nodiscard]] SignalColours::Brightness colorBrightnessFromUiConstraints() const {
+        using enum SignalColours::Brightness;
+        const auto brightnessName = gr::getProperty<std::string>(this->ui_constraints.value, SignalColours::kBrightnessUiConstraintsKey);
+        return brightnessName ? gr::meta::parseEnum<SignalColours::Brightness>(*brightnessName).value_or(Any) : Any;
+    }
+
     void settingsChanged(const gr::property_map& /* oldSettings */, const gr::property_map& newSettings) {
         if (newSettings.contains("color") || color == 0U) {
             if (color == 0U) {
-                _colour.updateColour();
+                _colour.updateColour(colorBrightnessFromUiConstraints());
             } else {
                 _colour.setColour(color);
             }

@@ -122,7 +122,7 @@ struct TestApp : public test::ImGuiTestApp {
                 if (gState->dashboard) {
                     gState->dashboard->session.receiveMessages();
                     if (gState->dashboard->isInitialised) {
-                        gState->view.draw(gState->dashboard->session, false);
+                        test::drawToolbarAtCursor(gState->view, gState->dashboard->session, false);
                     }
                 }
 

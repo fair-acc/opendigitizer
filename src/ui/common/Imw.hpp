@@ -20,16 +20,6 @@ inline bool beginDisabled(bool disabled) {
     return disabled;
 }
 
-void setItemTooltip(auto&&... args) {
-    if (ImGui::IsItemHovered()) {
-        if constexpr (sizeof...(args) == 0) {
-            ImGui::SetTooltip("");
-        } else {
-            ImGui::SetTooltip("%s", std::forward<decltype(args)...>(args...));
-        }
-    }
-}
-
 inline auto beginChild(const char* strId, const ImVec2& size = ImVec2(0, 0), ImGuiChildFlags childFlags = 0, ImGuiWindowFlags windowFlags = 0) { return ImGui::BeginChild(strId, size, childFlags, windowFlags); }
 
 template<auto* Fn>
@@ -50,7 +40,6 @@ using Menu       = stdex::c_resource<bool, &ImGui::BeginMenu, &ImGui::EndMenu>;
 using ModalPopup = stdex::c_resource<bool, &ImGui::BeginPopupModal, &ImGui::EndPopup>;
 using Table      = stdex::c_resource<bool, &ImGui::BeginTable, &ImGui::EndTable>;
 using ListBox    = stdex::c_resource<bool, &ImGui::BeginListBox, &ImGui::EndListBox>;
-using ToolTip    = stdex::c_resource<bool, &ImGui::BeginTooltip, &ImGui::EndTooltip>;
 
 using OverrideId  = stdex::c_resource<void, &ImGui::PushOverrideID, &ImGui::PopID, true>;
 using ChangeId    = stdex::c_resource<void, static_cast<void (*)(int)>(ImGui::PushID), &ImGui::PopID, true>;

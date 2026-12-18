@@ -54,7 +54,7 @@ struct ColourSpec {
     friend bool operator==(const ColourSpec&, const ColourSpec&) = default;
 };
 
-using ThemeValue = std::variant<ColourSpec, float, std::array<float, 2UZ>, std::string>;
+using ThemeValue = std::variant<ColourSpec, float, std::array<float, 2UZ>, std::string, bool>;
 
 struct ThemeWarning {
     std::string path; ///< dotted key path, empty for the document
@@ -97,12 +97,14 @@ struct ResolvedTheme {
     std::map<std::string, float, std::less<>>                  numbers;
     std::map<std::string, std::array<float, 2UZ>, std::less<>> vectors;
     std::map<std::string, std::string, std::less<>>            texts;
+    std::map<std::string, bool, std::less<>>                   booleans;
     std::vector<ThemeWarning>                                  warnings;
 
     [[nodiscard]] std::optional<ResolvedColour>         colour(std::string_view path) const;
     [[nodiscard]] std::optional<float>                  number(std::string_view path) const;
     [[nodiscard]] std::optional<std::array<float, 2UZ>> vector(std::string_view path) const;
     [[nodiscard]] std::optional<std::string>            text(std::string_view path) const;
+    [[nodiscard]] std::optional<bool>                   boolean(std::string_view path) const;
 };
 
 [[nodiscard]] std::string themeKey(std::string_view name);

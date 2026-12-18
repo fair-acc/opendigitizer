@@ -77,7 +77,7 @@ struct TestApp : public test::ImGuiTestApp {
                     gState->dashboardPage->setDashboard(*gState->dashboard);
                 }
                 if (gState->dashboard->isInitialised) {
-                    gState->toolbar.draw(gState->dashboard->session, false);
+                    test::drawToolbarAtCursor(gState->toolbar, gState->dashboard->session, false);
                 }
                 gState->dashboardPage->draw();
             }

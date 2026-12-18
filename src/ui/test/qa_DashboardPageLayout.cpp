@@ -41,6 +41,7 @@ constexpr std::array kPhoneScreenSizes{
     ImVec2{844.f, 390.f},
 };
 constexpr std::size_t kNumSignalsInManySignalsGrc = 31UZ;
+constexpr ImVec2      kScreenResolutionSmallerThanNewChartPopup{1600.f, 360.f};
 
 struct TestState : test::TestDashboardRunner {
     std::unique_ptr<DashboardPage> page;
@@ -242,6 +243,19 @@ struct TestApp : public test::ImGuiTestApp {
                 state.waitUntil(ctx, "the click on the imaginary part's color box toggles the signal", [&] { return isVisible() != wasVisible; });
                 ctx->MouseClick(ImGuiMouseButton_Left);
                 state.waitUntil(ctx, "a second click toggles the signal back", [&] { return isVisible() == wasVisible; });
+            };
+
+            "the Cancel button of the New Chart popup, taller than the screen, leaves room for the scrollbar"_test = [&] {
+                showScreen(ctx, kScreenResolutionSmallerThanNewChartPopup, Mode::Interaction);
+                ctx->ItemClick(std::format("**/{}", DashboardPage::kNewChartButtonIcon).c_str());
+                state.waitUntil(ctx, "the New Chart popup is shown with its vertical scrollbar", [] {
+                    const ImGuiWindow* popup = frontmostPopupWindow();
+                    return popup != nullptr && !popup->Hidden && popup->ScrollbarY;
+                });
+                expect(le(ctx->ItemInfo("**/Cancel").RectFull.Max.x, frontmostPopupWindow()->InnerRect.Max.x)) << "the right of the Cancel button is left of the scrollbar";
+                captureScreenshot(*ctx, screenRect());
+                ctx->PopupCloseAll(); // "Cancel" button is below the end of the screen
+                state.waitUntil(ctx, "the New Chart popup is closed", [] { return ImGui::GetCurrentContext()->OpenPopupStack.empty(); });
             };
         };
     }

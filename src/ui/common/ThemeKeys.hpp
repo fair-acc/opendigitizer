@@ -16,7 +16,8 @@ enum class ValueKind {
     alpha,        ///< clamped to 0..1
     size2,        ///< {x: .., y: ..}, both clamped to >= 0
     choice,       ///< one of KeyInfo::choices
-    text          ///< free text
+    text,         ///< free text
+    boolean       ///< true or false
 };
 
 struct KeyInfo {

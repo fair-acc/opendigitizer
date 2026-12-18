@@ -473,7 +473,9 @@ struct KeypadState {
                     pressed = true;
                 }
             }
-            imw::detail::setItemTooltip(tooltip);
+            if (ImGui::IsItemHovered()) {
+                setTooltip("%s", tooltip);
+            }
             return pressed;
         };
         result = changeButton(kDecrementButtonIcon, "Decrement", true) || result;
@@ -542,7 +544,9 @@ struct KeypadState {
             if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
                 ImGui::SetKeyboardFocusHere(-1); // keyboard focus on drag input converts it to a text input
             }
-            imw::detail::setItemTooltip(key.c_str());
+            if (ImGui::IsItemHovered()) {
+                setTooltip("%s", key.c_str());
+            }
 
             const bool changedByKeypadOrButtons = drawChangeButtons(key, label, value);
             return wasDragged || changedByKeypadOrButtons;
@@ -565,14 +569,18 @@ struct KeypadState {
             if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
                 ImGui::SetKeyboardFocusHere(-1); // keyboard focus on drag input converts it to a text input
             }
-            imw::detail::setItemTooltip(key.c_str());
+            if (ImGui::IsItemHovered()) {
+                setTooltip("%s", key.c_str());
+            }
 
             const bool changedByKeypadOrButtons = drawChangeButtons(key, label, value);
             return wasDragged || changedByKeypadOrButtons;
         } else {
             ImGui::SetNextItemWidth(spaceAvailableBeforeButtons);
             ImGui::InputText(label, value);
-            imw::detail::setItemTooltip(key.c_str());
+            if (ImGui::IsItemHovered()) {
+                setTooltip("%s", key.c_str());
+            }
 
             return keyPad.editImpl(label, value);
         }
