@@ -86,6 +86,10 @@ colors:
   header:
     devButton: "@blue.500"
     devIcon: text
+    iconButtonBg: "@gray.200/#00"
+    iconButtonBgActive: "@gray.300"
+    iconButtonBgHover: "@gray.200"
+    iconButtonBorder: "@gray.300"
     logoButton: "#00000000"
     logoButtonActive: "#00000000"
     logoButtonHover: "@gray.200"
@@ -96,6 +100,10 @@ colors:
     menuButton: "@blue.500"
     popupMenuIcon: "#FFFFFF"
     quitButton: "@red.500"
+  highlight01: "@blue.500"
+  highlight02: "@blue.400"
+  highlight03: "@orange.500"
+  highlight04: "@blue.700"
   imgui:
     Border: "@gray.300"
     BorderShadow: "@gray.300/#00"
@@ -198,7 +206,10 @@ colors:
     window: "@gray.50"
   status:
     error: "@red.500"
+    logPreviewActive: "@gray.300"
+    logPreviewHover: "@blue.400/#88"
     success: "@green.500"
+    trafficLightBackground: "#00000000"
     warning: "@orange.500"
   tooltip:
     background: "@gray.50"
@@ -262,6 +273,17 @@ style:
     notificationBorderSize: 1
     devMenuButtonAlpha: 0.9
     splitterWidth: 6
+    pillShapedFrames: false
+  header:
+    titleTypeface: regular
+    titleCapitalsFillHeight: false
+    uppercase: false
+  tab:
+    labelTypeface: regular
+    labelFontScale: 1
+    labelAlign:
+      x: 0.5
+      y: 0.5
   flowgraph:
     nodeRounding: 6
     nodePadding: 13
@@ -298,6 +320,7 @@ style:
     layoutModePanelRounding: 0
     infoTextAlpha: 0.6
     statusDotUnlitAlpha: 0.3
+    trafficLightRingThicknessEms: 0
   dashboardPage:
     dashboardPreviewRounding: 4
     dashboardPreviewChartRounding: 0

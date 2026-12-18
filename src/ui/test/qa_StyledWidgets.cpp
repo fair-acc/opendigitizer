@@ -279,6 +279,18 @@ struct TestApp : public test::ImGuiTestApp {
                 ctx->ItemClick(kVerticalTabLabels[2]);
                 expect(eq(gState->selectedVerticalTab, 2UZ));
             };
+
+            "the theme sets the size of the labels"_test = [] {
+                TabLabelStyle& labelStyle  = LookAndFeel::mutableInstance().tabLabelStyle;
+                const float    themedScale = labelStyle.fontScale;
+                const ImVec2   padding     = ImGui::GetStyle().FramePadding * 2.f;
+                const ImVec2   themed      = calculateTabButtonPreferredSize(kTabLabels[0]) - padding;
+                labelStyle.fontScale       = 2.f * themedScale;
+                const ImVec2 scaled        = calculateTabButtonPreferredSize(kTabLabels[0]) - padding;
+                labelStyle.fontScale       = themedScale;
+                expect(eq(scaled.y, 2.f * themed.y)) << "the label is twice as high";
+                expect(gt(scaled.x, themed.x)) << "and wider";
+            };
         };
 
         ImGuiTest* colorTest = IM_REGISTER_TEST(engine(), "styledwidgets", "color edit with Sheet popup style");

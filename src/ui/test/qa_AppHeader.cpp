@@ -23,6 +23,7 @@
 #include <fstream>
 #include <limits>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -431,6 +432,24 @@ struct TestApp : public test::ImGuiTestApp {
                 expect(state.firstClickResult.transform([](const components::AppHeaderResult& result) { return result.pickedMode == components::kPageButtons[1].mode; }).value_or(false)) << "the page of the tab is picked";
             };
 
+            "a title whose capital letters fill its rect reaches its rect's top and bottom"_test = [&] {
+                TitleStyle&       titleStyle   = LookAndFeel::mutableInstance().titleStyle;
+                gr::on_scope_exit restoreTitle = [themed = titleStyle, title = state.title] {
+                    LookAndFeel::mutableInstance().titleStyle = themed;
+                    gState->title                             = title;
+                };
+                titleStyle.capitalsFillHeight = true;
+                titleStyle.uppercase          = true;
+                state.title                   = "Title";
+                const layout::SvgLayout title = parseFixtureLayout("qa_app_title_and_page_tabs.svg");
+                showLayout(ctx, title, true, kLandscapeScreenSize);
+                const float          titleRowBottom = ctx->ItemInfo(components::kPageButtons.front().label).RectFull.Min.y; // the page tabs follow the title's row
+                const CapturedPixels pixels         = test::ImGuiTestApp::captureSettledPixels(*ctx, ImRect(0.f, 0.f, kLandscapeScreenSize.x, titleRowBottom));
+                const unsigned int   background     = pixels.rgba.back(); // right of the title
+                const auto           hasInkInRow    = [&pixels, background](int row) { return std::ranges::any_of(std::span(pixels.rgba).subspan(static_cast<std::size_t>(row * pixels.width), static_cast<std::size_t>(pixels.width)), [background](unsigned int pixel) { return pixel != background; }); };
+                expect(hasInkInRow(1) && hasInkInRow(pixels.height - 2)) << "the capitals reach the top and the bottom of the row";
+            };
+
             "an item slides out of sight only towards a free window edge, and its neighbors move along"_test = [&] {
                 const layout::SvgLayout blocked = parseFixtureLayout("qa_app_blocked_menu.svg");
                 showLayout(ctx, blocked, true, kLandscapeScreenSize);
@@ -468,7 +487,9 @@ int main(int argc, char* argv[]) {
     TestApp app(options);
     app.initImGui();
     state.header.loadAssets();
-    state.appLayout = std::addressof(defaultAppLayout());
+    // the tests lay the application out from the default layout, which the default look of the title fits
+    state.appLayout                           = std::addressof(defaultAppLayout());
+    LookAndFeel::mutableInstance().titleStyle = TitleStyle{};
 
     const bool result = app.runTests();
     gState            = nullptr;

@@ -74,6 +74,11 @@ namespace gr::od {
 
 /// colours ImGuiStyle lacks
 struct Palette {
+    ImVec4 highlight01;
+    ImVec4 highlight02;
+    ImVec4 highlight03;
+    ImVec4 highlight04;
+
     ImVec4 gridLines;
 
     std::optional<ImVec4> buttonContents; // text on buttons, selectables and checkboxes; unset: ImGuiCol_Text
@@ -132,6 +137,9 @@ struct Palette {
     ImVec4 errorColor;
     ImVec4 warningColor;
     ImVec4 successColor;
+    ImVec4 trafficLightBackground; // a disc behind each of the status bar's traffic lights
+    ImVec4 logPreviewHovered;      // the status bar's log preview while it is hovered
+    ImVec4 logPreviewActive;
     ImVec4 currentDashboardPanelBg;
     ImVec4 clearColor;
 
@@ -142,7 +150,11 @@ struct Palette {
     ImVec4                appHeaderFAIRLogoButtonHovered;
     ImVec4                appHeaderFAIRLogoButtonActive;
     ImVec4                headerMenuButton;
-    std::optional<ImVec4> devMenuIcon; // ImGuiCol_Text by default
+    ImVec4                headerIconButtonBg; // of the menu button and the developer menu button
+    ImVec4                headerIconButtonBgHovered;
+    ImVec4                headerIconButtonBgActive;
+    ImVec4                headerIconButtonBorder;
+    std::optional<ImVec4> headerIconButtonIcon; // ImGuiCol_Text by default
     ImVec4                devMenuButton;
     std::optional<ImVec4> popupMenuButtonIcon; // ImGuiCol_Text by default
     ImVec4                devMenuQuitButton;
@@ -253,6 +265,7 @@ struct DashboardStyle {
     float legendMinFontScale             = .6f; // the legend will accept shrinking down to this size before starting to ellipsize the text
     float layoutModePanelRounding        = 0.f;
     float statusDotRadiusEms             = .3f; // relative to the font size
+    float trafficLightRingThicknessEms   = 0.f; // of Palette::trafficLightBackground around each traffic light, relative to the font size
     float infoTextAlpha                  = .6f; // multiplied with ImGuiCol_TextDisabled
     float statusDotUnlitAlpha            = .3f; // multiplied with ImGuiCol_TextDisabled
     float toolbarControlInputWidth       = 110.f;
@@ -290,6 +303,24 @@ struct ThemesDialogStyle {
 };
 
 enum class GraphPreviewStyle { Disabled, Inline, BottomDock };
+
+/// ATM we do not support arbitrary typefaces, instead we have two built-in ones
+enum class Typeface {
+    Regular,
+    Condensed,
+};
+
+struct TitleStyle {
+    Typeface typeface           = Typeface::Regular;
+    bool     capitalsFillHeight = false;
+    bool     uppercase          = false;
+};
+
+struct TabLabelStyle {
+    Typeface typeface  = Typeface::Regular;
+    float    fontScale = 1.f;
+    ImVec2   align{.5f, .5f}; // like ImGuiStyle::ButtonTextAlign
+};
 
 struct LookAndFeel {
     enum class WidgetVariant { native, spectrum };
@@ -395,6 +426,7 @@ struct LookAndFeel {
     ImFont*                fontIconsSolidBig     = nullptr;
     ImFont*                fontIconsSolidLarge   = nullptr;
     ImFont*                fontGlyphs            = nullptr; // OpenDigitizer's own glyphs (ProcessorGlyphs.hpp)
+    ImFont*                fontCondensed         = nullptr; // Typeface::Condensed
     std::chrono::seconds   editPaneCloseDelay{15};
     float                  editPaneCloseBarHeight                  = 3.f;
     float                  requiredDragDistanceForWindowUndock     = 30.f;
@@ -463,6 +495,8 @@ struct LookAndFeel {
     ChartStyle             chartStyle;
     DashboardStyle         dashboardStyle;
     OpenDashboardPageStyle openDashboardPageStyle;
+    TitleStyle             titleStyle;
+    TabLabelStyle          tabLabelStyle;
     ChoiceMenuStyle        choiceMenuStyle                          = ChoiceMenuStyle::Automatic;
     float                  radialMenuItemDiameterFrameHeightRatio   = 1.75f;
     float                  radialMenuHoveredScale                   = 1.3f;
@@ -494,7 +528,7 @@ struct LookAndFeel {
     [[nodiscard]] const SpectrumSchemeKeywordColors& spectrumColours() const noexcept; // of the applied theme
     [[nodiscard]] float                              mainWindowIconButtonSize() const noexcept;
 
-	/// given the yaml key, for example "window.toolbarLine", return the color in the palette, or null if it is not a color or invalid
+    /// given the yaml key, for example "window.toolbarLine", return the color in the palette, or null if it is not a color or invalid
     [[nodiscard]] std::optional<ImVec4> colorOfPaletteKey(std::string_view paletteKey) const;
 
     /// whether popups that can be drawn as a sheet, like Popup and Menu, are drawn as one
@@ -512,6 +546,8 @@ struct LookAndFeel {
     [[nodiscard]] ImFont* fontBig() const noexcept { return _fontBig[gAppState.prototypeMode]; }
     [[nodiscard]] ImFont* fontBigger() const noexcept { return _fontBigger[gAppState.prototypeMode]; }
     [[nodiscard]] ImFont* fontLarge() const noexcept { return _fontLarge[gAppState.prototypeMode]; }
+
+    [[nodiscard]] ImFont* fontOfTypeface(Typeface typeface, ImFont* regular) const noexcept { return typeface == Typeface::Condensed ? fontCondensed : regular; }
 
     [[nodiscard]] float relativeFontSize(const ImFont* face) const noexcept {
         const ImFont* normal = fontNormal();

@@ -90,6 +90,10 @@ struct TextBinding {
     std::string_view path;
     std::string LookAndFeel::*member;
 };
+struct BooleanBinding {
+    std::string_view path;
+    void (*set)(LookAndFeel&, bool);
+};
 struct ImGuiNumberBinding {
     std::string_view path;
     float ImGuiStyle::*member;
@@ -100,6 +104,10 @@ struct ImGuiPairBinding {
 };
 
 constexpr auto kColourBindings = std::to_array<ColourBinding>({
+    {"colors.highlight01", &Palette::highlight01},
+    {"colors.highlight02", &Palette::highlight02},
+    {"colors.highlight03", &Palette::highlight03},
+    {"colors.highlight04", &Palette::highlight04},
     {"colors.chart.gridLines", &Palette::gridLines},
     {"colors.header.mainButtonBg", &Palette::mainWindowButtonBgInactive},
     {"colors.header.mainButtonBgHover", &Palette::mainWindowButtonBgHovered},
@@ -147,6 +155,9 @@ constexpr auto kColourBindings = std::to_array<ColourBinding>({
     {"colors.status.error", &Palette::errorColor},
     {"colors.status.warning", &Palette::warningColor},
     {"colors.status.success", &Palette::successColor},
+    {"colors.status.trafficLightBackground", &Palette::trafficLightBackground},
+    {"colors.status.logPreviewHover", &Palette::logPreviewHovered},
+    {"colors.status.logPreviewActive", &Palette::logPreviewActive},
     {"colors.window.currentDashboardPanel", &Palette::currentDashboardPanelBg},
     {"colors.window.clear", &Palette::clearColor},
     {"colors.tooltip.background", &Palette::tooltipBackground},
@@ -155,6 +166,10 @@ constexpr auto kColourBindings = std::to_array<ColourBinding>({
     {"colors.header.logoButtonHover", &Palette::appHeaderFAIRLogoButtonHovered},
     {"colors.header.logoButtonActive", &Palette::appHeaderFAIRLogoButtonActive},
     {"colors.header.menuButton", &Palette::headerMenuButton},
+    {"colors.header.iconButtonBg", &Palette::headerIconButtonBg},
+    {"colors.header.iconButtonBgHover", &Palette::headerIconButtonBgHovered},
+    {"colors.header.iconButtonBgActive", &Palette::headerIconButtonBgActive},
+    {"colors.header.iconButtonBorder", &Palette::headerIconButtonBorder},
     {"colors.header.devButton", &Palette::devMenuButton},
     {"colors.header.quitButton", &Palette::devMenuQuitButton},
     {"colors.legend.button", &Palette::legendButton},
@@ -175,7 +190,7 @@ constexpr auto kColourBindings = std::to_array<ColourBinding>({
 // "text": follow ImGuiCol_Text
 constexpr auto kOptionalColourBindings = std::to_array<OptionalColourBinding>({
     {"colors.widget.buttonText", &Palette::buttonContents},
-    {"colors.header.devIcon", &Palette::devMenuIcon},
+    {"colors.header.devIcon", &Palette::headerIconButtonIcon},
     {"colors.header.mainButtonIcon", &Palette::mainWindowButtonIcon},
     {"colors.header.popupMenuIcon", &Palette::popupMenuButtonIcon},
 });
@@ -252,6 +267,8 @@ constexpr auto kNumberBindings = std::to_array<NumberBinding>({
     {"style.dashboard.layoutModePanelRounding", [](LookAndFeel& l, float v) { l.dashboardStyle.layoutModePanelRounding = v; }},
     {"style.dashboard.infoTextAlpha", [](LookAndFeel& l, float v) { l.dashboardStyle.infoTextAlpha = v; }},
     {"style.dashboard.statusDotUnlitAlpha", [](LookAndFeel& l, float v) { l.dashboardStyle.statusDotUnlitAlpha = v; }},
+    {"style.dashboard.trafficLightRingThicknessEms", [](LookAndFeel& l, float v) { l.dashboardStyle.trafficLightRingThicknessEms = v; }},
+    {"style.tab.labelFontScale", [](LookAndFeel& l, float v) { l.tabLabelStyle.fontScale = v; }},
     {"style.dashboardPage.dashboardPreviewRounding", [](LookAndFeel& l, float v) { l.openDashboardPageStyle.dashboardPreviewRounding = v; }},
     {"style.dashboardPage.dashboardPreviewChartRounding", [](LookAndFeel& l, float v) { l.openDashboardPageStyle.dashboardPreviewChartRounding = v; }},
     {"style.dashboardPage.loadedDashboardIndicatorBorderThickness", [](LookAndFeel& l, float v) { l.openDashboardPageStyle.loadedDashboardIndicatorBorderThickness = v; }},
@@ -262,6 +279,11 @@ constexpr auto kTextBindings = std::to_array<TextBinding>({
     {"layouts.app", &LookAndFeel::appLayoutUri},
     {"layouts.blockPanel", &LookAndFeel::blockPanelLayoutUri},
     {"layouts.flowgraphPage", &LookAndFeel::flowgraphPageLayoutUri},
+});
+
+constexpr auto kBooleanBindings = std::to_array<BooleanBinding>({
+    {"style.header.titleCapitalsFillHeight", [](LookAndFeel& l, bool v) { l.titleStyle.capitalsFillHeight = v; }},
+    {"style.header.uppercase", [](LookAndFeel& l, bool v) { l.titleStyle.uppercase = v; }},
 });
 
 constexpr auto kImGuiNumberBindings = std::to_array<ImGuiNumberBinding>({
@@ -331,8 +353,8 @@ std::vector<std::string> LookAndFeel::bundledThemeNames() { return bundledThemeE
 
 bool LookAndFeel::isThemeKeyBound(std::string_view path) {
     const auto listed = [path](const auto& table) { return std::ranges::any_of(table, [path](const auto& binding) { return binding.path == path; }); };
-    return path.starts_with("ramps.") || path.starts_with("colors.imgui.") || path.starts_with("colors.implot.") || path == "colors.chart.frequencyMarker" || path == "style.widget.variant" || path == "style.flowgraph.graphPreviewStyle" || path == "signalPalette" //
-           || listed(kColourBindings) || listed(kOptionalColourBindings) || listed(kNumberBindings) || listed(kTextBindings) || listed(kImGuiNumberBindings) || listed(kImGuiPairBindings) || listed(kChartOptionalFloats) || listed(kChartOptionalColours);
+    return path.starts_with("ramps.") || path.starts_with("colors.imgui.") || path.starts_with("colors.implot.") || path == "colors.chart.frequencyMarker" || path == "style.widget.variant" || path == "style.flowgraph.graphPreviewStyle" || path == "signalPalette" || path == "style.tab.labelAlign" || path == "style.header.titleTypeface" || path == "style.tab.labelTypeface" || path == "style.widget.pillShapedFrames" //
+           || listed(kColourBindings) || listed(kOptionalColourBindings) || listed(kNumberBindings) || listed(kTextBindings) || listed(kBooleanBindings) || listed(kImGuiNumberBindings) || listed(kImGuiPairBindings) || listed(kChartOptionalFloats) || listed(kChartOptionalColours);
 }
 
 const SpectrumSchemeKeywordColors& LookAndFeel::spectrumColours() const noexcept { return _ramps; }
@@ -415,6 +437,20 @@ void LookAndFeel::applyThemeData(const theme::ResolvedTheme& resolved) {
     if (const auto style = resolved.text("style.flowgraph.graphPreviewStyle")) {
         flowgraph.graphPreviewStyle = magic_enum::enum_cast<GraphPreviewStyle>(*style, magic_enum::case_insensitive).value_or(GraphPreviewStyle::Disabled);
     }
+    for (const auto& binding : kBooleanBindings) {
+        if (const auto value = resolved.boolean(binding.path)) {
+            binding.set(*this, *value);
+        }
+    }
+    if (const auto typeface = resolved.text("style.header.titleTypeface")) {
+        titleStyle.typeface = magic_enum::enum_cast<Typeface>(*typeface, magic_enum::case_insensitive).value_or(Typeface::Regular);
+    }
+    if (const auto typeface = resolved.text("style.tab.labelTypeface")) {
+        tabLabelStyle.typeface = magic_enum::enum_cast<Typeface>(*typeface, magic_enum::case_insensitive).value_or(Typeface::Regular);
+    }
+    if (const auto align = resolved.vector("style.tab.labelAlign")) {
+        tabLabelStyle.align = ImVec2{(*align)[0], (*align)[1]};
+    }
 }
 
 void LookAndFeel::applyImGuiStyle(const theme::ResolvedTheme& resolved) {
@@ -433,6 +469,10 @@ void LookAndFeel::applyImGuiStyle(const theme::ResolvedTheme& resolved) {
         if (const auto colour = resolved.colour(std::format("colors.imgui.{}", ImGui::GetStyleColorName(i))); colour && colour->kind == theme::ResolvedColour::Kind::value) {
             im.Colors[i] = toImVec4(colour->rgba);
         }
+    }
+    if (resolved.boolean("style.widget.pillShapedFrames").value_or(false)) {
+        im.FrameRounding = .5f * (im.FontSizeBase + 2.f * im.FramePadding.y);
+        im.GrabRounding  = im.FrameRounding;
     }
     im.Colors[ImGuiCol_WindowBg].w = 1.f;
 
@@ -574,6 +614,10 @@ void LookAndFeel::loadFonts() {
     loadDefaultFont(cmrc::fonts::get_filesystem().open("Roboto-Medium.ttf"), cmrc::fonts::get_filesystem().open("Roboto-Medium.ttf"), 0, rangeLatinPlusExtended);
     loadDefaultFont(cmrc::ui_assets::get_filesystem().open("assets/xkcd/xkcd-script.ttf"), cmrc::fonts::get_filesystem().open("Roboto-Medium.ttf"), 1, {}, rangeLatinExtended);
     ImGui::GetIO().FontDefault = LookAndFeel::instance().fontNormal();
+    {
+        const auto antonio                           = cmrc::ui_assets::get_filesystem().open("assets/antonio/Antonio-Bold.ttf");
+        LookAndFeel::mutableInstance().fontCondensed = ImGui::GetIO().Fonts->AddFontFromMemoryTTF(const_cast<char*>(antonio.begin()), static_cast<int>(antonio.size()), kFontSizes[FontSizeNormal], &config, rangeLatinPlusExtended.data());
+    }
 
     auto loadIconsFont = [](auto name, float iconFontSize) {
         auto file = cmrc::ui_assets::get_filesystem().open(name);

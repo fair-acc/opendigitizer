@@ -26,6 +26,8 @@
 #include "PopupMenu.hpp"
 #include "ThemeLayout.hpp"
 
+#include <stdex/tolower.hpp>
+
 CMRC_DECLARE(ui_assets);
 
 namespace gr::od::components {
@@ -45,10 +47,11 @@ constexpr const char* kQuitApplicationIcon  = "\u{f057}";
 
 bool headerIconButton(const char* label, ImVec4 iconColor, ImVec2 size) {
     const auto&        palette = LookAndFeel::instance().palette();
-    imw::StyleColor    buttonStyle(ImGuiCol_Button, palette.mainWindowButtonBgInactive);
+    imw::StyleColor    buttonStyle(ImGuiCol_Button, palette.headerIconButtonBg);
     imw::StyleColor    textStyle(ImGuiCol_Text, iconColor);
-    imw::StyleColor    buttonActiveStyle(ImGuiCol_ButtonActive, palette.mainWindowButtonBgActive);
-    imw::StyleColor    buttonHoveredStyle(ImGuiCol_ButtonHovered, palette.mainWindowButtonBgHovered);
+    imw::StyleColor    buttonActiveStyle(ImGuiCol_ButtonActive, palette.headerIconButtonBgActive);
+    imw::StyleColor    buttonHoveredStyle(ImGuiCol_ButtonHovered, palette.headerIconButtonBgHovered);
+    imw::StyleColor    borderStyle(ImGuiCol_Border, palette.headerIconButtonBorder);
     imw::StyleFloatVar rounding(ImGuiStyleVar_FrameRounding, LookAndFeel::instance().popupMenuButtonRounding);
     imw::Font          font(LookAndFeel::instance().fontIconsSolidLarge);
     return ImGui::Button(label, size);
@@ -247,7 +250,7 @@ std::optional<ViewMode> AppHeader::drawMenuButtonAndMenu(const ImRect& region) {
     const std::optional<ViewMode> pickedMode = pageMenu.clickedButtonIndex().transform([](std::size_t index) { return kPageButtons[index].mode; });
 
     ImGui::SetCursorScreenPos(region.Min);
-    const bool menuButtonPushed = headerIconButton(gAppState.prototypeMode ? kPrototypeMenuButtonLabel : kMenuButtonLabel, palette.mainWindowButtonIcon.value_or(ImGui::GetStyleColorVec4(ImGuiCol_Text)), region.GetSize());
+    const bool menuButtonPushed = headerIconButton(gAppState.prototypeMode ? kPrototypeMenuButtonLabel : kMenuButtonLabel, palette.headerIconButtonIcon.value_or(ImGui::GetStyleColorVec4(ImGuiCol_Text)), region.GetSize());
 
     if (menuButtonPushed || ImGui::IsItemHovered()) {
         const bool wasAlreadyOpen = pageMenu.isOpen();
@@ -354,7 +357,7 @@ DeveloperMenuResult AppHeader::drawDeveloperMenuButtonAndMenu(const ImRect& regi
     }();
     const DeveloperMenuResult result = developerMenu.clickedButtonIndex().transform([&buttons](std::size_t index) { return resultOfDeveloperMenuButton(buttons[index]); }).value_or(DeveloperMenuResult{});
 
-    ImVec4 iconColor = LookAndFeel::instance().palette().devMenuIcon.value_or(ImGui::GetStyleColorVec4(ImGuiCol_Text));
+    ImVec4 iconColor = LookAndFeel::instance().palette().headerIconButtonIcon.value_or(ImGui::GetStyleColorVec4(ImGuiCol_Text));
     iconColor.w      = LookAndFeel::instance().devMenuButtonAlpha;
     ImGui::SetCursorScreenPos(region.Min);
     if (headerIconButton(kDeveloperMenuButtonLabel, iconColor, region.GetSize()) || ImGui::IsItemHovered()) {
@@ -400,6 +403,84 @@ enum class SlideDirection { Left, Right, Down };
 
 [[nodiscard]] AppHeader::ClockLines clockLinesOfFormFactor() { return gAppState.compact ? AppHeader::ClockLines::UtcOnly : AppHeader::ClockLines::LocalAndUtc; }
 
+[[nodiscard]] ImFont* titleFontOfTheme() {
+    const LookAndFeel& lookAndFeel = LookAndFeel::instance();
+    return lookAndFeel.fontOfTypeface(lookAndFeel.titleStyle.typeface, lookAndFeel.fontLarge());
+}
+
+[[nodiscard]] std::string textInHeaderCase(std::string_view text) { return LookAndFeel::instance().titleStyle.uppercase ? digitizer::utils::to_upper_copy(text) : std::string(text); }
+
+/// where the ink of the title's letters lies in a line of the current font
+struct TitleInk {
+    float capitalTop; // below the top of the line
+    float capitalHeight;
+    float leftBearing; // the space left of the ink of the first letter
+    float rightBearing;
+};
+
+[[nodiscard]] TitleInk measureTitleInkInCurrentFont(std::string_view titleText) {
+    ImFontBaked*       baked   = ImGui::GetFontBaked();
+    const ImFontGlyph* capital = baked->FindGlyph('H');
+    TitleInk           ink{.capitalTop = capital->Y0, .capitalHeight = capital->Y1 - capital->Y0, .leftBearing = 0.f, .rightBearing = 0.f};
+    if (titleText.empty()) {
+        return ink;
+    }
+    const char* const end   = titleText.data() + titleText.size();
+    unsigned int      first = 0U;
+    ImTextCharFromUtf8(&first, titleText.data(), end);
+    unsigned int last = first;
+    for (const char* character = titleText.data(); character < end;) {
+        character += ImTextCharFromUtf8(&last, character, end);
+    }
+    const ImFontGlyph* lastGlyph = baked->FindGlyph(static_cast<ImWchar>(last));
+    ink.leftBearing              = baked->FindGlyph(static_cast<ImWchar>(first))->X0;
+    ink.rightBearing             = lastGlyph->AdvanceX - lastGlyph->X1;
+    return ink;
+}
+
+/// the size of the title's font, unscaled as ImGui::PushFont() takes it, at which its capital letters are `height` tall
+[[nodiscard]] float titleFontSizeFittingCapitalsToHeight(float height) {
+    const auto sizeFittingCapitals = [height](float measuredSize) {
+        imw::FontWithSize font(titleFontOfTheme(), measuredSize);
+        return measuredSize * height / std::max(measureTitleInkInCurrentFont({}).capitalHeight, 1.f);
+    };
+    // a glyph's box is rounded to whole pixels at the size it is rasterized at, which would grow with the scale from the
+    // measured size: the glyph is measured again at the estimated size
+    return sizeFittingCapitals(sizeFittingCapitals(LookAndFeel::instance().fontLarge()->LegacySize));
+}
+
+[[nodiscard]] layout::PreferredSize titlePreferredSize(std::string_view title) {
+    const std::string titleText = textInHeaderCase(title);
+    const float       fontSize  = LookAndFeel::instance().fontLarge()->LegacySize;
+    if (!LookAndFeel::instance().titleStyle.capitalsFillHeight) {
+        const imw::FontWithSize titleFont(titleFontOfTheme(), fontSize);
+        return {.size = AppHeader::calculateTitlePreferredSize(titleText), .widthPerHeight = 0.f};
+    }
+    // measured large: the boxes of the glyphs are rounded to whole pixels, which matters less for larger glyphs
+    constexpr float         kMeasuredFontSizeScale = 8.f;
+    const imw::FontWithSize titleFont(titleFontOfTheme(), kMeasuredFontSizeScale * fontSize);
+    const TitleInk          ink = measureTitleInkInCurrentFont(titleText);
+    return {.size = ImVec2{}, .widthPerHeight = (AppHeader::calculateTitlePreferredSize(titleText).x - ink.leftBearing - ink.rightBearing) / std::max(ink.capitalHeight, 1.f)};
+}
+
+void drawTitleOfTheme(std::string_view title, const ImRect& rect) {
+    const LookAndFeel& lookAndFeel = LookAndFeel::instance();
+    const std::string  titleText   = textInHeaderCase(title);
+    if (!lookAndFeel.titleStyle.capitalsFillHeight) {
+        imw::FontWithSize titleFont(titleFontOfTheme(), lookAndFeel.fontLarge()->LegacySize);
+        AppHeader::drawTitle(titleText, (gAppState.compact ? lookAndFeel.fontNormal() : lookAndFeel.fontLarge())->LegacySize, rect);
+        return;
+    }
+    const float       fittingSize = titleFontSizeFittingCapitalsToHeight(rect.GetHeight());
+    imw::FontWithSize titleFont(titleFontOfTheme(), fittingSize);
+    const TitleInk    ink     = measureTitleInkInCurrentFont(titleText);
+    const float       lineTop = rect.Min.y - ink.capitalTop;
+    // the text reaches past the ink by the bearings; a title wider than the rect, also by the rounding of the rect's edges to
+    // whole pixels, shrinks
+    const ImRect line{rect.Min.x - ink.leftBearing, lineTop, rect.Max.x + ink.rightBearing, lineTop + ImGui::GetFontSize()};
+    AppHeader::drawTitle(titleText, lookAndFeel.fontNormal()->LegacySize, line);
+}
+
 [[nodiscard]] float toolbarPreferredHeight(const AppLayoutContents& contents) { return contents.session != nullptr ? contents.toolbar.calculatePreferredHeight(*contents.session, contents.schedulerControls) : 0.f; }
 
 [[nodiscard]] std::vector<components::LayoutCondition> appLayoutConditionsThatHold(const AppLayoutContents& contents, const ImRect& root) {
@@ -434,10 +515,6 @@ enum class SlideDirection { Left, Right, Down };
 [[nodiscard]] layout::PreferredSize preferredSizeOfMenuButton(ImVec2 size, float hiddenFraction) { return {.size = ImVec2{(1.f - hiddenFraction) * size.x, 0.f}, .widthPerHeight = 0.f}; }
 
 [[nodiscard]] layout::PreferredSizes appLayoutPreferredSizes(const AppLayoutContents& contents) {
-    const ImVec2 titleSize = [&contents] {
-        imw::Font titleFont(LookAndFeel::instance().fontLarge());
-        return AppHeader::calculateTitlePreferredSize(contents.title);
-    }();
     // in the compact layout the clock shows one line, but keeps the height of both
     const ImVec2 clockSize{AppHeader::calculateClockTextPreferredSize(clockLinesOfFormFactor()).x, AppHeader::calculateClockTextPreferredSize(AppHeader::ClockLines::LocalAndUtc).y};
     const float  statusBarShownFraction = 1.f - contents.statusBar.hiddenFraction();
@@ -446,7 +523,7 @@ enum class SlideDirection { Left, Right, Down };
     layout::PreferredSizes sizes{
         {"menuButton", preferredSizeOfMenuButton(menuButtonPreferredSizeWithGap(), contents.header.menuAutoHide.hidden)},
         {"logo", {.size = ImVec2{}, .widthPerHeight = contents.header.calculateLogoWidthPerHeight()}},
-        {"title", {.size = titleSize, .widthPerHeight = 0.f}},
+        {"title", titlePreferredSize(contents.title)},
         {"clock", {.size = clockSize, .widthPerHeight = 0.f}},
         {"developerMenu", preferredSizeOfMenuButton(developerMenuButtonPreferredSizeWithGap(), contents.header.developerMenuAutoHide.hidden)},
         {"toolbar", {.size = ImVec2{0.f, toolbarPreferredHeight(contents)}, .widthPerHeight = 0.f}},
@@ -456,7 +533,7 @@ enum class SlideDirection { Left, Right, Down };
         {"version", statusBarItem(contents.statusBar.calculateVersionTextPreferredSize())},
     };
     for (const components::ApplicationPageButton& page : components::kPageButtons) {
-        sizes.emplace(page.tabWidget, layout::PreferredSize{.size = calculateIconTabButtonPreferredSize(page.icon, page.label), .widthPerHeight = 0.f});
+        sizes.emplace(page.tabWidget, layout::PreferredSize{.size = calculateIconTabButtonPreferredSize(page.icon, textInHeaderCase(page.label).c_str()), .widthPerHeight = 0.f});
     }
     return sizes;
 }
@@ -501,8 +578,10 @@ void drawAppWidgetInRect(const AppLayoutContents& contents, std::string_view wid
     if (widget == "logo") {
         contents.header.drawLogo(rect);
     } else if (widget == "title") {
-        imw::Font titleFont(LookAndFeel::instance().fontLarge());
-        AppHeader::drawTitle(contents.title, (gAppState.compact ? LookAndFeel::instance().fontNormal() : LookAndFeel::instance().fontLarge())->LegacySize, rect);
+        // a title wider than its container is drawn smaller, into the part of its rect inside the container
+        ImRect visible = rect;
+        visible.ClipWithFull(ImRect(ImGui::GetWindowDrawList()->GetClipRectMin(), ImGui::GetWindowDrawList()->GetClipRectMax()));
+        drawTitleOfTheme(contents.title, visible);
     } else if (widget == "clock") {
         AppHeader::drawClockText(clockLinesOfFormFactor(), rect);
     } else if (widget == "toolbar" && contents.session != nullptr) {
@@ -579,7 +658,7 @@ AppLayoutResult drawAppLayout(const layout::SvgLayout& appLayout, const AppLayou
             pageRegion = rect;
         } else if (const auto page = std::ranges::find(components::kPageButtons, widget, &components::ApplicationPageButton::tabWidget); page != components::kPageButtons.end()) {
             ImGui::SetCursorScreenPos(rect.Min);
-            if (iconTabButton(page->icon, page->label, isPageShownInMode(*page, contents.shownMode), rect.GetSize())) {
+            if (iconTabButton(page->icon, textInHeaderCase(page->label).c_str(), isPageShownInMode(*page, contents.shownMode), rect.GetSize())) {
                 header.pickedMode = page->mode;
             }
         } else {

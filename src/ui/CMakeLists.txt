@@ -103,6 +103,7 @@ cmrc_add_resource_library(
   ui_assets
   NAMESPACE
   ui_assets
+  assets/antonio/Antonio-Bold.ttf
   assets/fair-logo/FAIR_Logo_rgb_72dpi.png
   assets/fair-logo/FAIR_Logo_rgb_72dpi_dark.png
   assets/fontawesome/fa-regular-400.otf

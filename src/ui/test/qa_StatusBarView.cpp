@@ -141,6 +141,7 @@ struct TestApp : public test::ImGuiTestApp {
                     .session           = state.dashboard->isInitialised ? &state.dashboard->session : nullptr,
                     .title             = "status bar",
                     .editable          = true,
+                    .shownMode         = ViewMode::INTERACTION,
                     .showToolbar       = false,
                     .schedulerControls = false,
                 };
@@ -377,6 +378,16 @@ struct TestApp : public test::ImGuiTestApp {
                 const ImRect trafficLights(errorDot.RectFull.Min, infoDot.RectFull.Max);
                 const ImVec2 preferredSize = StatusBarView::calculateTrafficLightsPreferredSize();
                 expect(std::abs(trafficLights.GetWidth() - preferredSize.x) < kRoundingTolerance && std::abs(trafficLights.GetHeight() - preferredSize.y) < kRoundingTolerance) << std::format("drawn at {}x{}, the preferred size is {}x{}", trafficLights.GetWidth(), trafficLights.GetHeight(), preferredSize.x, preferredSize.y);
+            };
+
+            "a thicker ring around each traffic light widens them"_test = [&] {
+                DashboardStyle& dashboardStyle      = LookAndFeel::mutableInstance().dashboardStyle;
+                const float     themedWidth         = StatusBarView::calculateTrafficLightsPreferredSize().x;
+                const float     themedRingThickness = std::exchange(dashboardStyle.trafficLightRingThicknessEms, dashboardStyle.trafficLightRingThicknessEms + .5f);
+                const float     thickerRingWidth    = StatusBarView::calculateTrafficLightsPreferredSize().x;
+                expect(gt(thickerRingWidth, themedWidth));
+                test::waitUntil(ctx, "the traffic lights are drawn at the preferred size with the thicker ring", [ctx, thickerRingWidth] { return std::abs(ctx->ItemInfo("**/##infoDot").RectFull.Max.x - ctx->ItemInfo("**/##errorDot").RectFull.Min.x - thickerRingWidth) < kRoundingTolerance; });
+                dashboardStyle.trafficLightRingThicknessEms = themedRingThickness;
             };
 
             "the indicator shows the scheduler's state"_test = [&] {

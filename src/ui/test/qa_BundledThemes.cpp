@@ -58,6 +58,7 @@ constexpr std::array kOptionalKeys{"colors.chart.plotBackground", "colors.chart.
     case ValueKind::size2: return theme.vector(key.path).has_value();
     case ValueKind::choice:
     case ValueKind::text: return theme.text(key.path).has_value();
+    case ValueKind::boolean: return theme.boolean(key.path).has_value();
     }
     return false;
 }

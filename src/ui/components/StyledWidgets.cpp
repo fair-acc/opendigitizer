@@ -454,7 +454,19 @@ ImVec2 calcTextButtonSize(const char* label) {
     return imw::calcButtonSize(label);
 }
 
-ImVec2 calculateTabButtonPreferredSize(const char* label) { return ImGui::CalcTextSize(label, nullptr, true) + ImGui::GetStyle().FramePadding * 2.f; }
+namespace {
+
+[[nodiscard]] imw::FontWithSize pushTabLabelFont() {
+    const TabLabelStyle& style = LookAndFeel::instance().tabLabelStyle;
+    return imw::FontWithSize(LookAndFeel::instance().fontOfTypeface(style.typeface, ImGui::GetFont()), ImGui::GetCurrentContext()->FontSizeBase * style.fontScale);
+}
+
+} // namespace
+
+ImVec2 calculateTabButtonPreferredSize(const char* label) {
+    const imw::FontWithSize labelFont = pushTabLabelFont();
+    return ImGui::CalcTextSize(label, nullptr, true) + ImGui::GetStyle().FramePadding * 2.f;
+}
 
 bool tabButton(const char* label, bool selected, ImVec2 size) {
     const ImVec2 preferredSize = calculateTabButtonPreferredSize(label);
@@ -470,7 +482,8 @@ bool tabButton(const char* label, bool selected, ImVec2 size) {
         return selected ? ImGuiCol_TabSelected : ImGuiCol_Tab;
     }();
     ImGui::GetWindowDrawList()->AddRectFilled(tabRect.Min, tabRect.Max, ImGui::GetColorU32(color), style.TabRounding, ImDrawFlags_RoundCornersTop);
-    ImGui::RenderTextClipped(tabRect.Min + style.FramePadding, tabRect.Max - style.FramePadding, label, nullptr, nullptr, style.ButtonTextAlign);
+    const imw::FontWithSize labelFont = pushTabLabelFont();
+    ImGui::RenderTextClipped(tabRect.Min + style.FramePadding, tabRect.Max - style.FramePadding, label, nullptr, nullptr, LookAndFeel::instance().tabLabelStyle.align);
     return clicked;
 }
 

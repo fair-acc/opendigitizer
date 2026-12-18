@@ -86,6 +86,9 @@ constexpr inline std::array kLogLevelsComboData{Level::fatal, Level::failure, Le
 
 float statusDotRadius() { return ImGui::GetFontSize() * LookAndFeel::instance().dashboardStyle.statusDotRadiusEms; }
 
+/// the radius of a traffic light with the ring of its background
+float trafficLightBackgroundRadius() { return statusDotRadius() + ImGui::GetFontSize() * LookAndFeel::instance().dashboardStyle.trafficLightRingThicknessEms; }
+
 std::string_view levelFilterName(std::optional<Level> levelFilter) { return levelFilter ? logLevelName(*levelFilter) : std::string_view{"All"}; }
 
 Records filterRecords(const Records& records, std::optional<Level> levelFilter, std::string_view messageFilter) {
@@ -107,7 +110,7 @@ void StatusBarView::updateShown(float hostBottom, bool isAtHostBottom) {
 
 bool StatusBarView::isInfoDotLit(std::uint64_t latestInfoOrDebugNanos, std::uint64_t nowNanos) noexcept { return nowNanos < latestInfoOrDebugNanos + static_cast<std::uint64_t>(std::chrono::nanoseconds(LookAndFeel::instance().infoDotLifetime).count()); }
 
-ImVec2 StatusBarView::calculateTrafficLightsPreferredSize() { return ImVec2(3.f * 2.f * statusDotRadius() + 2.f * ImGui::GetStyle().ItemInnerSpacing.x, ImGui::GetFrameHeight()); }
+ImVec2 StatusBarView::calculateTrafficLightsPreferredSize() { return ImVec2(3.f * 2.f * trafficLightBackgroundRadius() + 2.f * ImGui::GetStyle().ItemInnerSpacing.x, ImGui::GetFrameHeight()); }
 
 void StatusBarView::drawTrafficLights(ImVec2 screenPosition) {
     const auto          counts   = logHistory().counts();
@@ -118,11 +121,12 @@ void StatusBarView::drawTrafficLights(ImVec2 screenPosition) {
 
     const auto levelDot = [](const char* id, bool isLit, ImVec4 colour, std::uint64_t count) {
         const float radius = statusDotRadius();
-        ImGui::InvisibleButton(id, ImVec2(2.f * radius, ImGui::GetFrameHeight()));
+        ImGui::InvisibleButton(id, ImVec2(2.f * trafficLightBackgroundRadius(), ImGui::GetFrameHeight()));
         if (ImGui::IsItemClicked()) {
             ImGui::OpenPopup(kLogPopup);
         }
         const ImVec2 centre = (ImGui::GetItemRectMin() + ImGui::GetItemRectMax()) * .5f;
+        ImGui::GetWindowDrawList()->AddCircleFilled(centre, trafficLightBackgroundRadius(), ImGui::ColorConvertFloat4ToU32(LookAndFeel::instance().palette().trafficLightBackground));
         if (isLit) {
             ImGui::GetWindowDrawList()->AddCircleFilled(centre, radius, ImGui::ColorConvertFloat4ToU32(colour));
         } else {
@@ -153,6 +157,8 @@ void StatusBarView::drawLogPreview(const ImRect& region) {
     {
         // the selectable would clip its label to its highlight, which reaches half the item spacing beyond `region`
         imw::StyleColor hiddenLabel(ImGuiCol_Text, ImVec4{});
+        imw::StyleColor hovered(ImGuiCol_HeaderHovered, LookAndFeel::instance().palette().logPreviewHovered);
+        imw::StyleColor active(ImGuiCol_HeaderActive, LookAndFeel::instance().palette().logPreviewActive);
         if (selectable(label.c_str(), false, ImGuiSelectableFlags_None, region.GetSize())) {
             ImGui::OpenPopup(kLogPopup);
         }
