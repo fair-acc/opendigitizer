@@ -106,6 +106,7 @@ struct PopupMenu {
     float                          _animationSpeed   = LookAndFeel::instance().popupMenuAnimationLengthSeconds;
     float                          _timeOut          = LookAndFeel::instance().popupMenuMouseoutCloseDelaySeconds;      // s, until the menu closes while the mouse is out of range
     float                          _autoCloseTimeOut = LookAndFeel::instance().popupMenuMouseInactiveCloseDelaySeconds; // s, until the menu closes while the mouse is inactive
+    std::optional<std::size_t>     _clickedButtonIndex;                                                                 // of the button clicked while drawing this menu
 
     explicit PopupMenu(ImVec2 menuSize = {100, 100}, float startAngle = 0.f, float stopAngle = 360.f, float extraRadius = 0.f, float animationSpeed = LookAndFeel::instance().popupMenuAnimationLengthSeconds, float timeOut = LookAndFeel::instance().popupMenuMouseoutCloseDelaySeconds) : _menuSize(menuSize), _startAngle(startAngle), _stopAngle(stopAngle), _extraRadius(extraRadius), _animationSpeed(animationSpeed), _timeOut(timeOut) { updateAndDraw(); }
 
@@ -201,6 +202,8 @@ struct PopupMenu {
 
     [[nodiscard]] bool isOpen() const noexcept { return _isOpen; }
 
+    [[nodiscard]] std::optional<std::size_t> clickedButtonIndex() const noexcept { return _clickedButtonIndex; }
+
     [[nodiscard]] static float animationProgress() noexcept { return _animationProgress; } // 0: closed, 1: fully open
 
     void forceClose() {
@@ -260,6 +263,7 @@ struct PopupMenu {
 
     void drawButton(MenuButton& button) {
         if (button.create(menuType == MenuType::Radial ? -1.f : frameRounding)) {
+            _clickedButtonIndex = static_cast<std::size_t>(&button - _buttons.data());
             std::visit(
                 [&]<typename Arg>(Arg&& onClick) {
                     using T = std::decay_t<decltype(onClick)>;

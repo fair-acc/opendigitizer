@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <format>
 #include <print>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -30,35 +31,26 @@ namespace gr::od::components {
 
 namespace {
 
-void textRight(const std::string_view text, float rightInset) {
-    auto windowWidth = ImGui::GetWindowSize().x;
-    auto textWidth   = ImGui::CalcTextSize(text.data(), text.data() + text.size()).x;
-    ImGui::SetCursorPosX(windowWidth - textWidth - rightInset);
-    ImGui::Text("%s", text.data());
-}
+constexpr const char* kEnterFullscreenIcon  = "\u{f065}";
+constexpr const char* kLeaveFullscreenIcon  = "\u{f066}";
+constexpr const char* kOpenThemesIcon       = "\u{f1fc}";
+constexpr const char* kPrototypeModeOnIcon  = "\u{f14a}";
+constexpr const char* kPrototypeModeOffIcon = "\u{f044}";
+constexpr const char* kMinimizeWindowIcon   = "\u{f2d1}";
+constexpr const char* kMaximizeWindowIcon   = "\u{f2d0}";
+constexpr const char* kRestoreWindowIcon    = "\u{f2d2}";
+constexpr const char* kTouchDiagnosticsIcon = "\u{f256}";
+constexpr const char* kQuitApplicationIcon  = "\u{f057}";
 
-/// @returns the screenspace rect occupied by the text, or an empty rect if there was not enough space to draw even the ellipsis
-ImRect textFitted(std::string_view text, ImFont* font, float minSize, float left, float right, auto&& topForHeight) {
-    const float available = right - left;
-    float       size      = font->LegacySize;
-    {
-        imw::Font   measured(font);
-        const float width = ImGui::CalcTextSize(text.data(), text.data() + text.size()).x;
-        if (width > available) {
-            size = std::max(minSize, size * available / width);
-        }
-    }
-    imw::FontWithSize     sized(font, size);
-    const ImVec2          textSize = ImGui::CalcTextSize(text.data(), text.data() + text.size());
-    std::array<char, 5UZ> ellipsis{};
-    ImTextCharToUtf8(ellipsis.data(), font->EllipsisChar);
-    if (textSize.x > available && ImGui::CalcTextSize(ellipsis.data()).x > available) {
-        return {};
-    }
-    const ImVec2 min = ImGui::GetWindowPos() + ImVec2{left + std::max(0.f, 0.5f * (available - textSize.x)), topForHeight(textSize.y)};
-    const ImVec2 max{ImGui::GetWindowPos().x + right, min.y + textSize.y};
-    ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(), min, max, max.x, text.data(), text.data() + text.size(), &textSize);
-    return ImRect(min, ImVec2{std::min(min.x + textSize.x, max.x), max.y});
+bool headerIconButton(const char* label, ImVec4 iconColor, ImVec2 size) {
+    const auto&        palette = LookAndFeel::instance().palette();
+    imw::StyleColor    buttonStyle(ImGuiCol_Button, palette.mainWindowButtonBgInactive);
+    imw::StyleColor    textStyle(ImGuiCol_Text, iconColor);
+    imw::StyleColor    buttonActiveStyle(ImGuiCol_ButtonActive, palette.mainWindowButtonBgActive);
+    imw::StyleColor    buttonHoveredStyle(ImGuiCol_ButtonHovered, palette.mainWindowButtonBgHovered);
+    imw::StyleFloatVar rounding(ImGuiStyleVar_FrameRounding, LookAndFeel::instance().popupMenuButtonRounding);
+    imw::Font          font(LookAndFeel::instance().fontIconsSolidLarge);
+    return ImGui::Button(label, size);
 }
 
 bool loadTextureFromFile(const char* filename, shader::Texture2D& outTexture, ImVec2& textureSize) {
@@ -79,7 +71,101 @@ bool loadTextureFromFile(const char* filename, shader::Texture2D& outTexture, Im
     textureSize.y = static_cast<float>(imageHeight);
     return uploaded;
 }
+
+struct ClockTexts {
+    std::string local;
+    std::string utc;
+};
+
+[[nodiscard]] ClockTexts currentClockTexts() {
+    const auto    now     = std::chrono::round<std::chrono::seconds>(std::chrono::system_clock::now());
+    const auto    timeT   = std::chrono::system_clock::to_time_t(now);
+    const std::tm localTm = *std::localtime(&timeT);
+    const std::tm utcTm   = *std::gmtime(&timeT);
+    return ClockTexts{
+        .local = std::format("{:04}-{:02}-{:02} {:02}:{:02}:{:02} (LOC)", localTm.tm_year + 1900, localTm.tm_mon + 1, localTm.tm_mday, localTm.tm_hour, localTm.tm_min, localTm.tm_sec),
+        .utc   = std::format("{:02}:{:02}:{:02} (UTC)", utcTm.tm_hour, utcTm.tm_min, utcTm.tm_sec),
+    };
+}
+
+enum class DeveloperMenuButton { Fullscreen, ThemeMode, Themes, PrototypeMode, MinimizeWindow, MaximizeWindow, TouchDiagnostics, QuitApplication };
+
+[[nodiscard]] const char* themeModeSwitchIcon(theme::Mode currentMode) { return currentMode == theme::Mode::Light ? AppHeader::kSwitchToDarkStyleButtonLabel : AppHeader::kSwitchToLightStyleButtonLabel; }
+[[nodiscard]] const char* themeModeSwitchToolTip(theme::Mode currentMode) { return currentMode == theme::Mode::Dark ? "switch to light mode" : "switch to dark mode"; }
+
+[[nodiscard]] const char* prototypeModeSwitchIcon(bool prototypeMode) { return prototypeMode ? kPrototypeModeOnIcon : kPrototypeModeOffIcon; }
+
+[[nodiscard]] ImFont*     touchDiagnosticsSwitchFont(bool diagnostics) { return diagnostics ? LookAndFeel::instance().fontIconsBig : LookAndFeel::instance().fontIconsSolidBig; }
+[[nodiscard]] const char* touchDiagnosticsSwitchToolTip(bool diagnostics) { return diagnostics ? "disable extra touch diagnostics" : "enable extra touch diagnostics"; }
+
+/// what clicking `button` asks the application to switch to from its current state
+[[nodiscard]] DeveloperMenuResult resultOfDeveloperMenuButton(DeveloperMenuButton button) {
+    using enum WindowMode;
+    using enum DeveloperMenuButton;
+    using enum theme::Mode;
+    switch (button) {
+    case Fullscreen: return DeveloperMenuResult{.windowMode = gAppState.windowMode == FULLSCREEN ? RESTORED : FULLSCREEN};
+    case ThemeMode: return DeveloperMenuResult{.themeMode = LookAndFeel::instance().themeMode == Dark ? Light : Dark};
+    case Themes: return DeveloperMenuResult{.openThemes = true};
+    case PrototypeMode: return DeveloperMenuResult{.prototypeMode = !gAppState.prototypeMode};
+    case MinimizeWindow: return DeveloperMenuResult{.windowMode = MINIMISED};
+    case MaximizeWindow: return DeveloperMenuResult{.windowMode = gAppState.windowMode == MAXIMISED ? RESTORED : MAXIMISED};
+    case TouchDiagnostics: return DeveloperMenuResult{.touchDiagnostics = !TouchHandler<>::diagnostics};
+    case QuitApplication: return DeveloperMenuResult{.stop = true};
+    }
+    std::unreachable();
+}
+
+void addDeveloperMenuButton(RadialCircularMenu<2>& menu, DeveloperMenuButton button) {
+    const LookAndFeel& lookAndFeel = LookAndFeel::instance();
+    const auto&        palette     = lookAndFeel.palette();
+    using enum WindowMode;
+    using enum DeveloperMenuButton;
+    // the menu keeps the buttons it opened with until it closes: a button which leaves it open relabels itself on a click
+    // for the state the click switches to, which is applied only after the frame
+    switch (button) {
+    case Fullscreen: menu.addButton(gAppState.windowMode == FULLSCREEN ? kLeaveFullscreenIcon : kEnterFullscreenIcon, [&menu] { menu.forceClose(); }, lookAndFeel.fontIconsSolidLarge, "toggle between fullscreen and windowed mode", palette.devMenuButton, palette.popupMenuButtonIcon); return;
+    case ThemeMode:
+        menu.addButton(
+            themeModeSwitchIcon(lookAndFeel.themeMode),
+            [](MenuButton& clicked) {
+                const theme::Mode switchedTo = *resultOfDeveloperMenuButton(ThemeMode).themeMode;
+                clicked.label                = themeModeSwitchIcon(switchedTo);
+                clicked.toolTip              = themeModeSwitchToolTip(switchedTo);
+            },
+            lookAndFeel.fontIconsSolidBig, themeModeSwitchToolTip(lookAndFeel.themeMode), palette.devMenuButton, palette.popupMenuButtonIcon);
+        return;
+    case Themes: menu.addButton(kOpenThemesIcon, [] {}, lookAndFeel.fontIconsSolidBig, "themes", palette.devMenuButton, palette.popupMenuButtonIcon); return;
+    case PrototypeMode: menu.addButton(prototypeModeSwitchIcon(gAppState.prototypeMode), [](MenuButton& clicked) { clicked.label = prototypeModeSwitchIcon(*resultOfDeveloperMenuButton(PrototypeMode).prototypeMode); }, lookAndFeel.fontIconsSolidBig, "switch between prototype and production mode", palette.devMenuButton, palette.popupMenuButtonIcon); return;
+
+    case MinimizeWindow: menu.addButton(kMinimizeWindowIcon, [] {}, lookAndFeel.fontIconsSolidBig, "minimise window", palette.devMenuButton, palette.popupMenuButtonIcon); return;
+    case MaximizeWindow: menu.addButton(gAppState.windowMode == RESTORED ? kMaximizeWindowIcon : kRestoreWindowIcon, [&menu] { menu.forceClose(); }, lookAndFeel.fontIconsSolidBig, gAppState.windowMode == MAXIMISED ? "restore window" : "maximise window", palette.devMenuButton, palette.popupMenuButtonIcon); return;
+    case TouchDiagnostics: {
+#ifdef __EMSCRIPTEN__
+        constexpr bool kNewLine = false;
+#else
+        constexpr bool kNewLine = true;
+#endif
+        menu.addButton<false, kNewLine>(
+            kTouchDiagnosticsIcon,
+            [](MenuButton& clicked) {
+                const bool switchedTo = *resultOfDeveloperMenuButton(TouchDiagnostics).touchDiagnostics;
+                clicked.font          = touchDiagnosticsSwitchFont(switchedTo);
+                clicked.toolTip       = touchDiagnosticsSwitchToolTip(switchedTo);
+            },
+            touchDiagnosticsSwitchFont(TouchHandler<>::diagnostics), touchDiagnosticsSwitchToolTip(TouchHandler<>::diagnostics), palette.devMenuButton, palette.popupMenuButtonIcon);
+        return;
+    }
+    case QuitApplication: menu.addButton(kQuitApplicationIcon, [&menu] { menu.forceClose(); }, lookAndFeel.fontIconsBig, "close app", palette.devMenuQuitButton, palette.popupMenuButtonIcon); return;
+    }
+}
+
 } // namespace
+
+void AppHeader::applyAutoHideOfResult(const AppHeaderResult& result) {
+    menuAutoHide          = result.menuAutoHide;
+    developerMenuAutoHide = result.developerMenuAutoHide;
+}
 
 void AppHeader::loadAssets() {
     [[maybe_unused]] bool ret = loadTextureFromFile("assets/fair-logo/FAIR_Logo_rgb_72dpi.png", imgFairLogo, logoSize);
@@ -147,201 +233,206 @@ void AppHeader::requestMenuLogos() {}
 void AppHeader::receiveMenuLogos() {}
 #endif
 
-void AppHeader::draw(std::string_view title, ImFont* titleFont, theme::Mode style) {
+ImVec2 AppHeader::calculateMenuButtonPreferredSize() {
+    const float side = VerticalPopupMenu<1>::calcAddButtonIconButtonSize(LookAndFeel::instance().fontIconsSolidLarge);
+    return ImVec2{side, side};
+}
+
+std::optional<ViewMode> AppHeader::drawMenuButtonAndMenu(const ImRect& region) {
     imw::ChangeStrId idScope(kIdScope);
-    const auto       lastItemRect = [] { return ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax()); };
+    const auto&      palette = LookAndFeel::instance().palette();
 
-    const auto  now           = std::chrono::round<std::chrono::seconds>(std::chrono::system_clock::now());
-    const auto  timeT         = std::chrono::system_clock::to_time_t(now);
-    std::tm     localTm       = *std::localtime(&timeT);
-    std::tm     utcTm         = *std::gmtime(&timeT);
-    std::string localClock    = std::format("{:04}-{:02}-{:02} {:02}:{:02}:{:02} (LOC)", localTm.tm_year + 1900, localTm.tm_mon + 1, localTm.tm_mday, localTm.tm_hour, localTm.tm_min, localTm.tm_sec);
-    std::string utcClock      = std::format("{:02}:{:02}:{:02} (UTC)", utcTm.tm_hour, utcTm.tm_min, utcTm.tm_sec);
-    const auto  utcStringSize = ImGui::CalcTextSize(utcClock.c_str());
+    VerticalPopupMenu<1>          pageMenu;
+    const std::optional<ViewMode> pickedMode = pageMenu.clickedButtonIndex().transform([](std::size_t index) { return kPageButtons[index].mode; });
 
-    const auto& palette = LookAndFeel::instance().palette();
+    ImGui::SetCursorScreenPos(region.Min);
+    const bool menuButtonPushed = headerIconButton(gAppState.prototypeMode ? kPrototypeMenuButtonLabel : kMenuButtonLabel, palette.mainWindowButtonIcon.value_or(ImGui::GetStyleColorVec4(ImGuiCol_Text)), region.GetSize());
 
-    const auto  topLeft            = ImGui::GetCursorPos();
-    const float headerHeight       = 2.f * ImGui::GetTextLineHeight() + ImGui::GetStyle().ItemSpacing.y; // the clock's two text lines are the tallest item
-    const auto  verticallyCentredY = [&](float itemHeight) { return topLeft.y + .5f * (headerHeight - itemHeight); };
+    if (menuButtonPushed || ImGui::IsItemHovered()) {
+        const bool wasAlreadyOpen = pageMenu.isOpen();
 
-    ImFont*     headerIconFont = LookAndFeel::instance().fontIconsSolidLarge;
-    const float iconButtonSize = VerticalPopupMenu<1>::calcAddButtonIconButtonSize(headerIconFont);
-
-    const auto headerIconButton = [&](const char* label, ImVec4 iconColor) {
-        imw::StyleColor    buttonStyle(ImGuiCol_Button, palette.mainWindowButtonBgInactive);
-        imw::StyleColor    textStyle(ImGuiCol_Text, iconColor);
-        imw::StyleColor    buttonActiveStyle(ImGuiCol_ButtonActive, palette.mainWindowButtonBgActive);
-        imw::StyleColor    buttonHoveredStyle(ImGuiCol_ButtonHovered, palette.mainWindowButtonBgHovered);
-        imw::StyleFloatVar rounding(ImGuiStyleVar_FrameRounding, LookAndFeel::instance().popupMenuButtonRounding);
-        imw::Font          font(headerIconFont);
-        return ImGui::Button(label, ImVec2{iconButtonSize, iconButtonSize});
-    };
-
-    const float  devMenuButtonX = ImGui::GetWindowSize().x - ImGui::GetStyle().WindowPadding.x - iconButtonSize;
-    const ImVec2 devMenuHome{devMenuButtonX, verticallyCentredY(iconButtonSize)};
-    const float  devMenuHidden     = !editable ? 1.f : devMenuAutoHide.update(ImRect(ImGui::GetWindowPos() + devMenuHome, ImGui::GetWindowPos() + devMenuHome + ImVec2{iconButtonSize, iconButtonSize}));
-    const bool   showDevMenuButton = devMenuHidden < 1.f;
-    const float  clockRightInset   = showDevMenuButton ? ImGui::GetWindowSize().x - devMenuButtonX + ImGui::GetStyle().ItemSpacing.x : ImGui::GetStyle().ItemSpacing.x;
-
-    receiveMenuLogos();
-    const MenuLogo& styled        = menuLogos[static_cast<std::size_t>(std::to_underlying(style))];
-    const MenuLogo& light         = menuLogos[static_cast<std::size_t>(std::to_underlying(theme::Mode::Light))];
-    const MenuLogo* custom        = styled.size.y > 0.f ? &styled : light.size.y > 0.f ? &light : nullptr;
-    const ImVec2    shown         = custom != nullptr ? custom->size : logoSize;
-    const ImVec2    localLogoSize = shown * (headerHeight / shown.y);
-    ImVec2          posBeneathClock;
-    const float     spacing   = ImGui::GetStyle().ItemSpacing.x;
-    const float     titleLeft = topLeft.x + (editable ? iconButtonSize + LookAndFeel::instance().appHeaderMenuToLogoGap : 0.f) + localLogoSize.x + spacing;
-    if (gAppState.compact) {
-        const float titleRight = ImGui::GetWindowSize().x - clockRightInset - utcStringSize.x - spacing;
-        markItemRectForTesting(kTitleLabel, textFitted(title, titleFont, LookAndFeel::instance().fontNormal()->LegacySize, titleLeft, titleRight, verticallyCentredY));
-        ImGui::SetCursorPos(ImVec2{topLeft.x, verticallyCentredY(ImGui::GetTextLineHeight())});
-        textRight(utcClock, clockRightInset);
-        markItemRectForTesting(kUtcClockLabel, lastItemRect());
-        posBeneathClock = ImVec2{topLeft.x, topLeft.y + headerHeight + ImGui::GetStyle().ItemSpacing.y};
-    } else {
-        {
-            const float windowCentre       = 0.5f * ImGui::GetWindowSize().x;
-            const float titleRight         = 2.f * windowCentre - clockRightInset - std::max(ImGui::CalcTextSize(localClock.c_str()).x, utcStringSize.x) - spacing;
-            const float halfAvailableWidth = std::min(windowCentre - titleLeft, titleRight - windowCentre); // the title stays centred on the window, not between logo and clock
-            markItemRectForTesting(kTitleLabel, textFitted(title, titleFont, titleFont->LegacySize, windowCentre - halfAvailableWidth, windowCentre + halfAvailableWidth, verticallyCentredY));
+        for (const ApplicationPageButton& page : kPageButtons) {
+            pageMenu.addButton(page.icon, [] {}, LookAndFeel::instance().fontIconsSolidLarge, page.tooltip, palette.headerMenuButton, palette.popupMenuButtonIcon);
         }
-
-        ImGui::SetCursorPos(topLeft);
-        auto pos = topLeft;
-        textRight(localClock, clockRightInset);
-        markItemRectForTesting(kLocalClockLabel, lastItemRect());
-        pos.y += ImGui::GetTextLineHeightWithSpacing();
-        ImGui::SetCursorPos(pos);
-        textRight(utcClock, clockRightInset);
-        markItemRectForTesting(kUtcClockLabel, lastItemRect());
-        posBeneathClock = ImGui::GetCursorPos();
-    }
-
-    VerticalPopupMenu<1> leftMenu;
-    const ImVec2         menuHome{topLeft.x, verticallyCentredY(iconButtonSize)};
-    const float          menuHidden = !editable ? 0.f : menuAutoHide.update(ImRect(ImGui::GetWindowPos() + menuHome, ImGui::GetWindowPos() + menuHome + ImVec2{iconButtonSize, iconButtonSize}));
-    ImGui::SetCursorPos(ImVec2{menuHome.x - menuHidden * (menuHome.x + iconButtonSize), menuHome.y});
-
-    const auto menuButtonPushed = editable && headerIconButton(gAppState.prototypeMode ? kPrototypeMenuButtonLabel : kMenuButtonLabel, palette.mainWindowButtonIcon.value_or(ImGui::GetStyleColorVec4(ImGuiCol_Text)));
-
-    if ((menuButtonPushed || ImGui::IsItemHovered()) && editable) {
-        const bool wasAlreadyOpen = leftMenu.isOpen();
-
-        leftMenu.addButton("\uF201", [this]() { requestApplicationSwitchMode(ViewMode::INTERACTION); }, headerIconFont, "switch to chart view", palette.headerMenuButton, palette.popupMenuButtonIcon);
-        leftMenu.addButton("\uF542", [this]() { requestApplicationSwitchMode(ViewMode::FLOWGRAPH); }, headerIconFont, "click to edit flow-graph", palette.headerMenuButton, palette.popupMenuButtonIcon);
-        leftMenu.addButton("", [this]() { requestApplicationSwitchMode(ViewMode::OPEN_SAVE_DASHBOARD); }, headerIconFont, "click to open/save new dashboards", palette.headerMenuButton, palette.popupMenuButtonIcon);
 
         if (wasAlreadyOpen && !ImGui::IsItemHovered()) {
             std::print("was already open -> closing\n");
-            leftMenu.forceClose();
+            pageMenu.forceClose();
         }
     }
+    return pickedMode;
+}
 
-    const float logoX = !editable ? topLeft.x : topLeft.x + (1.f - menuHidden) * (iconButtonSize + LookAndFeel::instance().appHeaderMenuToLogoGap);
-    ImGui::SetCursorPos(ImVec2{logoX, verticallyCentredY(localLogoSize.y)});
-    {
-        imw::StyleColor normalStyle(ImGuiCol_Button, palette.appHeaderFAIRLogoButton);
-        imw::StyleColor hoveredStyle(ImGuiCol_ButtonHovered, palette.appHeaderFAIRLogoButtonHovered);
-        imw::StyleColor activeStyle(ImGuiCol_ButtonActive, palette.appHeaderFAIRLogoButtonActive);
-        imw::StyleVar   noPadding(ImGuiStyleVar_FramePadding, ImVec2{});
-        const auto      imgLogo = (custom != nullptr ? custom->texture : style == theme::Mode::Dark ? imgFairLogoDark : imgFairLogo).id();
-        ImGui::ImageButton(kLogoLabel, imgLogo, localLogoSize);
-    }
+float AppHeader::calculateLogoWidthPerHeight() const {
+    const MenuLogo* custom      = customMenuLogo();
+    const ImVec2    textureSize = custom != nullptr ? custom->size : logoSize;
+    return textureSize.x / textureSize.y;
+}
 
-    const float           rightMenuStartAngle = LookAndFeel::instance().appHeaderRightMenuStartDegrees;
-    const float           rightMenuStopAngle  = LookAndFeel::instance().appHeaderRightMenuStopDegrees;
-    RadialCircularMenu<2> rightMenu(localLogoSize, rightMenuStartAngle, rightMenuStopAngle);
-    ImGui::SetCursorPos(ImVec2{devMenuHome.x + devMenuHidden * (ImGui::GetWindowSize().x - devMenuHome.x), devMenuHome.y});
-
-    const bool devMenuButtonPushed = showDevMenuButton && [&] {
-        ImVec4 iconColor = palette.devMenuIcon.value_or(ImGui::GetStyleColorVec4(ImGuiCol_Text));
-        iconColor.w      = LookAndFeel::instance().devMenuButtonAlpha;
-        return headerIconButton(kDeveloperMenuButtonLabel, iconColor);
+void AppHeader::drawLogo(const ImRect& region) const {
+    imw::ChangeStrId idScope(kIdScope);
+    const auto&      palette = LookAndFeel::instance().palette();
+    ImGui::SetCursorScreenPos(region.Min);
+    imw::StyleColor   normalStyle(ImGuiCol_Button, palette.appHeaderFAIRLogoButton);
+    imw::StyleColor   hoveredStyle(ImGuiCol_ButtonHovered, palette.appHeaderFAIRLogoButtonHovered);
+    imw::StyleColor   activeStyle(ImGuiCol_ButtonActive, palette.appHeaderFAIRLogoButtonActive);
+    imw::StyleVar     noPadding(ImGuiStyleVar_FramePadding, ImVec2{});
+    const ImTextureID texture = [this] {
+        if (const MenuLogo* custom = customMenuLogo()) {
+            return custom->texture.id();
+        }
+        return (LookAndFeel::instance().themeMode == theme::Mode::Dark ? imgFairLogoDark : imgFairLogo).id();
     }();
+    ImGui::ImageButton(kLogoLabel, texture, region.GetSize());
+}
 
-    // showDevMenuButton first: IsItemHovered() must refer to the dev menu button, not another header item
-    if (showDevMenuButton && (devMenuButtonPushed || ImGui::IsItemHovered())) {
-        using enum WindowMode;
+ImVec2 AppHeader::calculateTitlePreferredSize(std::string_view title) { return ImGui::CalcTextSize(title.data(), title.data() + title.size()); }
 
-        {
-            rightMenu.addButton(
-                gAppState.windowMode == FULLSCREEN ? "\uF066" : "\uF065",
-                [&rightMenu](MenuButton& button) {
-                    gAppState.windowMode = gAppState.windowMode == FULLSCREEN ? RESTORED : FULLSCREEN;
-                    button.label         = gAppState.windowMode == FULLSCREEN ? "\uF066" : "\uF065";
-                    rightMenu.forceClose();
-                },
-                LookAndFeel::instance().fontIconsSolidLarge, "toggle between fullscreen and windowed mode", palette.devMenuButton, palette.popupMenuButtonIcon);
+void AppHeader::drawTitle(std::string_view title, float minimumFontSize, const ImRect& region) {
+    imw::ChangeStrId idScope(kIdScope);
+    const float      available = region.GetWidth();
+    float            size      = ImGui::GetCurrentContext()->FontSizeBase; // unscaled, as ImGui::PushFont() takes it
+    if (const float width = ImGui::CalcTextSize(title.data(), title.data() + title.size()).x; width > available) {
+        size = std::max(minimumFontSize, size * available / width);
+    }
+    imw::FontWithSize     sized(nullptr, size);
+    const ImVec2          textSize = ImGui::CalcTextSize(title.data(), title.data() + title.size());
+    std::array<char, 5UZ> ellipsis{};
+    ImTextCharToUtf8(ellipsis.data(), ImGui::GetFont()->EllipsisChar);
+    if (textSize.x > available && ImGui::CalcTextSize(ellipsis.data()).x > available) {
+        markItemRectForTesting(kTitleLabel, ImRect{});
+        return;
+    }
+    const ImVec2 min{region.Min.x + std::max(0.f, 0.5f * (available - textSize.x)), region.Min.y + 0.5f * (region.GetHeight() - textSize.y)};
+    const ImVec2 max{region.Max.x, min.y + textSize.y};
+    ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(), min, max, max.x, title.data(), title.data() + title.size(), &textSize);
+    markItemRectForTesting(kTitleLabel, ImRect(min, ImVec2{std::min(min.x + textSize.x, max.x), max.y}));
+}
+
+ImVec2 AppHeader::calculateClockTextPreferredSize(ClockLines lines) {
+    const auto [localClock, utcClock] = currentClockTexts();
+    const ImVec2 utcSize              = ImGui::CalcTextSize(utcClock.c_str());
+    if (lines == ClockLines::UtcOnly) {
+        return utcSize;
+    }
+    return ImVec2{std::max(ImGui::CalcTextSize(localClock.c_str()).x, utcSize.x), 2.f * ImGui::GetTextLineHeight() + ImGui::GetStyle().ItemSpacing.y};
+}
+
+void AppHeader::drawClockText(ClockLines lines, const ImRect& region) {
+    imw::ChangeStrId idScope(kIdScope);
+    const auto [localClock, utcClock] = currentClockTexts();
+    float      lineTop                = region.Min.y + .5f * (region.GetHeight() - calculateClockTextPreferredSize(lines).y);
+    const auto drawLine               = [&region, &lineTop](const std::string& text, const char* label) {
+        ImGui::SetCursorScreenPos(ImVec2{region.Max.x - ImGui::CalcTextSize(text.c_str()).x, lineTop});
+        ImGui::TextUnformatted(text.c_str());
+        markItemRectForTesting(label, ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax()));
+        lineTop += ImGui::GetTextLineHeightWithSpacing();
+    };
+    if (lines == ClockLines::LocalAndUtc) {
+        drawLine(localClock, kLocalClockLabel);
+    }
+    drawLine(utcClock, kUtcClockLabel);
+}
+
+ImVec2 AppHeader::calculateDeveloperMenuButtonPreferredSize() {
+    const float side = RadialCircularMenu<2>::calcAddButtonIconButtonSize(LookAndFeel::instance().fontIconsSolidLarge);
+    return ImVec2{side, side};
+}
+
+DeveloperMenuResult AppHeader::drawDeveloperMenuButtonAndMenu(const ImRect& region) {
+    imw::ChangeStrId idScope(kIdScope);
+
+    RadialCircularMenu<2> developerMenu(region.GetSize(), LookAndFeel::instance().appHeaderRightMenuStartDegrees, LookAndFeel::instance().appHeaderRightMenuStopDegrees);
+    // the window buttons only where the application has a window of its own
+    const std::vector<DeveloperMenuButton> buttons = []() -> std::vector<DeveloperMenuButton> {
+        using enum DeveloperMenuButton;
+        if constexpr (LookAndFeel::kIsDesktop) {
+            return {Fullscreen, ThemeMode, Themes, PrototypeMode, MinimizeWindow, MaximizeWindow, TouchDiagnostics, QuitApplication};
         }
+        return {Fullscreen, ThemeMode, Themes, PrototypeMode, TouchDiagnostics};
+    }();
+    const DeveloperMenuResult result = developerMenu.clickedButtonIndex().transform([&buttons](std::size_t index) { return resultOfDeveloperMenuButton(buttons[index]); }).value_or(DeveloperMenuResult{});
 
-        {
-            using enum theme::Mode;
-            rightMenu.addButton((LookAndFeel::instance().themeMode == Light) ? "" : "",
-                [this](MenuButton& button) {
-                    const bool isDarkMode = LookAndFeel::instance().themeMode == Dark;
-                    requestApplicationSwitchThemeMode(isDarkMode ? Light : Dark);
-                    button.label   = isDarkMode ? "" : "";
-                    button.toolTip = isDarkMode ? "switch to dark mode" : "switch to light mode";
-                },
-                LookAndFeel::instance().fontIconsSolidBig, LookAndFeel::instance().themeMode == Dark ? "switch to light mode" : "switch to dark mode", palette.devMenuButton, palette.popupMenuButtonIcon);
-
-            rightMenu.addButton("\uF1FC", [this](MenuButton&) { requestOpenThemes(); }, LookAndFeel::instance().fontIconsSolidBig, "themes", palette.devMenuButton, palette.popupMenuButtonIcon);
-
-            rightMenu.addButton(
-                gAppState.prototypeMode ? "" : "",
-                [](MenuButton& button) {
-                    gAppState.prototypeMode    = !gAppState.prototypeMode;
-                    button.label               = gAppState.prototypeMode ? "" : "";
-                    ImGui::GetIO().FontDefault = LookAndFeel::instance().fontNormal();
-                },
-                LookAndFeel::instance().fontIconsSolidBig, "switch between prototype and production mode", palette.devMenuButton, palette.popupMenuButtonIcon);
-        }
-
-        if (LookAndFeel::instance().kIsDesktop) {
-            rightMenu.addButton("", []() { gAppState.windowMode = MINIMISED; }, LookAndFeel::instance().fontIconsSolidBig, "minimise window", palette.devMenuButton, palette.popupMenuButtonIcon);
-            rightMenu.addButton(
-                gAppState.windowMode == RESTORED ? "" : "",
-                [&rightMenu](MenuButton& button) {
-                    gAppState.windowMode = gAppState.windowMode == MAXIMISED ? RESTORED : MAXIMISED;
-                    button.label         = gAppState.windowMode == RESTORED ? "" : "";
-                    button.toolTip       = gAppState.windowMode == MAXIMISED ? "restore window" : "maximise window";
-                    rightMenu.forceClose();
-                },
-                LookAndFeel::instance().fontIconsSolidBig, gAppState.windowMode == MAXIMISED ? "restore window" : "maximise window", palette.devMenuButton, palette.popupMenuButtonIcon);
-        }
-
-        {
-#ifdef __EMSCRIPTEN__
-            constexpr bool kNewLine = false;
-#else
-            constexpr bool kNewLine = true;
-#endif
-            rightMenu.addButton<false, kNewLine>(
-                "",
-                [](MenuButton& button) {
-                    TouchHandler<>::diagnostics = !TouchHandler<>::diagnostics;
-                    button.font                 = TouchHandler<>::diagnostics ? LookAndFeel::instance().fontIconsBig : LookAndFeel::instance().fontIconsSolidBig;
-                    button.toolTip              = TouchHandler<>::diagnostics ? "disable extra touch diagnostics" : "enable extra touch diagnostics";
-                },
-                TouchHandler<>::diagnostics ? LookAndFeel::instance().fontIconsBig : LookAndFeel::instance().fontIconsSolidBig, TouchHandler<>::diagnostics ? "disable extra touch diagnostics" : "enable extra touch diagnostics", palette.devMenuButton, palette.popupMenuButtonIcon);
-        }
-
-        if (LookAndFeel::instance().kIsDesktop) {
-            rightMenu.addButton(
-                "",
-                [this, &rightMenu]() {
-                    std::print("requesting exit\n");
-                    requestApplicationStop();
-                    rightMenu.forceClose();
-                },
-                LookAndFeel::instance().fontIconsBig, "close app", palette.devMenuQuitButton, palette.popupMenuButtonIcon);
+    ImVec4 iconColor = LookAndFeel::instance().palette().devMenuIcon.value_or(ImGui::GetStyleColorVec4(ImGuiCol_Text));
+    iconColor.w      = LookAndFeel::instance().devMenuButtonAlpha;
+    ImGui::SetCursorScreenPos(region.Min);
+    if (headerIconButton(kDeveloperMenuButtonLabel, iconColor, region.GetSize()) || ImGui::IsItemHovered()) {
+        for (const DeveloperMenuButton button : buttons) {
+            addDeveloperMenuButton(developerMenu, button);
         }
     }
+    return result;
+}
 
-    posBeneathClock.x = 0.f;
-    ImGui::SetCursorPos(posBeneathClock);
+const AppHeader::MenuLogo* AppHeader::customMenuLogo() const {
+    if (const MenuLogo& styled = menuLogos[static_cast<std::size_t>(std::to_underlying(LookAndFeel::instance().themeMode))]; styled.size.y > 0.f) {
+        return &styled;
+    }
+    if (const MenuLogo& light = menuLogos[static_cast<std::size_t>(std::to_underlying(theme::Mode::Light))]; light.size.y > 0.f) {
+        return &light;
+    }
+    return nullptr;
+}
+
+AppHeaderResult AppHeader::draw(std::string_view title, bool editable) const {
+    using enum ClockLines;
+    AppHeaderResult result{.pickedMode = std::nullopt, .developerMenu = {}, .menuAutoHide = menuAutoHide, .developerMenuAutoHide = developerMenuAutoHide};
+
+    const LookAndFeel& lookAndFeel = LookAndFeel::instance();
+    const ImGuiStyle&  style       = ImGui::GetStyle();
+    const ImVec2       topLeft     = ImGui::GetCursorScreenPos();
+    const float        windowLeft  = ImGui::GetWindowPos().x;
+    const float        windowRight = windowLeft + ImGui::GetWindowSize().x;
+
+    // in the compact layout the clock shows one line, but the header keeps the height of both
+    const float headerHeight        = calculateClockTextPreferredSize(LocalAndUtc).y;
+    const auto  verticallyCenteredY = [&topLeft, headerHeight](float itemHeight) { return topLeft.y + .5f * (headerHeight - itemHeight); };
+
+    const ClockLines clockLines              = gAppState.compact ? UtcOnly : LocalAndUtc;
+    const ImVec2     clockSize               = calculateClockTextPreferredSize(clockLines);
+    const ImVec2     menuButtonSize          = calculateMenuButtonPreferredSize();
+    const ImVec2     developerMenuButtonSize = calculateDeveloperMenuButtonPreferredSize();
+    const ImVec2     drawnLogoSize           = ImVec2{calculateLogoWidthPerHeight() * headerHeight, headerHeight};
+
+    const ImVec2 developerMenuButtonHome{windowRight - style.WindowPadding.x - developerMenuButtonSize.x, verticallyCenteredY(developerMenuButtonSize.y)};
+    const float  developerMenuHidden     = editable ? result.developerMenuAutoHide.update(ImRect(developerMenuButtonHome, developerMenuButtonHome + developerMenuButtonSize)) : 1.f;
+    const bool   showDeveloperMenuButton = developerMenuHidden < 1.f;
+
+    const float clockRight = showDeveloperMenuButton ? developerMenuButtonHome.x - style.ItemSpacing.x : windowRight - style.ItemSpacing.x;
+    const float titleLeft  = topLeft.x + (editable ? menuButtonSize.x + lookAndFeel.appHeaderMenuToLogoGap : 0.f) + drawnLogoSize.x + style.ItemSpacing.x;
+    const float titleRight = clockRight - clockSize.x - style.ItemSpacing.x;
+    {
+        imw::Font titleFont(lookAndFeel.fontLarge());
+        if (gAppState.compact) {
+            drawTitle(title, lookAndFeel.fontNormal()->LegacySize, ImRect(titleLeft, topLeft.y, titleRight, topLeft.y + headerHeight));
+        } else {
+            // the title stays centered on the window, not between logo and clock
+            const float windowCenter       = .5f * (windowLeft + windowRight);
+            const float halfAvailableWidth = std::min(windowCenter - titleLeft, titleRight - windowCenter);
+            drawTitle(title, lookAndFeel.fontLarge()->LegacySize, ImRect(windowCenter - halfAvailableWidth, topLeft.y, windowCenter + halfAvailableWidth, topLeft.y + headerHeight));
+        }
+    }
+    drawClockText(clockLines, ImRect(clockRight - clockSize.x, topLeft.y, clockRight, topLeft.y + headerHeight));
+
+    float menuHidden = 0.f;
+    if (editable) {
+        const ImVec2 menuButtonHome{topLeft.x, verticallyCenteredY(menuButtonSize.y)};
+        menuHidden = result.menuAutoHide.update(ImRect(menuButtonHome, menuButtonHome + menuButtonSize));
+        const ImVec2 menuButtonTopLeft{menuButtonHome.x - menuHidden * (menuButtonHome.x - windowLeft + menuButtonSize.x), menuButtonHome.y};
+        result.pickedMode = drawMenuButtonAndMenu(ImRect{menuButtonTopLeft, menuButtonTopLeft + menuButtonSize});
+    }
+
+    const float  logoLeft = editable ? topLeft.x + (1.f - menuHidden) * (menuButtonSize.x + lookAndFeel.appHeaderMenuToLogoGap) : topLeft.x;
+    const ImVec2 logoTopLeft{logoLeft, verticallyCenteredY(drawnLogoSize.y)};
+    drawLogo(ImRect(logoTopLeft, logoTopLeft + drawnLogoSize));
+
+    if (showDeveloperMenuButton) {
+        const ImVec2 developerMenuButtonTopLeft{developerMenuButtonHome.x + developerMenuHidden * (windowRight - developerMenuButtonHome.x), developerMenuButtonHome.y};
+        result.developerMenu = drawDeveloperMenuButtonAndMenu(ImRect{developerMenuButtonTopLeft, developerMenuButtonTopLeft + developerMenuButtonSize});
+    }
+
+    ImGui::SetCursorScreenPos(ImVec2{windowLeft, topLeft.y + headerHeight + style.ItemSpacing.y});
+    return result;
 }
 
 } // namespace gr::od::components

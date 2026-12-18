@@ -19,6 +19,7 @@
 #include "common/LookAndFeel.hpp"
 #include "common/SplashScreen.hpp"
 #include "common/SystemTheme.hpp"
+#include "common/TouchHandler.hpp"
 
 #include "common/FileIoThemeBackend.hpp"
 #include "common/ThemeStore.hpp"
@@ -289,15 +290,6 @@ struct App {
         flowgraphPage.requestApplyGraph         = [this](std::string graphYaml) { graphToApply = std::move(graphYaml); };
         flowgraphPage.requestBlockControlsPanel = [&](components::BlockControlsPanelContext& panelContext, const ImVec2& pos, const ImVec2& size, bool horizontalSplit) { components::blockControlsPanel(panelContext, pos, size, horizontalSplit); };
 
-        header.requestApplicationSwitchMode = [this](ViewMode mode) { mainViewMode = mode; };
-        // executeLater: the style must not switch inside a push/pop of another theme's style var
-        header.requestApplicationSwitchThemeMode = [this](theme::Mode themeMode) {
-            EventLoop::instance().executeLater([this, themeMode] {
-                setThemeMode(themeMode);
-                globalFramePacer().requestFrame();
-            });
-        };
-        header.requestOpenThemes       = [this] { themesDialog.open(); };
         themesDialog.requestApplyTheme = [this](const std::string& themeName, theme::Mode mode) {
             EventLoop::instance().executeLater([this, themeName, mode] {
                 LookAndFeel::mutableInstance().themeName = themeName;
@@ -305,7 +297,6 @@ struct App {
                 globalFramePacer().requestFrame();
             });
         };
-        header.requestApplicationStop = [this] { isRunning = false; };
         header.loadAssets();
 
         auto resolveDefaultDashboardPath = [&settings]() -> std::string {
@@ -431,12 +422,13 @@ struct App {
                 setTheme(look.themeName);
             }
         }
+        header.receiveMenuLogos();
+        components::AppHeaderResult headerResult;
         {
             imw::Window window("Main Window", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoScrollWithMouse);
 
             const char* title = prepareForANewDashboardToLoad ? "Loading..." : dashboard ? dashboard->description->name.data() : "OpenDigitizer";
-            header.editable   = !locked();
-            header.draw(title, LookAndFeel::instance().fontLarge(), LookAndFeel::instance().themeMode);
+            headerResult      = header.draw(title, !locked());
 
             if (mainViewMode != ViewMode::OPEN_SAVE_DASHBOARD && dashboard && dashboard->isInitialised && !prepareForANewDashboardToLoad) {
                 const ImVec2 toolbarTopLeft = ImGui::GetCursorScreenPos();
@@ -453,9 +445,39 @@ struct App {
             statusBarView.draw(withGraph ? &dashboard->session : nullptr);
             themesDialog.draw(themeStore);
         }
-        reportLaunch();
-
         previousViewMode = mainViewMode;
+        applyAppHeaderResult(headerResult); // it is important not to switch these during draw as there would be weird bugs due to style push/pop pairs
+        reportLaunch();
+    }
+
+    /// applies to the application and to the header what the user did in the header
+    void applyAppHeaderResult(const components::AppHeaderResult& result) {
+        header.applyAutoHideOfResult(result);
+        if (result.pickedMode) {
+            mainViewMode = *result.pickedMode;
+        }
+        const components::DeveloperMenuResult& developerMenu = result.developerMenu;
+        if (developerMenu.themeMode) {
+            setThemeMode(*developerMenu.themeMode);
+            globalFramePacer().requestFrame();
+        }
+        if (developerMenu.openThemes) {
+            themesDialog.open();
+        }
+        if (developerMenu.windowMode) {
+            gAppState.windowMode = *developerMenu.windowMode;
+        }
+        if (developerMenu.prototypeMode) {
+            gAppState.prototypeMode    = *developerMenu.prototypeMode;
+            ImGui::GetIO().FontDefault = LookAndFeel::instance().fontNormal();
+        }
+        if (developerMenu.touchDiagnostics) {
+            TouchHandler<>::diagnostics = *developerMenu.touchDiagnostics;
+        }
+        if (developerMenu.stop) {
+            std::print("requesting exit\n");
+            isRunning = false;
+        }
     }
 
     void drawPage(float lockedModeBlockerStart) {

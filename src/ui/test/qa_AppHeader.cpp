@@ -9,8 +9,10 @@
 #include <gnuradio-4.0/meta/utils.hpp>
 
 #include <array>
+#include <cmath>
 #include <format>
 #include <limits>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -35,11 +37,18 @@ constexpr std::array kPhoneScreenSizes{
 constexpr ImVec2 kDesktopScreenSize{1600.f, 1000.f};
 constexpr float  kWidthSweepStep      = 10.f;
 constexpr float  kNarrowestSweptWidth = 300.f;
+constexpr float  kRoundingTolerance   = .01f; // of screen coordinates computed as position + size
 
 struct TestState {
-    AppHeader   header;
-    std::string title = "Pulsed power converter acquisition overview";
+    AppHeader                                  header;
+    std::string                                title = "Pulsed power converter acquisition overview";
+    std::optional<components::AppHeaderResult> firstClickResult; // the first result of a frame in which something in the header was clicked
 };
+
+[[nodiscard]] bool isSomethingClicked(const components::AppHeaderResult& result) {
+    const components::DeveloperMenuResult& developerMenu = result.developerMenu;
+    return result.pickedMode || developerMenu.themeMode || developerMenu.openThemes || developerMenu.windowMode || developerMenu.prototypeMode || developerMenu.touchDiagnostics || developerMenu.stop;
+}
 
 TestState* gState = nullptr;
 
@@ -68,12 +77,20 @@ std::vector<NamedRect> findAllDrawnHeaderItemRects(ImGuiTestContext* ctx) {
 
 /// @returns empty rect when the item is not drawn
 ImRect drawnItemRect(ImGuiTestContext* ctx, std::string_view label) {
-    for (const NamedRect& item : findAllDrawnHeaderItemRects(ctx)) {
-        if (item.name == label) {
-            return item.rect;
+    ImGuiTestItemList gatheredItems;
+    ctx->GatherItems(&gatheredItems, std::format("//Test Window/{}", AppHeader::kIdScope).c_str(), 1);
+    const ImGuiID id = ctx->GetID(std::format("//Test Window/{}/{}", AppHeader::kIdScope, label).c_str());
+    for (const ImGuiTestItemInfo& item : gatheredItems) {
+        if (item.ID == id && item.RectFull.GetArea() > 0.f) {
+            return item.RectFull;
         }
     }
     return {};
+}
+
+ImVec2 titlePreferredSize(std::string_view title) {
+    imw::Font titleFont(LookAndFeel::instance().fontLarge());
+    return AppHeader::calculateTitlePreferredSize(title);
 }
 
 std::string formatImRect(const ImRect& rect) { return std::format("({}, {})-({}, {})", rect.Min.x, rect.Min.y, rect.Max.x, rect.Max.y); }
@@ -122,8 +139,12 @@ struct TestApp : public test::ImGuiTestApp {
             auto& state = *gState;
             ImGui::SetNextWindowPos(ImVec2{});
             ImGui::SetNextWindowSize(ImGui::GetMainViewport()->Size);
-            imw::Window window("Test Window", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus);
-            state.header.draw(state.title, LookAndFeel::instance().fontLarge(), LookAndFeel::instance().themeMode);
+            imw::Window                       window("Test Window", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus);
+            const components::AppHeaderResult result = state.header.draw(state.title, true);
+            state.header.applyAutoHideOfResult(result);
+            if (!state.firstClickResult && isSomethingClicked(result)) {
+                state.firstClickResult = result;
+            }
             ImGui::Dummy(ImVec2{}); // the header leaves the cursor beneath itself for the next item
         };
 
@@ -143,16 +164,38 @@ struct TestApp : public test::ImGuiTestApp {
 
             "the title is complete on a desktop screen, and the header items do not overlap at any screen width"_test = [&] {
                 showScreen(ctx, kDesktopScreenSize);
-                float fullTitleWidth = 0.f;
-                {
-                    imw::Font titleFont(LookAndFeel::instance().fontLarge());
-                    fullTitleWidth = ImGui::CalcTextSize(state.title.c_str()).x;
-                }
-                expect(eq(drawnItemRect(ctx, AppHeader::kTitleLabel).GetWidth(), fullTitleWidth)) << "the complete title on a desktop screen";
+                expect(eq(drawnItemRect(ctx, AppHeader::kTitleLabel).GetWidth(), titlePreferredSize(state.title).x)) << "the complete title on a desktop screen";
 
                 for (float width = kDesktopScreenSize.x; width >= kNarrowestSweptWidth; width -= kWidthSweepStep) {
                     showScreen(ctx, ImVec2{width, kDesktopScreenSize.y});
                     expectRectsAreVisibleAndNonOverlapping(findAllDrawnHeaderItemRects(ctx), std::format("width {}", width));
+                }
+            };
+
+            "on a desktop screen the header widgets are drawn at their preferred sizes"_test = [&] {
+                showScreen(ctx, kDesktopScreenSize);
+                const auto expectDrawnSize = [ctx](const char* label, ImVec2 preferredSize) {
+                    const ImRect drawn = drawnItemRect(ctx, label);
+                    expect(std::abs(drawn.GetWidth() - preferredSize.x) < kRoundingTolerance && std::abs(drawn.GetHeight() - preferredSize.y) < kRoundingTolerance) << std::format("the {} is drawn at {}x{}, its preferred size is {}x{}", label, drawn.GetWidth(), drawn.GetHeight(), preferredSize.x, preferredSize.y);
+                };
+                expectDrawnSize(AppHeader::kMenuButtonLabel, AppHeader::calculateMenuButtonPreferredSize());
+                expectDrawnSize(AppHeader::kDeveloperMenuButtonLabel, AppHeader::calculateDeveloperMenuButtonPreferredSize());
+                expectDrawnSize(AppHeader::kTitleLabel, titlePreferredSize(state.title));
+
+                // the clock's width follows the time, which may have changed since it was drawn
+                const ImRect clock(drawnItemRect(ctx, AppHeader::kLocalClockLabel).Min, drawnItemRect(ctx, AppHeader::kUtcClockLabel).Max);
+                expect(std::abs(clock.GetHeight() - AppHeader::calculateClockTextPreferredSize(AppHeader::ClockLines::LocalAndUtc).y) < kRoundingTolerance) << "the clock's two lines";
+
+                const float logoHeight = drawnItemRect(ctx, AppHeader::kLogoLabel).GetHeight();
+                expect(gt(logoHeight, 0.f)) << fatal << "the logo is drawn";
+                expectDrawnSize(AppHeader::kLogoLabel, ImVec2{state.header.calculateLogoWidthPerHeight() * logoHeight, logoHeight});
+            };
+
+            "on phone screens the clock shows the UTC time only, at its preferred height"_test = [&] {
+                for (const ImVec2 screenSize : kPhoneScreenSizes) {
+                    showScreen(ctx, screenSize);
+                    expect(drawnItemRect(ctx, AppHeader::kLocalClockLabel).GetArea() == 0.f) << std::format("{}x{}: no local clock", screenSize.x, screenSize.y);
+                    expect(std::abs(drawnItemRect(ctx, AppHeader::kUtcClockLabel).GetHeight() - AppHeader::calculateClockTextPreferredSize(AppHeader::ClockLines::UtcOnly).y) < kRoundingTolerance) << std::format("{}x{}: one line", screenSize.x, screenSize.y);
                 }
             };
 
@@ -188,6 +231,33 @@ struct TestApp : public test::ImGuiTestApp {
                 }
             };
 
+            "a page picked in the page menu and a switch clicked in the developer menu are returned"_test = [&] {
+                showScreen(ctx, kDesktopScreenSize);
+                gr::on_scope_exit restore = [mouseoutCloseDelaySeconds = std::exchange(LookAndFeel::mutableInstance().popupMenuMouseoutCloseDelaySeconds, std::numeric_limits<float>::infinity())] {
+                    LookAndFeel::mutableInstance().popupMenuMouseoutCloseDelaySeconds = mouseoutCloseDelaySeconds; //
+                };
+
+                state.firstClickResult.reset();
+                ctx->MouseMoveToPos(drawnItemRect(ctx, AppHeader::kMenuButtonLabel).GetCenter());
+                test::waitUntil(ctx, "the main menu is open", [] { return isWindowActive(kMainMenuWindow); });
+                ctx->ItemClick(std::format("//{}/{}", kMainMenuWindow, components::kFlowgraphPageIcon).c_str());
+                test::waitUntil(ctx, "the click is returned", [&state] { return state.firstClickResult.has_value(); });
+                expect(state.firstClickResult.transform([](const components::AppHeaderResult& result) { return result.pickedMode == ViewMode::FLOWGRAPH; }).value_or(false)) << "the flowgraph page is picked";
+
+                using enum theme::Mode;
+                const theme::Mode currentMode = LookAndFeel::instance().themeMode;
+                state.firstClickResult.reset();
+                ctx->MouseMoveToPos(drawnItemRect(ctx, AppHeader::kDeveloperMenuButtonLabel).GetCenter());
+                test::waitUntil(ctx, "the developer menu has finished opening", [] { return RadialCircularMenu<2>::animationProgress() >= 1.f; });
+                ctx->ItemClick(std::format("//{}/{}", kDeveloperMenuWindow, currentMode == Light ? AppHeader::kSwitchToDarkStyleButtonLabel : AppHeader::kSwitchToLightStyleButtonLabel).c_str());
+                test::waitUntil(ctx, "the click is returned", [&state] { return state.firstClickResult.has_value(); });
+                expect(state.firstClickResult.transform([currentMode](const components::AppHeaderResult& result) { return result.developerMenu.themeMode == (currentMode == Light ? Dark : Light); }).value_or(false)) << "the other mode is asked for";
+                expect(LookAndFeel::instance().themeMode == currentMode) << "the header leaves the mode to the caller";
+
+                ctx->MouseMoveToPos(screenRect().GetCenter());
+                test::waitUntil(ctx, "both menus are closed", [] { return !isWindowActive(kMainMenuWindow) && !isWindowActive(kDeveloperMenuWindow); });
+            };
+
             LookAndFeel::mutableInstance().autoHideDelaySeconds = autoHideDelaySeconds;
         };
     }
@@ -202,10 +272,6 @@ int main(int argc, char* argv[]) {
     TestApp app(options);
     app.initImGui();
     state.header.loadAssets();
-    state.header.requestApplicationSwitchMode      = [](ViewMode) { /* no application used during test */ };
-    state.header.requestApplicationSwitchThemeMode = [](theme::Mode) { /* no application used during test */ };
-    state.header.requestOpenThemes                 = [] { /* no application used during test */ };
-    state.header.requestApplicationStop            = [] { /* no application used during test */ };
 
     const bool result = app.runTests();
     gState            = nullptr;
