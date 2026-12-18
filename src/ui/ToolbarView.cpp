@@ -94,24 +94,33 @@ std::vector<ToolbarSlot> planToolbar(std::span<const toolbar::ItemWidths> items,
     return assign(rowOf, false);
 }
 
-void ToolbarView::draw(GraphSession& session, bool schedulerControls) {
-    const auto& blocks = _blocks.of(session);
-    if (blocks.empty() && !schedulerControls) {
-        return;
-    }
-
-    imw::Child toolbar("##Toolbar", ImVec2(ImGui::GetContentRegionAvail().x, LookAndFeel::instance().dashboardStyle.toolbarRowHeight * static_cast<float>(_rows)), false, ImGuiWindowFlags_NoScrollbar);
-    const auto widthsOf = [this](const std::string& key) {
-        const float fixed = _fixedWidths.contains(key) ? _fixedWidths.at(key) : 0.f;
-        return toolbar::publishedWidths(key).value_or(toolbar::ItemWidths{.natural = fixed, .minimum = fixed, .label = 0.f});
-    };
+std::vector<std::string> ToolbarView::itemKeys(GraphSession& session, bool schedulerControls) {
     std::vector<std::string> keys;
     if (schedulerControls) {
         keys.emplace_back(kSchedulerControlsKey);
     }
-    std::ranges::transform(blocks, std::back_inserter(keys), [](const auto& block) { return std::string(block->uniqueName()); });
+    std::ranges::transform(_blocks.of(session), std::back_inserter(keys), [](const auto& block) { return std::string(block->uniqueName()); });
+    return keys;
+}
+
+toolbar::ItemWidths ToolbarView::itemWidths(const std::string& key) const {
+    const float fixed = _fixedWidths.contains(key) ? _fixedWidths.at(key) : 0.f;
+    return toolbar::publishedWidths(key).value_or(toolbar::ItemWidths{.natural = fixed, .minimum = fixed, .label = 0.f});
+}
+
+float ToolbarView::calculatePreferredHeight(GraphSession& session, bool schedulerControls) { return itemKeys(session, schedulerControls).empty() ? 0.f : LookAndFeel::instance().dashboardStyle.toolbarRowHeight * static_cast<float>(_rows); }
+
+void ToolbarView::draw(GraphSession& session, bool schedulerControls, const ImRect& region) {
+    const std::vector<std::string> keys = itemKeys(session, schedulerControls);
+    if (keys.empty()) {
+        return;
+    }
+    const auto& blocks = _blocks.of(session);
+
+    ImGui::SetCursorScreenPos(region.Min);
+    imw::Child                       toolbar("##Toolbar", region.GetSize(), false, ImGuiWindowFlags_NoScrollbar);
     std::vector<toolbar::ItemWidths> widths;
-    std::ranges::transform(keys, std::back_inserter(widths), widthsOf);
+    std::ranges::transform(keys, std::back_inserter(widths), [this](const std::string& key) { return itemWidths(key); });
     const std::vector<ToolbarSlot> slots = planToolbar(widths, ImGui::GetContentRegionAvail().x - LookAndFeel::instance().dashboardStyle.toolbarLeftPadding, LookAndFeel::instance().dashboardStyle.toolbarItemSpacing);
     _rows                                = slots.empty() ? 1UZ : slots.back().row + 1UZ;
 

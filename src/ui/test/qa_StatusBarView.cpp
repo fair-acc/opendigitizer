@@ -16,6 +16,7 @@
 #include <cmrc/cmrc.hpp>
 
 #include <array>
+#include <cfloat>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -65,6 +66,7 @@ struct TestStatusText : gr::Block<TestStatusText, gr::Drawable<gr::UICategory::S
 namespace {
 constexpr ImVec2 kHostPos{100.f, 80.f};
 constexpr ImVec2 kHostSize{900.f, 500.f};
+constexpr float  kRoundingTolerance = .01f; // of screen coordinates computed as position + size
 
 struct TestState : test::TestDashboardRunner {
     StatusBarView view;
@@ -80,6 +82,23 @@ std::string barLabel(ImGuiTestContext* ctx) { return ctx->ItemInfo("**/###status
 bool barInPlace() { return gState->view._autoHide.hidden <= 0.f; }
 
 std::string testClipboard;
+
+struct WidgetsDrawn {
+    ImRect logPreviewRegion;
+    ImRect logPreviewVertexBounds; // of everything the log preview added to the draw list
+    ImVec2 versionTextSize;
+    bool   isDrawn = false;
+};
+
+WidgetsDrawn gWidgetsDrawn;
+
+[[nodiscard]] ImRect boundsOfVerticesFromIndex(const ImDrawList& drawList, int firstVertex) {
+    ImRect bounds(ImVec2(FLT_MAX, FLT_MAX), ImVec2(-FLT_MAX, -FLT_MAX));
+    for (int index = firstVertex; index < drawList.VtxBuffer.Size; ++index) {
+        bounds.Add(drawList.VtxBuffer[index].pos);
+    }
+    return bounds;
+}
 
 std::uint64_t nowNanos() { return gr::settings::convertTimePointToUint64Ns(std::chrono::system_clock::now()); }
 
@@ -339,6 +358,15 @@ struct TestApp : public test::ImGuiTestApp {
                 expect(std::abs(text.RectFull.Max.x - nineTenths) <= ImGui::GetStyle().ItemSpacing.x + 1.f) << std::format("the blocks end at {}, nine tenths at {}", text.RectFull.Max.x, nineTenths);
             };
 
+            "the traffic lights are drawn at their preferred size"_test = [&] {
+                const ImGuiTestItemInfo errorDot = ctx->ItemInfo("**/##errorDot");
+                const ImGuiTestItemInfo infoDot  = ctx->ItemInfo("**/##infoDot");
+                expect(errorDot.ID != 0 && infoDot.ID != 0) << fatal;
+                const ImRect trafficLights(errorDot.RectFull.Min, infoDot.RectFull.Max);
+                const ImVec2 preferredSize = StatusBarView::calculateTrafficLightsPreferredSize();
+                expect(std::abs(trafficLights.GetWidth() - preferredSize.x) < kRoundingTolerance && std::abs(trafficLights.GetHeight() - preferredSize.y) < kRoundingTolerance) << std::format("drawn at {}x{}, the preferred size is {}x{}", trafficLights.GetWidth(), trafficLights.GetHeight(), preferredSize.x, preferredSize.y);
+            };
+
             "the indicator shows the scheduler's state"_test = [&] {
                 state.waitUntil(ctx, "the indicator shows RUNNING", [ctx] { return ctx->ItemInfo("**/###schedulerState").DebugLabel == std::string("RUNNING###schedulerState"); });
                 expect(ctx->ItemInfo("**/###schedulerState").DebugLabel == std::string("RUNNING###schedulerState")) << ctx->ItemInfo("**/###schedulerState").DebugLabel;
@@ -351,6 +379,42 @@ struct TestApp : public test::ImGuiTestApp {
                 });
                 expect(label == std::string("STOPPED###schedulerState")) << label;
             };
+        };
+
+        ImGuiTest* widgets = IM_REGISTER_TEST(engine(), "statusbarview", "the status bar's widgets stay in the regions they are given");
+        widgets->GuiFunc   = [](ImGuiTestContext*) {
+            constexpr float kLogPreviewWidth = 80.f; // narrower than the logged warning
+            ImGui::SetNextWindowPos(kHostPos);
+            ImGui::SetNextWindowSize(kHostSize);
+            imw::Window  window("Widgets", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+            ImDrawList*  drawList    = ImGui::GetWindowDrawList();
+            const ImVec2 topLeft     = ImGui::GetCursorScreenPos();
+            const ImRect region      = ImRect(topLeft, topLeft + ImVec2(kLogPreviewWidth, ImGui::GetFrameHeight()));
+            const int    firstVertex = drawList->VtxBuffer.Size;
+            StatusBarView::drawLogPreview(region);
+            gWidgetsDrawn.logPreviewRegion       = region;
+            gWidgetsDrawn.logPreviewVertexBounds = boundsOfVerticesFromIndex(*drawList, firstVertex);
+            gState->view.drawVersionText(ImVec2(topLeft.x, region.Max.y + ImGui::GetStyle().ItemSpacing.y));
+            gWidgetsDrawn.versionTextSize = ImGui::GetItemRectSize();
+            gWidgetsDrawn.isDrawn         = true;
+        };
+        widgets->TestFunc = [](ImGuiTestContext* ctx) {
+            logHistory().clear();
+            gr::log::warning("a warning much wider than the region of the log preview");
+            gWidgetsDrawn.isDrawn = false;
+            gState->waitUntil(ctx, "the widgets are drawn with the warning", [] { return gWidgetsDrawn.isDrawn && gWidgetsDrawn.logPreviewVertexBounds.GetWidth() > 0.f; });
+
+            "the log preview is clipped to its region"_test = [] {
+                const ImRect& region = gWidgetsDrawn.logPreviewRegion;
+                const ImRect& drawn  = gWidgetsDrawn.logPreviewVertexBounds;
+                expect(ge(drawn.Min.x, region.Min.x - kRoundingTolerance) && le(drawn.Max.x, region.Max.x + kRoundingTolerance)) << std::format("drawn from {} to {}, the region spans {} to {}", drawn.Min.x, drawn.Max.x, region.Min.x, region.Max.x);
+            };
+
+            "the version text is as wide as its preferred size and no taller"_test = [] {
+                const ImVec2 preferredSize = gState->view.calculateVersionTextPreferredSize();
+                expect(std::abs(gWidgetsDrawn.versionTextSize.x - preferredSize.x) < kRoundingTolerance && le(gWidgetsDrawn.versionTextSize.y, preferredSize.y + kRoundingTolerance)) << std::format("drawn at {}x{}, the preferred size is {}x{}", gWidgetsDrawn.versionTextSize.x, gWidgetsDrawn.versionTextSize.y, preferredSize.x, preferredSize.y);
+            };
+            logHistory().clear();
         };
     }
 };

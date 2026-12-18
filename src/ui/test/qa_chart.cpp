@@ -64,7 +64,7 @@ struct TestApp : public test::ImGuiTestApp {
             if (gState->dashboard) {
                 if (gState->dashboard->isInitialised) {
                     static ToolbarView toolbar;
-                    toolbar.draw(gState->dashboard->session, false);
+                    test::drawToolbarAtCursor(toolbar, gState->dashboard->session, false);
                 }
                 if (!gState->dashboardPage) {
                     gState->dashboardPage = std::make_shared<DashboardPage>();

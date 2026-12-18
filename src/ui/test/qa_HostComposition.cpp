@@ -1,4 +1,5 @@
 #include "ImGuiTestApp.hpp"
+#include "TestDashboardRunner.hpp"
 #include "TestPropertySetterButton.hpp"
 
 #include <boost/ut.hpp>
@@ -82,7 +83,7 @@ struct TestApp : public test::ImGuiTestApp {
             gr::on_scope_exit popHostColours = [nHostColours] { ImGui::PopStyleColor(nHostColours); };
             imw::Window       window("Host", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
             state.host->session.receiveMessages();
-            state.toolbar.draw(state.host->session, true);
+            test::drawToolbarAtCursor(state.toolbar, state.host->session, true);
             {
                 imw::Child editorArea("##editor", ImVec2(0.f, -state.statusBar->height()), false, ImGuiWindowFlags_NoScrollbar);
                 state.editorRect = ImRect(ImGui::GetWindowPos(), ImGui::GetWindowPos() + ImGui::GetWindowSize());

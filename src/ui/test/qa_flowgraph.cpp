@@ -1341,7 +1341,7 @@ connections:
             ImGui::SetWindowSize(ImVec2(1024, 800));
             if (gState->dashboard) {
                 if (gState->dashboard->isInitialised) {
-                    gState->toolbar.draw(gState->dashboard->session, false);
+                    test::drawToolbarAtCursor(gState->toolbar, gState->dashboard->session, false);
                 }
                 gState->flowgraphPage.draw();
                 gState->dashboard->session.receiveMessages();

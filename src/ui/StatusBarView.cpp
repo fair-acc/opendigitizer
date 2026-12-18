@@ -84,6 +84,8 @@ std::string singleLineText(std::string_view text) {
 
 constexpr inline std::array kLogLevelsComboData{Level::fatal, Level::failure, Level::error, Level::warning, Level::info, Level::debug, Level::trace};
 
+float statusDotRadius() { return ImGui::GetFontSize() * LookAndFeel::instance().dashboardStyle.statusDotRadiusEms; }
+
 std::string_view levelFilterName(std::optional<Level> levelFilter) { return levelFilter ? logLevelName(*levelFilter) : std::string_view{"All"}; }
 
 Records filterRecords(const Records& records, std::optional<Level> levelFilter, std::string_view messageFilter) {
@@ -110,51 +112,42 @@ void StatusBarView::draw(GraphSession* session) {
         return;
     }
     // the bar's top part, at the bottom edge: it slides out of sight downwards
-    imw::Child     bar("##StatusBar", ImVec2(ImGui::GetContentRegionAvail().x, (1.f - _autoHide.hidden) * ImGui::GetFrameHeight()), false, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-    const ImVec2   pos       = ImGui::GetWindowPos();
-    const uint32_t lineColor = ImGui::ColorConvertFloat4ToU32(LookAndFeel::instance().palette().toolbarLineColor);
-    ImGui::GetWindowDrawList()->AddLine(pos, ImVec2(pos.x + ImGui::GetWindowWidth(), pos.y), lineColor);
+    imw::Child   bar("##StatusBar", ImVec2(ImGui::GetContentRegionAvail().x, (1.f - _autoHide.hidden) * ImGui::GetFrameHeight()), false, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+    const ImRect barRegion(ImGui::GetWindowPos(), ImGui::GetWindowPos() + ImGui::GetWindowSize());
+    ImGui::GetWindowDrawList()->AddLine(barRegion.GetTL(), barRegion.GetTR(), ImGui::ColorConvertFloat4ToU32(LookAndFeel::instance().palette().toolbarLineColor));
 
-    const float logAndBlocksWidth = .9f * ImGui::GetContentRegionAvail().x;
-    drawLogLine(std::max(1.f, logAndBlocksWidth - _blocksWidth - ImGui::GetStyle().ItemSpacing.x));
-    drawLogPopup();
-    _logOpen = ImGui::IsPopupOpen(kLogPopup);
+    const ImGuiStyle& style    = ImGui::GetStyle();
+    const ImVec2      origin   = ImGui::GetCursorScreenPos();
+    const float       barRight = origin.x + ImGui::GetContentRegionAvail().x;
 
-    _blocksWidth = 0.f;
-    if (session != nullptr && !_blocks.of(*session).empty()) {
-        ImGui::SameLine();
-        {
-            imw::Group blocks;
-            for (const auto& block : _blocks.of(*session)) {
-                imw::ChangeStrId id(std::string(block->uniqueName()).c_str());
-                std::ignore = block->draw();
-                ImGui::SameLine();
-            }
-        }
-        _blocksWidth = ImGui::GetItemRectSize().x;
-    }
-    ImGui::SameLine();
-    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.f, ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(version.c_str()).x));
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextColored(ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled) * ImVec4(1.f, 1.f, 1.f, LookAndFeel::instance().dashboardStyle.infoTextAlpha), "%s", version.c_str());
-    if (!versionDetails.empty()) {
-        ImGui::SetItemTooltip("%s", versionDetails.c_str());
-    }
+    drawTrafficLights(origin);
+
+    // the log preview and the blocks take nine tenths of the bar, the version the rest
+    const float logAndBlocksRight = origin.x + .9f * (barRight - origin.x);
+    const float logPreviewLeft    = origin.x + calculateTrafficLightsPreferredSize().x + style.ItemInnerSpacing.x;
+    const float logPreviewRight   = std::max(logPreviewLeft + 1.f, logAndBlocksRight - calculateBlocksPreferredSize().x - style.ItemSpacing.x);
+    drawLogPreview(ImRect(logPreviewLeft, origin.y, logPreviewRight, origin.y + calculateLogPreviewPreferredSize().y));
+    drawLogPopup(barRegion);
+
+    const float blocksLeft  = logPreviewRight + style.ItemSpacing.x;
+    const float blocksWidth = drawBlocks(session, ImVec2{blocksLeft, origin.y});
+    const float itemsRight  = blocksWidth > 0.f ? blocksLeft + blocksWidth : logPreviewRight;
+    drawVersionText(ImVec2{std::max(itemsRight + style.ItemSpacing.x, barRight - calculateVersionTextPreferredSize().x), origin.y});
 }
 
 bool StatusBarView::isInfoDotLit(std::uint64_t latestInfoOrDebugNanos, std::uint64_t nowNanos) noexcept { return nowNanos < latestInfoOrDebugNanos + static_cast<std::uint64_t>(std::chrono::nanoseconds(LookAndFeel::instance().infoDotLifetime).count()); }
 
-void StatusBarView::drawLogLine(float width) {
+ImVec2 StatusBarView::calculateTrafficLightsPreferredSize() { return ImVec2(3.f * 2.f * statusDotRadius() + 2.f * ImGui::GetStyle().ItemInnerSpacing.x, ImGui::GetFrameHeight()); }
+
+void StatusBarView::drawTrafficLights(ImVec2 screenPosition) {
     const auto          counts   = logHistory().counts();
-    const auto          latest   = logHistory().latestWarningOrWorse();
     const std::uint64_t errors   = counts[static_cast<std::size_t>(Level::fatal)] + counts[static_cast<std::size_t>(Level::failure)] + counts[static_cast<std::size_t>(Level::error)];
     const std::uint64_t warnings = counts[static_cast<std::size_t>(Level::warning)];
     const std::uint64_t others   = counts[static_cast<std::size_t>(Level::info)] + counts[static_cast<std::size_t>(Level::debug)] + counts[static_cast<std::size_t>(Level::trace)];
     const auto          now      = gr::settings::convertTimePointToUint64Ns(std::chrono::system_clock::now());
 
-    const float startX   = ImGui::GetCursorPosX();
-    const auto  levelDot = [](const char* id, bool isLit, ImVec4 colour, std::uint64_t count) {
-        const float radius = ImGui::GetFontSize() * LookAndFeel::instance().dashboardStyle.statusDotRadiusEms;
+    const auto levelDot = [](const char* id, bool isLit, ImVec4 colour, std::uint64_t count) {
+        const float radius = statusDotRadius();
         ImGui::InvisibleButton(id, ImVec2(2.f * radius, ImGui::GetFrameHeight()));
         if (ImGui::IsItemClicked()) {
             ImGui::OpenPopup(kLogPopup);
@@ -166,22 +159,71 @@ void StatusBarView::drawLogLine(float width) {
             ImGui::GetWindowDrawList()->AddCircle(centre, radius, ImGui::ColorConvertFloat4ToU32(ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled) * ImVec4(1.f, 1.f, 1.f, LookAndFeel::instance().dashboardStyle.statusDotUnlitAlpha)));
         }
         ImGui::SetItemTooltip("%llu", static_cast<unsigned long long>(count));
-        ImGui::SameLine(0.f, ImGui::GetStyle().ItemInnerSpacing.x);
     };
+    ImGui::SetCursorScreenPos(screenPosition);
     levelDot("##errorDot", errors > 0U, LookAndFeel::instance().palette().errorColor, errors);
+    ImGui::SameLine(0.f, ImGui::GetStyle().ItemInnerSpacing.x);
     levelDot("##warningDot", warnings > 0U, LookAndFeel::instance().palette().warningColor, warnings);
+    ImGui::SameLine(0.f, ImGui::GetStyle().ItemInnerSpacing.x);
     levelDot("##infoDot", isInfoDotLit(logHistory().latestInfoOrDebugNanos(), now), LookAndFeel::instance().palette().successColor, others);
+}
 
+ImVec2 StatusBarView::calculateLogPreviewPreferredSize() {
+    const auto        latest       = logHistory().latestWarningOrWorse();
+    const std::string renderedText = latest ? singleLineText(textOf(*latest)) : std::string{};
+    return ImGui::CalcTextSize(renderedText.c_str());
+}
+
+void StatusBarView::drawLogPreview(const ImRect& region) {
+    const auto        latest       = logHistory().latestWarningOrWorse();
     const std::string renderedText = latest ? singleLineText(textOf(*latest)) : std::string{};
     const std::string label        = std::format("{}###statusLine", renderedText);
+    const ImVec4      textColor    = latest ? colourOf(latest->level) : ImGui::GetStyleColorVec4(ImGuiCol_Text);
+    ImGui::SetCursorScreenPos(region.Min);
     {
-        imw::StyleColor colour(ImGuiCol_Text, latest ? colourOf(latest->level) : ImGui::GetStyleColorVec4(ImGuiCol_Text));
-        if (selectable(label.c_str(), false, ImGuiSelectableFlags_None, ImVec2(std::max(1.f, width - (ImGui::GetCursorPosX() - startX)), 0.f))) {
+        // the selectable would clip its label to its highlight, which reaches half the item spacing beyond `region`
+        imw::StyleColor hiddenLabel(ImGuiCol_Text, ImVec4{});
+        if (selectable(label.c_str(), false, ImGuiSelectableFlags_None, region.GetSize())) {
             ImGui::OpenPopup(kLogPopup);
         }
     }
+    {
+        imw::StyleColor colour(ImGuiCol_Text, textColor);
+        ImGui::RenderTextClipped(region.Min, region.Max, renderedText.data(), renderedText.data() + renderedText.size(), nullptr, ImVec2{}, &region);
+    }
     if (latest) {
         ImGui::SetItemTooltip("%s:%u", latest->location, latest->line);
+    }
+}
+
+ImVec2 StatusBarView::calculateBlocksPreferredSize() const noexcept { return ImVec2(_blocksWidth, ImGui::GetFrameHeight()); }
+
+float StatusBarView::drawBlocks(GraphSession* session, ImVec2 screenPosition) {
+    _blocksWidth = 0.f;
+    if (session == nullptr || _blocks.of(*session).empty()) {
+        return 0.f;
+    }
+    ImGui::SetCursorScreenPos(screenPosition);
+    {
+        imw::Group blocks;
+        for (const auto& block : _blocks.of(*session)) {
+            imw::ChangeStrId id(std::string(block->uniqueName()).c_str());
+            std::ignore = block->draw();
+            ImGui::SameLine();
+        }
+    }
+    _blocksWidth = ImGui::GetItemRectSize().x;
+    return _blocksWidth;
+}
+
+ImVec2 StatusBarView::calculateVersionTextPreferredSize() const { return ImVec2(ImGui::CalcTextSize(version.c_str()).x, ImGui::GetFrameHeight()); }
+
+void StatusBarView::drawVersionText(ImVec2 screenPosition) const {
+    ImGui::SetCursorScreenPos(screenPosition);
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextColored(ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled) * ImVec4(1.f, 1.f, 1.f, LookAndFeel::instance().dashboardStyle.infoTextAlpha), "%s", version.c_str());
+    if (!versionDetails.empty()) {
+        ImGui::SetItemTooltip("%s", versionDetails.c_str());
     }
 }
 
@@ -195,14 +237,13 @@ std::string StatusBarView::selectedOrAllAsText(const std::vector<gr::log::LogRec
     return text;
 }
 
-void StatusBarView::drawLogPopup() {
+void StatusBarView::drawLogPopup(const ImRect& anchorRegion) {
     _save.poll();
 
-    const ImVec2 barTopLeft = ImGui::GetWindowPos();
-    const float  barWidth   = ImGui::GetWindowWidth();
-    ImGui::SetNextWindowPos(barTopLeft, ImGuiCond_Always, ImVec2(0.f, 1.f));
-    ImGui::SetNextWindowSizeConstraints(ImVec2(barWidth, 0.f), ImVec2(barWidth, ImGui::GetMainViewport()->Size.y * .6f));
+    ImGui::SetNextWindowPos(anchorRegion.Min, ImGuiCond_Always, ImVec2(0.f, 1.f));
+    ImGui::SetNextWindowSizeConstraints(ImVec2(anchorRegion.GetWidth(), 0.f), ImVec2(anchorRegion.GetWidth(), ImGui::GetMainViewport()->Size.y * .6f));
     imw::Popup popup(kLogPopup, 0);
+    _logOpen = static_cast<bool>(popup);
     if (!popup) {
         return;
     }

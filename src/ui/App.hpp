@@ -439,7 +439,8 @@ struct App {
             header.draw(title, LookAndFeel::instance().fontLarge(), LookAndFeel::instance().themeMode);
 
             if (mainViewMode != ViewMode::OPEN_SAVE_DASHBOARD && dashboard && dashboard->isInitialised && !prepareForANewDashboardToLoad) {
-                toolbarView.draw(dashboard->session, dashboard->schedulerUi);
+                const ImVec2 toolbarTopLeft = ImGui::GetCursorScreenPos();
+                toolbarView.draw(dashboard->session, dashboard->schedulerUi, ImRect(toolbarTopLeft, toolbarTopLeft + ImVec2(ImGui::GetContentRegionAvail().x, toolbarView.calculatePreferredHeight(dashboard->session, dashboard->schedulerUi))));
             }
 
             const float lockedModeBlockerStart = ImGui::GetCursorScreenPos().y;

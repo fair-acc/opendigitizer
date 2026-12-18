@@ -10,6 +10,9 @@
 
 #include <gnuradio-4.0/BlockModel.hpp>
 
+#include <imgui.h>
+#include <imgui_internal.h>
+
 #include "GraphSession.hpp"
 #include "PaneBlocks.hpp"
 #include "blocks/ToolbarBlock.hpp"
@@ -29,7 +32,11 @@ struct ToolbarView {
     std::unordered_map<std::string, float> _fixedWidths;
     std::size_t                            _rows = 1UZ;
 
-    void draw(GraphSession& session, bool schedulerControls);
+    [[nodiscard]] float calculatePreferredHeight(GraphSession& session, bool schedulerControls);
+    void                draw(GraphSession& session, bool schedulerControls, const ImRect& region);
+
+    [[nodiscard]] std::vector<std::string> itemKeys(GraphSession& session, bool schedulerControls);
+    [[nodiscard]] toolbar::ItemWidths      itemWidths(const std::string& key) const;
 };
 
 } // namespace gr::od
