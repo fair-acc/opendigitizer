@@ -383,6 +383,8 @@ add_library(
   components/VirtualScrollTable.hpp
   components/ViewModeBlocker.hpp
   components/YesNoPopup.hpp
+  layout/SvgLayout.hpp
+  layout/SvgLayoutParser.cpp
   layout/SvgRasterizer.cpp
   layout/SvgRasterizer.hpp)
 target_link_libraries(

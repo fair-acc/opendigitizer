@@ -16,6 +16,16 @@ target_link_libraries(
           opendigitizer-options)
 add_test(NAME qa_SvgRasterizer COMMAND qa_SvgRasterizer)
 
+add_executable(qa_SvgLayoutParser qa_SvgLayoutParser.cpp)
+target_link_libraries(
+  qa_SvgLayoutParser
+  PRIVATE ut
+          opendigitizer-ui-components
+          lunasvg
+          opendigitizer-options)
+target_compile_definitions(qa_SvgLayoutParser PRIVATE OD_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../..")
+add_test(NAME qa_SvgLayoutParser COMMAND qa_SvgLayoutParser)
+
 # Headless chart abstraction tests (links opendigitizer-uilib for shared TestSinks.hpp)
 add_executable(qa_SignalSink qa_SignalSink.cpp)
 target_link_libraries(qa_SignalSink PRIVATE ut opendigitizer-uilib opendigitizer-options)
