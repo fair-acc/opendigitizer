@@ -1183,17 +1183,18 @@ connections:
                         return std::abs(seen.x - colour.x) < .1f && std::abs(seen.y - colour.y) < .1f && std::abs(seen.z - colour.z) < .1f;
                     };
                     const auto pixelsOf = [ctx, &matches](const ImRect& screenRect, const ImVec4& colour) { return std::ranges::count_if(captureSettledPixels(*ctx, screenRect).rgba, [&](unsigned int pixel) { return matches(pixel, colour); }); };
-                    // the chip's strokes are under 1 px wide: ink is any pixel at least 40 % of the way from the block's background to `colour`
-                    const auto inkOf = [&colourOf, &palette](unsigned int pixel, const ImVec4& colour) {
-                        const ImVec4& background = palette.flowgraphNodeBg;
-                        const ImVec4  seen       = colourOf(pixel);
-                        const ImVec4  d(colour.x - background.x, colour.y - background.y, colour.z - background.z, 0.f);
-                        const ImVec4  p(seen.x - background.x, seen.y - background.y, seen.z - background.z, 0.f);
-                        const float   share = (p.x * d.x + p.y * d.y + p.z * d.z) / (d.x * d.x + d.y * d.y + d.z * d.z);
+                    // the chip's strokes and the links are at most 1 px wide: ink is any pixel at least 40 % of the way from the background to `colour`
+                    const auto inkOf = [&colourOf](unsigned int pixel, const ImVec4& background, const ImVec4& colour) {
+                        const ImVec4 seen = colourOf(pixel);
+                        const ImVec4 d(colour.x - background.x, colour.y - background.y, colour.z - background.z, 0.f);
+                        const ImVec4 p(seen.x - background.x, seen.y - background.y, seen.z - background.z, 0.f);
+                        const float  share = (p.x * d.x + p.y * d.y + p.z * d.z) / (d.x * d.x + d.y * d.y + d.z * d.z);
                         return share > .4f && std::hypot(p.x - share * d.x, p.y - share * d.y, p.z - share * d.z) < .15f;
                     };
-                    const auto inkPixels    = [ctx, &inkOf](const ImRect& screenRect, const ImVec4& colour) { return std::ranges::count_if(captureSettledPixels(*ctx, screenRect).rgba, [&](unsigned int pixel) { return inkOf(pixel, colour); }); };
-                    const auto float32Style = ImGui::ColorConvertU32ToFloat4(styleForDataType("float32").color());
+                    const auto inkPixelsOver = [ctx, &inkOf](const ImRect& screenRect, const ImVec4& background, const ImVec4& colour) { return std::ranges::count_if(captureSettledPixels(*ctx, screenRect).rgba, [&](unsigned int pixel) { return inkOf(pixel, background, colour); }); };
+                    const auto inkPixels     = [&inkPixelsOver, &palette](const ImRect& screenRect, const ImVec4& colour) { return inkPixelsOver(screenRect, palette.flowgraphNodeBg, colour); };
+                    const auto linkPixels    = [&inkPixelsOver](const ImRect& screenRect, const ImVec4& colour) { return inkPixelsOver(screenRect, FlowgraphEditor::canvasBackgroundColor().value_or(ImGui::GetStyleColorVec4(ImGuiCol_WindowBg)), colour); };
+                    const auto float32Style  = ImGui::ColorConvertU32ToFloat4(styleForDataType("float32").color());
 
                     for (char32_t codepoint = glyphs::kFirstCodepoint; codepoint <= glyphs::kLastCodepoint; ++codepoint) {
                         expect(LookAndFeel::instance().fontGlyphs->IsGlyphInFont(static_cast<ImWchar>(codepoint))) << std::format("od-glyphs has U+{:04X}", static_cast<unsigned>(codepoint));
@@ -1205,10 +1206,10 @@ connections:
                         expect(border > 40) << std::format("the {} block's border: {} pixels", name, border);
                         expect(glyph > 6) << std::format("the {} block's glyph: {} pixels", name, glyph);
                     }
-                    const auto gpuLink  = pixelsOf(linkArea(source, gpu), palette.flowgraphGpu); // each counts its own colour only: the three links fan out of one port
-                    const auto tpuLink  = pixelsOf(linkArea(source, tpu), palette.flowgraphTpu);
-                    const auto hostLink = pixelsOf(linkArea(source, stuck), palette.flowgraphHostLink);
-                    // a 1 px link keeps its full colour in at least every other column of the gap it crosses, anti-aliasing blends the rest
+                    const auto gpuLink  = linkPixels(linkArea(source, gpu), palette.flowgraphGpu); // each counts its own colour only: the three links fan out of one port
+                    const auto tpuLink  = linkPixels(linkArea(source, tpu), palette.flowgraphTpu);
+                    const auto hostLink = linkPixels(linkArea(source, stuck), palette.flowgraphHostLink);
+                    // a 1 px link inks at least one pixel of every column of the gap it crosses, wherever it lies on the pixel grid
                     const auto halfGap = [&](const UiGraphBlock* to) { return static_cast<std::ptrdiff_t>(linkArea(source, to).GetWidth() / 2.f); };
                     expect(gpuLink > halfGap(gpu) && tpuLink > halfGap(tpu)) << std::format("the links into the device blocks: {} GPU, {} TPU pixels", gpuLink, tpuLink);
                     expect(hostLink > halfGap(stuck)) << std::format("the host link: {} pixels", hostLink);
@@ -1226,7 +1227,7 @@ connections:
                         ImRect       ink(ImVec2(FLT_MAX, FLT_MAX), ImVec2(-FLT_MAX, -FLT_MAX));
                         for (int y = 0; y < image.height; ++y) {
                             for (int x = 0; x < image.width; ++x) {
-                                if (inkOf(image.rgba[static_cast<std::size_t>(y * image.width + x)], palette.flowgraphGpu)) {
+                                if (inkOf(image.rgba[static_cast<std::size_t>(y * image.width + x)], palette.flowgraphNodeBg, palette.flowgraphGpu)) {
                                     ink.Add(below.Min + ImVec2(static_cast<float>(x), static_cast<float>(y)));
                                 }
                             }
