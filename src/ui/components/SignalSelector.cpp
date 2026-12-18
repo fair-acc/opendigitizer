@@ -16,6 +16,11 @@ using namespace std::string_literals;
 
 namespace gr::od {
 
+namespace {
+constexpr const char* kAddSignalButtonLabel = "Add Signal";
+constexpr const char* kCloseButtonLabel     = "Close";
+} // namespace
+
 void QueryFilters::draw() {
     std::optional<std::size_t> removed;
     for (std::size_t index = 0UZ; index < elements.size(); ++index) {
@@ -252,7 +257,7 @@ std::vector<SignalData> SignalSelector::drawSignalSelector() {
     ImGui::SetNextWindowSize(ImGui::GetContentRegionAvail(), ImGuiCond_Once);
     static ImGuiSelectionBasicStorage selection;
     {
-        imw::Child signals("Signals", ImVec2(0, -ImGui::GetTextLineHeightWithSpacing()), 0, 0);
+        imw::Child signals("Signals", ImVec2(0, -(calcTextButtonSize(kAddSignalButtonLabel).y + ImGui::GetStyle().ItemSpacing.y)), 0, 0);
         if (auto table = imw::Table("Signals", 6, static_cast<ImGuiTableFlags>(ImGuiTableFlags_BordersInnerV), ImVec2(0.0f, 0.0f), 0.0f)) {
             ImGuiMultiSelectFlags flags = ImGuiMultiSelectFlags_ClearOnEscape | ImGuiMultiSelectFlags_BoxSelect1d | ImGuiMultiSelectFlags_ClearOnClickVoid;
             auto*                 io    = ImGui::BeginMultiSelect(flags, selection.Size, static_cast<int>(_filteredItems.size()));
@@ -284,7 +289,7 @@ std::vector<SignalData> SignalSelector::drawSignalSelector() {
         }
     }
 
-    if (textButton("Add Signal")) {
+    if (textButton(kAddSignalButtonLabel)) {
         std::vector<SignalData> selectedEntries;
         void*                   it = nullptr;
         ImGuiID                 id = 0;
@@ -309,10 +314,8 @@ std::vector<SignalData> SignalSelector::drawAndReturnSelected() {
     ImGui::SetNextWindowPos(ImVec2(16, 16), ImGuiCond_Once);
 
     if (auto menu = Popup(_windowName.c_str(), PopupOptions{.flags = PopupFlags::WantsExclusiveFocus | PopupFlags::Modal | PopupFlags::WantsMaxSize, .desktopWindowFlags = ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse})) {
-        float windowWidth = ImGui::GetWindowWidth();
-        float buttonPosX  = windowWidth - 2 * ImGui::GetStyle().ItemSpacing.x - ImGui::GetStyle().FramePadding.x - ImGui::CalcTextSize("Close").x;
-        ImGui::SetCursorPosX(buttonPosX);
-        if (textButton("Close") || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - calcTextButtonSize(kCloseButtonLabel).x);
+        if (textButton(kCloseButtonLabel) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
             closeCurrentPopup();
             return {};
         }
