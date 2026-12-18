@@ -382,10 +382,12 @@ add_library(
   components/ThemesDialog.hpp
   components/VirtualScrollTable.hpp
   components/ViewModeBlocker.hpp
-  components/YesNoPopup.hpp)
+  components/YesNoPopup.hpp
+  layout/SvgRasterizer.cpp
+  layout/SvgRasterizer.hpp)
 target_link_libraries(
   opendigitizer-ui-components
-  PRIVATE opendigitizer-options
+  PRIVATE opendigitizer-options lunasvg
   PUBLIC opendigitizer-look-and-feel imguidatepicker imgui_toggle)
 
 add_library(opendigitizer-charts INTERFACE)
