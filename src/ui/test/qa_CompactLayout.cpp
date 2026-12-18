@@ -78,15 +78,14 @@ struct TestApp : public test::ImGuiTestApp {
             ImGui::SetNextWindowSize(viewport->Size);
             imw::Window             window("Main Window", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus);
             const AppLayoutContents contents{
-                .header            = state.header,
-                .toolbar           = state.toolbar,
-                .statusBar         = state.statusBar,
-                .session           = nullptr,
-                .title             = state.dashboard->description->name,
-                .editable          = true,
-                .shownMode         = state.showSelection ? ViewMode::OPEN_SAVE_DASHBOARD : ViewMode::INTERACTION,
-                .showToolbar       = false,
-                .schedulerControls = false,
+                .header                = state.header,
+                .toolbar               = state.toolbar,
+                .statusBar             = state.statusBar,
+                .session               = nullptr,
+                .title                 = state.dashboard->description->name,
+                .shownMode             = state.showSelection ? ViewMode::OPEN_SAVE_DASHBOARD : ViewMode::INTERACTION,
+                .showToolbar           = false,
+                .showSchedulerControls = false,
             };
             const AppLayoutResult layout = drawAppLayout(defaultAppLayout(), contents);
             state.header.applyAutoHideOfResult(layout.header);
@@ -180,6 +179,34 @@ struct TestApp : public test::ImGuiTestApp {
                 captureScreenshot(*ctx, viewportRect());
                 ctx->ItemClick("**/###Filter and view options");
                 test::waitUntil(ctx, "the filters are hidden", [] { return activeWindowNamed("##dashboardFilters") == nullptr; });
+            };
+
+            "a one-finger drag up the dashboard list scrolls it"_test = [&] {
+                using Touch         = TouchHandler<>;
+                state.showSelection = true;
+                test::waitUntil(ctx, "the dashboard list is drawn", [] { return activeWindowNamed("##virtualScrollTable") != nullptr; });
+                const ImGuiWindow* list = activeWindowNamed("##virtualScrollTable");
+                expect(list != nullptr) << fatal;
+                if (list->ScrollMax.y <= 0.f) {
+                    return; // the window shows every dashboard
+                }
+                const ImRect inner = list->InnerRect;
+                const ImVec2 from{inner.Min.x + 4.f, inner.Max.y - 8.f};
+                const ImVec2 to = from - ImVec2{0.f, std::min(inner.GetHeight() / 2.f, list->ScrollMax.y)};
+                ctx->MouseMoveToPos(from);
+                Touch::nFingers         = 1UZ;
+                Touch::fingerPressed[0] = true;
+                constexpr int kSteps    = 10;
+                for (int step = 0; step <= kSteps; ++step) {
+                    Touch::fingerPos[0]                 = from + (to - from) * (static_cast<float>(step) / kSteps);
+                    Touch::fingerLastChangeTimeStamp[0] = std::chrono::system_clock::now();
+                    ctx->Yield();
+                }
+                Touch::nFingers          = 0UZ;
+                Touch::fingerPressed[0]  = false;
+                Touch::gestureDragActive = false;
+                ctx->Yield();
+                expect(approx(activeWindowNamed("##virtualScrollTable")->Scroll.y, from.y - to.y, 2.f)) << "the list follows the finger";
             };
             state.showSelection = false;
         };

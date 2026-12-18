@@ -1,22 +1,24 @@
 #include "Node.hpp"
 
 #include "../common/LookAndFeel.hpp"
+#include "../layout/SvgLayoutDecorations.hpp"
 #include "LcarsOutline.hpp"
 
 #include <imgui_internal.h>
 
 #include <algorithm>
+#include <initializer_list>
+#include <utility>
 #include <vector>
 
 namespace gr::od {
 
 namespace {
 
-/// the padding between the node's edge and its contents on the sides, not counting the column of the menu button
-[[nodiscard]] float calculateOutlinedNodeSidePadding() { return LookAndFeel::instance().flowgraph.nodeOutlineSideBand + LookAndFeel::instance().flowgraph.nodeOutlineInnerPadding; }
+[[nodiscard]] float calculateOutlinedNodeSidePadding() { return LookAndFeel::instance().flowgraph.nodeOutlineSideBandThickness + LookAndFeel::instance().flowgraph.nodeOutlineInnerPadding; }
 
 struct OutlinedNodeAppearance {
-    float growth = 0.f; // how far the outline reaches beyond the node on each side
+    float growth = 0.f;
     ImU32 sidesAndBottomBand;
     ImU32 topBand;
 };
@@ -24,17 +26,13 @@ struct OutlinedNodeAppearance {
 [[nodiscard]] OutlinedNodeAppearance calculateOutlinedNodeAppearance(ax::NodeEditor::NodeId nodeId, const NodeOutline& outline) {
     const auto&    flowgraph = LookAndFeel::instance().flowgraph;
     const Palette& palette   = LookAndFeel::instance().palette();
-    if (ax::NodeEditor::IsNodeSelected(nodeId)) {
-        const ImU32 color = ImGui::GetColorU32(palette.flowgraphNodeBorderSelected);
-        return OutlinedNodeAppearance{.growth = flowgraph.nodeOutlineSelectedGrowth, .sidesAndBottomBand = color, .topBand = color};
+    const bool     selected  = ax::NodeEditor::IsNodeSelected(nodeId);
+    if (selected || ax::NodeEditor::GetHoveredNode() == nodeId) {
+        const ImU32 color = ImGui::GetColorU32(selected ? palette.flowgraph.nodeBorderSelected : palette.flowgraph.nodeBorderHovered);
+        return OutlinedNodeAppearance{.growth = selected ? flowgraph.nodeOutlineSelectedGrowth : flowgraph.nodeOutlineHoveredGrowth, .sidesAndBottomBand = color, .topBand = color};
     }
-    if (ax::NodeEditor::GetHoveredNode() == nodeId) {
-        const ImU32 color = ImGui::GetColorU32(palette.flowgraphNodeBorderHovered);
-        return OutlinedNodeAppearance{.growth = flowgraph.nodeOutlineHoveredGrowth, .sidesAndBottomBand = color, .topBand = color};
-    }
-    // a sub-graph swaps the two colors, and a block on a device takes the device's color for its sides
-    const ImVec4& sidesColor   = outline.isGroup ? palette.highlight02 : palette.highlight01;
-    const ImVec4& topBandColor = outline.isGroup ? palette.highlight01 : palette.highlight02;
+    const ImVec4& sidesColor   = outline.isGroup ? palette.highlights[1] : palette.highlights[0];
+    const ImVec4& topBandColor = outline.isGroup ? palette.highlights[0] : palette.highlights[1];
     return OutlinedNodeAppearance{.growth = 0.f, .sidesAndBottomBand = ImGui::GetColorU32(outline.deviceColor.value_or(sidesColor)), .topBand = ImGui::GetColorU32(topBandColor)};
 }
 
@@ -45,23 +43,22 @@ void applyNodeStyle(ax::NodeEditor::Style& style) {
     const auto&    flowgraph               = LookAndFeel::instance().flowgraph;
     const Palette& palette                 = LookAndFeel::instance().palette();
     style.NodeRounding                     = flowgraph.nodeRounding;
-    style.Colors[StyleColor_NodeBorder]    = palette.flowgraphNodeBorder;
-    style.Colors[StyleColor_HovNodeBorder] = palette.flowgraphNodeBorderHovered;
-    style.Colors[StyleColor_SelNodeBorder] = palette.flowgraphNodeBorderSelected;
+    style.Colors[StyleColor_NodeBorder]    = palette.flowgraph.nodeBorder;
+    style.Colors[StyleColor_HovNodeBorder] = palette.flowgraph.nodeBorderHovered;
+    style.Colors[StyleColor_SelNodeBorder] = palette.flowgraph.nodeBorderSelected;
 
-    if (!LookAndFeel::instance().isLcars) {
+    if (!LookAndFeel::instance().flowgraph.bandOutlines) {
         const ax::NodeEditor::Style nodeEditorDefaults;
         style.NodePadding               = ImVec4{flowgraph.nodePadding, flowgraph.nodePadding, flowgraph.nodePadding, flowgraph.nodePadding};
         style.NodeBorderWidth           = flowgraph.nodeBorderWidth;
         style.HoveredNodeBorderWidth    = nodeEditorDefaults.HoveredNodeBorderWidth;
         style.SelectedNodeBorderWidth   = nodeEditorDefaults.SelectedNodeBorderWidth;
-        style.Colors[StyleColor_NodeBg] = palette.flowgraphNodeBg;
+        style.Colors[StyleColor_NodeBg] = palette.flowgraph.nodeBackground;
         return;
     }
     // the outline lies inside the padding
     const float sides = calculateOutlinedNodeSidePadding();
-    const float edges = flowgraph.nodeOutlineEdgeBand + flowgraph.nodeOutlineInnerPadding;
-    // the menu button has a column of its own, which the contents do not reach into
+    const float edges = flowgraph.nodeOutlineEdgeBandThickness + flowgraph.nodeOutlineInnerPadding;
     style.NodePadding = ImVec4{sides, edges, sides + flowgraph.nodeOutlineMenuButtonSize, edges};
     // the node editor's border would cross the gaps around the ports: the outline is the node's border
     style.NodeBorderWidth         = 0.f;
@@ -75,8 +72,8 @@ void drawNodeTitle(std::string_view title) {
     // less padding at the top: the font has empty space above its glyphs
     ImGui::SetCursorScreenPos(ImGui::GetCursorScreenPos() - ImVec2{0.f, ImGui::GetFontBaked()->FindGlyph('H')->Y0});
     ImGui::TextUnformatted(title.data(), title.data() + title.size());
-    if (LookAndFeel::instance().isLcars) {
-        return; // the menu button has a column of its own
+    if (LookAndFeel::instance().flowgraph.bandOutlines) {
+        return;
     }
     const float menuButtonWidthInsideNode = -components::nodeMenuButtonRect(ImVec2{}).Min.x;
     const float titleRightPadding         = std::max(0.f, menuButtonWidthInsideNode - ax::NodeEditor::GetStyle().NodePadding.z) + ImGui::GetStyle().ItemInnerSpacing.x;
@@ -85,10 +82,9 @@ void drawNodeTitle(std::string_view title) {
 }
 
 components::OverlayButtonState drawNodeMenuButton(const char* buttonId, const ImRect& node) {
-    if (!LookAndFeel::instance().isLcars) {
+    if (!LookAndFeel::instance().flowgraph.bandOutlines) {
         return components::drawMenuButton(buttonId, components::nodeMenuButtonRect(node.GetTR()));
     }
-    // in the column right of the contents, at their top
     const ImVec4& padding = ax::NodeEditor::GetStyle().NodePadding;
     const float   side    = padding.z - calculateOutlinedNodeSidePadding();
     const ImVec2  topRight{node.Max.x - calculateOutlinedNodeSidePadding(), node.Min.y + padding.y};
@@ -96,7 +92,7 @@ components::OverlayButtonState drawNodeMenuButton(const char* buttonId, const Im
 }
 
 void drawNodeOutline(ax::NodeEditor::NodeId nodeId, const NodeOutline& outline) {
-    if (!LookAndFeel::instance().isLcars) {
+    if (!LookAndFeel::instance().flowgraph.bandOutlines) {
         return;
     }
     const auto&                  flowgraph  = LookAndFeel::instance().flowgraph;
@@ -107,13 +103,11 @@ void drawNodeOutline(ax::NodeEditor::NodeId nodeId, const NodeOutline& outline) 
     const ImRect                 outer{node.Min - ImVec2{growth, growth}, node.Max + ImVec2{growth, growth}};
     const lcars::Outline         outlinedNode{
                 .outer             = outer,
-                .sideBandThickness = flowgraph.nodeOutlineSideBand + growth,
-                .edgeBandThickness = flowgraph.nodeOutlineEdgeBand + growth,
+                .sideBandThickness = flowgraph.nodeOutlineSideBandThickness + growth,
+                .edgeBandThickness = flowgraph.nodeOutlineEdgeBandThickness + growth,
                 .outerRounding     = flowgraph.nodeRounding + growth,
                 .innerRounding     = flowgraph.nodeOutlineInnerRounding,
     };
-    // the segments of each side take the corners and reach along the top and the bottom band up to their middle segments;
-    // they are cut where the ports and the notches of connected UI controls are
     const auto [leftSide, middle, rightSide] = lcars::regionsOfThreeSegmentsAlongAxis(outer, ImGuiAxis_X, flowgraph.nodeOutlineMiddleFraction, flowgraph.outlineSegmentGap);
     std::vector<ImRect> leftGaps(outline.inputPortRects.begin(), outline.inputPortRects.end());
     if (outline.incomingConnectionIndicatorsRect) {
@@ -132,8 +126,19 @@ void drawNodeOutline(ax::NodeEditor::NodeId nodeId, const NodeOutline& outline) 
 
     ImDrawList*  drawList = ax::NodeEditor::GetNodeBackgroundDrawList(nodeId);
     const ImRect inside   = outlinedNode.inner();
-    drawList->AddRectFilled(inside.Min, inside.Max, ImGui::GetColorU32(LookAndFeel::instance().palette().flowgraphNodeBg)); // its corners lie under the rounded inner corners of the bands
+    drawList->AddRectFilled(inside.Min, inside.Max, ImGui::GetColorU32(LookAndFeel::instance().palette().flowgraph.nodeBackground)); // its corners lie under the rounded inner corners of the bands
     lcars::drawOutline(drawList, outlinedNode, segments);
+}
+
+void drawBlockGlyph(ImDrawList& drawList, std::string_view glyph, const ImRect& box, ImU32 colour) {
+    if (!glyph.empty()) {
+        layout::drawSvgMask(drawList, glyph, box, colour);
+        return;
+    }
+    const LookAndFeel::Flowgraph& flowgraph = LookAndFeel::instance().flowgraph;
+    const float                   side      = std::min(box.GetWidth(), box.GetHeight());
+    const float                   line      = std::max(1.f, side * flowgraph.placeholderGlyphLinePerSide);
+    drawList.AddRect(box.Min + ImVec2{line, line}, box.Max - ImVec2{line, line}, colour, side * flowgraph.placeholderGlyphRoundingPerSide, ImDrawFlags_None, line);
 }
 
 } // namespace gr::od

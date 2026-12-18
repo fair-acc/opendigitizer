@@ -164,6 +164,136 @@ def tpuOutline():
     return package(lines + cells)
 
 
+def oriented(points, hole=False):
+    """a polygon clockwise, or anticlockwise for a `hole`"""
+    area = sum(
+        x0 * y1 - x1 * y0 for (x0, y0), (x1, y1) in zip(points, points[1:] + points[:1])
+    )
+    return polygon(points if (area < 0) != hole else list(reversed(points)))
+
+
+def down(x, y):
+    """a point given with y downwards, as in the SVG drafts of the glyphs, on the grid"""
+    return (x, 16 - y)
+
+
+def box(x0, y0, x1, y1, r=0.0, hole=False):
+    """`rect` with y downwards"""
+    return rect(x0, 16 - y1, x1, 16 - y0, r, hole)
+
+
+def line(x0, y0, x1, y1, width):
+    """a stroke with round caps, y downwards"""
+    return [
+        bar(*down(x0, y0), *down(x1, y1), width),
+        disc(x0, y0, width / 2),
+        disc(x1, y1, width / 2),
+    ]
+
+
+def disc(cx, cy, r, hole=False, steps=24):
+    """a circle of radius `r` round (cx, cy), y downwards"""
+    return oriented(
+        [
+            down(
+                cx + r * math.cos(2 * math.pi * i / steps),
+                cy + r * math.sin(2 * math.pi * i / steps),
+            )
+            for i in range(steps)
+        ],
+        hole,
+    )
+
+
+def ring(cx, cy, r, width):
+    return [disc(cx, cy, r + width / 2), disc(cx, cy, r - width / 2, hole=True)]
+
+
+def arc(cx, cy, r, a0, a1, width, steps=16):
+    """a stroke along the circle of radius `r` from angle a0 to a1 (degrees, y downwards), with round caps"""
+    angles = [math.radians(a0 + (a1 - a0) * i / steps) for i in range(steps + 1)]
+    outer = [
+        down(cx + (r + width / 2) * math.cos(a), cy + (r + width / 2) * math.sin(a))
+        for a in angles
+    ]
+    inner = [
+        down(cx + (r - width / 2) * math.cos(a), cy + (r - width / 2) * math.sin(a))
+        for a in reversed(angles)
+    ]
+    ends = [
+        (cx + r * math.cos(a), cy + r * math.sin(a)) for a in (angles[0], angles[-1])
+    ]
+    return [oriented(outer + inner)] + [disc(x, y, width / 2) for x, y in ends]
+
+
+def frame(x0, y0, x1, y1, r, width):
+    """a rounded outline of `width` round the box from (x0, y0) to (x1, y1), y downwards"""
+    w = width / 2
+    return [
+        box(x0 - w, y0 - w, x1 + w, y1 + w, r + w),
+        box(x0 + w, y0 + w, x1 - w, y1 - w, max(0.0, r - w), hole=True),
+    ]
+
+
+def addBlock():
+    """a block with an input and an output, and a plus"""
+    return (
+        frame(1.75, 4.75, 10.25, 12.25, 1.5, 1.5)
+        + line(0.5, 8.5, 1.75, 8.5, 1.5)
+        + line(10.25, 8.5, 11.5, 8.5, 1.5)
+        + line(13.25, 1.5, 13.25, 6, 1.5)
+        + line(11, 3.75, 15.5, 3.75, 1.5)
+    )
+
+
+def addSubGraph():
+    """two connected blocks in a dashed frame, and a plus"""
+    contours = frame(1, 3, 12.5, 14, 2, 1.5)
+    gaps = [box(x, 2.25, x + 1.6, 3.75, hole=True) for x in (4.2, 7.8)] + [
+        box(x, 13.25, x + 1.6, 14.75, hole=True) for x in (4.2, 7.8)
+    ]
+    gaps += [box(0.25, y, 1.75, y + 1.6, hole=True) for y in (6.2, 9.8)] + [
+        box(11.75, y, 13.25, y + 1.6, hole=True) for y in (6.2, 9.8)
+    ]
+    blocks = [box(3, 5.5, 6, 8, 0.6), box(7.5, 9.5, 10.5, 12, 0.6)]
+    wire = [
+        bar(*down(6, 6.75), *down(7.5, 6.75), 1),
+        bar(*down(7, 6.75), *down(7, 10.75), 1),
+    ]
+    return (
+        contours
+        + gaps
+        + blocks
+        + wire
+        + line(13.75, 0.75, 13.75, 5.25, 1.5)
+        + line(11.5, 3, 16, 3, 1.5)
+    )
+
+
+def addRemoteSignal():
+    """a port receiving a broadcast"""
+    return (
+        [disc(3.5, 12.5, 1.8)]
+        + arc(3.5, 12.5, 5, -90, 0, 1.5)
+        + arc(3.5, 12.5, 9, -90, 0, 1.5)
+        + line(14.5, 9.5, 14.5, 15.5, 1.5)
+    )
+
+
+def exportPorts():
+    """a block whose open ports are led out"""
+    return (
+        frame(1, 3, 8, 13, 1.5, 1.5)
+        + line(8, 5.5, 10.5, 5.5, 1.5)
+        + line(8, 10.5, 10.5, 10.5, 1.5)
+        + ring(12, 5.5, 1.4, 1.1)
+        + ring(12, 10.5, 1.4, 1.1)
+        + line(13.6, 8, 15.4, 8, 1.1)
+        + line(14.5, 7, 15.4, 8, 1.1)
+        + line(15.4, 8, 14.5, 9, 1.1)
+    )
+
+
 # B: compact silhouettes; A: the same inside a chip package
 GLYPHS = {
     "cpu": (0xE000, cpu),
@@ -174,6 +304,10 @@ GLYPHS = {
     "gpu.outline": (0xE005, gpuOutline),
     "fpga.outline": (0xE006, fpgaOutline),
     "tpu.outline": (0xE007, tpuOutline),
+    "add.block": (0xE008, addBlock),
+    "add.subgraph": (0xE009, addSubGraph),
+    "add.remotesignal": (0xE00A, addRemoteSignal),
+    "export.ports": (0xE00B, exportPorts),
 }
 
 

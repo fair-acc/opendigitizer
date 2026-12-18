@@ -18,6 +18,7 @@
 #include "SliderAndSpinner.hpp"
 #include "StyledWidgets.hpp"
 #include "ThemeLayout.hpp"
+#include "TouchScroll.hpp"
 
 using namespace gr::od;
 
@@ -293,23 +294,13 @@ static void blockContextComboBox(UiGraphBlock* block) {
 
 namespace {
 
-constexpr std::string_view kDefaultBlockPanelLayoutPath = "assets/layouts/BlockPanel.svg";
-constexpr const char*      kSettingsTabsId              = "settings_tabs";
-constexpr const char*      kSettingsTabLabel            = "Settings";
-constexpr const char*      kMoreTabLabel                = "more...";
-
-[[nodiscard]] bool hasVisibleSettings(const UiGraphBlock& block) {
-    return std::ranges::any_of(block.blockSettings, [&block](const auto& keyAndValue) {
-        const auto meta = block.blockSettingsMetaInformation.find(std::string(keyAndValue.first));
-        return meta != block.blockSettingsMetaInformation.end() && meta->second.isVisible;
-    });
-}
-
-/// the name, context and type of `block` and its settings, in a bordered child window filling `rect`
-void drawBlockPropertiesEditor(BlockControlsPanelContext& panelContext, UiGraphBlock* block, const ImRect& rect) {
+void drawBlockPropertiesEditor(BlockControlsPanelContext& panelContext, UiGraphBlock* block, const ImRect& rect, bool titledByLayout) {
     ImGui::SetCursorScreenPos(rect.Min);
     imw::Child settings("Settings", rect.GetSize(), true, ImGuiWindowFlags_HorizontalScrollbar);
-    ImGui::TextUnformatted(block->blockName.c_str());
+    scrollCurrentWindowWithOneFinger();
+    if (!titledByLayout) {
+        ImGui::TextUnformatted(block->blockName.c_str());
+    }
 
     blockContextComboBox(block);
 
@@ -340,7 +331,6 @@ void drawBlockPropertiesEditor(BlockControlsPanelContext& panelContext, UiGraphB
     }
 }
 
-/// a bar emptying while the panel waits to close itself
 void drawCloseCountdown(const BlockControlsPanelContext& panelContext, const ImRect& rect) {
     const auto      remainingFraction = float(std::chrono::duration_cast<std::chrono::milliseconds>(panelContext.closeTime - std::chrono::system_clock::now()).count()) / float(std::chrono::duration_cast<std::chrono::milliseconds>(LookAndFeel::instance().editPaneCloseDelay).count());
     imw::StyleColor color(ImGuiCol_PlotHistogram, ImGui::GetStyle().Colors[ImGuiCol_Button]);
@@ -348,27 +338,25 @@ void drawCloseCountdown(const BlockControlsPanelContext& panelContext, const ImR
     ImGui::ProgressBar(1.f - remainingFraction, rect.GetSize());
 }
 
-void drawSettingsTab(BlockControlsPanelContext& panelContext, BlockControlsPanelContext::SettingsTab tab, const char* label, const ImRect& rect) {
-    ImGui::SetCursorScreenPos(rect.Min);
-    imw::ChangeStrId settingsTabsScope(kSettingsTabsId);
-    if (tabButton(label, panelContext.selectedSettingsTab == tab, rect.GetSize())) {
-        panelContext.selectedSettingsTab = tab;
-    }
+void drawBlockTitle(const UiGraphBlock& block, const ImRect& rect) {
+    const imw::Font font(LookAndFeel::instance().fontBig());
+    const char*     begin    = block.blockName.c_str();
+    const char*     end      = begin + block.blockName.size();
+    const ImVec2    textSize = ImGui::CalcTextSize(begin, end);
+    const ImVec2    textMin{rect.Min.x, rect.GetCenter().y - textSize.y / 2.f};
+    ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(), textMin, ImVec2{rect.Max.x, textMin.y + textSize.y}, rect.Max.x, begin, end, &textSize);
 }
 
-void drawBlockPanelWidget(BlockControlsPanelContext& panelContext, UiGraphBlock* block, std::string_view widget, const ImRect& rect) {
-    using enum BlockControlsPanelContext::SettingsTab;
+void drawBlockPanelWidget(BlockControlsPanelContext& panelContext, UiGraphBlock* block, std::string_view widget, const ImRect& rect, bool titledByLayout) {
     if (widget == "blockPropertiesEditor") {
-        drawBlockPropertiesEditor(panelContext, block, rect);
+        drawBlockPropertiesEditor(panelContext, block, rect, titledByLayout);
+    } else if (widget == "blockTitle") {
+        drawBlockTitle(*block, rect);
     } else if (widget == "blockNeighboursPreview") {
         ImGui::SetCursorScreenPos(rect.Min);
         blockNeighboursPreview(panelContext, rect.GetSize());
     } else if (widget == "closeCountdown") {
         drawCloseCountdown(panelContext, rect);
-    } else if (widget == "blockSettingsTab") {
-        drawSettingsTab(panelContext, Visible, kSettingsTabLabel, rect);
-    } else if (widget == "blockMoreTab") {
-        drawSettingsTab(panelContext, More, kMoreTabLabel, rect);
     }
 }
 
@@ -387,6 +375,7 @@ void blockControlsPanel(BlockControlsPanelContext& panelContext, const ImVec2& p
 
     ImGui::SetNextWindowPos(pos, ImGuiCond_Always);
     ImGui::SetNextWindowSize(frameSize);
+    ImGui::SetNextWindowBgAlpha(1.f);
     imw::Window window("BlockControlsPanel", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoDocking);
 
     if (ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) || InputKeypad::isVisible() || panelContext.modifyConnectionsDialog || panelContext.jumpToControlPopup) {
@@ -397,19 +386,11 @@ void blockControlsPanel(BlockControlsPanelContext& panelContext, const ImVec2& p
     const layout::PreferredSizes preferredSizes{
         {"closeCountdown", {.size = ImVec2{0.f, LookAndFeel::instance().editPaneCloseBarHeight}, .widthPerHeight = 0.f}},
         {"blockNeighboursPreview", {.size = calculateBlockNeighboursPreviewPreferredSize(panelContext), .widthPerHeight = 0.f}},
-        {"blockSettingsTab", {.size = calculateTabButtonPreferredSize(kSettingsTabLabel), .widthPerHeight = 0.f}},
-        {"blockMoreTab", {.size = calculateTabButtonPreferredSize(kMoreTabLabel), .widthPerHeight = 0.f}},
     };
-    std::vector<LayoutCondition> conditions;
-    if (hasVisibleSettings(*block)) {
-        conditions.push_back(LayoutCondition::HasVisibleSettings);
-    }
-    if (root.GetWidth() > root.GetHeight()) {
-        conditions.push_back(LayoutCondition::IsLandscape);
-    }
-    static LayoutOfUri       loader(kDefaultBlockPanelLayoutPath, "blockPropertiesEditor");
-    const LayoutAndPlacement panel = loader.place(loader.layoutOfUri(LookAndFeel::instance().blockPanelLayoutUri), conditions, root, preferredSizes);
-    drawPlacedLayout(panel.svgLayout, panel.placed, [&panelContext, &panel, block](std::size_t node, const ImRect& rect) { drawBlockPanelWidget(panelContext, block, panel.svgLayout.nodes[node].widget, rect); });
+    LayoutOfTheme&           layouts        = themeLayouts().blockPanel;
+    const LayoutAndPlacement panel          = layouts.place(layouts.layout(), {}, root, preferredSizes);
+    const bool               titledByLayout = hasNodeOfWidget(panel.svgLayout, "blockTitle");
+    drawPlacedLayout(panel.svgLayout, panel.placed, [&panelContext, &panel, block, titledByLayout](std::size_t node, const ImRect& rect) { drawBlockPanelWidget(panelContext, block, panel.svgLayout.nodes[node].widget, rect, titledByLayout); });
 
     if (panelContext.modifyConnectionsDialog && !panelContext.modifyConnectionsDialog->draw(panelContext.graphModel)) {
         panelContext.modifyConnectionsDialog.reset();
@@ -545,9 +526,11 @@ static void drawUiControlledPropertyActions(BlockControlsPanelContext& panelCont
     }
 }
 
-static void drawSettingRow(BlockControlsPanelContext& panelContext, const std::string& key, UiGraphBlock& block, const gr::pmt::Value& value, bool uiControlled) {
+[[nodiscard]] static std::string settingRange(const UiGraphBlock::SettingsMetaInformation& meta) { return meta.minValue && meta.maxValue ? std::format("({:.4g} \u2013 {:.4g})", *meta.minValue, *meta.maxValue) : std::string{}; }
+
+static bool drawSettingRow(BlockControlsPanelContext& panelContext, const std::string& key, UiGraphBlock& block, const gr::pmt::Value& value, bool uiControlled) {
     if (!value.is_string() && !value.is_floating_point() && !value.is_integral()) {
-        return;
+        return false;
     }
 
     auto          id = ImGui::GetID(key.c_str());
@@ -559,13 +542,13 @@ static void drawSettingRow(BlockControlsPanelContext& panelContext, const std::s
     auto metaInfoIter = block.blockSettingsMetaInformation.find(std::string(key));
     if (metaInfoIter == std::end(block.blockSettingsMetaInformation)) {
         assert(false);
-        return;
+        return false;
     }
     auto& metaInfo = metaInfoIter->second;
     ImGui::TextUnformatted(metaInfo.description.c_str());
-    if (metaInfo.minValue && metaInfo.maxValue) {
+    if (const std::string range = settingRange(metaInfo); !range.empty()) {
         ImGui::SameLine();
-        ImGui::TextDisabled("(%.4g \x{e2}\x{80}\x{93} %.4g)", *metaInfo.minValue, *metaInfo.maxValue);
+        ImGui::TextDisabled("%s", range.c_str());
     }
 
     ImGui::TableSetColumnIndex(1);
@@ -591,6 +574,29 @@ static void drawSettingRow(BlockControlsPanelContext& panelContext, const std::s
             setTooltip("%s", key.c_str());
         }
     }
+    return true;
+}
+
+float blockControlsPanelRatio(const BlockControlsPanelContext& context, ImVec2 space, bool besideContent) {
+    constexpr float     kMaxShare = 0.6f;
+    const float         ratio     = LookAndFeel::instance().splitterDefaultRatio;
+    const UiGraphBlock* block     = context.selectedBlock();
+    if (!besideContent || block == nullptr || space.x <= 0.f) {
+        return ratio;
+    }
+    float labelWidth = 0.f;
+    for (const auto& [key, value] : block->blockSettings) {
+        const auto meta = block->blockSettingsMetaInformation.find(std::string(key));
+        if (meta == block->blockSettingsMetaInformation.end()) {
+            continue;
+        }
+        const std::string range = settingRange(meta->second);
+        labelWidth              = std::max(labelWidth, ImGui::CalcTextSize(meta->second.description.c_str()).x + (range.empty() ? 0.f : ImGui::GetStyle().ItemSpacing.x + ImGui::CalcTextSize(range.c_str()).x));
+    }
+    const ImGuiStyle& style       = ImGui::GetStyle();
+    const float       editorWidth = 8.f * ImGui::GetFontSize();
+    const float       width       = labelWidth + editorWidth + 4.f * style.CellPadding.x + style.ScrollbarSize + 4.f * style.WindowPadding.x + 2.f * style.ChildBorderSize;
+    return std::clamp(width / space.x, ratio, std::max(ratio, kMaxShare));
 }
 
 void blockSettingsControls(BlockControlsPanelContext& panelContext, UiGraphBlock* block, const ImVec2& /*size*/) {
@@ -600,26 +606,34 @@ void blockSettingsControls(BlockControlsPanelContext& panelContext, UiGraphBlock
         const auto controls = controlledProperties.find(key);
         return controls != controlledProperties.end() && std::ranges::any_of(controls->second, [](const UiGraphBlock* control) { return !control->isViewOnlyUiControl(); });
     };
-    const auto drawSettingsTable = [&](bool visibleOnly) {
-        imw::StyleColor rowBg(ImGuiCol_TableRowBgAlt, LookAndFeel::instance().palette().rowBgAlt);
-
-        if (auto table = imw::Table(visibleOnly ? "settings_visible" : "settings_more", 2, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_RowBg, ImVec2(0, 0), 0.0f)) {
+    {
+        imw::StyleColor rowBg(ImGuiCol_TableRowBgAlt, LookAndFeel::instance().palette().window.rowBackgroundAlternate);
+        if (auto table = imw::Table("settings", 2, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_RowBg, ImVec2(0, 0), 0.0f)) {
             ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed);
             ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthStretch);
 
-            for (const auto& [key, value] : block->blockSettings) {
-                std::string keyStr(key);
-                auto        metaIt   = block->blockSettingsMetaInformation.find(keyStr);
-                bool        isMarked = metaIt != block->blockSettingsMetaInformation.end() && metaIt->second.isVisible;
-                if (isMarked != visibleOnly) {
-                    continue;
+            const auto isVisible = [block](const std::string& key) {
+                const auto meta = block->blockSettingsMetaInformation.find(key);
+                return meta != block->blockSettingsMetaInformation.end() && meta->second.isVisible;
+            };
+            bool anyVisible = false;
+            for (bool visibleRows : {true, false}) {
+                if (!visibleRows && anyVisible) {
+                    ImGui::TableNextRow();
+                    for (int column : {0, 1}) {
+                        ImGui::TableSetColumnIndex(column);
+                        ImGui::Separator();
+                    }
                 }
-                drawSettingRow(panelContext, keyStr, *block, value, isPropertyLocked(keyStr));
+                for (const auto& [key, value] : block->blockSettings) {
+                    const std::string keyStr(key);
+                    if (isVisible(keyStr) == visibleRows && drawSettingRow(panelContext, keyStr, *block, value, isPropertyLocked(keyStr))) {
+                        anyVisible = anyVisible || visibleRows;
+                    }
+                }
             }
         }
-    };
-
-    drawSettingsTable(hasVisibleSettings(*block) && panelContext.selectedSettingsTab == BlockControlsPanelContext::SettingsTab::Visible);
+    }
 
     {
         imw::Font iconFont(LookAndFeel::instance().fontIconsSolid);

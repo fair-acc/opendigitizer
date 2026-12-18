@@ -200,12 +200,12 @@ public:
      */
     inline ImVec4 getColor() const {
         switch (this->type) {
-        case ImGuiToastType::None: return gr::od::LookAndFeel::instance().palette().notificationDefault;
-        case ImGuiToastType::Success: return gr::od::LookAndFeel::instance().palette().notificationSuccess;
-        case ImGuiToastType::Warning: return gr::od::LookAndFeel::instance().palette().notificationWarning;
-        case ImGuiToastType::Error: return gr::od::LookAndFeel::instance().palette().notificationError;
-        case ImGuiToastType::Info: return gr::od::LookAndFeel::instance().palette().notificationInfo;
-        default: return gr::od::LookAndFeel::instance().palette().notificationDefault;
+        case ImGuiToastType::None: return gr::od::LookAndFeel::instance().palette().notification.none;
+        case ImGuiToastType::Success: return gr::od::LookAndFeel::instance().palette().notification.success;
+        case ImGuiToastType::Warning: return gr::od::LookAndFeel::instance().palette().notification.warning;
+        case ImGuiToastType::Error: return gr::od::LookAndFeel::instance().palette().notification.error;
+        case ImGuiToastType::Info: return gr::od::LookAndFeel::instance().palette().notification.info;
+        default: return gr::od::LookAndFeel::instance().palette().notification.none;
         }
     }
 
@@ -563,9 +563,9 @@ struct Notification {
 
     inline static void render() {
         // Notifications style setup
-        imw::StyleFloatVar windowRounding(ImGuiStyleVar_WindowRounding, LookAndFeel::instance().notificationRounding);
-        imw::StyleFloatVar windowBorderSize(ImGuiStyleVar_WindowBorderSize, LookAndFeel::instance().notificationBorderSize);
-        imw::StyleColor    _(ImGuiCol_WindowBg, LookAndFeel::instance().palette().notificationWindowBg);
+        imw::StyleFloatVar windowRounding(ImGuiStyleVar_WindowRounding, LookAndFeel::instance().widget.notificationRounding);
+        imw::StyleFloatVar windowBorderSize(ImGuiStyleVar_WindowBorderSize, LookAndFeel::instance().widget.notificationBorderSize);
+        imw::StyleColor    _(ImGuiCol_WindowBg, LookAndFeel::instance().palette().notification.background);
 
         // Main rendering function
         ImGui::RenderNotifications();

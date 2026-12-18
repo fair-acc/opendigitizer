@@ -255,18 +255,20 @@ struct TestApp : public test::ImGuiTestApp {
                     });
                     return static_cast<double>(magenta) / static_cast<double>(pixels.rgba.size());
                 };
-                state.mode                                               = Mode::View;
-                state.hostBackground                                     = ImVec4(1.f, 0.f, 1.f, 1.f);
-                LookAndFeel::mutableInstance().chartStyle.plotBackground = ImVec4(0.f, 0.f, 0.f, 0.f);
-                const ImVec4 frameBackground                             = std::exchange(ImPlot::GetStyle().Colors[ImPlotCol_FrameBg], ImVec4(.3f, .3f, .4f, 1.f));
-                const double withBackground                              = magentaShare(true);
-                const double withoutBackground                           = magentaShare(false);
+                state.mode                                                   = Mode::View;
+                state.hostBackground                                         = ImVec4(1.f, 0.f, 1.f, 1.f);
+                LookAndFeel::mutableInstance().chartStyle.plotBackground     = ImVec4(0.f, 0.f, 0.f, 0.f);
+                const ImVec4 frameBackground                                 = std::exchange(ImPlot::GetStyle().Colors[ImPlotCol_FrameBg], ImVec4(.3f, .3f, .4f, 1.f));
+                LookAndFeel::mutableInstance().dashboardStyle.paneBackground = ImVec4(0.f, 0.f, 0.f, 1.f);
+                const double withBackground                                  = magentaShare(true);
+                LookAndFeel::mutableInstance().dashboardStyle.paneBackground = ImVec4{};
+                const double withoutBackground                               = magentaShare(false);
                 captureScreenshot(*ctx, hostRect);
                 LookAndFeel::mutableInstance().chartStyle    = {};
                 ImPlot::GetStyle().Colors[ImPlotCol_FrameBg] = frameBackground;
                 state.hostBackground.reset();
                 state.background = true;
-                expect(withBackground < 0.01) << std::format("with backgrounds the chart windows cover the host: {:.3f} of their area magenta", withBackground);
+                expect(withBackground < 0.01) << std::format("with opaque pane backgrounds the chart windows cover the host: {:.3f} of their area magenta", withBackground);
                 expect(withoutBackground > 0.5) << std::format("without them the host shows through: {:.3f} of the chart windows' area magenta", withoutBackground);
             };
 
@@ -529,11 +531,12 @@ struct TestApp : public test::ImGuiTestApp {
                 const std::size_t plotsBefore   = savedPlots();
 
                 GraphPreviews graphPreviews;
-                graphPreviews.select(graphModel, target->blockUniqueName);
+                graphPreviews.select(graphModel, target->blockUniqueName, std::chrono::steady_clock::now());
                 expect(eq(graphPreviews.previewCount(), 1UZ)) << fatal << "a signal generator has a previewable output port";
                 gState->waitUntil(ctx, "the preview's sink is emplaced and connected", [&graphPreviews, &graphModel, target] {
                     graphPreviews.update(graphModel, gState->dashboard->blockRegistry);
-                    return graphPreviews.findPreviewOfBlock(target->blockUniqueName)->chart != nullptr;
+                    const auto* preview = graphPreviews.findPreviewOfBlock(target->blockUniqueName);
+                    return preview != nullptr && preview->chart != nullptr;
                 });
                 const std::uint64_t previewId = graphPreviews.findPreviewOfBlock(target->blockUniqueName)->id;
                 gState->waitUntil(ctx, "the dashboard has bound its chart windows to the graph with the preview", [&graphModel] { return gState->dashboard->boundChartsTopology == graphModel.topologyGeneration; });

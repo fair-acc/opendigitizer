@@ -1,6 +1,7 @@
 #include "FlowgraphLayout.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <ranges>
 #include <utility>
 
@@ -138,7 +139,7 @@ std::vector<Position> compute(const std::vector<Size>& nodeSizes, const std::vec
     std::vector<float>       layerOffsetsY(nodeSizes.size());
     std::vector<float>       desiredY(nodeSizes.size());
     std::vector<float>       neighbourTargetsY;
-    float                    componentY = options.padding;
+    std::vector<Size>        componentSizes;
     for (const auto& component : components) {
         // barycentre ordering: each column reordered to reduce connection crossings
         const auto           maxRank = std::ranges::max(component | std::views::transform([&](auto node) { return rank[node]; }));
@@ -262,17 +263,55 @@ std::vector<Position> compute(const std::vector<Size>& nodeSizes, const std::vec
             }
         }
 
+        componentSize.width = 0.f;
+        for (const auto& layer : layers) {
+            float width = 0.f;
+            float rise  = 0.f;
+            for (const auto node : layer) {
+                positions[node].x = componentSize.width;
+                width             = std::max(width, nodeSizes[node].width);
+                visitNeighbours(node, false, [&](std::size_t target, float sourcePortY, float targetPortY) {
+                    const auto columns = static_cast<float>(std::max(rank[target] - rank[node], 1UZ));
+                    rise               = std::max(rise, std::abs(positions[target].y + targetPortY - positions[node].y - sourcePortY) / columns);
+                });
+            }
+            componentSize.width += width + options.horizontalNodeSpacing + options.columnGapPerUnitEdgeSlope * rise;
+        }
+        componentSize.width -= options.horizontalNodeSpacing;
+
         const auto minY      = std::ranges::min(component | std::views::transform([&](auto node) { return positions[node].y; }));
         componentSize.height = 0.f;
         for (const auto node : component) {
             positions[node].y -= minY;
             componentSize.height = std::max(componentSize.height, positions[node].y + nodeSizes[node].height);
-            positions[node].x += options.padding;
-            positions[node].y += componentY;
         }
-        componentY += componentSize.height + options.verticalComponentSpacing;
+        componentSizes.push_back(componentSize);
     }
 
+    const float gap                                 = options.verticalComponentSpacing;
+    const auto  packComponentsTowardsWidthPerHeight = [&] {
+        const auto pack   = [&](float rowWidth) { return computeFixedBlockWrappingWithGap(componentSizes, rowWidth + 2.f * gap, gap, 1UZ); };
+        const auto misfit = [&](const WrappedRows& rows) { return std::abs(std::log(rows.containerSize.width / rows.containerSize.height / options.packedWidthPerHeight)); };
+        auto       placed = pack(std::ranges::fold_left(componentSizes | std::views::transform(&Size::width), 0.f, [](float a, float b) { return std::max(a, b); }));
+        if (options.packedWidthPerHeight <= 0.f) {
+            return placed;
+        }
+        float rowWidth = -gap;
+        for (const Size& size : componentSizes) {
+            rowWidth += size.width + gap;
+            if (auto candidate = pack(rowWidth); misfit(candidate) < misfit(placed)) {
+                placed = std::move(candidate);
+            }
+        }
+        return placed;
+    };
+    const WrappedRows placed = packComponentsTowardsWidthPerHeight();
+    for (const auto& [component, offset] : std::views::zip(components, placed.offsets)) {
+        for (const auto node : component) {
+            positions[node].x += offset.x - gap + options.padding;
+            positions[node].y += offset.y - gap + options.padding;
+        }
+    }
     return positions;
 }
 

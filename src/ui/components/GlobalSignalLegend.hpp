@@ -122,9 +122,9 @@ struct GlobalSignalLegend {
     [[nodiscard]] static ImVec4 legendItemBackgroundColor(bool isHovered) {
         const Palette& palette = LookAndFeel::instance().palette();
         if (!isHovered) {
-            return palette.legendButton;
+            return palette.legend.button;
         }
-        return ImGui::IsMouseDown(ImGuiMouseButton_Left) ? palette.legendButtonActive : palette.legendButtonHovered;
+        return ImGui::IsMouseDown(ImGuiMouseButton_Left) ? palette.legend.buttonActive : palette.legend.buttonHovered;
     }
 
     /// When hovering the color rect, there should be a resize cursor (to indicate the color swatch can be dragged), and right clicking should open the color picker
@@ -155,7 +155,7 @@ struct GlobalSignalLegend {
         }
 
         const DashboardStyle& dashboardStyle           = LookAndFeel::instance().dashboardStyle;
-        const float           colorRectBorderThickness = dashboardStyle.legendColorRectBorderThickness;
+        const float           colorRectBorderThickness = dashboardStyle.legendSwatchBorderThickness;
         {
             imw::PushCursorPosition cursorRestore;
             ImGui::SetCursorScreenPos(ImGui::GetCursorScreenPos() + innerPad);
@@ -377,14 +377,12 @@ struct GlobalSignalLegend {
     }
 
     static bool drawAddSignalButton(ImVec2 size) {
-        const Palette&    palette = LookAndFeel::instance().palette();
-        imw::StyleColor   buttonStyle(ImGuiCol_Button, palette.mainWindowButtonBgInactive);
-        imw::StyleColor   textStyle(ImGuiCol_Text, palette.mainWindowButtonIcon.value_or(ImGui::GetStyleColorVec4(ImGuiCol_Text)));
-        imw::StyleColor   buttonActiveStyle(ImGuiCol_ButtonActive, palette.mainWindowButtonBgActive);
-        imw::StyleColor   buttonHoveredStyle(ImGuiCol_ButtonHovered, palette.mainWindowButtonBgHovered);
-        imw::StyleVar     noPadding(ImGuiStyleVar_FramePadding, ImVec2{});
-        imw::FontWithSize font(LookAndFeel::instance().fontIconsSolid, LookAndFeel::instance().dashboardStyle.legendAddButtonIconScale * size.y);
-        const bool        isPressed = ImGui::Button("\u{F067}##addSignal", size);
+        const Palette&  palette = LookAndFeel::instance().palette();
+        imw::StyleColor buttonStyle(ImGuiCol_Button, palette.header.mainWindowButtonBackground);
+        imw::StyleColor buttonActiveStyle(ImGuiCol_ButtonActive, palette.header.mainWindowButtonBackgroundActive);
+        imw::StyleColor buttonHoveredStyle(ImGuiCol_ButtonHovered, palette.header.mainWindowButtonBackgroundHovered);
+        imw::StyleVar   noPadding(ImGuiStyleVar_FramePadding, ImVec2{});
+        const bool      isPressed = glyphButton("\u{F067}##addSignal", size, palette.header.mainWindowButtonIcon, LookAndFeel::instance().fontIconsSolid, LookAndFeel::instance().dashboardStyle.legendAddButtonIconScale * size.y);
         if (ImGui::IsItemHovered()) {
             imw::Font tooltipFont(LookAndFeel::instance().fontNormal());
             setTooltip("add signal");

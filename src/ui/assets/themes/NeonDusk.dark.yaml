@@ -1,0 +1,77 @@
+# Neon Dusk: a retro sunset over a neon grid floor, a chrome header with a glowing rule
+schema: 1
+name: Neon Dusk
+mode: dark
+ramps:
+  gray:
+    50: "#0D0221"
+    75: "#120329"
+    100: "#170433"
+    200: "#22073F"
+    300: "#2F0B52"
+    400: "#47156E"
+    500: "#6B2A93"
+    600: "#9A5CC0"
+    700: "#C79BE3"
+    800: "#EBD6FF"
+layouts:
+  file: "embedded:assets/layouts/neondusk/NeonDusk.svg"
+palette:
+  chart:
+    signals:
+      [
+        "#FF2E97",
+        "#00F0FF",
+        "#FFE45E",
+        "#B967FF",
+        "#FF8A3D",
+        "#4DFF9E",
+        "#FF5F5F",
+        "#E8E8FF",
+      ]
+  flowgraph:
+    background: "#0D022150"
+    grid: "#FF2E9718"
+    nodeBackground: "#170433D8"
+    nodeBorder: "#FF2E9770"
+    nodeBorderHovered: "#00F0FF"
+    nodeBorderSelected: "#FFE45E"
+    linkHovered: "#00F0FF"
+    linkSelected: "#FFE45E"
+  highlights: ["#FF2E97", "#00F0FF", "#FFE45E", "#B967FF"]
+  window:
+    clear: "#0D0221"
+    toolbarLine: "#FF2E9755"
+colors:
+  imgui:
+    ChildBg: "#17043330"
+    PopupBg: "#170433F2"
+    Border: "#FF2E9766"
+    FrameBg: "#FFFFFF10"
+    FrameBgHovered: "#FF2E9733"
+    Tab: "#FFFFFF10"
+    TabHovered: "#00F0FF44"
+    TabSelected: "#FF2E97"
+    Button: "#FFFFFF14"
+    ButtonHovered: "#00F0FF40"
+    ButtonActive: "#FF2E9788"
+    Header: "#B967FF40"
+    SliderGrab: "#00F0FF"
+    CheckMark: "#00F0FF"
+    Text: "#FDEBFF"
+    TextDisabled: "#9A5CC0"
+  implot:
+    FrameBg: "#00000000"
+style:
+  imgui:
+    windowRounding: 6
+    childRounding: 6
+titleStyle:
+  typeface: condensed
+  uppercase: true
+  capitalsFillHeight: true
+tabLabelStyle:
+  typeface: condensed
+  fontScale: 1.2
+chartStyle:
+  plotBackground: "#0D022170"

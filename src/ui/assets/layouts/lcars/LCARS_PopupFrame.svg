@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200" viewBox="0 0 300 200">
+  <g id="popupBackground" data-fill-color="imgui.PopupBg">
+    <rect x="0" y="18" width="300" height="164"/>
+    <rect x="16" y="5" width="268" height="190"/>
+  </g>
+  <g id="popupUpperBand" data-fill-color="highlights.0">
+    <path d="M0,18 A18,18 0 0 1 18,0 H22 V5 A6,6 0 0 0 16,11 V18 Z"/>
+    <rect x="22" y="0" width="256" height="5"/>
+    <path d="M300,18 A18,18 0 0 0 282,0 H278 V5 A6,6 0 0 1 284,11 V18 Z"/>
+    <rect x="0" y="18" width="16" height="66"/>
+    <rect x="284" y="18" width="16" height="66"/>
+  </g>
+  <g id="popupMiddleBand" data-fill-color="highlights.2">
+    <rect x="0" y="88" width="16" height="24"/>
+    <rect x="284" y="88" width="16" height="24"/>
+  </g>
+  <g id="popupLowerBand" data-fill-color="highlights.1">
+    <rect x="0" y="116" width="16" height="66"/>
+    <rect x="284" y="116" width="16" height="66"/>
+    <path d="M0,182 A18,18 0 0 0 18,200 H22 V195 A6,6 0 0 1 16,189 V182 Z"/>
+    <rect x="22" y="195" width="256" height="5"/>
+    <path d="M300,182 A18,18 0 0 1 282,200 H278 V195 A6,6 0 0 0 284,189 V182 Z"/>
+  </g>
+  <g id="popupGuides" fill="#ff00ff" fill-opacity="0.25">
+    <rect id="popupStretchAcross" data-stretch="x" x="22" y="0" width="256" height="200"/>
+    <rect id="popupStretchUpperBand" data-stretch="y" data-share="44%" x="0" y="18" width="300" height="66"/>
+    <rect id="popupStretchMiddleBand" data-stretch="y" data-share="12%" x="0" y="88" width="300" height="24"/>
+    <rect id="popupStretchLowerBand" data-stretch="y" data-share="44%" x="0" y="116" width="300" height="66"/>
+    <rect id="popupPopupContents" data-widget="popupContents" x="16" y="5" width="268" height="190"/>
+  </g>
+</svg>

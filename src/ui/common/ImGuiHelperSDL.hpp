@@ -261,8 +261,8 @@ struct EventPumpResult {
     const ImGuiIO& io = ImGui::GetIO();
     glViewport(0, 0, int(io.DisplaySize.x), int(io.DisplaySize.y));
     {
-        const ImVec4& clearColor = LookAndFeel::instance().palette().clearColor;
-        glClearColor(clearColor.x, clearColor.y, clearColor.z, clearColor.w);
+        const ImVec4& clear = LookAndFeel::instance().palette().window.clear;
+        glClearColor(clear.x, clear.y, clear.z, clear.w);
     }
     glClear(GL_COLOR_BUFFER_BIT);
     ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());

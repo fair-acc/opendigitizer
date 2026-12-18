@@ -16,9 +16,8 @@ namespace gr::od::components {
 
 struct BlockControlsPanelContext;
 
-/// @param direction: based on this parameter, the result will be filtered to only contain blocks connected to input ports or blocks connected to output ports
-/// @returns the blocks directly connected to a given block (excluding hidden blocks)
-[[nodiscard]] std::set<UiGraphBlock*> neighbourBlocks(const UiGraphModel& model, const UiGraphBlock& block, gr::PortDirection direction);
+/// the visible blocks connected to the ports of `block` in `direction`
+[[nodiscard]] std::set<UiGraphBlock*> visibleNeighbourBlocks(const UiGraphModel& model, const UiGraphBlock& block, gr::PortDirection direction);
 
 [[nodiscard]] ImVec2 calculateBlockNeighboursPreviewPreferredSize(const BlockControlsPanelContext& context);
 void                 blockNeighboursPreview(BlockControlsPanelContext&, ImVec2 availableSize);

@@ -13,6 +13,8 @@
 
 #include <gnuradio-4.0/AtomicRef.hpp>
 #include <gnuradio-4.0/Scheduler.hpp>
+#include <gnuradio-4.0/YamlPmt.hpp>
+#include <gnuradio-4.0/annotated.hpp>
 #include <gnuradio-4.0/testing/NullSources.hpp>
 
 #include <gnuradio-4.0/meta/utils.hpp>
@@ -20,6 +22,10 @@
 #include <boost/ut.hpp>
 
 #include <array>
+#include <format>
+#include <limits>
+#include <string>
+#include <vector>
 
 using namespace gr::od;
 
@@ -260,6 +266,23 @@ struct TestApp : public test::ImGuiTestApp {
                     expect(!orphanPort.isExportedTo(rootBlock));
                 };
 
+                "a block's icon is read from its data, and kept until its glyph changes"_test = [] {
+                    UiGraphModel     model;
+                    gr::property_map data{
+                        {std::pmr::string(gr::serialization_fields::BLOCK_UNIQUE_NAME), "sum#1"},
+                        {std::pmr::string(gr::serialization_fields::BLOCK_CATEGORY), "NormalBlock"},
+                        {"name", "sum"},
+                        {"type_name", "test::Block"},
+                    };
+                    auto block = model.makeGraphBlock(&model.rootBlock, data, "scheduler#1", "parentGraph#1");
+                    expect(block->iconGlyphSvg.empty() && block->iconShape == gr::BlockShape::rectangle) << "without an icon: no glyph, the rectangle";
+
+                    data["icon"] = gr::property_map{{"glyph", "<svg viewBox='0 0 48 48'></svg>"}, {"shape", "circle"}};
+                    block->setBasicBlockData(data);
+                    expect(block->iconGlyphSvg == "<svg viewBox='0 0 48 48'></svg>");
+                    expect(block->iconShape == gr::BlockShape::circle);
+                };
+
                 "transparent subgraph exposes exported ports after emplace data"_test = [] {
                     UiGraphModel model;
 
@@ -313,6 +336,170 @@ struct TestApp : public test::ImGuiTestApp {
                     expect(!source->_outputPorts.front().isExportedTo(nullptr));
                 };
 
+                "an index-based edge reaches every exported port of a subgraph, not only the first"_test = [] {
+                    UiGraphModel model;
+
+                    const auto blockData = [](const std::string& uniqueName, gr::property_map inputPorts, gr::property_map outputPorts) {
+                        return gr::property_map{
+                            {std::pmr::string(gr::serialization_fields::BLOCK_UNIQUE_NAME), uniqueName},
+                            {std::pmr::string(gr::serialization_fields::BLOCK_CATEGORY), "NormalBlock"},
+                            {"name", uniqueName},
+                            {"type_name", "test::Block"},
+                            {std::pmr::string(gr::serialization_fields::BLOCK_INPUT_PORTS), std::move(inputPorts)},
+                            {std::pmr::string(gr::serialization_fields::BLOCK_OUTPUT_PORTS), std::move(outputPorts)},
+                        };
+                    };
+                    const auto floatPort  = gr::property_map{{"type", "float32"}};
+                    const auto exportedAs = [](std::string_view name) { return gr::property_map{{"out", gr::property_map{{"exportedName", std::string(name)}}}}; };
+
+                    const auto subgraphData = gr::property_map{
+                        {std::pmr::string(gr::serialization_fields::BLOCK_UNIQUE_NAME), "subgraph#1"},
+                        {std::pmr::string(gr::serialization_fields::BLOCK_CATEGORY), "TransparentBlockGroup"},
+                        {"name", "subgraph"},
+                        {"type_name", "SUBGRAPH"},
+                        {std::pmr::string(gr::serialization_fields::BLOCK_META_INFORMATION), gr::property_map{{"exportedOutputPorts", gr::property_map{{"source#1", exportedAs("first")}, {"source#2", exportedAs("second")}}}}},
+                        {"children",
+                            gr::property_map{
+                                {"source#1", blockData("source#1", {}, gr::property_map{{"out", floatPort}})},
+                                {"source#2", blockData("source#2", {}, gr::property_map{{"out", floatPort}})},
+                            }},
+                    };
+                    const auto outerData = gr::property_map{
+                        {std::pmr::string(gr::serialization_fields::BLOCK_UNIQUE_NAME), "outer#1"},
+                        {std::pmr::string(gr::serialization_fields::BLOCK_CATEGORY), "TransparentBlockGroup"},
+                        {"name", "outer"},
+                        {"type_name", "SUBGRAPH"},
+                        {"children", gr::property_map{{"subgraph#1", subgraphData}}},
+                    };
+                    auto outer = model.makeGraphBlock(&model.rootBlock, outerData, "scheduler#1", "parentGraph#1");
+
+                    UiGraphPort* first  = outer->resolveChildPort("subgraph#1", gr::PortDirection::OUTPUT, gr::PortDefinition(0UZ));
+                    UiGraphPort* second = outer->resolveChildPort("subgraph#1", gr::PortDirection::OUTPUT, gr::PortDefinition(1UZ));
+                    expect(first != nullptr && first->portName == "first");
+                    expect(second != nullptr && second->portName == "second") << "the second exported port has index 1";
+                    expect(outer->resolveChildPort("subgraph#1", gr::PortDirection::OUTPUT, gr::PortDefinition(2UZ)) == nullptr) << "no third exported port";
+                };
+
+                "a port collection shows as one port per member, and an edge reaches the member it names"_test = [] {
+                    UiGraphModel model;
+
+                    const auto blockData = [](const std::string& uniqueName, gr::property_map inputPorts, gr::property_map outputPorts) {
+                        return gr::property_map{
+                            {std::pmr::string(gr::serialization_fields::BLOCK_UNIQUE_NAME), uniqueName},
+                            {std::pmr::string(gr::serialization_fields::BLOCK_CATEGORY), "NormalBlock"},
+                            {"name", uniqueName},
+                            {"type_name", "test::Block"},
+                            {std::pmr::string(gr::serialization_fields::BLOCK_INPUT_PORTS), std::move(inputPorts)},
+                            {std::pmr::string(gr::serialization_fields::BLOCK_OUTPUT_PORTS), std::move(outputPorts)},
+                        };
+                    };
+                    const auto port       = [](std::string_view name) { return gr::property_map{{"name", std::string(name)}, {"type", "float32"}}; };
+                    const auto collection = [](std::string_view name, gr::Size_t size) { return gr::property_map{{"name", std::string(name)}, {"size", size}, {"type", "float32"}}; };
+
+                    const auto graphData = gr::property_map{
+                        {std::pmr::string(gr::serialization_fields::BLOCK_UNIQUE_NAME), "graph#1"},
+                        {std::pmr::string(gr::serialization_fields::BLOCK_CATEGORY), "TransparentBlockGroup"},
+                        {"name", "graph"},
+                        {"type_name", "SUBGRAPH"},
+                        {"children",
+                            gr::property_map{
+                                {"source#1", blockData("source#1", {}, gr::property_map{{"out", port("out")}})},
+                                {"merge#1", blockData("merge#1", gr::property_map{{"in", collection("in", 3U)}, {"enable", port("enable")}}, gr::property_map{{"out", port("out")}})},
+                            }},
+                    };
+                    auto graph = model.makeGraphBlock(&model.rootBlock, graphData, "scheduler#1", "parentGraph#1");
+
+                    UiGraphBlock* merge = graph->findBlockByUniqueName("merge#1");
+                    expect(merge != nullptr) << fatal;
+                    std::vector<std::string> names;
+                    for (const UiGraphPort& input : merge->inputPorts()) {
+                        names.push_back(input.portName);
+                    }
+                    expect(names == std::vector<std::string>{"in#0", "in#1", "in#2", "enable"}) << std::format("{}", names);
+
+                    UiGraphPort* byIndex = graph->resolveChildPort("merge#1", gr::PortDirection::INPUT, gr::PortDefinition(0UZ, 2UZ));
+                    UiGraphPort* byName  = graph->resolveChildPort("merge#1", gr::PortDirection::INPUT, gr::PortDefinition("in#1"));
+                    UiGraphPort* after   = graph->resolveChildPort("merge#1", gr::PortDirection::INPUT, gr::PortDefinition(1UZ));
+                    expect(byIndex != nullptr && byIndex->portName == "in#2");
+                    expect(byName != nullptr && byName->portName == "in#1");
+                    expect(after != nullptr && after->portName == "enable") << "the top-level index counts a collection once";
+                    expect(graph->resolveChildPort("merge#1", gr::PortDirection::INPUT, gr::PortDefinition(0UZ, 3UZ)) == nullptr) << "no fourth member";
+                };
+
+                "a port collection larger than the cap shows only the capped number of members"_test = [] {
+                    UiGraphModel     model;
+                    const auto       collection = gr::property_map{{"name", "in"}, {"size", std::numeric_limits<gr::Size_t>::max()}, {"type", "float32"}};
+                    gr::property_map data{
+                        {std::pmr::string(gr::serialization_fields::BLOCK_UNIQUE_NAME), "merge#1"},
+                        {std::pmr::string(gr::serialization_fields::BLOCK_CATEGORY), "NormalBlock"},
+                        {"name", "merge"},
+                        {"type_name", "test::Block"},
+                        {std::pmr::string(gr::serialization_fields::BLOCK_INPUT_PORTS), gr::property_map{{"in", collection}}},
+                    };
+                    auto block = model.makeGraphBlock(&model.rootBlock, data, "scheduler#1", "parentGraph#1");
+                    expect(eq(block->inputPorts().size(), 1024UZ));
+                };
+
+                "the icon shape is parsed by its gr::BlockShape name, an unknown one falls back to the rectangle"_test = [] {
+                    UiGraphModel     model;
+                    gr::property_map data{
+                        {std::pmr::string(gr::serialization_fields::BLOCK_UNIQUE_NAME), "sum#1"},
+                        {std::pmr::string(gr::serialization_fields::BLOCK_CATEGORY), "NormalBlock"},
+                        {"name", "sum"},
+                        {"type_name", "test::Block"},
+                    };
+                    auto block = model.makeGraphBlock(&model.rootBlock, data, "scheduler#1", "parentGraph#1");
+                    for (const gr::BlockShape shape : gr::meta::enumValues<gr::BlockShape>()) {
+                        data["icon"] = gr::property_map{{"shape", std::string(gr::meta::enumName(shape).value_or(""))}};
+                        block->setBasicBlockData(data);
+                        expect(block->iconShape == shape) << gr::meta::enumName(shape).value_or("");
+                    }
+                    data["icon"] = gr::property_map{{"shape", "hexagon"}};
+                    block->setBasicBlockData(data);
+                    expect(block->iconShape == gr::BlockShape::rectangle);
+                };
+
+                "an icon glyph which is not inert SVG or too large is dropped"_test = [] {
+                    UiGraphModel     model;
+                    gr::property_map data{
+                        {std::pmr::string(gr::serialization_fields::BLOCK_UNIQUE_NAME), "sum#1"},
+                        {std::pmr::string(gr::serialization_fields::BLOCK_CATEGORY), "NormalBlock"},
+                        {"name", "sum"},
+                        {"type_name", "test::Block"},
+                        {"icon", gr::property_map{{"glyph", "<svg><script>alert(1)</script></svg>"}}},
+                    };
+                    auto block = model.makeGraphBlock(&model.rootBlock, data, "scheduler#1", "parentGraph#1");
+                    expect(block->iconGlyphSvg.empty()) << "a script";
+
+                    data["icon"] = gr::property_map{{"glyph", std::format("<svg>{}</svg>", std::string(64UZ * 1024UZ, ' '))}};
+                    block->setBasicBlockData(data);
+                    expect(block->iconGlyphSvg.empty()) << "beyond 64 KiB";
+                };
+
+                "saving strips the blocks hidden by an issued preview id and their connections, and keeps the others"_test = [] {
+                    auto graph = gr::pmt::yaml::deserialize("blocks:\n"
+                                                            "  - name: source\n"
+                                                            "  - name: issuedSink\n"
+                                                            "    parameters:\n"
+                                                            "      ui_constraints: { hidden: true, graph_preview: 42 }\n"
+                                                            "  - name: foreignSink\n"
+                                                            "    parameters:\n"
+                                                            "      ui_constraints: { hidden: true, graph_preview: 43 }\n"
+                                                            "connections:\n"
+                                                            "  - [source, 0, issuedSink, 0]\n"
+                                                            "  - [source, 0, foreignSink, 0]\n"
+                                                            "  - [source]\n");
+                    expect(graph.has_value()) << fatal;
+                    removeHiddenBlocksAndConnections(*graph, {42U});
+
+                    std::vector<std::string> blockNames;
+                    for (const gr::pmt::Value& block : graph->get_if<gr::TensorView<gr::pmt::Value>>("blocks")->owned()) {
+                        blockNames.push_back(block.value_or(gr::property_map{}).value_or<std::string>("name", {}));
+                    }
+                    expect(blockNames == std::vector<std::string>{"source", "foreignSink"}) << std::format("{}", blockNames);
+                    expect(eq(graph->get_if<gr::TensorView<gr::pmt::Value>>("connections")->size(), 2UZ)) << "a malformed connection is kept, not read past its end";
+                };
+
                 gState->stopScheduler();
             };
         }
@@ -330,9 +517,17 @@ struct TestApp : public test::ImGuiTestApp {
                                                                 "      name: hiddenTestSink\n"
                                                                 "      ui_constraints:\n"
                                                                 "        hidden: true\n"
+                                                                "        graph_preview: 42\n"
+                                                                "  - id: opendigitizer::ImPlotSink<float32>\n"
+                                                                "    parameters:\n"
+                                                                "      name: hiddenByAnotherSessionSink\n"
+                                                                "      ui_constraints:\n"
+                                                                "        hidden: true\n"
+                                                                "        graph_preview: 43\n"
                                                                 "connections:\n"
                                                                 "  - [testSource, 0, visibleTestSink, 0]\n"
                                                                 "  - [testSource, 0, hiddenTestSink, 0]\n"
+                                                                "  - [testSource, 0, hiddenByAnotherSessionSink, 0]\n"
                                                                 "dashboard:\n"
                                                                 "  layout: Free\n"
                                                                 "  sources: []\n"
@@ -340,15 +535,18 @@ struct TestApp : public test::ImGuiTestApp {
             reloadAndWait(ctx, [] { gState->reloadFromYamlString(kGraphWithHiddenSink); });
             gr::on_scope_exit stopScheduler = [] { gState->stopScheduler(); };
 
-            auto&               graphModel  = gState->dashboard->session.graphModel;
-            const UiGraphBlock* visibleSink = findByName("visibleTestSink");
-            const UiGraphBlock* hiddenSink  = findByName("hiddenTestSink");
-            const UiGraphBlock* source      = findByName("testSource");
-            expect(visibleSink != nullptr && hiddenSink != nullptr && source != nullptr) << fatal;
+            auto& graphModel = gState->dashboard->session.graphModel;
+            graphModel.issuedGraphPreviewIds.insert(42U);
+            const UiGraphBlock* visibleSink       = findByName("visibleTestSink");
+            const UiGraphBlock* hiddenSink        = findByName("hiddenTestSink");
+            const UiGraphBlock* foreignHiddenSink = findByName("hiddenByAnotherSessionSink");
+            const UiGraphBlock* source            = findByName("testSource");
+            expect(visibleSink != nullptr && hiddenSink != nullptr && foreignHiddenSink != nullptr && source != nullptr) << fatal;
 
             "isHidden()"_test = [&] {
                 expect(hiddenSink->isHidden());
                 expect(!visibleSink->isHidden());
+                expect(!foreignHiddenSink->isHidden()) << "hidden only with a preview id this session issued";
             };
 
             "recursiveGatherPlotSinks() does not show hidden blocks"_test = [&] {
@@ -365,8 +563,6 @@ struct TestApp : public test::ImGuiTestApp {
             };
 
             "glob ui control target does not target hidden blocks"_test = [&] {
-                // NOTE: this is ultimately a gnuradio responsibility, as long as figuring out the targets of a target_map is done in GR. but we need to eventually
-                // support exceptions to glob targets anyways (or find some other way to handle these cases) which should also work here, for hidden blocks
                 const auto targets = TargetMap::fromString("*:sample_rate");
                 expect(targets.has_value()) << fatal;
                 const auto controlled = graphModel.resolveControlledProperties(*source, *targets);

@@ -83,6 +83,21 @@ const suite<"TouchHandler finger lifecycle"> lifecycleTests = [] {
         expect(queuedButtonEvents() == std::vector<ButtonEvent>{{ImGuiMouseButton_Left, true}, {ImGuiMouseButton_Left, false}});
     };
 
+    "a finger made from mouse events is not counted, so one real finger never makes a two-finger gesture"_test = [] {
+        using Clock   = ManualClock<22>;
+        using Handler = TouchHandler<Clock>;
+        startWithEmptyInputQueue();
+
+        Handler::onSdlEvent(fingerEvent(SDL_EVENT_FINGER_DOWN, kFirstFinger));
+        SDL_Event fromMouse       = fingerEvent(SDL_EVENT_FINGER_DOWN, kSecondFinger, .6f, .6f);
+        fromMouse.tfinger.touchID = SDL_MOUSE_TOUCHID;
+        Handler::onSdlEvent(fromMouse);
+        expect(eq(Handler::nFingers, 1UZ));
+        expect(!Handler::gestureActive);
+        Handler::onSdlEvent(fingerEvent(SDL_EVENT_FINGER_UP, kFirstFinger));
+        expect(eq(Handler::nFingers, 0UZ));
+    };
+
     "long press is a right click"_test = [] {
         using Clock   = ManualClock<1>;
         using Handler = TouchHandler<Clock>;
@@ -228,6 +243,23 @@ const suite<"TouchHandler finger slots"> slotTests = [] {
         expect(queuedButtonEvents() == std::vector<ButtonEvent>{{ImGuiMouseButton_Left, true}, {ImGuiMouseButton_Left, false}});
     };
 
+    "a finger beyond kMaxFingers is ignored, not given a slot"_test = [] {
+        using Clock   = ManualClock<23>;
+        using Handler = TouchHandler<Clock>;
+        startWithEmptyInputQueue();
+
+        for (SDL_FingerID finger = 1; finger <= static_cast<SDL_FingerID>(Handler::kMaxFingers) + 1; ++finger) {
+            Handler::onSdlEvent(fingerEvent(SDL_EVENT_FINGER_DOWN, finger));
+        }
+        expect(eq(Handler::nFingers, Handler::kMaxFingers));
+        expect(eq(Handler::fingerIdToIndex.size(), Handler::kMaxFingers));
+        expect(!Handler::fingerIdToIndex.contains(static_cast<SDL_FingerID>(Handler::kMaxFingers) + 1));
+
+        Handler::onSdlEvent(fingerEvent(SDL_EVENT_FINGER_UP, 1));
+        Handler::onSdlEvent(fingerEvent(SDL_EVENT_FINGER_DOWN, 99));
+        expect(eq(Handler::fingerIdToIndex.at(99), 0UZ)) << "a lifted finger's slot is free again";
+    };
+
     "motion of an unknown finger is ignored"_test = [] {
         using Clock   = ManualClock<21>;
         using Handler = TouchHandler<Clock>;
@@ -240,6 +272,50 @@ const suite<"TouchHandler finger slots"> slotTests = [] {
         Clock::advance(6s);
         Handler::updateGestures();
         expect(eq(Handler::nFingers, 0UZ)) << "no phantom finger to recover";
+    };
+};
+
+const suite<"TouchHandler two-finger gesture"> twoFingerTests = [] {
+    "two pressed fingers make a gesture until one of them falls silent"_test = [] {
+        using Clock   = ManualClock<30>;
+        using Handler = TouchHandler<Clock>;
+        startWithEmptyInputQueue();
+
+        Handler::onSdlEvent(fingerEvent(SDL_EVENT_FINGER_DOWN, kFirstFinger, 0.2f));
+        expect(!Handler::isTwoFingerGesture(Clock::now())) << "one finger";
+        Handler::onSdlEvent(fingerEvent(SDL_EVENT_FINGER_DOWN, kSecondFinger, 0.8f));
+        expect(Handler::isTwoFingerGesture(Clock::now()));
+
+        Clock::advance(Handler::kLostFingerTimeout - 1s);
+        Handler::onSdlEvent(fingerEvent(SDL_EVENT_FINGER_MOTION, kSecondFinger, 0.7f));
+        expect(Handler::isTwoFingerGesture(Clock::now())) << "a finger held still is still pressed";
+        Clock::advance(2s);
+        expect(!Handler::isTwoFingerGesture(Clock::now())) << "the first finger was silent for longer than kLostFingerTimeout";
+    };
+
+    "pinchedView scales by the ratio of the finger distances about the canvas point between them"_test = [] {
+        const ImRect canvas{{100.f, 50.f}, {1100.f, 850.f}};
+        const ImRect view{{0.f, 0.f}, {1000.f, 800.f}}; // one canvas unit per pixel
+        const ImRect zoomed = pinchedView(view, canvas, Pinch{.distance = 100.f, .centre = {600.f, 450.f}}, Pinch{.distance = 200.f, .centre = {600.f, 450.f}}, .1f, 8.f);
+        expect(approx(zoomed.Min.x, 250.f, 1e-3f) && approx(zoomed.Min.y, 200.f, 1e-3f)) << std::format("({}, {})", zoomed.Min.x, zoomed.Min.y);
+        expect(approx(zoomed.Max.x, 750.f, 1e-3f) && approx(zoomed.Max.y, 600.f, 1e-3f)) << std::format("({}, {})", zoomed.Max.x, zoomed.Max.y);
+    };
+
+    "pinchedView pans by the centre's movement at the current zoom"_test = [] {
+        const ImRect canvas{{0.f, 0.f}, {1000.f, 800.f}};
+        const ImRect view{{0.f, 0.f}, {500.f, 400.f}}; // zoom 2
+        const ImRect panned = pinchedView(view, canvas, Pinch{.distance = 100.f, .centre = {500.f, 400.f}}, Pinch{.distance = 100.f, .centre = {530.f, 380.f}}, .1f, 8.f);
+        expect(approx(panned.Min.x, -15.f, 1e-3f) && approx(panned.Min.y, 10.f, 1e-3f)) << std::format("({}, {})", panned.Min.x, panned.Min.y);
+        expect(approx(panned.GetWidth(), 500.f, 1e-3f) && approx(panned.GetHeight(), 400.f, 1e-3f)) << "the zoom stays";
+    };
+
+    "pinchedView clamps the zoom"_test = [] {
+        const ImRect canvas{{0.f, 0.f}, {800.f, 800.f}};
+        const ImRect view{{0.f, 0.f}, {800.f, 800.f}};
+        const ImRect zoomedIn = pinchedView(view, canvas, Pinch{.distance = 10.f, .centre = {400.f, 400.f}}, Pinch{.distance = 1000.f, .centre = {400.f, 400.f}}, .1f, 8.f);
+        expect(approx(zoomedIn.GetWidth(), 100.f, 1e-3f)) << "at most 8x";
+        const ImRect zoomedOut = pinchedView(view, canvas, Pinch{.distance = 1000.f, .centre = {400.f, 400.f}}, Pinch{.distance = 10.f, .centre = {400.f, 400.f}}, .1f, 8.f);
+        expect(approx(zoomedOut.GetWidth(), 8000.f, 1e-2f)) << "at least 0.1x";
     };
 };
 

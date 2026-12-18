@@ -1,6 +1,7 @@
 #include "ThemeTestSupport.hpp"
 
 #include "common/FileIoThemeBackend.hpp"
+#include "common/LookAndFeel.hpp"
 #include "common/ThemeStore.hpp"
 
 #include <boost/ut.hpp>
@@ -32,7 +33,7 @@ struct Fixture {
             prepare(*memory);
         }
         MemoryThemeBackend* raw = memory.get();
-        return Fixture{raw, ThemeStore(std::move(memory), {"Default"})};
+        return Fixture{raw, ThemeStore(std::move(memory), {"Default"}, gr::od::LookAndFeel::themeSchema())};
     }
 };
 
@@ -231,7 +232,7 @@ const boost::ut::suite<"ThemeStore"> themeStoreTests = [] {
     "the newest file wins for a theme and mode"_test = [] {
         auto fixture = Fixture::make([](MemoryThemeBackend& backend) {
             backend.put("old.light.yaml", kSampleLight);
-            backend.put("new.light.yaml", "schema: 1\nname: Sample\nmode: light\ncolors:\n  window:\n    clear: \"#AABBCC\"\n");
+            backend.put("new.light.yaml", "schema: 1\nname: Sample\nmode: light\npalette:\n  window:\n    clear: \"#AABBCC\"\n");
         });
         loadAll(fixture.store);
         expect(fixture.store.list().size() == 1UZ);
@@ -239,7 +240,7 @@ const boost::ut::suite<"ThemeStore"> themeStoreTests = [] {
         expect(sample != nullptr);
         if (sample != nullptr) {
             const auto resolved = resolveTheme(*sample, nullptr);
-            expect(resolved.colour("colors.window.clear").value().rgba == Rgba{0xAA, 0xBB, 0xCC, 0xFF});
+            expect(resolved.colour("palette.window.clear").value().rgba == Rgba{0xAA, 0xBB, 0xCC, 0xFF});
         }
         expect(hasMessage(fixture.store, "old.light.yaml"));
     };
@@ -408,6 +409,33 @@ const boost::ut::suite<"ThemeStore"> themeStoreTests = [] {
         loadAll(fixture.store);
         expect(fixture.store.list().size() == 1UZ);
     };
+
+    "the remembered theme selection is restored by the next store and is not listed as a theme"_test = [] {
+        auto fixture = Fixture::make([](MemoryThemeBackend& backend) { backend.put("sample.dark.yaml", kSampleDark); });
+        loadAll(fixture.store);
+        expect(!fixture.store.rememberedSelection().has_value());
+        fixture.store.rememberSelection({.name = "Sample", .mode = Mode::Dark});
+        fixture.store.update();
+        expect(fixture.backend->files.contains(kThemeSelectionFileName));
+
+        auto restarted = Fixture::make([&fixture](MemoryThemeBackend& backend) { backend.files = fixture.backend->files; });
+        loadAll(restarted.store);
+        expect(restarted.store.rememberedSelection() == std::optional(ThemeSelection{.name = "Sample", .mode = Mode::Dark}));
+        expect(restarted.store.list().size() == 1UZ);
+        expect(restarted.store.messages().empty());
+    };
+
+    "a store with only a remembered selection becomes ready, and an unreadable selection is reported"_test = [] {
+        auto fixture = Fixture::make([](MemoryThemeBackend& backend) { backend.put(std::string(kThemeSelectionFileName), "name: LCARS\nmode: light\n"); });
+        loadAll(fixture.store);
+        expect(fixture.store.rememberedSelection() == std::optional(ThemeSelection{.name = "LCARS", .mode = Mode::Light}));
+        expect(fixture.store.list().empty());
+
+        auto broken = Fixture::make([](MemoryThemeBackend& backend) { backend.put(std::string(kThemeSelectionFileName), "name: LCARS\nmode: sepia\n"); });
+        loadAll(broken.store);
+        expect(!broken.store.rememberedSelection().has_value());
+        expect(hasMessage(broken.store, kThemeSelectionFileName));
+    };
 };
 
 const boost::ut::suite<"FileIoThemeBackend"> fileIoBackendTests = [] {
@@ -457,7 +485,7 @@ const boost::ut::suite<"FileIoThemeBackend"> fileIoBackendTests = [] {
         const TemporaryDirectory temporary;
         const auto&              directory = temporary.path;
         {
-            ThemeStore store(std::make_unique<FileIoThemeBackend>(directory), {"Default"});
+            ThemeStore store(std::make_unique<FileIoThemeBackend>(directory), {"Default"}, gr::od::LookAndFeel::themeSchema());
             loadAll(store);
             expect(store.list().empty());
             expect(store.save(kSampleLight).has_value());
@@ -467,7 +495,7 @@ const boost::ut::suite<"FileIoThemeBackend"> fileIoBackendTests = [] {
         }
         {
             // a fresh store, as after a restart
-            ThemeStore store(std::make_unique<FileIoThemeBackend>(directory), {"Default"});
+            ThemeStore store(std::make_unique<FileIoThemeBackend>(directory), {"Default"}, gr::od::LookAndFeel::themeSchema());
             loadAll(store);
             const auto list = store.list();
             expect(list.size() == 1UZ && list.front().name == "Sample" && (list.front().light != nullptr) && (list.front().dark != nullptr));
@@ -476,6 +504,25 @@ const boost::ut::suite<"FileIoThemeBackend"> fileIoBackendTests = [] {
             expect(!std::filesystem::exists(directory / "sample.light.yaml"));
             expect(!std::filesystem::exists(directory / "sample.dark.yaml"));
         }
+    };
+
+    "a theme selection written through FileIO is restored after a restart"_test = [] {
+        const TemporaryDirectory temporary;
+        const auto               path = temporary.path / kThemeSelectionFileName;
+        {
+            ThemeStore store(std::make_unique<FileIoThemeBackend>(temporary.path), {"Default"}, gr::od::LookAndFeel::themeSchema());
+            loadAll(store);
+            store.rememberSelection({.name = "Neon Dusk", .mode = Mode::Dark});
+            while (!readFile(path).contains("dark")) {
+                store.update();
+                std::this_thread::yield();
+            }
+        }
+        ThemeStore store(std::make_unique<FileIoThemeBackend>(temporary.path), {"Default"}, gr::od::LookAndFeel::themeSchema());
+        loadAll(store);
+        expect(store.rememberedSelection() == std::optional(ThemeSelection{.name = "Neon Dusk", .mode = Mode::Dark}));
+        expect(store.list().empty());
+        expect(store.messages().empty());
     };
 
     "writes to one file are ordered and deletion waits for their completion"_test = [] {
@@ -506,7 +553,7 @@ const boost::ut::suite<"FileIoThemeBackend"> fileIoBackendTests = [] {
         const auto               document  = elsewhere / "custom.yaml";
         std::ofstream(document) << kSampleLight;
 
-        ThemeStore store(std::make_unique<FileIoThemeBackend>(themes), {"Default"});
+        ThemeStore store(std::make_unique<FileIoThemeBackend>(themes), {"Default"}, gr::od::LookAndFeel::themeSchema());
         loadExternalAndWait(store, document.string());
         expect(store.externalThemeName(document.string()) == std::optional<std::string>("Sample"));
         expect(store.find("Sample", Mode::Light) != nullptr);
@@ -520,13 +567,13 @@ const boost::ut::suite<"FileIoThemeBackend"> fileIoBackendTests = [] {
             std::ofstream(directory / "notes.txt") << "not a theme";
             std::ofstream(directory / "other.yml") << "schema: 1\nname: Other\nmode: dark\n";
         }
-        ThemeStore store(std::make_unique<FileIoThemeBackend>(directory), {});
+        ThemeStore store(std::make_unique<FileIoThemeBackend>(directory), {}, gr::od::LookAndFeel::themeSchema());
         loadAll(store);
         const auto list = store.list();
         expect(list.size() == 1UZ && list.front().name == "Other" && (list.front().dark != nullptr));
         std::filesystem::remove_all(directory);
 
-        ThemeStore missing(std::make_unique<FileIoThemeBackend>(directory / "does-not-exist"), {});
+        ThemeStore missing(std::make_unique<FileIoThemeBackend>(directory / "does-not-exist"), {}, gr::od::LookAndFeel::themeSchema());
         loadAll(missing);
         expect(missing.list().empty());
     };
@@ -535,7 +582,7 @@ const boost::ut::suite<"FileIoThemeBackend"> fileIoBackendTests = [] {
         const TemporaryDirectory temporary;
         const auto&              directory = temporary.path;
         std::ofstream(directory / "oversized.yaml") << kSampleLight << '#' << std::string(kMaxThemeBytes, 'x');
-        ThemeStore store(std::make_unique<FileIoThemeBackend>(directory), {});
+        ThemeStore store(std::make_unique<FileIoThemeBackend>(directory), {}, gr::od::LookAndFeel::themeSchema());
         loadAll(store);
         expect(store.list().empty());
         expect(hasMessage(store, "byte limit"));
@@ -545,7 +592,7 @@ const boost::ut::suite<"FileIoThemeBackend"> fileIoBackendTests = [] {
         const TemporaryDirectory temporary;
         const auto&              directory = temporary.path;
         std::ofstream(directory / "empty.yaml") << "";
-        ThemeStore store(std::make_unique<FileIoThemeBackend>(directory), {});
+        ThemeStore store(std::make_unique<FileIoThemeBackend>(directory), {}, gr::od::LookAndFeel::themeSchema());
         loadAll(store);
         expect(store.list().empty());
         expect(!store.messages().empty());

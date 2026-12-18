@@ -2,16 +2,19 @@
 #define OPENDIGITIZER_UI_LOOK_AND_FEEL_H
 
 #include <array>
-#include <bitset>
 #include <chrono>
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <set>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "Theme.hpp"
+
+#include <gnuradio-4.0/meta/reflection.hpp>
 
 #include <imgui.h>
 #include <implot.h>
@@ -74,117 +77,152 @@ namespace gr::od {
 
 /// colours ImGuiStyle lacks
 struct Palette {
-    ImVec4 highlight01;
-    ImVec4 highlight02;
-    ImVec4 highlight03;
-    ImVec4 highlight04;
+    std::array<ImVec4, 4> highlights; // accents, by position: the bands of outlines and layouts
 
-    ImVec4 gridLines;
+    struct Chart {
+        ImVec4              gridLines;
+        ImVec4              tagFishy;
+        ImVec4              tagDroppedSamples;
+        std::vector<ImVec4> signals;
 
-    std::optional<ImVec4> buttonContents; // text on buttons, selectables and checkboxes; unset: ImGuiCol_Text
+        GR_MAKE_REFLECTABLE(Chart, gridLines, tagFishy, tagDroppedSamples, signals);
+    } chart;
 
-    std::optional<ImVec4> mainWindowButtonIcon; // unset: ImGuiCol_Text
-    ImVec4                mainWindowButtonBgInactive;
-    ImVec4                mainWindowButtonBgHovered;
-    ImVec4                mainWindowButtonBgActive;
+    struct Widget {
+        std::optional<ImVec4> buttonContents; // text on buttons, selectables and checkboxes; unset: ImGuiCol_Text
+        ImVec4                trackInactive;  // slider track right of the knob, toggle switch track when off
+        ImVec4                toggleKnob;
 
-    ImVec4 notificationWindowBg;
+        GR_MAKE_REFLECTABLE(Widget, buttonContents, trackInactive, toggleKnob);
+    } widget;
 
-    ImVec4 toolbarLineColor;
+    struct Header {
+        std::optional<ImVec4> mainWindowButtonIcon; // unset: ImGuiCol_Text
+        ImVec4                mainWindowButtonBackground;
+        ImVec4                mainWindowButtonBackgroundHovered;
+        ImVec4                mainWindowButtonBackgroundActive;
+        ImVec4                logoButton;
+        ImVec4                logoButtonHovered;
+        ImVec4                logoButtonActive;
+        ImVec4                menuButton;
+        ImVec4                iconButtonBackground; // of the menu button and the developer menu button
+        ImVec4                iconButtonBackgroundHovered;
+        ImVec4                iconButtonBackgroundActive;
+        std::optional<ImVec4> developerIcon; // unset: ImGuiCol_Text
+        ImVec4                developerMenuButton;
+        std::optional<ImVec4> popupMenuButtonIcon; // unset: ImGuiCol_Text
+        ImVec4                developerMenuQuitButton;
 
-    ImVec4 widgetTrackInactive; // slider track right of the knob, toggle switch track when off
-    ImVec4 toggleKnob;
+        GR_MAKE_REFLECTABLE(Header, mainWindowButtonIcon, mainWindowButtonBackground, mainWindowButtonBackgroundHovered, mainWindowButtonBackgroundActive, logoButton, logoButtonHovered, logoButtonActive, menuButton, iconButtonBackground, iconButtonBackgroundHovered, iconButtonBackgroundActive, developerIcon, developerMenuButton, popupMenuButtonIcon, developerMenuQuitButton);
+    } header;
 
-    ImVec4 flowgraphBg;
-    ImVec4 flowgraphNodeBg;
-    ImVec4 flowgraphNodeBorder;
-    ImVec4 flowgraphGpu;
-    ImVec4 flowgraphTpu;
-    ImVec4 flowgraphHostLink;
-    ImVec4 flowgraphUiControlHighlight;
-    ImVec4 flowgraphUiControlConnectionIndicator;
-    ImVec4 flowgraphUiControlPendingConnection;
-    ImVec4 flowgraphGpuError;
-    ImVec4 flowgraphUiControlUnlink;
-    ImVec4 flowgraphUiControlUnlinkPressed;
-    ImVec4 flowgraphNodeMenuButtonHovered;
-    ImVec4 flowgraphNodeMenuButtonActive;
-    ImVec4 flowgraphGraphPreviewTarget;
-    ImVec4 flowgraphGraphPreviewBg;
-    ImVec4 flowgraphGraphPreviewCloseButton;
-    ImVec4 flowgraphGraphPreviewCloseButtonHovered;
-    ImVec4 flowgraphGraphPreviewCloseButtonActive;
-    ImVec4 flowgraphGraphPreviewCloseButtonIcon;
+    struct Notification {
+        ImVec4 background;
+        ImVec4 success;
+        ImVec4 warning;
+        ImVec4 error;
+        ImVec4 info;
+        ImVec4 none;
 
-    ImVec4 flowgraphBoundingBoxExteriorSelection;
-    ImVec4 flowgraphBoundingBoxExteriorSelectionOutline;
-    ImVec4 flowgraphBoundingBoxExteriorSelectionHovered;
-    ImVec4 flowgraphBoundingBoxExteriorSelectionOutlineHovered;
+        GR_MAKE_REFLECTABLE(Notification, background, success, warning, error, info, none);
+    } notification;
 
-    ImVec4 flowgraphGrid;
-    ImVec4 flowgraphNodeBorderHovered;
-    ImVec4 flowgraphNodeBorderSelected;
-    ImVec4 flowgraphSelectionRect;
-    ImVec4 flowgraphSelectionRectBorder;
-    ImVec4 flowgraphLinkHovered;
-    ImVec4 flowgraphLinkSelected;
-    ImVec4 flowgraphLinkHighlighted;
-    ImVec4 flowgraphPinRect;
-    ImVec4 flowgraphPinRectBorder;
+    struct Window {
+        ImVec4 toolbarLine;
+        ImVec4 rowBackgroundAlternate;
+        ImVec4 searchResultHighlight;
+        ImVec4 currentDashboardPanelBackground;
+        ImVec4 clear;
 
-    ImVec4 rowBgAlt;
-    ImVec4 highlightedSearchResultsBg;
-    ImVec4 errorColor;
-    ImVec4 warningColor;
-    ImVec4 successColor;
-    ImVec4 trafficLightBackground; // a disc behind each of the status bar's traffic lights
-    ImVec4 logPreviewHovered;      // the status bar's log preview while it is hovered
-    ImVec4 logPreviewActive;
-    ImVec4 currentDashboardPanelBg;
-    ImVec4 clearColor;
+        GR_MAKE_REFLECTABLE(Window, toolbarLine, rowBackgroundAlternate, searchResultHighlight, currentDashboardPanelBackground, clear);
+    } window;
 
-    ImVec4 tooltipBackground;
-    ImVec4 tooltipText;
+    struct Flowgraph {
+        ImVec4 background;
+        ImVec4 nodeBackground;
+        ImVec4 nodeBorder;
+        ImVec4 gpu;
+        ImVec4 tpu;
+        ImVec4 hostLink;
+        ImVec4 uiControlHighlight;
+        ImVec4 uiControlConnectionIndicator;
+        ImVec4 uiControlPendingConnection;
+        ImVec4 gpuError;
+        ImVec4 uiControlUnlink;
+        ImVec4 uiControlUnlinkPressed;
+        ImVec4 nodeMenuButtonHovered;
+        ImVec4 nodeMenuButtonActive;
+        ImVec4 graphPreviewTarget;
+        ImVec4 graphPreviewBackground;
+        ImVec4 graphPreviewCloseButton;
+        ImVec4 graphPreviewCloseButtonHovered;
+        ImVec4 graphPreviewCloseButtonActive;
+        ImVec4 graphPreviewCloseButtonIcon;
+        ImVec4 boundingBoxExteriorSelection;
+        ImVec4 boundingBoxExteriorSelectionOutline;
+        ImVec4 boundingBoxExteriorSelectionHovered;
+        ImVec4 boundingBoxExteriorSelectionOutlineHovered;
+        ImVec4 grid;
+        ImVec4 nodeBorderHovered;
+        ImVec4 nodeBorderSelected;
+        ImVec4 selectionRect;
+        ImVec4 selectionRectBorder;
+        ImVec4 linkHovered;
+        ImVec4 linkSelected;
+        ImVec4 linkHighlighted;
+        ImVec4 pinRect;
+        ImVec4 pinRectBorder;
 
-    ImVec4                appHeaderFAIRLogoButton;
-    ImVec4                appHeaderFAIRLogoButtonHovered;
-    ImVec4                appHeaderFAIRLogoButtonActive;
-    ImVec4                headerMenuButton;
-    ImVec4                headerIconButtonBg; // of the menu button and the developer menu button
-    ImVec4                headerIconButtonBgHovered;
-    ImVec4                headerIconButtonBgActive;
-    ImVec4                headerIconButtonBorder;
-    std::optional<ImVec4> headerIconButtonIcon; // ImGuiCol_Text by default
-    ImVec4                devMenuButton;
-    std::optional<ImVec4> popupMenuButtonIcon; // ImGuiCol_Text by default
-    ImVec4                devMenuQuitButton;
+        GR_MAKE_REFLECTABLE(Flowgraph, background, nodeBackground, nodeBorder, gpu, tpu, hostLink, uiControlHighlight, uiControlConnectionIndicator, uiControlPendingConnection, gpuError, uiControlUnlink, uiControlUnlinkPressed, nodeMenuButtonHovered, nodeMenuButtonActive, graphPreviewTarget, graphPreviewBackground, graphPreviewCloseButton, graphPreviewCloseButtonHovered, graphPreviewCloseButtonActive, graphPreviewCloseButtonIcon, boundingBoxExteriorSelection, boundingBoxExteriorSelectionOutline, boundingBoxExteriorSelectionHovered, boundingBoxExteriorSelectionOutlineHovered, grid, nodeBorderHovered, nodeBorderSelected, selectionRect, selectionRectBorder, linkHovered, linkSelected, linkHighlighted, pinRect, pinRectBorder);
+    } flowgraph;
 
-    ImVec4 legendButton;
-    ImVec4 legendButtonHovered;
-    ImVec4 legendButtonActive;
+    struct Status {
+        ImVec4 error;
+        ImVec4 warning;
+        ImVec4 success;
+        ImVec4 trafficLightBackground;
+        ImVec4 logPreviewHovered;
+        ImVec4 logPreviewActive;
 
-    ImVec4 keypadButtonColor;
-    ImVec4 keypadTextColor;
-    ImVec4 keypadFunctionKeyButtonColorMultiplier; // multiplied with ImGuiCol_Button
+        GR_MAKE_REFLECTABLE(Status, error, warning, success, trafficLightBackground, logPreviewHovered, logPreviewActive);
+    } status;
 
-    ImVec4 notificationSuccess;
-    ImVec4 notificationWarning;
-    ImVec4 notificationError;
-    ImVec4 notificationInfo;
-    ImVec4 notificationDefault;
+    struct Tooltip {
+        ImVec4 background;
+        ImVec4 text;
 
-    ImVec4 chartTagFishy;
-    ImVec4 chartTagDroppedSamples;
+        GR_MAKE_REFLECTABLE(Tooltip, background, text);
+    } tooltip;
+
+    struct Legend {
+        ImVec4 button;
+        ImVec4 buttonHovered;
+        ImVec4 buttonActive;
+
+        GR_MAKE_REFLECTABLE(Legend, button, buttonHovered, buttonActive);
+    } legend;
+
+    struct Keypad {
+        ImVec4 button;
+        ImVec4 text;
+        ImVec4 functionKeyButtonMultiplier; // multiplied with ImGuiCol_Button
+
+        GR_MAKE_REFLECTABLE(Keypad, button, text, functionKeyButtonMultiplier);
+    } keypad;
+
+    GR_MAKE_REFLECTABLE(Palette, highlights, chart, widget, header, notification, window, flowgraph, status, tooltip, legend, keypad);
 };
 
 // from https://github.com/adobe/imgui imgui_spectrum.h
 struct SpectrumSchemeKeywordColors {
     std::uint32_t gray50, gray75, gray100, gray200, gray300, gray400, gray500, gray600, gray700, gray800, gray900;
     std::uint32_t blue400, blue500, blue600, blue700;
-    std::uint32_t red500, red700;
-    std::uint32_t orange500;
-    std::uint32_t green500;
+    std::uint32_t red400, red500, red600, red700;
+    std::uint32_t orange400, orange500, orange600, orange700;
+    std::uint32_t green400, green500, green600, green700;
     std::uint32_t magenta500;
+
+    GR_MAKE_REFLECTABLE(SpectrumSchemeKeywordColors, gray50, gray75, gray100, gray200, gray300, gray400, gray500, gray600, gray700, gray800, gray900, blue400, blue500, blue600, blue700, red400, red500, red600, red700, orange400, orange500, orange600, orange700, green400, green500, green600, green700, magenta500);
 };
 
 /// chart look a host may set process-wide; an unset field keeps ImPlot's current style
@@ -192,7 +230,8 @@ struct ChartStyle {
     std::optional<ImVec4>         plotBackground; // alpha 0: transparent
     std::optional<float>          gridAlpha;
     std::optional<float>          axisAlpha;
-    std::optional<float>          lineWidth; // px, for every series
+    std::optional<float>          colormapFloorAlpha; // of the lowest colour of every continuous colour map: 0 shows the plot background under a waterfall's floor
+    std::optional<float>          lineWidth;          // px, for every series
     bool                          colourAxesBySignal = true;
     std::optional<ImPlotLocation> legendLocation;
     std::optional<float>          legendAlpha;
@@ -246,6 +285,8 @@ struct ChartStyle {
     float  rdsLineWidth         = 2.f;
     float  rdsGraphHeightLines  = 3.f;
     float  rdsTwoColumnMinWidth = 640.f; // px
+
+    GR_MAKE_REFLECTABLE(ChartStyle, axisColour, frequencyMarkerColour, gridColour, plotBackground, averageTraceAlpha, axisAlpha, colormapFloorAlpha, gridAlpha, lineWidth, localisationCurveWidth, maxHoldTraceAlpha, minHoldTraceAlpha, rangeFillAlpha, rangeLineWidth, scatterMarkerSize, scatterNewestMarkerSize, tagAlpha);
 };
 
 /// dashboard look a host may set process-wide, for every DashboardView
@@ -253,19 +294,20 @@ struct DashboardStyle {
     enum class LegendPosition { Bottom, Top, Left, Right, None }; // None: no shared bar, charts may show their own legend
     LegendPosition legend     = LegendPosition::Bottom;
     bool           background = true; // false: chart windows and frames, plots area, bar and toolbar draw no background or border
+    ImVec4         paneBackground{};  // with a background, the fill of the chart panes: transparent shows the layout's drawing behind them
 
     float toolbarRowHeight               = 36.f;
     float toolbarLeftPadding             = 16.f;
     float toolbarItemSpacing             = 24.f;
     float layoutModeChartInset           = 5.f;
-    float legendColorRectBorderThickness = 2.f;
+    float legendSwatchBorderThickness    = 2.f;
     float legendAddButtonIconScale       = .7f; // icon font size relative to the button size
     float legendSwatchRounding           = 0.f;
     int   legendNumRowsBeforeShrinking   = 2;
     float legendMinFontScale             = .6f; // the legend will accept shrinking down to this size before starting to ellipsize the text
     float layoutModePanelRounding        = 0.f;
     float statusDotRadiusEms             = .3f; // relative to the font size
-    float trafficLightRingThicknessEms   = 0.f; // of Palette::trafficLightBackground around each traffic light, relative to the font size
+    float trafficLightRingThicknessEms   = 0.f;
     float infoTextAlpha                  = .6f; // multiplied with ImGuiCol_TextDisabled
     float statusDotUnlitAlpha            = .3f; // multiplied with ImGuiCol_TextDisabled
     float toolbarControlInputWidth       = 110.f;
@@ -273,6 +315,8 @@ struct DashboardStyle {
     float toolbarControlSliderTrackWidth = 115.f;
     float newChartPopupWidth             = 300.f;
     float newChartPopupMinWidth          = 200.f;
+
+    GR_MAKE_REFLECTABLE(DashboardStyle, paneBackground, infoTextAlpha, layoutModePanelRounding, legendSwatchBorderThickness, legendSwatchRounding, statusDotUnlitAlpha, trafficLightRingThicknessEms);
 };
 
 struct OpenDashboardPageStyle {
@@ -290,6 +334,8 @@ struct OpenDashboardPageStyle {
     ImVec2 saveAsPopupSize                         = {600.f, 300.f};
     float  oauthPopupWidth                         = 500.f;
     float  addSourcePopupWidth                     = 600.f;
+
+    GR_MAKE_REFLECTABLE(OpenDashboardPageStyle, dashboardPreviewChartRounding, dashboardPreviewLineThickness, dashboardPreviewRounding, loadedDashboardIndicatorBorderThickness);
 };
 
 struct ThemesDialogStyle {
@@ -302,9 +348,6 @@ struct ThemesDialogStyle {
     float  modeSwatchBorderThickness = 1.f;
 };
 
-enum class GraphPreviewStyle { Disabled, Inline, BottomDock };
-
-/// ATM we do not support arbitrary typefaces, instead we have two built-in ones
 enum class Typeface {
     Regular,
     Condensed,
@@ -314,12 +357,39 @@ struct TitleStyle {
     Typeface typeface           = Typeface::Regular;
     bool     capitalsFillHeight = false;
     bool     uppercase          = false;
+
+    GR_MAKE_REFLECTABLE(TitleStyle, capitalsFillHeight, typeface, uppercase);
 };
 
 struct TabLabelStyle {
     Typeface typeface  = Typeface::Regular;
     float    fontScale = 1.f;
     ImVec2   align{.5f, .5f}; // like ImGuiStyle::ButtonTextAlign
+
+    GR_MAKE_REFLECTABLE(TabLabelStyle, align, fontScale, typeface);
+};
+
+inline constexpr std::array kThemeKeyRanges{
+    theme::KeyRange{"chartStyle.averageTraceAlpha", 0.f, 1.f},
+    theme::KeyRange{"chartStyle.axisAlpha", 0.f, 1.f},
+    theme::KeyRange{"chartStyle.colormapFloorAlpha", 0.f, 1.f},
+    theme::KeyRange{"chartStyle.gridAlpha", 0.f, 1.f},
+    theme::KeyRange{"chartStyle.maxHoldTraceAlpha", 0.f, 1.f},
+    theme::KeyRange{"chartStyle.minHoldTraceAlpha", 0.f, 1.f},
+    theme::KeyRange{"chartStyle.rangeFillAlpha", 0.f, 1.f},
+    theme::KeyRange{"chartStyle.tagAlpha", 0.f, 1.f},
+    theme::KeyRange{"dashboardStyle.infoTextAlpha", 0.f, 1.f},
+    theme::KeyRange{"dashboardStyle.statusDotUnlitAlpha", 0.f, 1.f},
+    theme::KeyRange{"flowgraph.filteredOutBlockAlpha", 0.f, 1.f},
+    theme::KeyRange{"flowgraph.graphPreviewMaxCount", 1.f, static_cast<float>(kMaxGraphPreviewCount)},
+    theme::KeyRange{"flowgraph.graphPreviewOutlineMiddleFraction", 0.f, 1.f},
+    theme::KeyRange{"flowgraph.nodeOutlineMiddleFraction", 0.f, 1.f},
+    theme::KeyRange{"style.imgui.disabledAlpha", 0.f, 1.f},
+    theme::KeyRange{"tabLabelStyle.align", 0.f, 1.f},
+    theme::KeyRange{"tabLabelStyle.fontScale", .25f, 4.f},
+    theme::KeyRange{"widget.developerMenuButtonAlpha", 0.f, 1.f},
+    theme::KeyRange{"widget.popupMenuButtonAlpha", 0.f, 1.f},
+    theme::KeyRange{"widget.selectedLabelRoundingFraction", 0.f, 1.f},
 };
 
 struct LookAndFeel {
@@ -331,8 +401,8 @@ struct LookAndFeel {
         float  minimumPinGap = 10; // edge to edge, between vertically neighbouring pins
         ImVec2 minimumBlockSize{80.0f, 0.0f};
 
-        float flowgraphBoundingBoxExteriorSelectionOutlineThickness        = 1.f;
-        float flowgraphBoundingBoxExteriorSelectionOutlineThicknessHovered = 3.f;
+        float boundingBoxExteriorSelectionOutlineThickness        = 1.f;
+        float boundingBoxExteriorSelectionOutlineThicknessHovered = 3.f;
 
         float exportedTabOverlap  = 6.0f;
         float exportedTabPaddingH = 4.0f;
@@ -384,47 +454,92 @@ struct LookAndFeel {
         float uiControlDragHandleHoveredRadius     = 6.f;
         float unplacedBlockGap                     = 32.f; // px
 
-        float  previewBlockInnerPadding = 5.f; // per side
-        float  previewBlockHeight       = 35.f;
-        float  previewBlockSpacing      = 40.f;
-        float  previewVerticalSpacing   = 10.f;
-        ImVec2 previewPortSize          = {6.f, 6.f};
-        float  previewCenterBlockSize   = 50.f;
-        ImVec2 previewMargin            = {10.f, 10.f};
-        ImVec2 previewArrowSize         = {9.f, 9.f};
-        float  previewLinkThickness     = 1.f;
+        float  previewBlockInnerPadding              = 5.f; // per side
+        float  previewBlockHeight                    = 35.f;
+        float  previewBlockSpacing                   = 40.f;
+        float  previewVerticalSpacing                = 10.f;
+        ImVec2 previewPortSize                       = {6.f, 6.f};
+        float  previewCenterBlockSize                = 50.f;
+        float  compactPreviewCenterBlockFontMultiple = 1.f;
+        ImVec2 previewMargin                         = {10.f, 10.f};
+        ImVec2 previewArrowSize                      = {9.f, 9.f};
+        float  previewLinkThickness                  = 1.f;
 
         float exportAreaHoverFadeSeconds = .4f;
         float exportAreaFadeInSeconds    = 1.f;
         float exportAreaFadeInSpeedup    = 4.f; // while a pin is held
 
-        GraphPreviewStyle    graphPreviewStyle    = GraphPreviewStyle::Disabled;
-        std::size_t          graphPreviewMaxCount = 3UZ;
-        std::chrono::seconds graphPreviewRemovalDelay{30};
-        ImVec2               graphPreviewInlineSize{240.f, 100.f};
-        float                graphPreviewDockHeight = 150.f;
-        float                graphPreviewRounding   = 4.f;
+        GraphPreviewStyle graphPreviewStyle               = GraphPreviewStyle::Inline;
+        std::size_t       graphPreviewMaxCount            = 3UZ;
+        float             graphPreviewRemovalDelaySeconds = 30.f;
+        ImVec2            graphPreviewInlineSize{240.f, 100.f};
+        float             graphPreviewDockHeight         = 150.f;
+        float             graphPreviewRounding           = 4.f;
+        float             graphPreviewTitleBackdropAlpha = .75f; // over the chart
+        float             compactDockMaxHeightFraction   = .25f;
+        float             compactLandscapeDockGrowth     = 1.5f;
+        float             compactBlockPanelMinShare      = .5f;
 
-        // the outlines of the LCARS theme
-        float outlineSegmentGap                 = 4.f; // between two neighboring segments of a band
-        float graphPreviewOutlineSideBand       = 6.f;
-        float graphPreviewOutlineEdgeBand       = 2.f;
-        float graphPreviewOutlineOuterRounding  = 8.f;
-        float graphPreviewOutlineInnerRounding  = 4.f;
-        float graphPreviewOutlineMiddleFraction = .3f;  // fraction of the total width of the graph preview
-        float nodeOutlineSideBand               = 12.f; // the thickness of the left and the right band
-        float nodeOutlineEdgeBand               = 4.f;  // the thickness of the top and the bottom band
-        float nodeOutlineInnerRounding          = 5.f;  // the outer rounding is nodeRounding
-        float nodeOutlineInnerPadding           = 8.f;  // between the outline and the node's contents
-        float nodeOutlinePortGap                = 6.f;  // between a port and the side segments above and below it, and between those and the notches of connected UI controls
-        float nodeOutlineMiddleFraction         = .5f;  // of the node's width, the segments of the top and the bottom band between those of the sides
-        float nodeOutlineMenuButtonSize         = 20.f; // the side of a node's menu button, in a column of its own right of the contents
-        float nodeOutlineHoveredGrowth          = 2.f;  // how far the outline of a hovered node reaches beyond the node on each side
-        float nodeOutlineSelectedGrowth         = 4.f;
+        bool  bandOutlines                         = false; // nodes and graph previews are framed by bands of segments, not by a border
+        float outlineSegmentGap                    = 4.f;
+        float graphPreviewOutlineSideBandThickness = 6.f;
+        float graphPreviewOutlineEdgeBandThickness = 2.f;
+        float graphPreviewOutlineOuterRounding     = 8.f;
+        float graphPreviewOutlineInnerRounding     = 4.f;
+        float graphPreviewOutlineMiddleFraction    = .3f;
+        float nodeOutlineSideBandThickness         = 12.f;
+        float nodeOutlineEdgeBandThickness         = 4.f;
+        float nodeOutlineInnerRounding             = 5.f; // the outer rounding is nodeRounding
+        float nodeOutlineInnerPadding              = 8.f;
+        float nodeOutlinePortGap                   = 6.f; // between a port and the side segments above and below it, and between those and the notches of connected UI controls
+        float nodeOutlineMiddleFraction            = .5f;
+        float nodeOutlineMenuButtonSize            = 20.f;
+        float nodeOutlineHoveredGrowth             = 2.f;
+        float nodeOutlineSelectedGrowth            = 4.f;
+
+        float minimumZoom                     = .1f;
+        float maximumZoom                     = 8.f;
+        float glyphSideEms                    = 2.f;
+        float placeholderGlyphLinePerSide     = 1.f / 20.f;
+        float placeholderGlyphRoundingPerSide = 1.f / 5.f;
+        float trapezoidInsetPerHeight         = 1.f / 4.f;
+        float cylinderCapPerHeight            = 1.f / 6.f;
+        float cylinderMaxCapPerWidth          = 1.f / 4.f;
+        float legibleFontPixels               = 6.f * 96.f / 72.f; // 6 pt
+        float legibleFadePixels               = 1.f * 96.f / 72.f; // 1 pt
 
         bool canvasBackground = true;
         bool canvasGrid       = true;
         bool canvasBorder     = true;
+
+        GR_MAKE_REFLECTABLE(Flowgraph, bandOutlines, boundingBoxExteriorSelectionOutlineThickness, boundingBoxExteriorSelectionOutlineThicknessHovered, dataTypeIconLineThickness, dropTargetOutlineThickness, filteredOutBlockAlpha, graphPreviewDockHeight, graphPreviewInlineSize, graphPreviewMaxCount, graphPreviewOutlineEdgeBandThickness, graphPreviewOutlineInnerRounding, graphPreviewOutlineMiddleFraction, graphPreviewOutlineOuterRounding, graphPreviewOutlineSideBandThickness, graphPreviewRemovalDelaySeconds, graphPreviewRounding, graphPreviewStyle, highlightThickness, imguiNodeEditorGroupNodeRounding, imguiNodeEditorPortRounding, linkStrength, menuButtonRounding, minimumPinGap, newLinkThickness, nodeBorderWidth, nodeOutlineEdgeBandThickness, nodeOutlineHoveredGrowth, nodeOutlineInnerPadding, nodeOutlineInnerRounding, nodeOutlineMenuButtonSize, nodeOutlineMiddleFraction, nodeOutlinePortGap, nodeOutlineSelectedGrowth, nodeOutlineSideBandThickness, nodePadding, nodeRounding, outlineSegmentGap, pinHoverHaloWidth, previewBorderThickness, rectangularPortRounding, subgraphBorderWidth, uiControlRegionBorderThickness);
+    };
+
+    struct Widget {
+        float         comboChevronThickness         = 2.f;
+        float         comboOutlineThickness         = 1.5f;
+        float         developerMenuButtonAlpha      = 0.9f;
+        float         keypadRounding                = 6.f;
+        float         notificationBorderSize        = 1.f;
+        float         notificationRounding          = .5f;
+        bool          pillShapedFrames              = false;
+        float         popupMenuButtonAlpha          = 1.f;
+        float         popupMenuButtonRounding       = 6.f;
+        float         searchHighlightRounding       = 0.f;
+        float         selectedLabelRoundingFraction = 1.f; // of the label height
+        float         sliderKnobRingThickness       = 3.f;
+        float         sliderTrackThickness          = 4.f;
+        float         splitterWidth                 = 6.f;
+        float         toggleKnobInset               = 2.f;
+        WidgetVariant variant                       = WidgetVariant::native;
+
+        GR_MAKE_REFLECTABLE(Widget, comboChevronThickness, comboOutlineThickness, developerMenuButtonAlpha, keypadRounding, notificationBorderSize, notificationRounding, pillShapedFrames, popupMenuButtonAlpha, popupMenuButtonRounding, searchHighlightRounding, selectedLabelRoundingFraction, sliderKnobRingThickness, sliderTrackThickness, splitterWidth, toggleKnobInset, variant);
+    };
+
+    struct Layouts {
+        std::string file; // of the SVG of the layouts by id, see LayoutOfTheme; empty: the built-in ones
+
+        GR_MAKE_REFLECTABLE(Layouts, file);
     };
 
 #ifdef __EMSCRIPTEN__
@@ -443,27 +558,23 @@ struct LookAndFeel {
     ImFont*                fontIconsSolidBig     = nullptr;
     ImFont*                fontIconsSolidLarge   = nullptr;
     ImFont*                fontGlyphs            = nullptr; // OpenDigitizer's own glyphs (ProcessorGlyphs.hpp)
-    ImFont*                fontCondensed         = nullptr; // Typeface::Condensed
+    ImFont*                fontCondensed         = nullptr;
     std::chrono::seconds   editPaneCloseDelay{15};
     float                  editPaneCloseBarHeight                  = 3.f;
     float                  requiredDragDistanceForWindowUndock     = 30.f;
     float                  floatingWindowMinSizeFractionOfViewport = .25f;
-    float                  splitterWidth                           = 6.f;
     float                  splitterDefaultRatio                    = .2f;
     float                  splitterRatioDeltaPerFrame              = .02f; // how much of (splitter / rest of screen) fraction to add
     float                  splitterRatioDeltaPerFrameSlow          = .01f;
-    float                  keypadRounding                          = 6.f;
     std::size_t            minVisibleLabelCharacters               = 4UZ;
     ImVec2                 keypadPortraitSize                      = {400.f, 600.f};
     ImVec2                 keypadLandscapeSize                     = {485.f, 400.f};
-    float                  popupMenuButtonRounding                 = 6.f;
-    float                  popupMenuRadialButtonRoundingPercentage = .5f; // percentage of button size, so .5 is a circle
+    float                  popupMenuRadialButtonRoundingFraction   = .5f; // of the button size, so .5 is a circle
     float                  popupMenuAnimationLengthSeconds         = .25f;
     float                  popupMenuMouseoutCloseDelaySeconds      = .5f;
     float                  popupMenuMouseInactiveCloseDelaySeconds = 5.f;
-    float                  popupMenuButtonHoverLighten             = .5f; // saturation factor
-    float                  popupMenuButtonActiveDarken             = .7f; // value factor
-    float                  popupMenuButtonAlpha                    = 1.f;
+    float                  popupMenuButtonHoverLighten             = .5f;        // saturation factor
+    float                  popupMenuButtonActiveDarken             = .7f;        // value factor
     ImVec2                 buttonFramePaddingMultiplier            = {2.f, 1.f}; // of ImGuiStyle::FramePadding
     float                  appHeaderMenuToLogoGap                  = 12.f;
     int                    appHeaderLogoRasterHeight               = 192; // px, at which the browser rasterises menu_logo.svg
@@ -478,30 +589,21 @@ struct LookAndFeel {
     ImVec2                 selectionPopupListSize                  = {280.f, 180.f};
     float                  selectionPopupDoneWidth                 = 100.f;
     float                  sortArrowScale                          = .75f;
-    float                  sliderTrackThickness                    = 4.f;
     float                  sliderKnobRadiusFrameHeightRatio        = .35f;
-    float                  sliderKnobRingThickness                 = 3.f;
     float                  sliderTextInputMinWidthEms              = 3.5f;
     float                  sliderNumberLabelMaxWidthEms            = 4.f;
     float                  toggleWidthFrameHeightRatio             = 1.75f;
-    float                  toggleKnobInset                         = 2.f;
-    float                  toggleHoveredDarkenPercentage           = .15f;
+    float                  toggleHoveredDarkenFraction             = .15f;
     float                  toggleAnimationSeconds                  = .12f;
-    float                  comboOutlineThickness                   = 1.5f;
-    float                  comboChevronThickness                   = 2.f;
     float                  comboChevronWidthEms                    = .55f;
-    float                  comboTextMaxWidthEms                    = 16.f; // longer values are drawn with an ellipsis
-    float                  comboValuesMargin                       = .05f; // of a combo sized to its widest value
-    float                  searchHighlightRounding                 = 0.f;
-    float                  selectedLabelRoundingPercentage         = 1.f; // percentage of the label height
-    float                  notificationRounding                    = .5f;
-    float                  notificationBorderSize                  = 1.f;
+    float                  comboTextMaxWidthEms                    = 16.f;  // longer values are drawn with an ellipsis
+    float                  comboValuesMargin                       = .05f;  // of a combo sized to its widest value
     float                  autoHideDelaySeconds                    = 2.f;   // developer menu, menu button and dashboard bar controls
     bool                   autoHideLegends                         = true;  // unlocked charts' legends: shown while the mouse moves in the plot, faded after the delay
     float                  autoHideRevealDistance                  = 100.f; // px around an auto-hidden control that brings it back
     float                  autoHideSlideSeconds                    = .5f;
-    float                  devMenuButtonAlpha                      = 0.9f;
     std::chrono::seconds   infoDotLifetime{5};
+    std::chrono::seconds   statusBarWarningHoldTime{10};
     std::chrono::seconds   notificationDismissTime{5};
     std::chrono::seconds   notificationErrorDismissTime{10};
     double                 plotTooltipDelay         = 1.;  // s
@@ -514,6 +616,8 @@ struct LookAndFeel {
     OpenDashboardPageStyle openDashboardPageStyle;
     TitleStyle             titleStyle;
     TabLabelStyle          tabLabelStyle;
+    Widget                 widget;
+    Layouts                layouts;
     ChoiceMenuStyle        choiceMenuStyle                          = ChoiceMenuStyle::Automatic;
     float                  radialMenuItemDiameterFrameHeightRatio   = 1.75f;
     float                  radialMenuHoveredScale                   = 1.3f;
@@ -545,7 +649,6 @@ struct LookAndFeel {
     [[nodiscard]] const SpectrumSchemeKeywordColors& spectrumColours() const noexcept; // of the applied theme
     [[nodiscard]] float                              mainWindowIconButtonSize() const noexcept;
 
-    /// given the yaml key, for example "window.toolbarLine", return the color in the palette, or null if it is not a color or invalid
     [[nodiscard]] std::optional<ImVec4> colorOfPaletteKey(std::string_view paletteKey) const;
 
     /// whether popups that can be drawn as a sheet, like Popup and Menu, are drawn as one
@@ -571,15 +674,10 @@ struct LookAndFeel {
         return face && normal ? ImGui::GetStyle().FontSizeBase * face->LegacySize / normal->LegacySize : 0.f;
     }
 
-    theme::Mode   themeMode     = theme::Mode::Light;
-    std::string   themeName     = "Default";
-    WidgetVariant widgetVariant = WidgetVariant::native;
-    std::string   signalPalette;          // ColourManager palette name the theme asks for
-    std::string   appLayoutUri;           // of the SVG laying out the application's window
-    std::string   blockPanelLayoutUri;    // of the SVG laying out the panel of the selected block
-    std::string   flowgraphPageLayoutUri; // of the SVG laying out the flowgraph page
-    std::string   popupFrameLayoutUri;    // of the SVG framing desktop popups, empty: they are not framed
-    bool          isLcars = false;        // nodes and graph previews are drawn in the LCARS theme's outlines, which no layout declares
+    theme::Mode themeMode = theme::Mode::Light;
+    std::string themeName = "Default";
+
+    GR_MAKE_REFLECTABLE(LookAndFeel, flowgraph, chartStyle, dashboardStyle, openDashboardPageStyle, titleStyle, tabLabelStyle, widget, layouts);
 
     // finds user themes by name and mode; bundled themes are looked up when it is empty or finds nothing
     std::function<const theme::ParsedTheme*(std::string_view, theme::Mode)> themeLookup;
@@ -587,16 +685,9 @@ struct LookAndFeel {
     static LookAndFeel&       mutableInstance();
     static const LookAndFeel& instance();
 
-    static std::uint8_t  getColorAlphaU8(ImVec4 Palette::*color) { return std::clamp(static_cast<std::uint8_t>((instance().palette().*color).w * 255.f), std::uint8_t{0x00}, std::uint8_t{0xFF}); }
-    static std::uint32_t getColorU32ImGui(ImVec4 Palette::*color) {
-        const auto vec4 = instance().palette().*color;
-        const auto rgba = float4ToRGBA(vec4);
-        return rgbToImGuiABGR(rgba >> 8, static_cast<std::uint8_t>(vec4.w * 0xFF));
-    }
-    static std::uint32_t getColorU32Opaque(ImVec4 Palette::*color) {
-        const auto vec4 = instance().palette().*color;
-        return float4ToRGBA({vec4.x, vec4.y, vec4.z, 1.f}) >> 8;
-    }
+    static std::uint8_t  getColorAlphaU8(const ImVec4& color) { return std::clamp(static_cast<std::uint8_t>(color.w * 255.f), std::uint8_t{0x00}, std::uint8_t{0xFF}); }
+    static std::uint32_t getColorU32ImGui(const ImVec4& color) { return rgbToImGuiABGR(float4ToRGBA(color) >> 8, static_cast<std::uint8_t>(color.w * 0xFF)); }
+    static std::uint32_t getColorU32Opaque(const ImVec4& color) { return float4ToRGBA({color.x, color.y, color.z, 1.f}) >> 8; }
 
     void loadFonts();
     void applyTheme();
@@ -605,9 +696,9 @@ struct LookAndFeel {
     void                                                applyTheme(const theme::ResolvedTheme& resolved);
     [[nodiscard]] static std::vector<theme::ThemeEntry> bundledThemeEntries();
     [[nodiscard]] static std::vector<std::string>       bundledThemeNames();
-    /// whether a key of the theme schema reaches the look; the ramps are inputs of the colour references and count as bound
-    [[nodiscard]] static bool                      isThemeKeyBound(std::string_view path);
-    [[nodiscard]] static const theme::ParsedTheme* findBundledTheme(std::string_view name, theme::Mode mode);
+    /// every key a theme may set, sorted by path: the reflected members of LookAndFeel and its palette, the ImGui and ImPlot colours and style, the ramps
+    [[nodiscard]] static std::span<const theme::KeyInfo> themeSchema();
+    [[nodiscard]] static const theme::ParsedTheme*       findBundledTheme(std::string_view name, theme::Mode mode);
 
     void updateFormFactor(ImVec2 viewportSize);
     /// Desired size of fonts for things like charts and the signal legend which need to fit on smaller screens
@@ -622,9 +713,9 @@ private:
     std::array<ImFont*, 2> _fontBigger = {nullptr, nullptr}; // [0] production, [1] prototype
     std::array<ImFont*, 2> _fontLarge  = {nullptr, nullptr}; // [0] production, [1] prototype
 
-    Palette                     _palette;
-    SpectrumSchemeKeywordColors _ramps{};
-    std::bitset<6>              _themeOwnedChartOptionals;
+    Palette                            _palette;
+    SpectrumSchemeKeywordColors        _ramps{};
+    std::set<std::string, std::less<>> _themeOwnedOptionals; // set by the applied theme: unset again when the next one leaves them out
 
     LookAndFeel();
     void applyThemeData(const theme::ResolvedTheme& resolved);

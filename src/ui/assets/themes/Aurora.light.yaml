@@ -1,0 +1,84 @@
+# Aurora: dawn: pearl glass over pastel polar light; a floating pill header and status bar, glass cards with gradient rims
+schema: 1
+name: Aurora
+mode: light
+ramps:
+  gray:
+    75: "#FBFAFF"
+    100: "#F5F4FD"
+    200: "#ECEAF8"
+    300: "#DDDBF0"
+    400: "#C2C0DD"
+    500: "#9B99BC"
+    600: "#706E94"
+    700: "#4E4C70"
+    800: "#33314F"
+    900: "#1C1A33"
+  blue:
+    400: "#3FA9E0"
+    500: "#5468E8"
+    600: "#3D4FC8"
+    700: "#2C3A99"
+layouts:
+  file: "embedded:assets/layouts/aurora/AuroraDawn.svg"
+palette:
+  chart:
+    signals:
+      [
+        "#1F7AE0",
+        "#D63384",
+        "#0F9D76",
+        "#C77700",
+        "#6F4BD8",
+        "#E4572E",
+        "#0B8FA8",
+        "#3D4A6B",
+      ]
+  flowgraph:
+    background: "#FFFFFF40"
+    grid: "#5468E812"
+    nodeBackground: "#FFFFFFE0"
+    nodeBorder: "#B9C6F0"
+    nodeBorderHovered: "#3FA9E0"
+    nodeBorderSelected: "#D63384"
+    linkHovered: "#3FA9E0"
+    linkSelected: "#D63384"
+    pinRect: "#6F4BD8"
+  highlights: ["#3FA9E0", "#7B61FF", "#E85BA8", "#1FB58F"]
+  window:
+    clear: "#F5F4FD"
+    toolbarLine: "#5468E833"
+colors:
+  imgui:
+    WindowBg: "#FFFFFF00"
+    ChildBg: "#FFFFFF38"
+    PopupBg: "#FFFFFFF2"
+    FrameBg: "#5468E810"
+    FrameBgHovered: "#5468E820"
+    Border: "#B9C6F0"
+    Tab: "#FFFFFF80"
+    TabHovered: "#3FA9E040"
+    TabSelected: "#5468E8"
+    Button: "#FFFFFF90"
+    ButtonHovered: "#3FA9E040"
+    ButtonActive: "#7B61FF50"
+    Header: "#7B61FF30"
+    HeaderHovered: "#3FA9E030"
+    SliderGrab: "#5468E8"
+    CheckMark: "#5468E8"
+  implot:
+    PlotBg: "#FFFFFF40"
+    FrameBg: "#00000000"
+style:
+  imgui:
+    windowRounding: 16
+    childRounding: 16
+    frameRounding: 10
+    popupRounding: 12
+    tabRounding: 10
+    grabRounding: 10
+widget:
+  pillShapedFrames: true
+flowgraph:
+  graphPreviewStyle: bottomDock
+  nodeRounding: 12

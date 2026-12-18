@@ -1,8 +1,12 @@
 #ifndef OPENDIGITIZER_UI_LAYOUT_SVG_RASTERIZER_HPP_
 #define OPENDIGITIZER_UI_LAYOUT_SVG_RASTERIZER_HPP_
 
+#include "SvgLayout.hpp"
+
 #include <cstdint>
+#include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace lunasvg {
@@ -11,9 +15,29 @@ class Document;
 
 namespace gr::od::layout {
 
-/// create an 8-bit greyscale image of a single SVG element.
-/// if the element has no graphics to it, the returned vector will be empty
-[[nodiscard]] std::vector<std::uint8_t> rasterizeElementToAlphaMask(const lunasvg::Document& document, const std::string& elementId, int width, int height);
+struct PixelRegion {
+    int left   = 0;
+    int top    = 0;
+    int width  = 0;
+    int height = 0;
+
+    auto operator<=>(const PixelRegion&) const = default;
+};
+
+/// 8-bit coverage of `region` of the element stretched to `boundsWidth` x `boundsHeight` pixels; empty if it has no graphics
+[[nodiscard]] std::vector<std::uint8_t> rasterizeElementToAlphaMask(const lunasvg::Document& document, const std::string& elementId, int boundsWidth, int boundsHeight, const PixelRegion& region);
+
+/// 8-bit coverage of the SVG document `source` scaled to `width` x `height` pixels; empty if it cannot be rendered
+[[nodiscard]] std::vector<std::uint8_t> rasterizeSvgToAlphaMask(std::string_view source, int width, int height);
+
+struct DrawingFill {
+    std::string id;
+    ImU32       color = 0U;
+};
+
+/// straight RGBA of `drawing` at `width` x `height` pixels, with the elements of `fills` filled in their colors, and without
+/// its bands, its areas and the elements of `hiddenIds`; empty if it cannot be rendered
+[[nodiscard]] std::vector<std::uint8_t> rasterizeDrawing(const Drawing& drawing, std::span<const DrawingFill> fills, std::span<const std::string> hiddenIds, int width, int height);
 
 } // namespace gr::od::layout
 

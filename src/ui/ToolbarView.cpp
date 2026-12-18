@@ -152,7 +152,7 @@ void ToolbarView::draw(GraphSession& session, bool schedulerControls, const ImRe
     }
     const ImVec2   pos       = ImGui::GetWindowPos();
     const ImVec2   size      = ImGui::GetWindowSize();
-    const uint32_t lineColor = ImGui::ColorConvertFloat4ToU32(LookAndFeel::instance().palette().toolbarLineColor);
+    const uint32_t lineColor = ImGui::ColorConvertFloat4ToU32(LookAndFeel::instance().palette().window.toolbarLine);
     ImGui::GetWindowDrawList()->AddLine(ImVec2(pos.x, pos.y + size.y - 1.f), ImVec2(pos.x + size.x, pos.y + size.y - 1.f), lineColor);
 }
 

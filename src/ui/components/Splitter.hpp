@@ -22,8 +22,8 @@ struct SplitterState {
     }
 
     void moveForward(float max) noexcept {
-        if (animState == State::Shown) {
-            return;
+        if (animState == State::Shown && ratio >= max) {
+            return; // a shown panel narrower than `max` widens to it
         }
 
         animState = State::AnimatedForward;

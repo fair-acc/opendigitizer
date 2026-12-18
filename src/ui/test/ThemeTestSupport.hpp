@@ -122,7 +122,7 @@ private:
 constexpr const char* kSampleLight = R"(schema: 1
 name: Sample
 mode: light
-colors:
+palette:
   window:
     clear: "#112233"
 )";
@@ -130,7 +130,7 @@ colors:
 constexpr const char* kSampleDark = R"(schema: 1
 name: Sample
 mode: dark
-colors:
+palette:
   window:
     clear: "#445566"
 )";

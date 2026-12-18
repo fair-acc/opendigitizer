@@ -23,7 +23,6 @@
 #include <cfloat>
 #include <chrono>
 #include <cmath>
-#include <expected>
 #include <format>
 #include <memory>
 #include <span>
@@ -33,14 +32,12 @@
 #include <vector>
 
 CMRC_DECLARE(sample_dashboards);
-CMRC_DECLARE(ui_assets);
 
 using namespace gr::od;
 using namespace boost::ut;
 
 namespace {
 
-constexpr ImVec2 kScreenSize{1600.f, 1000.f};
 constexpr ImVec2 kPhoneScreenSize{412.f, 915.f};
 
 struct TestState : test::TestDashboardRunner {
@@ -55,8 +52,7 @@ void capture(ImGuiTestContext* ctx) { test::ImGuiTestApp::captureScreenshot(*ctx
 
 [[nodiscard]] const components::ApplicationPageButton& pageButtonOfMode(ViewMode mode) { return *std::ranges::find(components::kPageButtons, mode, &components::ApplicationPageButton::mode); }
 
-/// the window shown in the last frame whose name contains `part`, e.g. a child window's own name
-[[nodiscard]] const ImGuiWindow* activeWindowNamed(std::string_view part) {
+[[nodiscard]] const ImGuiWindow* activeWindowWithNameContaining(std::string_view part) {
     for (const ImGuiWindow* window : ImGui::GetCurrentContext()->Windows) {
         if (window->WasActive && std::string_view(window->Name).contains(part)) {
             return window;
@@ -66,13 +62,12 @@ void capture(ImGuiTestContext* ctx) { test::ImGuiTestApp::captureScreenshot(*ctx
 }
 
 [[nodiscard]] float windowLeft(std::string_view windowName) {
-    const ImGuiWindow* window = activeWindowNamed(windowName);
+    const ImGuiWindow* window = activeWindowWithNameContaining(windowName);
     return window != nullptr ? window->Pos.x : -1.f;
 }
 
 [[nodiscard]] std::string headerItemPath(const char* label) { return std::format("{}/{}", components::AppHeader::kIdScope, label); }
 
-/// draws the application of the test filling the viewport, once the test has started it
 void drawLcarsApp() {
     if (!gState->app) {
         return;
@@ -82,9 +77,8 @@ void drawLcarsApp() {
     gState->app->drawFrame();
 }
 
-/// starts the application of the test in the LCARS theme, with the demo dashboard shown, and makes its window the reference
 App& startAppInLcarsTheme(ImGuiTestContext* ctx) {
-    test::resizeViewport(ctx, kScreenSize);
+    test::resizeViewport(ctx, test::kLandscapeScreenSize);
     gState->reload(cmrc::sample_dashboards::get_filesystem(), "assets/sampleDashboards/DemoDashboard.grc", "DemoDashboard");
     gState->waitForScheduler(ctx);
 
@@ -104,11 +98,9 @@ void closeLcarsApp(ImGuiTestContext* ctx) {
     gState->app.reset();
 }
 
-constexpr std::string_view kAppLayoutPath           = "assets/layouts/LCARS/App.svg";
-constexpr std::string_view kBlockPanelLayoutPath    = "assets/layouts/LCARS/BlockPanel.svg";
-constexpr std::string_view kFlowgraphPageLayoutPath = "assets/layouts/LCARS/FlowgraphPage.svg";
+constexpr std::string_view kLayoutsPath        = "assets/layouts/lcars/LCARS.svg";
+constexpr std::string_view kCompactLayoutsPath = "assets/layouts/lcars/LCARS_Compact.svg";
 
-/// the block of the editor's root graph named `name`, once the meta information of its settings is known
 [[nodiscard]] UiGraphBlock* findBlockNamedWithKnownSettings(const FlowgraphEditor& editor, std::string_view name) {
     UiGraphBlock* root = editor.rootBlock();
     if (root == nullptr) {
@@ -118,7 +110,6 @@ constexpr std::string_view kFlowgraphPageLayoutPath = "assets/layouts/LCARS/Flow
     return block != root->childBlocks.end() && !(*block)->blockSettingsMetaInformation.empty() ? block->get() : nullptr;
 }
 
-/// waits until the meta information of the settings of the block of the editor's root graph named `name` is known
 [[nodiscard]] UiGraphBlock& waitForBlockNamedWithKnownSettings(ImGuiTestContext* ctx, const FlowgraphEditor& editor, std::string_view name) {
     UiGraphBlock* block = nullptr;
     test::waitUntil(ctx, std::format("the meta information of the settings of {} is known", name), [&editor, &block, name] {
@@ -128,26 +119,22 @@ constexpr std::string_view kFlowgraphPageLayoutPath = "assets/layouts/LCARS/Flow
     return *block;
 }
 
-/// that the embedded layout at `path` parses without warnings, and places `requiredWidget` in every combination of the
-/// values of `conditionNames`
+/// `path`: an embedded file, followed by "#" and the id of the <svg> of the layout if the file holds several
 void expectEmbeddedLayoutPlacesWidgetInEveryState(std::string_view path, std::string_view requiredWidget, std::span<const std::string_view> conditionNames) {
-    const cmrc::file                                    file   = cmrc::ui_assets::get_filesystem().open(std::string(path));
-    const std::expected<layout::SvgLayout, std::string> parsed = layout::parseSvgLayout(std::string_view(file.begin(), file.size()));
-    expect(parsed.has_value() && parsed->warnings.empty()) << fatal << path << " parses without warnings";
+    const layout::SvgLayout parsed = components::readAndParseLayout(path);
+    expect(!parsed.nodes.empty() && parsed.warnings.empty()) << fatal << path << " parses without warnings";
     for (std::size_t combination = 0UZ; combination < (1UZ << conditionNames.size()); ++combination) {
         layout::LayoutConditions conditions;
         for (std::size_t index = 0UZ; index < conditionNames.size(); ++index) {
             conditions.emplace(conditionNames[index], ((combination >> index) & 1UZ) != 0UZ);
         }
-        const layout::NodeIsDisplayedBools displayed = layout::resolveDisplayedNodes(*parsed, conditions);
-        const layout::NodeRegionRects      placed    = layout::resolveLayout(*parsed, displayed.isDisplayed, ImRect(ImVec2{}, kScreenSize), {});
-        expect(displayed.warnings.empty() && components::isWidgetPlaced(*parsed, placed, requiredWidget)) << std::format("{}, the conditions numbered {}", path, combination);
+        const layout::DisplayedNodes  displayed = layout::resolveDisplayedNodes(parsed, conditions);
+        const layout::NodeRegionRects placed    = layout::resolveLayout(parsed, displayed.isDisplayed, ImRect(ImVec2{}, test::kLandscapeScreenSize), {});
+        expect(displayed.warnings.empty() && components::isWidgetPlaced(parsed, placed, requiredWidget)) << std::format("{}, the conditions numbered {}", path, combination);
     }
 }
 
 } // namespace
-
-// ---- framed popups and outlined graph previews ----
 
 namespace {
 
@@ -161,17 +148,17 @@ constexpr const char* kTestColorEdit               = "testColor";
 
 struct FramedPopupTestState {
     bool    openTestPopup    = false;
-    bool    testPopupScrolls = false; // its contents are taller than the popup may be
-    ImRect  testPopupWindow;          // the popup's own window, around the frame and the child window of its contents
+    bool    testPopupScrolls = false;
+    ImRect  testPopupWindow; // the popup's own window, around the frame and the child window of its contents
     ImRect  testPopupText;
     ImRect  testPopupScrollbar; // empty without a scrollbar
     ImVec2  testSubmenuItemCenter{};
-    ImVec2  testSelectableCenter{};      // the items are clicked where they are, as test references would name the IDs of the window holding them
-    ImVec2  testSubmenuMenuItemCenter{}; // inside the submenu
+    ImVec2  testSelectableCenter{}; // the items are clicked where they are, as test references would name the IDs of the window holding them
+    ImVec2  testSubmenuMenuItemCenter{};
     ImGuiID testPopupWindowId       = 0;
     ImGuiID testPopupProbeId        = 0; // GetID() inside the popup's contents
     float   topmostPopupWidth       = 0.f;
-    bool    isTopmostPopupWidthKept = false; // the topmost popup is as wide as at the frame before
+    bool    isTopmostPopupWidthKept = false;
 };
 
 FramedPopupTestState* gFramedPopupState = nullptr;
@@ -180,14 +167,14 @@ std::array<float, 3UZ> gTestColor{1.f, .6f, .2f};
 
 void drawTestPopup() {
     FramedPopupTestState& state = *gFramedPopupState;
-    ImGui::SetNextWindowPos(ImVec2{kScreenSize.x * .5f, kScreenSize.y * .5f});
+    ImGui::SetNextWindowPos(ImVec2{test::kLandscapeScreenSize.x * .5f, test::kLandscapeScreenSize.y * .5f});
     imw::Window window(kTestPopupWindow, nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoBackground);
     if (std::exchange(state.openTestPopup, false)) {
         ImGui::OpenPopup(kTestPopup);
     }
     std::ignore = colorEdit3(kTestColorEdit, gTestColor.data(), ImGuiColorEditFlags_NoInputs);
     if (state.testPopupScrolls) {
-        ImGui::SetNextWindowSizeConstraints(ImVec2{}, ImVec2{FLT_MAX, kScreenSize.y * .3f});
+        ImGui::SetNextWindowSizeConstraints(ImVec2{}, ImVec2{FLT_MAX, test::kLandscapeScreenSize.y * .3f});
     }
     if (auto popup = Popup(kTestPopup, PopupOptions{.flags = PopupFlags::None})) {
         ImGui::TextUnformatted(kTestPopupText);
@@ -227,7 +214,6 @@ void observeTopmostPopupWidth() {
     state.isTopmostPopupWidthKept = width > 0.f && width == std::exchange(state.topmostPopupWidth, width);
 }
 
-/// where the theme's popup frame places the contents of a popup whose window is `popupWindow`
 [[nodiscard]] ImRect rectOfFramedPopupContents(const ImRect& popupWindow) {
     const layout::SvgLayout* frame = popupFrameLayoutOfTheme();
     expect(frame != nullptr) << fatal << "the theme frames popups";
@@ -235,7 +221,6 @@ void observeTopmostPopupWidth() {
     return components::rectOfWidgetInPlacedLayout(*frame, placed, "popupContents").value_or(ImRect{});
 }
 
-/// whether a child window of `popup` lies where the frame places the contents
 [[nodiscard]] bool isPopupContentsWindowInsideItsFrame(const ImGuiWindow* popup) {
     if (popup == nullptr) {
         return false;
@@ -245,7 +230,7 @@ void observeTopmostPopupWidth() {
 }
 
 void closeTopmostPopupByClickingOutsideIt(ImGuiTestContext* ctx) {
-    ctx->MouseMoveToPos(ImVec2{kScreenSize.x * .5f, 1.f}); // the top band, outside the popup
+    ctx->MouseMoveToPos(ImVec2{test::kLandscapeScreenSize.x * .5f, 1.f}); // the top band, outside the popup
     ctx->MouseClick(ImGuiMouseButton_Left);
     test::waitUntil(ctx, "the popup is closed", [] { return ImGui::GetCurrentContext()->OpenPopupStack.empty(); });
 }
@@ -347,11 +332,8 @@ void registerFramedPopupTest(ImGuiTestEngine* engine) {
 
 } // namespace
 
-// ---- outlined nodes ----
-
 namespace {
 
-/// a block of the editor's graph whose node is drawn, with a name which needs no change to be the node's title
 [[nodiscard]] UiGraphBlock* findDrawnBlockWithPlainName(FlowgraphEditor& editor) {
     UiGraphBlock* root = editor.rootBlock();
     if (root == nullptr) {
@@ -367,13 +349,6 @@ namespace {
 }
 
 /// in the node editor's canvas coordinates, in which the items inside the editor lie too
-[[nodiscard]] ImRect measureNodeInCanvas(FlowgraphEditor& editor, const UiGraphBlock& block) {
-    editor.makeCurrent();
-    const ax::NodeEditor::NodeId nodeId(std::addressof(block));
-    const ImVec2                 position = ax::NodeEditor::GetNodePosition(nodeId);
-    return ImRect{position, position + ax::NodeEditor::GetNodeSize(nodeId)};
-}
-
 void registerOutlinedNodeTest(ImGuiTestEngine* engine) {
     ImGuiTest* t = IM_REGISTER_TEST(engine, "lcars_theme", "the LCARS theme draws nodes inside an outline, with the menu button inside it");
     t->GuiFunc   = [](ImGuiTestContext*) { drawLcarsApp(); };
@@ -404,14 +379,16 @@ void registerOutlinedNodeTest(ImGuiTestEngine* engine) {
                 block = findDrawnBlockWithPlainName(editor);
                 return block != nullptr;
             });
-            const auto&  flowgraph = LookAndFeel::instance().flowgraph;
-            const ImRect node      = measureNodeInCanvas(editor, *block);
-            const ImRect button    = ctx->ItemInfo(std::format("**/{}.menuButton", block->blockName).c_str()).RectFull;
-            expect(ge(button.Min.x, node.Min.x + flowgraph.nodeOutlineSideBand)) << "the button is right of the left band";
-            expect(le(button.Max.x, node.Max.x - flowgraph.nodeOutlineSideBand)) << "the button is left of the right band";
-            expect(ge(button.Min.y, node.Min.y + flowgraph.nodeOutlineEdgeBand)) << "the button is below the top band";
-            expect(le(button.Max.y, node.Max.y - flowgraph.nodeOutlineEdgeBand)) << "the button is above the bottom band";
-            expect(le(button.Min.y, node.Min.y + flowgraph.nodeOutlineEdgeBand + flowgraph.nodeOutlineInnerPadding)) << "the button is at the top of the contents, which begin right below the top band";
+            test::waitUntil(ctx, "the nodes are arranged", [&editor] { return !editor._firstDraw && editor._relayout == FlowgraphEditor::Relayout::Idle; });
+            const auto&       flowgraph = LookAndFeel::instance().flowgraph;
+            const ImRect      button    = ctx->ItemInfo(std::format("**/{}.menuButton", block->blockName).c_str()).RectFull;
+            const ImRect      node      = editor.nodeRectInCanvas(*block);
+            const std::string where     = std::format(" (block {}, node {}, button {}, zoom {})", block->blockName, test::formatImRect(node), test::formatImRect(button), ax::NodeEditor::GetCurrentZoom());
+            expect(ge(button.Min.x, node.Min.x + flowgraph.nodeOutlineSideBandThickness)) << "the button is right of the left band" << where;
+            expect(le(button.Max.x, node.Max.x - flowgraph.nodeOutlineSideBandThickness)) << "the button is left of the right band" << where;
+            expect(ge(button.Min.y, node.Min.y + flowgraph.nodeOutlineEdgeBandThickness)) << "the button is below the top band" << where;
+            expect(le(button.Max.y, node.Max.y - flowgraph.nodeOutlineEdgeBandThickness)) << "the button is above the bottom band" << where;
+            expect(le(button.Min.y, node.Min.y + flowgraph.nodeOutlineEdgeBandThickness + flowgraph.nodeOutlineInnerPadding)) << "the button is at the top of the contents, which begin right below the top band" << where;
             capture(ctx);
             app.mainViewMode = ViewMode::INTERACTION;
         };
@@ -499,12 +476,13 @@ struct TestApp : test::ImGuiTestApp {
             capture(ctx);
 
             "the theme's layouts place their required widget in every state, without warnings"_test = [] {
-                expect(LookAndFeel::instance().appLayoutUri == std::format("embedded:{}", kAppLayoutPath));
-                expectEmbeddedLayoutPlacesWidgetInEveryState(kAppLayoutPath, "page", std::array<std::string_view, 5UZ>{"editable", "hasStatusBarBlocks", "showToolbar", "compact", "isLandscape"});
-                expect(LookAndFeel::instance().blockPanelLayoutUri == std::format("embedded:{}", kBlockPanelLayoutPath));
-                expectEmbeddedLayoutPlacesWidgetInEveryState(kBlockPanelLayoutPath, "blockPropertiesEditor", std::array<std::string_view, 2UZ>{"hasVisibleSettings", "isLandscape"});
-                expect(LookAndFeel::instance().flowgraphPageLayoutUri == std::format("embedded:{}", kFlowgraphPageLayoutPath));
-                expectEmbeddedLayoutPlacesWidgetInEveryState(kFlowgraphPageLayoutPath, "flowgraphTabContents", std::array<std::string_view, 1UZ>{"isLandscape"});
+                const std::array<std::string_view, 4UZ> appConditions{"editable", "hasStatusBarBlocks", "showToolbar", "isLandscape"};
+                expect(LookAndFeel::instance().layouts.file == std::format("embedded:{}", kLayoutsPath));
+                expect(components::variantOfLayoutsUri(kLayoutsPath, "", true) == kCompactLayoutsPath);
+                expectEmbeddedLayoutPlacesWidgetInEveryState(std::format("{}#mainWindow", kLayoutsPath), "page", appConditions);
+                expectEmbeddedLayoutPlacesWidgetInEveryState(std::format("{}#mainWindow", kCompactLayoutsPath), "page", appConditions);
+                expectEmbeddedLayoutPlacesWidgetInEveryState(std::format("{}#blockPanel", kLayoutsPath), "blockPropertiesEditor", std::array<std::string_view, 1UZ>{"isLandscape"});
+                expectEmbeddedLayoutPlacesWidgetInEveryState(std::format("{}#flowgraphPage", kLayoutsPath), "flowgraphTabContents", std::array<std::string_view, 1UZ>{"isLandscape"});
             };
 
             "the page tabs in the left band switch the page"_test = [&] {
@@ -517,8 +495,8 @@ struct TestApp : test::ImGuiTestApp {
 
             "the dashboards page fits next to the left band without a scrollbar in its sidebar"_test = [&] {
                 ctx->ItemClick(pageTabPath(pageButtonOfMode(ViewMode::OPEN_SAVE_DASHBOARD)).c_str());
-                test::waitUntil(ctx, "the dashboards page is shown", [] { return activeWindowNamed("##dashboardSidebar") != nullptr; });
-                const ImGuiWindow* sidebar = activeWindowNamed("##dashboardSidebar");
+                test::waitUntil(ctx, "the dashboards page is shown", [] { return activeWindowWithNameContaining("##dashboardSidebar") != nullptr; });
+                const ImGuiWindow* sidebar = activeWindowWithNameContaining("##dashboardSidebar");
                 expect(sidebar != nullptr && !sidebar->ScrollbarY) << "no vertical scrollbar in the dashboards page's sidebar";
                 capture(ctx);
                 ctx->ItemClick(pageTabPath(pageButtonOfMode(ViewMode::INTERACTION)).c_str());
@@ -545,10 +523,27 @@ struct TestApp : test::ImGuiTestApp {
                 expect(lt(windowLeft("##pageArea"), pageTabsRight)) << "the page takes the room of the page tabs";
                 expect(lt(ctx->ItemInfo(menuButtonPath.c_str()).RectFull.Max.x, ctx->ItemInfo(headerItemPath(components::AppHeader::kTitleLabel).c_str()).RectFull.Min.x)) << "the menu button is left of the title";
                 capture(ctx);
-                test::resizeViewport(ctx, kScreenSize);
+                test::resizeViewport(ctx, test::kLandscapeScreenSize);
             };
 
-            "the block panel's tabs in its top band switch between its settings, and a block without visible settings has none"_test = [&] {
+            "the frame between the menu buttons and the edges of the window keeps them from sliding out of sight"_test = [&] {
+                const auto movePointerAwayForAFrame = [ctx](ImVec2 position) {
+                    ctx->MouseMoveToPos(position);
+                    const int movedInFrame = ImGui::GetFrameCount();
+                    test::waitUntil(ctx, "a whole frame passed with the pointer away from the menu buttons", [movedInFrame] { return ImGui::GetFrameCount() > movedInFrame + 1; });
+                };
+                expect(fatal(!app.locked()));
+                movePointerAwayForAFrame(test::kLandscapeScreenSize * .5f);
+                expect(eq(app.header.developerMenuAutoHide.awaySeconds, 0.f)) << "the developer menu stays";
+                test::resizeViewport(ctx, kPhoneScreenSize);
+                test::waitUntil(ctx, "the compact layout is shown", [] { return gAppState.compact; });
+                movePointerAwayForAFrame(kPhoneScreenSize * .5f);
+                expect(eq(app.header.menuAutoHide.awaySeconds, 0.f)) << "the menu button stays in the compact layout";
+                expect(eq(app.header.developerMenuAutoHide.awaySeconds, 0.f)) << "the developer menu stays in the compact layout";
+                test::resizeViewport(ctx, test::kLandscapeScreenSize);
+            };
+
+            "the block panel's top band is one segment, with or without visible settings"_test = [&] {
                 ctx->ItemClick(pageTabPath(pageButtonOfMode(ViewMode::FLOWGRAPH)).c_str());
                 test::waitUntil(ctx, "the flowgraph editor exists", [&app] { return app.flowgraphPage.editorCount() > 0UZ; });
                 FlowgraphEditor& editor = app.flowgraphPage.currentEditor();
@@ -556,17 +551,12 @@ struct TestApp : test::ImGuiTestApp {
                 editor._editPaneContext.closeTime = std::chrono::system_clock::now() + std::chrono::hours(1);
                 test::waitUntil(ctx, "the block panel has finished opening", [&editor] { return editor._splitter.animState == components::SplitterState::State::Shown; });
 
-                using enum components::BlockControlsPanelContext::SettingsTab;
-                test::waitUntil(ctx, "the panel shows its settings tabs", [ctx] { return ctx->ItemExists("//BlockControlsPanel/settings_tabs/more..."); });
-                ctx->ItemClick("//BlockControlsPanel/settings_tabs/more...");
-                test::waitUntil(ctx, "the second tab is selected", [&editor] { return editor._editPaneContext.selectedSettingsTab == More; });
+                expect(!ctx->ItemExists("//BlockControlsPanel/settings_tabs/more...")) << "one list, no tabs";
                 capture(ctx);
-                ctx->ItemClick("//BlockControlsPanel/settings_tabs/Settings");
-                test::waitUntil(ctx, "the first tab is selected", [&editor] { return editor._editPaneContext.selectedSettingsTab == Visible; });
 
                 editor.selectBlock(waitForBlockNamedWithKnownSettings(ctx, editor, "sineSum")); // a block without visible settings
-                test::waitUntil(ctx, "the block panel of a block without visible settings has no settings tabs", [ctx] { return !ctx->ItemExists("//BlockControlsPanel/settings_tabs/Settings"); });
-                capture(ctx); // the top band of the panel is one segment
+                test::waitUntil(ctx, "the panel shows sineSum", [&editor] { return editor._editPaneContext.selectedBlock() != nullptr && editor._editPaneContext.selectedBlock()->blockName == "sineSum"; });
+                capture(ctx);
                 editor._editPaneContext.closeTime = std::chrono::system_clock::now();
             };
 
@@ -586,7 +576,7 @@ struct TestApp : test::ImGuiTestApp {
                 app.prepareForANewDashboardToLoad = true;
                 app.loadDashboard("example://builtin-samples/UIControlledSines");
                 test::waitUntil(ctx, "the new dashboard is shown", [&app, previous] { return app.dashboard.get() != previous && app.loadedDashboard == app.dashboard.get() && app.mainViewMode == ViewMode::INTERACTION; });
-                test::waitUntil(ctx, "the toolbar is shown", [] { return activeWindowNamed("##Toolbar") != nullptr; });
+                test::waitUntil(ctx, "the toolbar is shown", [] { return activeWindowWithNameContaining("##Toolbar") != nullptr; });
                 test::waitForStableCharts(ctx, *app.dashboard);
 
                 const float leftBandRight = ctx->ItemInfo(pageTabPath(components::kPageButtons.front()).c_str()).RectFull.Max.x;

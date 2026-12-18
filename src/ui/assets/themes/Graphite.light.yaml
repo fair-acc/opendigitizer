@@ -1,0 +1,58 @@
+# Graphite: a precise, readable field instrument in daylight; white cards on a cool grey ground, teal selection
+schema: 1
+name: Graphite
+mode: light
+ramps:
+  gray:
+    75: "#FAFBFC"
+    100: "#F3F5F7"
+    200: "#E8ECEF"
+    300: "#D9DFE3"
+    400: "#C2CBD1"
+    500: "#9AA6AE"
+    600: "#6F7C86"
+    700: "#4F5B64"
+    800: "#2E3840"
+    900: "#14191F"
+  blue:
+    400: "#1C9AA6"
+    500: "#16848F"
+    600: "#116F78"
+    700: "#0C5960"
+  orange:
+    500: "#C77A00"
+  green:
+    500: "#2E8B57"
+  red:
+    500: "#C0392B"
+layouts:
+  file: "embedded:assets/layouts/graphite/Graphite.svg"
+palette:
+  chart:
+    signals: # handed to signals in this order
+      - "#1C8C96"
+      - "#C77A00"
+      - "#2E8B57"
+      - "#6F4BD8"
+      - "#D1495B"
+      - "#1F6FD1"
+      - "#B0307A"
+      - "#7A6A00"
+      - "#4F5B64"
+  highlights: ["@blue.400", "@orange.500", "@green.500", "@blue.600"]
+colors:
+  imgui:
+    ChildBg: "@gray.50"
+    TabSelected: "@blue.400"
+    CheckMark: "@blue.400"
+    SliderGrab: "@blue.400"
+style:
+  imgui:
+    windowRounding: 8
+    childRounding: 8
+    popupRounding: 6
+chartStyle:
+  plotBackground: "#FFFFFF"
+flowgraph:
+  graphPreviewStyle: bottomDock
+  nodeRounding: 4

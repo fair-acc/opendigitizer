@@ -30,6 +30,8 @@ struct Options {
     float       verticalNodeSpacing        = 32.f;
     float       verticalComponentSpacing   = 80.f;
     float       padding                    = 16.f;
+    float       columnGapPerUnitEdgeSlope  = .25f;
+    float       packedWidthPerHeight       = 0.f; // 0: one per row
     std::size_t crossingMinimizationSweeps = 4UZ;
     std::size_t coordinateAssignmentSweeps = 8UZ;
 };

@@ -24,10 +24,10 @@ struct SchedulerStateIndicator : gr::Block<SchedulerStateIndicator, gr::Drawable
         const gr::lifecycle::State state  = this->state();
         const ImVec4               colour = [state] {
             switch (state) {
-            case RUNNING: return LookAndFeel::instance().palette().successColor;
+            case RUNNING: return LookAndFeel::instance().palette().status.success;
             case REQUESTED_PAUSE:
-            case PAUSED: return LookAndFeel::instance().palette().warningColor;
-            case ERROR: return LookAndFeel::instance().palette().errorColor;
+            case PAUSED: return LookAndFeel::instance().palette().status.warning;
+            case ERROR: return LookAndFeel::instance().palette().status.error;
             case IDLE:
             case INITIALISED:
             case REQUESTED_STOP:

@@ -2,6 +2,7 @@
 #define OPENDIGITIZER_UI_COMPONENTS_APP_HEADER_HPP_
 
 #include <array>
+#include <cstddef>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -29,15 +30,15 @@ constexpr const char* kDashboardsPageIcon = "\u{f802}";
 struct ApplicationPageButton {
     const char*      icon;
     const char*      label;
-    std::string_view tabWidget; // the widget id of the page's tab in app layouts
+    std::string_view tabWidgetId;
     const char*      tooltip;
     ViewMode         mode;
 };
 
 inline constexpr std::array kPageButtons{
-    ApplicationPageButton{.icon = kChartsPageIcon, .label = "Charts", .tabWidget = "dashboardPageTab", .tooltip = "switch to chart view", .mode = ViewMode::INTERACTION},
-    ApplicationPageButton{.icon = kFlowgraphPageIcon, .label = "Flowgraph", .tabWidget = "flowgraphPageTab", .tooltip = "click to edit flow-graph", .mode = ViewMode::FLOWGRAPH},
-    ApplicationPageButton{.icon = kDashboardsPageIcon, .label = "Dashboards", .tabWidget = "openDashboardPageTab", .tooltip = "click to open/save new dashboards", .mode = ViewMode::OPEN_SAVE_DASHBOARD},
+    ApplicationPageButton{.icon = kChartsPageIcon, .label = "Charts", .tabWidgetId = "dashboardPageTab", .tooltip = "switch to chart view", .mode = ViewMode::INTERACTION},
+    ApplicationPageButton{.icon = kFlowgraphPageIcon, .label = "Flowgraph", .tabWidgetId = "flowgraphPageTab", .tooltip = "click to edit flow-graph", .mode = ViewMode::FLOWGRAPH},
+    ApplicationPageButton{.icon = kDashboardsPageIcon, .label = "Dashboards", .tabWidgetId = "openDashboardPageTab", .tooltip = "click to open/save new dashboards", .mode = ViewMode::OPEN_SAVE_DASHBOARD},
 };
 
 struct AppHeaderResult;
@@ -62,7 +63,7 @@ struct AppHeader {
     static constexpr const char* kLocalClockLabel               = "##local clock";
     static constexpr const char* kUtcClockLabel                 = "##UTC clock";
     static constexpr const char* kDeveloperMenuButtonLabel      = "\u{f085}##developer menu button"; // gears
-    static constexpr const char* kSwitchToDarkStyleButtonLabel  = "\u{f186}";                        // in the developer menu
+    static constexpr const char* kSwitchToDarkStyleButtonLabel  = "\u{f186}";
     static constexpr const char* kSwitchToLightStyleButtonLabel = "\u{f185}";
 
     AutoHide menuAutoHide;
@@ -101,15 +102,17 @@ struct AppHeader {
     [[nodiscard]] static ImVec2                  calculateDeveloperMenuButtonPreferredSize();
     [[nodiscard]] static DeveloperMenuResult     drawDeveloperMenuButtonAndMenu(const ImRect& region);
 
-    /// may return nullptr if no custom logo has been provided
     [[nodiscard]] const MenuLogo* customMenuLogo() const;
+
+    static constexpr std::size_t                    kMaxMenuLogoSide = 4096UZ;
+    [[nodiscard]] static std::optional<std::size_t> rgbaBytesOfMenuLogo(std::size_t width, std::size_t height);
 };
 
 struct AppHeaderResult {
     std::optional<ViewMode> pickedMode;
     DeveloperMenuResult     developerMenu;
-    AutoHide                menuAutoHide;          // AppHeader::menuAutoHide for the next frame
-    AutoHide                developerMenuAutoHide; // AppHeader::developerMenuAutoHide for the next frame
+    AutoHide                nextMenuAutoHide;
+    AutoHide                nextDeveloperMenuAutoHide;
 };
 
 } // namespace gr::od::components
@@ -122,21 +125,19 @@ struct AppLayoutContents {
     StatusBarView&               statusBar;
     GraphSession*                session; // may be nullptr
     std::string_view             title;
-    bool                         editable;
     ViewMode                     shownMode;
     bool                         showToolbar;
-    bool                         schedulerControls; // should we include play/stop/pause in the toolbar?
+    bool                         showSchedulerControls;
 };
 
 struct AppLayoutResult {
     components::AppHeaderResult header;
-    /// the region of the screen where the flowgraph/opendashboardpage/dashboardpage should be drawn
-    ImRect pageRegion;
+    ImRect                      pageRegion;
 };
 
-/// assets/layouts/App.svg
 [[nodiscard]] const layout::SvgLayout& defaultAppLayout();
 [[nodiscard]] const layout::SvgLayout& appLayoutOfTheme();
+[[nodiscard]] std::string_view         labelOfPageShownInMode(ViewMode mode);
 
 [[nodiscard]] AppLayoutResult drawAppLayout(const layout::SvgLayout& appLayout, const AppLayoutContents& contents);
 

@@ -7,15 +7,15 @@
 #include <expected>
 #include <map>
 #include <optional>
+#include <set>
+#include <span>
 #include <string>
 #include <string_view>
 #include <variant>
 #include <vector>
 
-#include "ThemeKeys.hpp"
-
 /**
- * A theme is a YAML document (schema 1) that sets any subset of the keys in ThemeKeys.hpp for one mode, light or dark.
+ * A theme is a YAML document (schema 1) that sets any subset of the keys of a schema (LookAndFeel::themeSchema()) for one mode, light or dark.
  * Loading is two steps and needs no ImGui:
  *  1. parseTheme(): syntax and per-key validation. Bad keys and values are dropped with a ThemeWarning, never fatal;
  *     syntax, header or input budget errors reject the document.
@@ -25,8 +25,43 @@
  */
 namespace gr::od::theme {
 
-inline constexpr std::size_t kMaxThemeBytes    = 64UZ * 1024UZ;
-inline constexpr double      kMaxThemeGeometry = 1024.; // validation bound before narrowing to renderer coordinates
+inline constexpr std::size_t kMaxThemeBytes     = 64UZ * 1024UZ;
+inline constexpr double      kMaxThemeGeometry  = 1024.; // validation bound before narrowing to renderer coordinates
+inline constexpr std::size_t kMaxThemeListItems = 64UZ;
+
+/// what a theme key holds, and therefore how its YAML value is parsed and clamped
+enum class ValueKind {
+    colour,       ///< "#RRGGBB", "#RRGGBBAA" or "@ramp.step[/alpha]"
+    colourOrText, ///< a colour, or the literal `text` (follow ImGuiCol_Text)
+    colourOrAuto, ///< a colour, or the literal `auto` (follow ImGui, as ImPlot::StyleColorsAuto)
+    rampColour,   ///< a literal colour only; ramps cannot refer to ramps
+    number,       ///< clamped to KeyInfo::min..max
+    size2,        ///< {x: .., y: ..}, both clamped to KeyInfo::min..max
+    choice,       ///< one of KeyInfo::choices
+    text,         ///< free text
+    file,         ///< "embedded:<path>", or a path below the theme document's directory
+    boolean,
+    colourList ///< a YAML list of colours, given as "<path>.<index>"; a theme's list replaces the fallback's whole list
+};
+
+struct KeyInfo {
+    std::string path; ///< dotted YAML path, e.g. "palette.flowgraph.nodeBorder"
+    ValueKind   kind;
+    std::string choices = {}; ///< '|' separated, for ValueKind::choice
+    float       min     = 0.f;
+    float       max     = static_cast<float>(kMaxThemeGeometry);
+};
+
+struct KeyRange {
+    std::string_view path;
+    float            min;
+    float            max;
+};
+
+/// `schema` sorted by path
+[[nodiscard]] const KeyInfo* findThemeKey(std::span<const KeyInfo> schema, std::string_view path);
+
+[[nodiscard]] bool isThemeKeyGroup(std::span<const KeyInfo> schema, std::string_view path);
 
 enum class Mode { Light, Dark };
 
@@ -40,6 +75,8 @@ struct Rgba {
 
     friend bool operator==(const Rgba&, const Rgba&) = default;
 };
+
+[[nodiscard]] constexpr std::uint32_t packedRgb(Rgba colour) noexcept { return (static_cast<std::uint32_t>(colour.r) << 16U) | (static_cast<std::uint32_t>(colour.g) << 8U) | colour.b; }
 
 /// a colour as written in a theme, before references are resolved
 struct ColourSpec {
@@ -72,6 +109,8 @@ struct ParsedTheme {
     Mode                                           mode = Mode::Light;
     std::string                                    source; ///< the document as written
     std::map<std::string, ThemeValue, std::less<>> values; ///< by dotted path, including "ramps.<ramp>.<step>"
+    std::set<std::string, std::less<>>             colourListPaths;
+    std::set<std::string, std::less<>>             filePaths;
     std::vector<ThemeWarning>                      warnings;
 };
 
@@ -101,6 +140,7 @@ struct ResolvedTheme {
     std::vector<ThemeWarning>                                  warnings;
 
     [[nodiscard]] std::optional<ResolvedColour>         colour(std::string_view path) const;
+    [[nodiscard]] std::vector<Rgba>                     colourList(std::string_view path) const;
     [[nodiscard]] std::optional<float>                  number(std::string_view path) const;
     [[nodiscard]] std::optional<std::array<float, 2UZ>> vector(std::string_view path) const;
     [[nodiscard]] std::optional<std::string>            text(std::string_view path) const;
@@ -112,13 +152,25 @@ struct ResolvedTheme {
 /// "#RRGGBB", "#RRGGBBAA", "@ramp.step", "@ramp.step/NN%", "@ramp.step/#NN", and `text`/`auto` where `kind` allows
 [[nodiscard]] std::expected<ColourSpec, std::string> parseColour(std::string_view text, ValueKind kind);
 
-[[nodiscard]] std::expected<ParsedTheme, ThemeError> parseTheme(std::string_view yaml);
+/// `schema`: the keys a theme may set, sorted by path (LookAndFeel::themeSchema())
+[[nodiscard]] std::expected<ParsedTheme, ThemeError> parseTheme(std::string_view yaml, std::span<const KeyInfo> schema);
 
 /// parseTheme() for a document that must also have a name, with the error as one line of text ("line 3: ...")
-[[nodiscard]] std::expected<ParsedTheme, std::string> parseNamedTheme(std::string_view yaml);
+[[nodiscard]] std::expected<ParsedTheme, std::string> parseNamedTheme(std::string_view yaml, std::span<const KeyInfo> schema);
+
+void resolveLayoutPathsAgainstDocument(ParsedTheme& theme, std::string_view documentUri);
 
 /// `fallback` may be null: then only what `theme` sets is resolved
 [[nodiscard]] ResolvedTheme resolveTheme(const ParsedTheme& theme, const ParsedTheme* fallback);
+
+/// the theme's document without the values it gives as its fallback does; comments are dropped
+[[nodiscard]] std::string differingYaml(const ParsedTheme& theme, const ParsedTheme& fallback);
+
+/// a value as a theme editor writes it; std::monostate removes the key, so the fallback's value applies
+using ThemeEdit = std::variant<std::monostate, std::string, double, bool, std::array<float, 2UZ>, std::vector<std::string>>;
+
+/// the document with the key at the dotted path set or removed; comments are dropped
+[[nodiscard]] std::expected<std::string, std::string> withThemeValue(std::string_view yaml, std::string_view path, const ThemeEdit& value);
 
 } // namespace gr::od::theme
 

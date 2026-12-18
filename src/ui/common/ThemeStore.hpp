@@ -8,6 +8,7 @@
 #include <list>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -42,7 +43,18 @@ public:
     virtual void               beginWrite(std::string_view fileName, std::string_view text)           = 0;
     [[nodiscard]] virtual bool removeFile(std::string_view fileName)                                  = 0;
     virtual void               poll(std::vector<ReadResult>& reads, std::vector<WriteResult>& writes) = 0;
+    /// where the file is read from, against which the paths it gives relative to itself resolve; empty: nowhere
+    [[nodiscard]] virtual std::string uriOf(std::string_view /*fileName*/) const { return {}; }
 };
+
+struct ThemeSelection {
+    std::string name;
+    Mode        mode = Mode::Light;
+
+    friend bool operator==(const ThemeSelection&, const ThemeSelection&) = default;
+};
+
+inline constexpr std::string_view kThemeSelectionFileName = ".selected-theme.yaml"; // a .yaml, as the browser storage keeps only those
 
 /**
  * The user's themes: a cache over a ThemeBackend, loaded by refresh() and completed by update() (call it every frame).
@@ -58,8 +70,8 @@ public:
         bool        replaced = false;
     };
 
-    /// `reservedNames`: the bundled themes' names
-    ThemeStore(std::unique_ptr<ThemeBackend> backend, const std::vector<std::string>& reservedNames);
+    /// `reservedNames`: the bundled themes' names; `schema` (sorted by path) outlives the store
+    ThemeStore(std::unique_ptr<ThemeBackend> backend, const std::vector<std::string>& reservedNames, std::span<const KeyInfo> schema);
 
     void refresh();
     void update();
@@ -81,6 +93,9 @@ public:
     [[nodiscard]] bool                       isLoadingExternal(std::string_view source) const;
     [[nodiscard]] std::optional<std::string> externalThemeName(std::string_view source) const;
 
+    void                                               rememberSelection(const ThemeSelection& selection);
+    [[nodiscard]] const std::optional<ThemeSelection>& rememberedSelection() const noexcept { return _rememberedSelection; }
+
     [[nodiscard]] const std::vector<std::string>& messages() const noexcept { return _messages; }
 
 private:
@@ -97,6 +112,7 @@ private:
 
     std::unique_ptr<ThemeBackend>       _backend;
     std::vector<std::string>            _reserved;
+    std::span<const KeyInfo>            _schema;
     std::list<UserTheme>                _themes;
     std::list<UserTheme>                _loading;
     std::list<UserTheme>                _external;
@@ -107,6 +123,7 @@ private:
     bool                                _ready            = false;
     std::uint64_t                       _generation       = 0U;
     std::vector<std::string>            _messages;
+    std::optional<ThemeSelection>       _rememberedSelection;
 };
 
 /// a theme setting that is a theme document (a file path or URL), not the name of a theme

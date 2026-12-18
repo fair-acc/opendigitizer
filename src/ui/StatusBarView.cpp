@@ -49,8 +49,8 @@ ImVec4 colourOf(Level level) {
     switch (level) {
     case Level::fatal:
     case Level::failure:
-    case Level::error: return LookAndFeel::instance().palette().errorColor;
-    case Level::warning: return LookAndFeel::instance().palette().warningColor;
+    case Level::error: return LookAndFeel::instance().palette().status.error;
+    case Level::warning: return LookAndFeel::instance().palette().status.warning;
     case Level::info: return ImGui::GetStyleColorVec4(ImGuiCol_Text);
     case Level::debug:
     case Level::trace: return ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled);
@@ -87,7 +87,6 @@ constexpr inline std::array kLogLevelsComboData{Level::fatal, Level::failure, Le
 
 float statusDotRadius() { return ImGui::GetFontSize() * LookAndFeel::instance().dashboardStyle.statusDotRadiusEms; }
 
-/// the radius of a traffic light with the ring of its background
 float trafficLightBackgroundRadius() { return statusDotRadius() + ImGui::GetFontSize() * LookAndFeel::instance().dashboardStyle.trafficLightRingThicknessEms; }
 
 std::string_view levelFilterName(std::optional<Level> levelFilter) { return levelFilter ? logLevelName(*levelFilter) : std::string_view{"All"}; }
@@ -106,8 +105,13 @@ Records filterRecords(const Records& records, std::optional<Level> levelFilter, 
 void StatusBarView::updateShown(float hostBottom, bool isAtHostBottom) {
     constexpr float kUnbounded = std::numeric_limits<float>::max();
     const ImRect    home({-kUnbounded, hostBottom - ImGui::GetFrameHeightWithSpacing()}, {kUnbounded, hostBottom});
-    std::ignore = _autoHide.update(home, !isAtHostBottom || logHistory().latestWarningOrWorse().has_value() || _logOpen || _save.isActive());
+    const auto      warning        = logHistory().latestWarningOrWorse();
+    const bool      warningPending = warning && isWarningPending(warning->timestampNanos, gr::settings::convertTimePointToUint64Ns(std::chrono::system_clock::now()));
+    _autoHide.stillPointerIsAway   = true;
+    std::ignore                    = _autoHide.update(home, !isAtHostBottom || warningPending || _logOpen || _save.isActive());
 }
+
+bool StatusBarView::isWarningPending(std::uint64_t warningNanos, std::uint64_t nowNanos) noexcept { return nowNanos < warningNanos + static_cast<std::uint64_t>(std::chrono::nanoseconds(LookAndFeel::instance().statusBarWarningHoldTime).count()); }
 
 bool StatusBarView::isInfoDotLit(std::uint64_t latestInfoOrDebugNanos, std::uint64_t nowNanos) noexcept { return nowNanos < latestInfoOrDebugNanos + static_cast<std::uint64_t>(std::chrono::nanoseconds(LookAndFeel::instance().infoDotLifetime).count()); }
 
@@ -127,7 +131,7 @@ void StatusBarView::drawTrafficLights(ImVec2 screenPosition) {
             ImGui::OpenPopup(kLogPopup);
         }
         const ImVec2 centre = (ImGui::GetItemRectMin() + ImGui::GetItemRectMax()) * .5f;
-        ImGui::GetWindowDrawList()->AddCircleFilled(centre, trafficLightBackgroundRadius(), ImGui::ColorConvertFloat4ToU32(LookAndFeel::instance().palette().trafficLightBackground));
+        ImGui::GetWindowDrawList()->AddCircleFilled(centre, trafficLightBackgroundRadius(), ImGui::ColorConvertFloat4ToU32(LookAndFeel::instance().palette().status.trafficLightBackground));
         if (isLit) {
             ImGui::GetWindowDrawList()->AddCircleFilled(centre, radius, ImGui::ColorConvertFloat4ToU32(colour));
         } else {
@@ -136,11 +140,11 @@ void StatusBarView::drawTrafficLights(ImVec2 screenPosition) {
         setItemTooltip("%llu", static_cast<unsigned long long>(count));
     };
     ImGui::SetCursorScreenPos(screenPosition);
-    levelDot("##errorDot", errors > 0U, LookAndFeel::instance().palette().errorColor, errors);
+    levelDot("##errorDot", errors > 0U, LookAndFeel::instance().palette().status.error, errors);
     ImGui::SameLine(0.f, ImGui::GetStyle().ItemInnerSpacing.x);
-    levelDot("##warningDot", warnings > 0U, LookAndFeel::instance().palette().warningColor, warnings);
+    levelDot("##warningDot", warnings > 0U, LookAndFeel::instance().palette().status.warning, warnings);
     ImGui::SameLine(0.f, ImGui::GetStyle().ItemInnerSpacing.x);
-    levelDot("##infoDot", isInfoDotLit(logHistory().latestInfoOrDebugNanos(), now), LookAndFeel::instance().palette().successColor, others);
+    levelDot("##infoDot", isInfoDotLit(logHistory().latestInfoOrDebugNanos(), now), LookAndFeel::instance().palette().status.success, others);
 }
 
 ImVec2 StatusBarView::calculateLogPreviewPreferredSize() {
@@ -158,8 +162,8 @@ void StatusBarView::drawLogPreview(const ImRect& region) {
     {
         // the selectable would clip its label to its highlight, which reaches half the item spacing beyond `region`
         imw::StyleColor hiddenLabel(ImGuiCol_Text, ImVec4{});
-        imw::StyleColor hovered(ImGuiCol_HeaderHovered, LookAndFeel::instance().palette().logPreviewHovered);
-        imw::StyleColor active(ImGuiCol_HeaderActive, LookAndFeel::instance().palette().logPreviewActive);
+        imw::StyleColor hovered(ImGuiCol_HeaderHovered, LookAndFeel::instance().palette().status.logPreviewHovered);
+        imw::StyleColor active(ImGuiCol_HeaderActive, LookAndFeel::instance().palette().status.logPreviewActive);
         if (selectable(label.c_str(), false, ImGuiSelectableFlags_None, region.GetSize())) {
             ImGui::OpenPopup(kLogPopup);
         }
@@ -219,11 +223,11 @@ void StatusBarView::drawLogPopup(const ImRect& anchorRegion) {
 
     ImGui::SetNextWindowPos(anchorRegion.Min, ImGuiCond_Always, ImVec2(0.f, 1.f));
     ImGui::SetNextWindowSizeConstraints(ImVec2(anchorRegion.GetWidth(), 0.f), ImVec2(anchorRegion.GetWidth(), ImGui::GetMainViewport()->Size.y * .6f));
-    _logOpen = beginFramedPopup([](ImGuiWindowFlags frameFlags) { return ImGui::BeginPopup(kLogPopup, frameFlags); });
+    const FramedPopup popup([](ImGuiWindowFlags frameFlags) { return ImGui::BeginPopup(kLogPopup, frameFlags); });
+    _logOpen = static_cast<bool>(popup);
     if (!_logOpen) {
         return;
     }
-    gr::on_scope_exit endPopup = [] { endFramedPopup(); };
 
     const std::optional<Level> levelFilterBefore   = _levelFilter;
     const std::string          messageFilterBefore = _messageFilter;
@@ -238,11 +242,7 @@ void StatusBarView::drawLogPopup(const ImRect& anchorRegion) {
     const ImVec2 glyphButtonSize       = {ImGui::GetFrameHeight(), ImGui::GetFrameHeight()};
     const float  trailingControlsWidth = 4.f * (glyphButtonSize.x + ImGui::GetStyle().ItemSpacing.x);
     const auto   glyphButton           = [&glyphButtonSize](const char* label, const std::string& tooltip) {
-        bool clicked = false;
-        {
-            imw::Font glyphs(LookAndFeel::instance().fontIconsSolid);
-            clicked = button(label, glyphButtonSize);
-        }
+        const bool clicked = gr::od::glyphButton(label, glyphButtonSize);
         setItemTooltip("%s", tooltip.c_str());
         return clicked;
     };

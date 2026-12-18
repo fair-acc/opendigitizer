@@ -42,7 +42,6 @@ void appendQuarterCirclePoints(std::vector<ImVec2>& points, ImVec2 corner, ImVec
     return area;
 }
 
-/// fills the polygon of `points`, concave or not, wound either way
 void fillPolygon(ImDrawList* drawList, std::span<const ImVec2> points, ImU32 color) {
     // a point repeated would leave ImGui's triangulation of a concave shape no ear to cut at
     std::vector<ImVec2> distinctPoints;
@@ -61,13 +60,11 @@ void fillPolygon(ImDrawList* drawList, std::span<const ImVec2> points, ImU32 col
     drawList->AddConcavePolyFilled(distinctPoints.data(), static_cast<int>(distinctPoints.size()), color);
 }
 
-/// how far each rounded corner of `outline` reaches along the edge band and along the side band, from the outer corner
 [[nodiscard]] ImVec2 cornerSizeOfOutline(const Outline& outline) {
     // the outer rounding needs room along both bands, the inner rounding begins where the other band ends
     return ImVec2{std::max(outline.outerRounding, outline.sideBandThickness + outline.innerRounding), std::max(outline.outerRounding, outline.edgeBandThickness + outline.innerRounding)};
 }
 
-/// the curved corner where a side band and an edge band meet, with its rounded outer corner and its rounded inner corner
 void drawCurvedCorner(ImDrawList* drawList, const Outline& outline, const Corner& corner, ImU32 color) {
     const float  side     = outline.sideBandThickness;
     const float  edge     = outline.edgeBandThickness;
@@ -88,7 +85,6 @@ void drawCurvedCorner(ImDrawList* drawList, const Outline& outline, const Corner
     fillPolygon(drawList, points, color);
 }
 
-/// the straight parts of the bands of `outline`
 void drawStraightBands(ImDrawList* drawList, const Outline& outline, ImU32 color) {
     const ImRect& outer = outline.outer;
     // into the curved corners, an anti-aliased edge's width past where their outer rounding begins, so that the anti-aliased

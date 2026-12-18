@@ -7,6 +7,7 @@
 #include "charts/WaterfallPlot.hpp"
 #include "charts/XYChart.hpp"
 #include "charts/YYChart.hpp"
+#include "common/AppState.hpp"
 #include "common/Imw.hpp"
 #include "components/DataTypeStyle.hpp"
 #include "components/LcarsOutline.hpp"
@@ -24,15 +25,14 @@
 #include <cassert>
 #include <format>
 #include <iterator>
+#include <numbers>
 #include <ranges>
 
 namespace gr::od {
 
 namespace {
 
-/// @returns the value type of the type of the output port of the spectrum FFT block depending on the type of the input port
-/// (so the output port of the spectrum is std::format("gr::DataSet<{}>", getSpectrumFFTOutputDatasetValueType(...))
-[[nodiscard]] std::optional<std::string_view> getSpectrumFFTOutputDatasetValueType(std::string_view portType) {
+[[nodiscard]] std::optional<std::string_view> spectrumValueTypeOfPortType(std::string_view portType) {
     if (portType == "float32" || portType == "complex<float32>") {
         return "float32";
     }
@@ -87,34 +87,25 @@ namespace {
 
 [[nodiscard]] bool isPortPreviewable(const UiGraphPort& port) {
     const UiGraphPort* source = findOutputPortForPreviewOfPort(port);
-    return source && detail::GraphPreviewNeededBlockDescription::create(GraphPreviewChartKind::Time, source->portType).has_value();
+    return source && detail::PreviewBlockTypes::create(GraphPreviewChartKind::Time, source->portType).has_value();
 }
 
-/// graph previews have the block that was selected which is semantically what is being previewed, but if an input port is what is
-/// being previewed then the port being fed into the preview blocks might be the upstream/parent of the previewed ("target") block
-/// @returns a list of *output* ports which each need to be connected to a graph preview
-[[nodiscard]] std::vector<const UiGraphPort*> getPreviewSourcePortsForGraphPreviewTarget(UiGraphModel& graphModel, std::string_view targetBlockUniqueName) {
+[[nodiscard]] std::vector<const UiGraphPort*> previewSourcePorts(UiGraphModel& graphModel, std::string_view targetBlockUniqueName) {
     const UiGraphBlock* target = graphModel.recursiveFindBlockByUniqueName(targetBlockUniqueName).block;
     if (target == nullptr) {
         return {};
     }
-    std::vector<const UiGraphPort*> sources;
-    for (const UiGraphPort* port : findPortsForGraphPreview(*target)) {
-        const UiGraphPort* source = findOutputPortForPreviewOfPort(*port);
-        assert(source != nullptr);
-        sources.push_back(source);
-    }
-    return sources;
+    return findPortsForGraphPreview(*target) | std::views::transform([](const UiGraphPort* port) { return findOutputPortForPreviewOfPort(*port); }) | std::ranges::to<std::vector>();
 }
 
-/// @returns one description per source port, or null if the given chart kind cannot display the signals of the sources
-[[nodiscard]] std::optional<std::vector<detail::GraphPreviewNeededBlockDescription>> blocksNeededForPreview(std::span<const UiGraphPort* const> sources, GraphPreviewChartKind chartKind) {
+/// nullopt: the chart kind cannot display the signal of a source
+[[nodiscard]] std::optional<std::vector<detail::PreviewBlockTypes>> blocksNeededForPreview(std::span<const UiGraphPort* const> sources, GraphPreviewChartKind chartKind) {
     if (sources.empty()) {
         return std::nullopt;
     }
-    std::vector<detail::GraphPreviewNeededBlockDescription> descriptions;
+    std::vector<detail::PreviewBlockTypes> descriptions;
     for (const UiGraphPort* source : sources) {
-        auto description = detail::GraphPreviewNeededBlockDescription::create(chartKind, source->portType);
+        auto description = detail::PreviewBlockTypes::create(chartKind, source->portType);
         if (!description) {
             return std::nullopt;
         }
@@ -123,11 +114,10 @@ namespace {
     return descriptions;
 }
 
-[[nodiscard]] std::optional<std::vector<detail::GraphPreviewNeededBlockDescription>> blocksNeededForPreview(UiGraphModel& graphModel, std::string_view targetBlockUniqueName, GraphPreviewChartKind chartKind) { //
-    return blocksNeededForPreview(getPreviewSourcePortsForGraphPreviewTarget(graphModel, targetBlockUniqueName), chartKind);
+[[nodiscard]] std::optional<std::vector<detail::PreviewBlockTypes>> blocksNeededForPreview(UiGraphModel& graphModel, std::string_view targetBlockUniqueName, GraphPreviewChartKind chartKind) { //
+    return blocksNeededForPreview(previewSourcePorts(graphModel, targetBlockUniqueName), chartKind);
 }
 
-/// the name of the sink of the port with the given index in findPortsForGraphPreview(), which the name of its fft is made from
 [[nodiscard]] std::string sinkNameOfPreviewedPort(const UiGraphBlock& target, std::size_t previewedPortIndex) { //
     return previewedPortIndex == 0UZ ? std::format("{} preview", target.blockName) : std::format("{} input preview", target.blockName);
 }
@@ -141,8 +131,8 @@ namespace {
     return previewedPortIndex == 0UZ ? Bright : Dark;
 }
 
-/// @returns one entry per source port, in the same order, or null if a graph preview block that the chart kind needs has not arrived yet
-[[nodiscard]] std::optional<std::vector<detail::GraphPreviewBlocksOfPort>> findGraphPreviewBlocksForEveryPreviewedPort(std::span<const UiGraphBlock* const> hiddenBlocks, const GraphPreview& preview, std::span<const UiGraphPort* const> sources) {
+/// nullopt: a block the chart kind needs has not arrived yet
+[[nodiscard]] std::optional<std::vector<detail::GraphPreviewBlocksOfPort>> findPreviewBlocksOfSources(std::span<const UiGraphBlock* const> hiddenBlocks, const GraphPreview& preview, std::span<const UiGraphPort* const> sources) {
     const auto descriptions = blocksNeededForPreview(sources, preview.chartKind);
     if (!descriptions) {
         return std::nullopt;
@@ -150,10 +140,10 @@ namespace {
     using enum GraphPreviewBlockRole;
     std::vector<detail::GraphPreviewBlocksOfPort> blocksOfPorts;
     for (std::size_t i = 0UZ; i < sources.size(); ++i) {
-        const UiGraphPort&                                source      = *sources[i];
-        const detail::GraphPreviewNeededBlockDescription& description = (*descriptions)[i];
-        const UiGraphBlock*                               sink        = findGraphPreviewBlock(hiddenBlocks, preview.id, Sink, source);
-        const UiGraphBlock*                               fft         = description.fftBlockType ? findGraphPreviewBlock(hiddenBlocks, preview.id, Fft, source) : nullptr;
+        const UiGraphPort&               source      = *sources[i];
+        const detail::PreviewBlockTypes& description = (*descriptions)[i];
+        const UiGraphBlock*              sink        = findGraphPreviewBlock(hiddenBlocks, preview.id, Sink, source);
+        const UiGraphBlock*              fft         = description.fftBlockType ? findGraphPreviewBlock(hiddenBlocks, preview.id, Fft, source) : nullptr;
         if (sink == nullptr || sink->parentBlock == nullptr || (description.fftBlockType && fft == nullptr)) {
             return std::nullopt;
         }
@@ -162,7 +152,6 @@ namespace {
     return blocksOfPorts;
 }
 
-/// @returns true if the preview has a sink of a port which it no longer previews, or, once its chart was made from all of its sinks, has no sink of a port which it now previews
 [[nodiscard]] bool havePreviewablePortsChanged(std::span<const UiGraphBlock* const> hiddenBlocks, const GraphPreview& preview, std::span<const UiGraphPort* const> sources) {
     const std::vector<const UiGraphBlock*> sinks              = findGraphPreviewBlocks(hiddenBlocks, preview.id, GraphPreviewBlockRole::Sink);
     const auto                             isSinkOfAnySource  = [sources](const UiGraphBlock* sink) { return std::ranges::any_of(sources, [sink](const UiGraphPort* source) { return wasHiddenBlockIntendedToPreviewPort(*sink, *source); }); };
@@ -183,19 +172,9 @@ void requestEdgesToGraphPreviewBlocksFromPort(UiGraphModel& graphModel, const Ui
     }
 }
 
-constexpr std::array kAllGraphPreviewChartKinds = [] {
-    using enum GraphPreviewChartKind;
-    return std::array{Time, Frequency, Spectrogram, Complex};
-}();
-
 [[nodiscard]] std::vector<GraphPreviewChartKind> chartKindsAvailableForPreview(UiGraphModel& graphModel, std::string_view targetBlockUniqueName) {
-    std::vector<GraphPreviewChartKind> availableChartKinds;
-    for (const GraphPreviewChartKind chartKind : kAllGraphPreviewChartKinds) {
-        if (blocksNeededForPreview(graphModel, targetBlockUniqueName, chartKind).has_value()) {
-            availableChartKinds.push_back(chartKind);
-        }
-    }
-    return availableChartKinds;
+    const auto isAvailable = [&](GraphPreviewChartKind chartKind) { return blocksNeededForPreview(graphModel, targetBlockUniqueName, chartKind).has_value(); };
+    return gr::meta::enumValues<GraphPreviewChartKind>() | std::views::filter(isAvailable) | std::ranges::to<std::vector>();
 }
 
 [[nodiscard]] std::shared_ptr<gr::BlockModel> makeGraphPreviewChart(const gr::BlockRegistry& registry, std::uint64_t previewId, GraphPreviewChartKind chartKind, const std::vector<std::string>& sinkNames) {
@@ -215,15 +194,15 @@ constexpr std::array kAllGraphPreviewChartKinds = [] {
     return chart;
 }
 
-/// tries to request creation for the graph preview blocks
-/// @returns null if the given port cannot display with the given chart type
-[[nodiscard]] std::optional<GraphPreview> requestGraphPreview(UiGraphModel& graphModel, std::string_view targetBlockUniqueName, GraphPreviewChartKind chartKind, std::uint64_t previewId, std::chrono::steady_clock::time_point lastSelectedTime) {
+/// nullopt: the chart kind cannot display the target's previewed ports
+[[nodiscard]] std::optional<GraphPreview> requestGraphPreview(UiGraphModel& graphModel, std::string_view targetBlockUniqueName, GraphPreviewChartKind chartKind, std::chrono::steady_clock::time_point lastSelectedTime) {
     const UiGraphBlock*                   target       = graphModel.recursiveFindBlockByUniqueName(targetBlockUniqueName).block;
-    const std::vector<const UiGraphPort*> sources      = getPreviewSourcePortsForGraphPreviewTarget(graphModel, targetBlockUniqueName);
+    const std::vector<const UiGraphPort*> sources      = previewSourcePorts(graphModel, targetBlockUniqueName);
     const auto                            descriptions = blocksNeededForPreview(sources, chartKind);
     if (!descriptions || !target->parentBlock) {
         return std::nullopt;
     }
+    const std::uint64_t previewId = graphModel.issueGraphPreviewId();
     for (std::size_t i = 0UZ; i < sources.size(); ++i) {
         (*descriptions)[i].makeEmplaceRequests(graphModel, *target, *sources[i], previewId, sinkNameOfPreviewedPort(*target, i), sinkColorBrightnessForPreviewedPortIndex(i, sources.size()));
     }
@@ -237,8 +216,7 @@ struct ChartKindCarouselNeighbors {
     GraphPreviewChartKind next;
 };
 
-/// the chart kinds that the carousel buttons switch to, wrapping around at the ends of the available chart kinds
-/// @returns null if there is no other chart kind to switch to
+/// wrapping around at the ends; nullopt: no other chart kind to switch to
 [[nodiscard]] std::optional<ChartKindCarouselNeighbors> chartKindCarouselNeighbors(std::span<const GraphPreviewChartKind> availableChartKinds, GraphPreviewChartKind current) {
     if (availableChartKinds.size() < 2UZ) {
         return std::nullopt;
@@ -252,32 +230,36 @@ struct ChartKindCarouselNeighbors {
     return ChartKindCarouselNeighbors{.previous = availableChartKinds[(index + count - 1UZ) % count], .next = availableChartKinds[(index + 1UZ) % count]};
 }
 
-constexpr std::string_view kForwardIcon                         = "\u{f04e}";
-constexpr std::string_view kBackwardIcon                        = "\u{f04a}";
-constexpr std::string_view kPreviousChartKindCarouselButtonIcon = kBackwardIcon;
-constexpr std::string_view kNextChartKindCarouselButtonIcon     = kForwardIcon;
+constexpr std::string_view kPreviousChartKindIcon = "\u{f04a}"; // backward
+constexpr std::string_view kNextChartKindIcon     = "\u{f04e}"; // forward
 
-/// the width and height of the square chart kind carousel buttons
 [[nodiscard]] float carouselButtonSide() { return ImGui::GetFrameHeight(); }
 
-/// a square icon button, carouselButtonSide() wide, with @p tooltip shown when hovering it, except in inline previews
-bool drawCarouselButton(const std::string& label, const std::string& tooltip, GraphPreviewStyle style) {
+struct CarouselButtonState {
+    bool pressed = false;
+    bool hovered = false;
+};
+
+[[nodiscard]] CarouselButtonState drawCarouselButton(const std::string& label, GraphPreviewChartKind target, GraphPreviewStyle style) {
     const float side    = carouselButtonSide(); // of the text font, before pushing the icon font
     bool        pressed = false;
     {
         const imw::Font iconFont(LookAndFeel::instance().fontIconsSolid);
         pressed = button(label.c_str(), ImVec2{side, side});
     }
-    // TODO: fix or find a way to draw tooltips and popups from flowgraph canvas space
     if (style != GraphPreviewStyle::Inline) {
-        setItemTooltip("%s", tooltip.c_str());
+        setItemTooltip("%s", chartKindName(target).c_str());
     }
-    return pressed;
+    return CarouselButtonState{.pressed = pressed, .hovered = ImGui::IsItemHovered()};
 }
 
 void drawCenteredEllipsizedText(std::string_view text, float minX, float maxX, float rowTop) {
     const ImVec2 textSize = ImGui::CalcTextSize(text.data(), text.data() + text.size());
     const ImVec2 textMin{std::max(minX, (minX + maxX - textSize.x) * .5f), rowTop + ImGui::GetStyle().FramePadding.y};
+    const ImVec2 backdropPadding{ImGui::GetStyle().FramePadding.x / 2.f, ImGui::GetStyle().FramePadding.y / 2.f};
+    ImVec4       backdrop = LookAndFeel::instance().palette().flowgraph.graphPreviewBackground;
+    backdrop.w *= LookAndFeel::instance().flowgraph.graphPreviewTitleBackdropAlpha;
+    ImGui::GetWindowDrawList()->AddRectFilled(textMin - backdropPadding, ImVec2{std::min(maxX, textMin.x + textSize.x), textMin.y + textSize.y} + backdropPadding, ImGui::GetColorU32(backdrop), backdropPadding.y);
     ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(), textMin, ImVec2{maxX, textMin.y + textSize.y}, maxX, text.data(), text.data() + text.size(), &textSize);
 }
 
@@ -288,48 +270,52 @@ void drawCenteredEllipsizedText(std::string_view text, float minX, float maxX, f
     return target == nullptr ? chartKind : std::format("{} - {}", target->blockName, chartKind);
 }
 
-/// draws buttons spanning from @p topLeft to @p maxX which cycle the chart kind, with the current chart kind, and outside of inline previews the
-/// previewed block name, centered between them. without another chart kind to switch to, only the text is drawn
-/// @returns the chart kind the user switched to, if any
-[[nodiscard]] std::optional<GraphPreviewChartKind> drawChartKindCarousel(UiGraphModel& graphModel, const GraphPreview& preview, GraphPreviewStyle style, ImVec2 topLeft, float maxX) {
+struct ChartKindCarouselResult {
+    std::optional<GraphPreviewChartKind> requested;
+    std::optional<GraphPreviewChartKind> hovered;
+};
+
+[[nodiscard]] ChartKindCarouselResult drawChartKindCarousel(UiGraphModel& graphModel, const GraphPreview& preview, GraphPreviewStyle style, ImVec2 topLeft, float maxX) {
     const std::vector<GraphPreviewChartKind>        availableChartKinds = chartKindsAvailableForPreview(graphModel, preview.targetBlockUniqueName);
     const std::optional<ChartKindCarouselNeighbors> neighbors           = chartKindCarouselNeighbors(availableChartKinds, preview.chartKind);
     const std::string                               text                = chartKindCarouselText(graphModel, preview, style);
     if (!neighbors) {
         drawCenteredEllipsizedText(text, topLeft.x, maxX, topLeft.y);
-        return std::nullopt;
+        return {};
     }
 
     const float buttonSide = carouselButtonSide();
     drawCenteredEllipsizedText(text, topLeft.x + buttonSide, maxX - buttonSide, topLeft.y);
 
-    std::optional<GraphPreviewChartKind> requestedChartKind;
+    ChartKindCarouselResult result;
+    const auto              carouselButton = [&](const std::string& label, GraphPreviewChartKind target) {
+        const CarouselButtonState state = drawCarouselButton(label, target, style);
+        if (state.pressed) {
+            result.requested = target;
+        }
+        if (state.hovered) {
+            result.hovered = target;
+        }
+    };
     ImGui::SetCursorScreenPos(topLeft);
-    if (drawCarouselButton(detail::graphPreviewPreviousChartKindButtonLabel(preview.id), chartKindName(neighbors->previous), style)) {
-        requestedChartKind = neighbors->previous;
-    }
+    carouselButton(detail::graphPreviewPreviousChartKindButtonLabel(preview.id), neighbors->previous);
     ImGui::SetCursorScreenPos(ImVec2{maxX - buttonSide, topLeft.y});
-    if (drawCarouselButton(detail::graphPreviewNextChartKindButtonLabel(preview.id), chartKindName(neighbors->next), style)) {
-        requestedChartKind = neighbors->next;
-    }
-    return requestedChartKind;
+    carouselButton(detail::graphPreviewNextChartKindButtonLabel(preview.id), neighbors->next);
+    return result;
 }
 
 constexpr std::string_view kXmarkIcon = "\u{f00d}";
 
-/// a square button, as tall as a frame, with its top right corner inset into the top right corner of @p previewRect
 [[nodiscard]] bool drawGraphPreviewCloseButton(std::uint64_t previewId, const ImRect& previewRect) {
     const Palette& palette = LookAndFeel::instance().palette();
     const float    side    = ImGui::GetFrameHeight(); // of the text font, before pushing the icon font
     const float    inset   = ImGui::GetStyle().ItemSpacing.x;
     ImGui::SetCursorScreenPos(ImVec2{previewRect.Max.x - inset - side, previewRect.Min.y + inset});
 
-    const imw::Font       iconFont(LookAndFeel::instance().fontIconsSolid);
-    const imw::StyleColor buttonColor(ImGuiCol_Button, palette.flowgraphGraphPreviewCloseButton);
-    const imw::StyleColor buttonHoveredColor(ImGuiCol_ButtonHovered, palette.flowgraphGraphPreviewCloseButtonHovered);
-    const imw::StyleColor buttonActiveColor(ImGuiCol_ButtonActive, palette.flowgraphGraphPreviewCloseButtonActive);
-    const imw::StyleColor iconColor(ImGuiCol_Text, palette.flowgraphGraphPreviewCloseButtonIcon);
-    return ImGui::Button(detail::graphPreviewCloseButtonLabel(previewId).c_str(), ImVec2{side, side});
+    const imw::StyleColor buttonColor(ImGuiCol_Button, palette.flowgraph.graphPreviewCloseButton);
+    const imw::StyleColor buttonHoveredColor(ImGuiCol_ButtonHovered, palette.flowgraph.graphPreviewCloseButtonHovered);
+    const imw::StyleColor buttonActiveColor(ImGuiCol_ButtonActive, palette.flowgraph.graphPreviewCloseButtonActive);
+    return glyphButton(detail::graphPreviewCloseButtonLabel(previewId).c_str(), ImVec2{side, side}, palette.flowgraph.graphPreviewCloseButtonIcon);
 }
 
 } // namespace
@@ -350,11 +336,11 @@ std::string detail::graphPreviewAreaLabel(std::uint64_t previewId) { return std:
 
 std::string detail::graphPreviewCloseButtonLabel(std::uint64_t previewId) { return std::format("{}##closeGraphPreview{}", kXmarkIcon, previewId); }
 
-std::string detail::graphPreviewPreviousChartKindButtonLabel(std::uint64_t previewId) { return std::format("{}##previousGraphPreviewChartKind{}", kPreviousChartKindCarouselButtonIcon, previewId); }
+std::string detail::graphPreviewPreviousChartKindButtonLabel(std::uint64_t previewId) { return std::format("{}##previousGraphPreviewChartKind{}", kPreviousChartKindIcon, previewId); }
 
-std::string detail::graphPreviewNextChartKindButtonLabel(std::uint64_t previewId) { return std::format("{}##nextGraphPreviewChartKind{}", kNextChartKindCarouselButtonIcon, previewId); }
+std::string detail::graphPreviewNextChartKindButtonLabel(std::uint64_t previewId) { return std::format("{}##nextGraphPreviewChartKind{}", kNextChartKindIcon, previewId); }
 
-void detail::GraphPreviewNeededBlockDescription::makeEmplaceRequests(UiGraphModel& graphModel, const UiGraphBlock& target, const UiGraphPort& source, std::uint64_t graphPreviewId, std::string_view sinkName, std::optional<SignalColours::Brightness> sinkColorBrightness) const {
+void detail::PreviewBlockTypes::makeEmplaceRequests(UiGraphModel& graphModel, const UiGraphBlock& target, const UiGraphPort& source, std::uint64_t graphPreviewId, std::string_view sinkName, std::optional<SignalColours::Brightness> sinkColorBrightness) const {
     const std::optional<SchedulerGraphPair> targetOwners = ownersFor(target);
     assert(targetOwners.has_value());
     const std::string uniqueSinkName = graphModel.nameRegistry.ensureNameIsUnique(sinkName);
@@ -374,24 +360,23 @@ void detail::GraphPreviewNeededBlockDescription::makeEmplaceRequests(UiGraphMode
         {{gr::message::key::kType, sinkBlockType}, {gr::message::key::kProperties, gr::property_map{{"name", uniqueSinkName}, {"signal_name", uniqueSinkName}, {"ui_constraints", std::move(sinkConstraints)}}}}));
 }
 
-std::optional<detail::GraphPreviewNeededBlockDescription> detail::GraphPreviewNeededBlockDescription::create(GraphPreviewChartKind chartKind, std::string_view sourcePortType) {
+std::optional<detail::PreviewBlockTypes> detail::PreviewBlockTypes::create(GraphPreviewChartKind chartKind, std::string_view sourcePortType) {
     const std::string sinkType        = plotSinkType(sourcePortType);
     const bool        isComplexStream = isComplexPortType(sourcePortType);
-    // tensors use image display
     if (!plotSinkTypes().contains(sinkType) || sourcePortType.starts_with("gr::Tensor<") || isEventDataType(sourcePortType)) {
         return std::nullopt;
     }
 
     using enum GraphPreviewChartKind;
     switch (chartKind) {
-    case Time: return GraphPreviewNeededBlockDescription{.fftBlockType = std::nullopt, .sinkBlockType = sinkType, .hasImaginarySink = isComplexStream};
+    case Time: return PreviewBlockTypes{.fftBlockType = std::nullopt, .sinkBlockType = sinkType, .hasImaginarySink = isComplexStream};
     case Frequency:
     case Spectrogram: {
-        const auto spectrumType = getSpectrumFFTOutputDatasetValueType(sourcePortType);
+        const auto spectrumType = spectrumValueTypeOfPortType(sourcePortType);
         if (!spectrumType) {
             return std::nullopt;
         }
-        return GraphPreviewNeededBlockDescription{
+        return PreviewBlockTypes{
             .fftBlockType     = std::format("gr::blocks::fft::FFT<{}, gr::DataSet<{}>>", sourcePortType, *spectrumType),
             .sinkBlockType    = plotSinkType(std::format("gr::DataSet<{}>", *spectrumType)),
             .hasImaginarySink = false,
@@ -401,7 +386,7 @@ std::optional<detail::GraphPreviewNeededBlockDescription> detail::GraphPreviewNe
         if (!isComplexStream) {
             return std::nullopt;
         }
-        return GraphPreviewNeededBlockDescription{.fftBlockType = std::nullopt, .sinkBlockType = sinkType, .hasImaginarySink = true};
+        return PreviewBlockTypes{.fftBlockType = std::nullopt, .sinkBlockType = sinkType, .hasImaginarySink = true};
     }
     std::unreachable();
 }
@@ -457,10 +442,9 @@ std::vector<const UiGraphPort*> findPortsForGraphPreview(const UiGraphBlock& blo
 
 bool areGraphPreviewsEnabled() { return effectiveGraphPreviewStyle() != GraphPreviewStyle::Disabled; }
 
-GraphPreviewStyle effectiveGraphPreviewStyle() {
-    const GraphPreviewStyle configuredStyle = LookAndFeel::instance().flowgraph.graphPreviewStyle;
-    return gAppState.compact && configuredStyle == GraphPreviewStyle::BottomDock ? GraphPreviewStyle::Inline : configuredStyle;
-}
+GraphPreviewStyle effectiveGraphPreviewStyle() { return gAppState.graphPreviewStyle.value_or(LookAndFeel::instance().flowgraph.graphPreviewStyle); }
+
+std::size_t effectiveGraphPreviewMaxCount() { return std::clamp(gAppState.graphPreviewMaxCount.value_or(LookAndFeel::instance().flowgraph.graphPreviewMaxCount), 1UZ, kMaxGraphPreviewCount); }
 
 std::optional<std::uint64_t> getGraphPreviewIdOfHiddenBlock(const UiGraphBlock& hiddenBlock) {
     const auto id = gr::getProperty<std::uint64_t>(hiddenBlock.blockSettings, "ui_constraints", kGraphPreviewIdUiConstraintsKey);
@@ -487,25 +471,20 @@ const UiGraphBlock* findGraphPreviewBlock(std::span<const UiGraphBlock* const> h
     return found == blocksOfPreview.end() ? nullptr : *found;
 }
 
-void GraphPreviews::select(UiGraphModel& graphModel, std::string_view targetBlockUniqueName) {
+void GraphPreviews::select(UiGraphModel& graphModel, std::string_view targetBlockUniqueName, std::chrono::steady_clock::time_point now) {
     assert(areGraphPreviewsEnabled());
-    const auto now = std::chrono::steady_clock::now();
-    previewPool.resize(LookAndFeel::instance().flowgraph.graphPreviewMaxCount); // update() removes the hidden blocks of the previews which no longer fit
-    if (previewPool.empty()) {
-        return;
-    }
+    previewPool.resize(effectiveGraphPreviewMaxCount()); // update() removes the hidden blocks of the previews which no longer fit
 
     if (GraphPreview* existing = findPreviewOfBlock(targetBlockUniqueName)) {
         existing->lastSelectedTime = now;
         return;
     }
 
-    const std::vector<const UiGraphPort*> sources = getPreviewSourcePortsForGraphPreviewTarget(graphModel, targetBlockUniqueName);
-    auto                                  preview = sources.empty() ? std::nullopt : requestGraphPreview(graphModel, targetBlockUniqueName, detail::defaultChartKindForPortType(sources.front()->portType), _lastPreviewId + 1UZ, now);
+    const std::vector<const UiGraphPort*> sources = previewSourcePorts(graphModel, targetBlockUniqueName);
+    auto                                  preview = sources.empty() ? std::nullopt : requestGraphPreview(graphModel, targetBlockUniqueName, detail::defaultChartKindForPortType(sources.front()->portType), now);
     if (!preview) {
         return;
     }
-    _lastPreviewId        = preview->id;
     const auto emptySlot  = std::ranges::find_if(previewPool, [](const std::optional<GraphPreview>& slot) { return !slot.has_value(); });
     const auto targetSlot = emptySlot != previewPool.end() ? emptySlot : std::ranges::min_element(previewPool, std::less{}, [](const std::optional<GraphPreview>& slot) { return slot->lastSelectedTime; });
     *targetSlot           = std::move(preview); // update() removes the hidden blocks of a replaced preview
@@ -522,41 +501,35 @@ void GraphPreviews::setChartKind(UiGraphModel& graphModel, std::uint64_t preview
         return;
     }
     if (blocksNeededForDesiredChartKind == blocksNeededForPreview(graphModel, preview.targetBlockUniqueName, preview.chartKind)) {
-        preview.chartKind = desiredChartKind; // we get this later with replaceChartsIfChartKindChanged()
+        preview.chartKind = desiredChartKind; // remakeChartsOfChangedKind() makes its chart
         return;
     }
-    auto recreated = requestGraphPreview(graphModel, preview.targetBlockUniqueName, desiredChartKind, _lastPreviewId + 1UZ, preview.lastSelectedTime);
+    auto recreated = requestGraphPreview(graphModel, preview.targetBlockUniqueName, desiredChartKind, preview.lastSelectedTime);
     if (!recreated) {
         return;
     }
-    _lastPreviewId = recreated->id;
-    preview        = std::move(*recreated); // we can just overwrite the preview here since it is considered closed and will be cleaned up by removeUnusedGraphPreviewBlocks()
+    preview = std::move(*recreated); // removeBlocksOfClosedPreviews() removes the blocks of the replaced one
 }
 
-void GraphPreviews::createAndDestroyPreviewBlocksIfPreviewablePortsChanged(UiGraphModel& graphModel, std::span<const UiGraphBlock* const> hiddenBlocks) {
+void GraphPreviews::recreatePreviewsWithChangedPorts(UiGraphModel& graphModel, std::span<const UiGraphBlock* const> hiddenBlocks) {
     for (std::optional<GraphPreview>& slot : previewPool) {
         if (!slot) {
             continue;
         }
         const GraphPreview&                   preview = *slot;
-        const std::vector<const UiGraphPort*> sources = getPreviewSourcePortsForGraphPreviewTarget(graphModel, preview.targetBlockUniqueName);
+        const std::vector<const UiGraphPort*> sources = previewSourcePorts(graphModel, preview.targetBlockUniqueName);
         if (!havePreviewablePortsChanged(hiddenBlocks, preview, sources)) {
             continue;
         }
         const GraphPreviewChartKind chartKind = blocksNeededForPreview(sources, preview.chartKind) ? preview.chartKind : GraphPreviewChartKind::Time;
-        auto                        recreated = requestGraphPreview(graphModel, preview.targetBlockUniqueName, chartKind, _lastPreviewId + 1UZ, preview.lastSelectedTime);
-        if (recreated) {
-            assert(recreated->id >= _lastPreviewId);
-            _lastPreviewId = recreated->id;
-        }
-        slot = std::move(recreated); // we can just overwrite the preview here since it is considered closed and will be cleaned up by removeUnusedGraphPreviewBlocks()
+        slot                                  = requestGraphPreview(graphModel, preview.targetBlockUniqueName, chartKind, preview.lastSelectedTime); // removeBlocksOfClosedPreviews() removes the blocks of the replaced one
     }
 }
 
-void GraphPreviews::updatePreviewsIfHiddenBlockEmplaceRequestsSucceeded(UiGraphModel& graphModel, const gr::BlockRegistry& registry, std::span<const UiGraphBlock* const> hiddenBlocks) {
+void GraphPreviews::makeChartsOfEmplacedPreviews(UiGraphModel& graphModel, const gr::BlockRegistry& registry, std::span<const UiGraphBlock* const> hiddenBlocks) {
     for (GraphPreview& preview : previewsView() | std::views::filter([](const GraphPreview& preview) { return preview.chart == nullptr; })) {
-        const std::vector<const UiGraphPort*> sources       = getPreviewSourcePortsForGraphPreviewTarget(graphModel, preview.targetBlockUniqueName);
-        const auto                            blocksOfPorts = findGraphPreviewBlocksForEveryPreviewedPort(hiddenBlocks, preview, sources);
+        const std::vector<const UiGraphPort*> sources       = previewSourcePorts(graphModel, preview.targetBlockUniqueName);
+        const auto                            blocksOfPorts = findPreviewBlocksOfSources(hiddenBlocks, preview, sources);
         if (!blocksOfPorts) {
             continue;
         }
@@ -567,27 +540,27 @@ void GraphPreviews::updatePreviewsIfHiddenBlockEmplaceRequestsSucceeded(UiGraphM
     }
 }
 
-void GraphPreviews::replaceChartsIfChartKindChanged(UiGraphModel& graphModel, const gr::BlockRegistry& registry, std::span<const UiGraphBlock* const> hiddenBlocks) {
+void GraphPreviews::remakeChartsOfChangedKind(UiGraphModel& graphModel, const gr::BlockRegistry& registry, std::span<const UiGraphBlock* const> hiddenBlocks) {
     for (GraphPreview& preview : previewsView()) {
         if (!preview.chart || registeredId(preview.chart->typeName()) == detail::chartTypeForPreviewChartKind(preview.chartKind)) {
             continue;
         }
-        if (const auto blocksOfPorts = findGraphPreviewBlocksForEveryPreviewedPort(hiddenBlocks, preview, getPreviewSourcePortsForGraphPreviewTarget(graphModel, preview.targetBlockUniqueName))) {
+        if (const auto blocksOfPorts = findPreviewBlocksOfSources(hiddenBlocks, preview, previewSourcePorts(graphModel, preview.targetBlockUniqueName))) {
             preview.chart = makeGraphPreviewChart(registry, preview.id, preview.chartKind, detail::chartSinkNamesForPreview(*blocksOfPorts, preview.chartKind));
         }
     }
 }
 
-void GraphPreviews::removeUnusedGraphPreviewBlocks(UiGraphModel& graphModel, std::span<const UiGraphBlock* const> hiddenBlocks) {
+void GraphPreviews::removeBlocksOfClosedPreviews(UiGraphModel& graphModel, std::span<const UiGraphBlock* const> hiddenBlocks) {
     for (const UiGraphBlock* block : hiddenBlocks) {
         const std::optional<std::uint64_t>      previewId = getGraphPreviewIdOfHiddenBlock(*block);
         const std::optional<SchedulerGraphPair> owners    = ownersFor(*block);
-        if (previewId && !findPreviewWithId(*previewId) && !_requestedRemovals.contains(block->blockUniqueName) && owners) {
+        if (previewId && !findPreviewWithId(*previewId) && !_blocksWithPendingRemoveRequest.contains(block->blockUniqueName) && owners) {
             graphModel.sendMessage(toScheduler(*owners, gr::scheduler::property::kRemoveBlock, {{gr::message::key::kUniqueName, block->blockUniqueName}}));
-            _requestedRemovals.insert(block->blockUniqueName);
+            _blocksWithPendingRemoveRequest.insert(block->blockUniqueName);
         }
     }
-    std::erase_if(_requestedRemovals, [&graphModel](const std::string& uniqueName) { return !graphModel.recursiveFindBlockByUniqueName(uniqueName); });
+    std::erase_if(_blocksWithPendingRemoveRequest, [&graphModel](const std::string& uniqueName) { return !graphModel.recursiveFindBlockByUniqueName(uniqueName); });
 }
 
 GraphPreviewInteraction GraphPreview::draw(UiGraphModel& graphModel, ImVec2 size, GraphPreviewStyle style) const {
@@ -596,11 +569,11 @@ GraphPreviewInteraction GraphPreview::draw(UiGraphModel& graphModel, ImVec2 size
     const float  rounding       = lookAndFeel.flowgraph.graphPreviewRounding;
     const ImVec2 topLeft        = ImGui::GetCursorScreenPos();
     const float  carouselHeight = ImGui::GetFrameHeight();
-    const ImRect rect(topLeft, topLeft + ImVec2{size.x, std::max(0.f, size.y - carouselHeight)});
-    const ImVec2 inset{rounding, rounding};
-    const ImRect chartRect(rect.Min + inset, rect.Max - inset);
+    const ImRect rect(topLeft, topLeft + ImVec2{size.x, std::max(0.f, size.y)});
+    const float  inset = rounding * (1.f - std::numbers::sqrt2_v<float> / 2.f); // the chart's corners stay inside the rounded background
+    const ImRect chartRect(rect.Min + ImVec2{inset, inset}, rect.Max - ImVec2{inset, inset});
     auto*        drawList = ImGui::GetWindowDrawList();
-    drawList->AddRectFilled(rect.Min, rect.Max, ImGui::GetColorU32(palette.flowgraphGraphPreviewBg), rounding);
+    drawList->AddRectFilled(rect.Min, rect.Max, ImGui::GetColorU32(palette.flowgraph.graphPreviewBackground), rounding);
 
     if (chart) {
         ImGui::SetCursorScreenPos(chartRect.Min);
@@ -621,10 +594,10 @@ GraphPreviewInteraction GraphPreview::draw(UiGraphModel& graphModel, ImVec2 size
     bool closeClicked       = false;
     bool closeButtonHovered = false;
     if (previewHovered) {
-        closeClicked       = drawGraphPreviewCloseButton(id, rect);
+        closeClicked       = drawGraphPreviewCloseButton(id, ImRect(rect.Min + ImVec2{0.f, carouselHeight}, rect.Max));
         closeButtonHovered = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
     }
-    const std::optional<GraphPreviewChartKind> requestedChartKind = drawChartKindCarousel(graphModel, *this, style, ImVec2{chartRect.Min.x, rect.Max.y}, chartRect.Max.x);
+    const ChartKindCarouselResult carousel = drawChartKindCarousel(graphModel, *this, style, chartRect.Min, chartRect.Max.x);
     ImGui::SetCursorScreenPos(topLeft);
     ImGui::Dummy(size);
 
@@ -634,7 +607,7 @@ GraphPreviewInteraction GraphPreview::draw(UiGraphModel& graphModel, ImVec2 size
         if (closeClicked) {
             return CloseClicked;
         }
-        if (requestedChartKind) {
+        if (carousel.requested) {
             return ChartKindRequested;
         }
         if (!closeButtonHovered && chartHovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
@@ -645,34 +618,33 @@ GraphPreviewInteraction GraphPreview::draw(UiGraphModel& graphModel, ImVec2 size
         }
         return None;
     }();
-    return GraphPreviewInteraction{.hovered = hovered, .action = action, .requestedChartKind = requestedChartKind.value_or(chartKind)};
+    return GraphPreviewInteraction{.hovered = hovered, .action = action, .requestedChartKind = carousel.requested.value_or(chartKind), .hoveredChartKindButton = style == GraphPreviewStyle::Inline ? carousel.hovered : std::nullopt};
 }
 
 GraphPreviewInteraction drawDockedGraphPreview(UiGraphModel& graphModel, const GraphPreview& preview, const ImRect& slot, bool highlighted) {
     const LookAndFeel& lookAndFeel = LookAndFeel::instance();
-    if (!lookAndFeel.isLcars) {
+    if (!lookAndFeel.flowgraph.bandOutlines) {
         ImGui::SetCursorScreenPos(slot.Min);
         const GraphPreviewInteraction interaction = preview.draw(graphModel, slot.GetSize(), GraphPreviewStyle::BottomDock);
         if (highlighted) {
-            ImGui::GetWindowDrawList()->AddRect(slot.Min, slot.Max, LookAndFeel::getColorU32ImGui(&Palette::flowgraphGraphPreviewTarget), lookAndFeel.flowgraph.graphPreviewRounding, ImDrawFlags_None, lookAndFeel.flowgraph.highlightThickness);
+            ImGui::GetWindowDrawList()->AddRect(slot.Min, slot.Max, LookAndFeel::getColorU32ImGui(LookAndFeel::instance().palette().flowgraph.graphPreviewTarget), lookAndFeel.flowgraph.graphPreviewRounding, ImDrawFlags_None, lookAndFeel.flowgraph.highlightThickness);
         }
         return interaction;
     }
-    // a [ on the left, a short middle segment in the top and the bottom band and a ] on the right, all of them in the
-    // hovered color while the preview's target block is hovered
     const lcars::Outline outline{
         .outer             = slot,
-        .sideBandThickness = lookAndFeel.flowgraph.graphPreviewOutlineSideBand,
-        .edgeBandThickness = lookAndFeel.flowgraph.graphPreviewOutlineEdgeBand,
+        .sideBandThickness = lookAndFeel.flowgraph.graphPreviewOutlineSideBandThickness,
+        .edgeBandThickness = lookAndFeel.flowgraph.graphPreviewOutlineEdgeBandThickness,
         .outerRounding     = lookAndFeel.flowgraph.graphPreviewOutlineOuterRounding,
         .innerRounding     = lookAndFeel.flowgraph.graphPreviewOutlineInnerRounding,
     };
     const auto [left, middle, right] = lcars::regionsOfThreeSegmentsAlongAxis(slot, ImGuiAxis_X, lookAndFeel.flowgraph.graphPreviewOutlineMiddleFraction, lookAndFeel.flowgraph.outlineSegmentGap);
-    const auto       segmentColor    = [highlighted](ImVec4 Palette::*color) { return LookAndFeel::getColorU32ImGui(highlighted ? &Palette::highlight04 : color); };
+    const auto&      highlights      = lookAndFeel.palette().highlights;
+    const auto       segmentColor    = [highlighted, &highlights](const ImVec4& color) { return LookAndFeel::getColorU32ImGui(highlighted ? highlights[3] : color); };
     const std::array segments{
-        lcars::Segment{.region = left, .color = segmentColor(&Palette::highlight02)},
-        lcars::Segment{.region = middle, .color = segmentColor(&Palette::highlight03)},
-        lcars::Segment{.region = right, .color = segmentColor(&Palette::highlight01)},
+        lcars::Segment{.region = left, .color = segmentColor(highlights[1])},
+        lcars::Segment{.region = middle, .color = segmentColor(highlights[2])},
+        lcars::Segment{.region = right, .color = segmentColor(highlights[0])},
     };
     lcars::drawOutline(ImGui::GetWindowDrawList(), outline, segments);
     const ImRect inside = outline.inner();

@@ -17,3 +17,7 @@ set(GIT_SHA_GR_DIGITIZERS
 set(GIT_SHA_STB
     8b5f1f37b5b75829fc72d38e7b5d4bcbf8a26d55
     CACHE STRING "" FORCE) # master from Sep 2022
+
+set(GIT_SHA_LUNASVG
+    83c58df8103dc7dca423dfd824992af94d49bed6
+    CACHE STRING "" FORCE) # v3.5.0

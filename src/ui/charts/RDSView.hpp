@@ -507,9 +507,9 @@ With `tuner` set, e.g. to "RTLSDR:frequency", the panel also tunes the radio: th
             .text      = textColour,
             .secondary = ImGui::GetColorU32(ImGuiCol_TextDisabled),
             .accent    = ImGui::GetColorU32(ImGuiCol_CheckMark),
-            .success   = ImGui::GetColorU32(palette.successColor),
-            .warning   = ImGui::GetColorU32(palette.warningColor),
-            .error     = ImGui::GetColorU32(palette.errorColor),
+            .success   = ImGui::GetColorU32(palette.status.success),
+            .warning   = ImGui::GetColorU32(palette.status.warning),
+            .error     = ImGui::GetColorU32(palette.status.error),
             .subtle    = withAlpha(textColour, look().rdsUnlitAlpha),
             .border    = ImGui::GetColorU32(ImGuiCol_Border),
         };

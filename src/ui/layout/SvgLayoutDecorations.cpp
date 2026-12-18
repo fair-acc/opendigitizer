@@ -4,37 +4,39 @@
 
 #include <imgui_internal.h>
 
+#include <algorithm>
 #include <cmath>
 #include <compare>
 #include <cstddef>
 #include <cstdint>
+#include <format>
+#include <functional>
 #include <map>
 #include <memory>
+#include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace gr::od::layout {
 
 namespace {
 
-struct MaskTextureKey {
-    const lunasvg::Document* document = nullptr;
-    std::string              elementId;
-    int                      width  = 0;
-    int                      height = 0;
+constexpr float       kMaxMaskPixels          = 4096.f;
+constexpr float       kMaxBoundsPixels        = 1e9f;
+constexpr std::size_t kMaxTextureBytesInFrame = 128UZ << 20UZ;
 
-    auto operator<=>(const MaskTextureKey&) const = default;
-};
-
-struct MaskTexture {
-    std::shared_ptr<const lunasvg::Document> document; // keeps the address in the key from being reused while the texture exists
-    ImTextureData*                           texture        = nullptr;
-    int                                      lastDrawnFrame = 0;
+struct CachedTexture {
+    std::shared_ptr<const void> owner; // keeps the address in the key from being reused while the texture exists
+    ImTextureData*              texture        = nullptr;
+    int                         lastDrawnFrame = 0;
 };
 
 struct MaskTexturesOfContext {
-    std::map<MaskTextureKey, MaskTexture> drawn;
-    std::vector<ImTextureData*>           released; // until the renderer backend has destroyed them
+    std::map<std::string, CachedTexture, std::less<>> drawn;
+    std::vector<ImTextureData*>                       released; // until the renderer backend has destroyed them
+    int                                               frameOfBytes = -1;
+    std::size_t                                       bytesInFrame = 0UZ; // of the textures drawn in frameOfBytes
 };
 
 [[nodiscard]] std::map<ImGuiContext*, MaskTexturesOfContext>& maskTexturesOfContexts() {
@@ -48,8 +50,7 @@ void deleteMaskTexture(ImTextureData* texture) {
 }
 
 void releaseMaskTexture(ImTextureData* texture) {
-    // as ImFontAtlas releases its textures: the flag keeps the status at Destroyed once the backend has destroyed it, and the
-    // backend destroys only textures unused for a frame. A texture that never reached the backend has nothing to destroy
+    // as ImFontAtlas does: the backend destroys only textures unused for a frame, and one it never saw has nothing to destroy
     texture->WantDestroyNextFrame = true;
     texture->UnusedFrames         = 1;
     texture->SetStatus(texture->TexID == ImTextureID_Invalid ? ImTextureStatus_Destroyed : ImTextureStatus_WantDestroy);
@@ -102,41 +103,78 @@ void deleteMaskTexturesOfContext(ImGuiContext* context, ImGuiContextHook* /*hook
     return textures->second;
 }
 
-/// a white texture whose alpha is the coverage of the element of `layout` with the id `elementId`, nullptr when the
-/// element covers nothing
-[[nodiscard]] ImTextureData* createMaskTexture(const SvgLayout& layout, const std::string& elementId, int width, int height) {
-    const std::vector<std::uint8_t> coverage = rasterizeElementToAlphaMask(*layout.document, elementId, width, height);
-    if (coverage.empty()) {
+/// nullptr when `rgba` is empty
+[[nodiscard]] ImTextureData* createTexture(int width, int height, std::span<const std::uint8_t> rgba) {
+    if (rgba.empty()) {
         return nullptr;
     }
     auto* texture = IM_NEW(ImTextureData)();
     texture->Create(ImTextureFormat_RGBA32, width, height);
-    auto* pixels = static_cast<std::uint8_t*>(texture->GetPixels());
-    for (std::size_t pixel = 0UZ; pixel < coverage.size(); ++pixel) {
-        pixels[pixel * 4UZ]       = 0xFFU;
-        pixels[pixel * 4UZ + 1UZ] = 0xFFU;
-        pixels[pixel * 4UZ + 2UZ] = 0xFFU;
-        pixels[pixel * 4UZ + 3UZ] = coverage[pixel];
-    }
+    std::ranges::copy(rgba, static_cast<std::uint8_t*>(texture->GetPixels()));
     ImGui::RegisterUserTexture(texture);
     return texture;
 }
 
-/// the mask texture of the element of `layout` with the id `elementId` at `width` x `height` pixels, kept for this and the
-/// next frame
-[[nodiscard]] ImTextureData* maskTextureOfElementAtSize(const SvgLayout& layout, const std::string& elementId, int width, int height) {
+[[nodiscard]] std::vector<std::uint8_t> whiteOfCoverage(std::span<const std::uint8_t> coverage) {
+    std::vector<std::uint8_t> rgba(coverage.size() * 4UZ, 0xFFU);
+    for (std::size_t pixel = 0UZ; pixel < coverage.size(); ++pixel) {
+        rgba[pixel * 4UZ + 3UZ] = coverage[pixel];
+    }
+    return rgba;
+}
+
+/// kept for this and the next frame; `create` makes it when it is not cached; none beyond the bytes of a frame
+[[nodiscard]] ImTextureData* cachedTexture(std::string key, std::shared_ptr<const void> owner, int width, int height, const std::function<ImTextureData*()>& create) {
     MaskTexturesOfContext& textures = maskTexturesOfCurrentContext();
-    const MaskTextureKey   key{.document = layout.document.get(), .elementId = elementId, .width = width, .height = height};
-    auto                   found = textures.drawn.find(key);
+    const int              frame    = ImGui::GetFrameCount();
+    if (std::exchange(textures.frameOfBytes, frame) != frame) {
+        textures.bytesInFrame = 0UZ;
+    }
+    auto found = textures.drawn.find(key);
+    if (found == textures.drawn.end() || found->second.lastDrawnFrame != frame) {
+        const std::size_t bytes = static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4UZ;
+        if (textures.bytesInFrame + bytes > kMaxTextureBytesInFrame) {
+            return nullptr;
+        }
+        textures.bytesInFrame += bytes;
+    }
     if (found == textures.drawn.end()) {
-        ImTextureData* texture = createMaskTexture(layout, elementId, width, height);
+        ImTextureData* texture = create();
         if (texture == nullptr) {
             return nullptr;
         }
-        found = textures.drawn.emplace(key, MaskTexture{.document = layout.document, .texture = texture, .lastDrawnFrame = 0}).first;
+        found = textures.drawn.emplace(std::move(key), CachedTexture{.owner = std::move(owner), .texture = texture, .lastDrawnFrame = 0}).first;
     }
-    found->second.lastDrawnFrame = ImGui::GetFrameCount();
+    found->second.lastDrawnFrame = frame;
     return found->second.texture;
+}
+
+struct TileEdges {
+    std::vector<float> drawn;
+    std::vector<float> placed;
+    std::vector<bool>  isStretched; // of the tile after each edge but the last
+};
+
+[[nodiscard]] TileEdges tileEdgesAlongAxis(const Drawing& drawing, ImGuiAxis alongAxis, const ImRect& target) {
+    const std::size_t axis = indexOfAxis(alongAxis);
+    TileEdges         edges;
+    const auto        addEdge = [&](float drawn, bool isStretchedAfter) {
+        if (!edges.drawn.empty() && drawn <= edges.drawn.back()) {
+            edges.isStretched.back() = isStretchedAfter;
+            return;
+        }
+        edges.drawn.push_back(drawn);
+        edges.placed.push_back(detail::roundToPixel(target.Min[axis] + detail::stretchedCoordinate(drawing.bands[axis], drawing.size[axis], target.GetSize()[axis], drawn)));
+        edges.isStretched.push_back(isStretchedAfter);
+    };
+    addEdge(0.f, false);
+    for (const StretchBand& band : drawing.bands[axis]) {
+        addEdge(band.from, true);
+        addEdge(band.to, false);
+    }
+    addEdge(drawing.size[axis], false);
+    edges.isStretched.pop_back();
+    return edges;
 }
 
 } // namespace
@@ -155,17 +193,77 @@ void drawLayoutDecorationOfNode(ImDrawList& drawList, const SvgLayout& layout, c
     if (layoutNode.fillColor.empty() || !rect) {
         return;
     }
-    const ImVec2 framebufferScale = ImGui::GetIO().DisplayFramebufferScale;
-    const int    width            = static_cast<int>(std::lround(rect->GetWidth() * framebufferScale.x));
-    const int    height           = static_cast<int>(std::lround(rect->GetHeight() * framebufferScale.y));
+    const ImRect visible = visibleRectOfNode(layout, placed, node);
+    if (visible.GetWidth() <= 0.f || visible.GetHeight() <= 0.f) {
+        return;
+    }
+    const ImU32 tint = ImGui::ColorConvertFloat4ToU32(color);
+    if (layoutNode.isPlainRect) {
+        drawList.AddRectFilled(visible.Min, visible.Max, tint);
+        return;
+    }
+    const ImVec2      framebufferPixels = visible.GetSize() * ImGui::GetIO().DisplayFramebufferScale;
+    const ImVec2      scale             = ImGui::GetIO().DisplayFramebufferScale * std::min(1.f, kMaxMaskPixels / std::max(framebufferPixels.x, framebufferPixels.y));
+    const auto        toPixels          = [](float length) { return static_cast<int>(std::lround(std::clamp(length, 0.f, kMaxBoundsPixels))); };
+    const int         boundsWidth       = toPixels(rect->GetWidth() * scale.x);
+    const int         boundsHeight      = toPixels(rect->GetHeight() * scale.y);
+    const PixelRegion region{.left = toPixels((visible.Min.x - rect->Min.x) * scale.x), .top = toPixels((visible.Min.y - rect->Min.y) * scale.y), .width = toPixels(visible.GetWidth() * scale.x), .height = toPixels(visible.GetHeight() * scale.y)};
+    if (region.width <= 0 || region.height <= 0) {
+        return;
+    }
+    const std::string key = std::format("mask {} {} {}x{} {},{} {}x{}", static_cast<const void*>(layout.document.get()), layoutNode.id, boundsWidth, boundsHeight, region.left, region.top, region.width, region.height);
+    if (ImTextureData* texture = cachedTexture(key, layout.document, region.width, region.height, [&] { return createTexture(region.width, region.height, whiteOfCoverage(rasterizeElementToAlphaMask(*layout.document, layoutNode.id, boundsWidth, boundsHeight, region))); })) {
+        drawList.AddImage(texture->GetTexRef(), visible.Min, visible.Max, ImVec2{0.f, 0.f}, ImVec2{1.f, 1.f}, tint);
+    }
+}
+
+void drawSvgMask(ImDrawList& drawList, std::string_view source, const ImRect& target, ImU32 tint) {
+    const ImVec2 pixels = target.GetSize() * ImGui::GetIO().DisplayFramebufferScale;
+    const int    width  = static_cast<int>(std::lround(std::clamp(pixels.x, 0.f, kMaxMaskPixels)));
+    const int    height = static_cast<int>(std::lround(std::clamp(pixels.y, 0.f, kMaxMaskPixels)));
+    if (source.empty() || width <= 0 || height <= 0) {
+        return;
+    }
+    const std::string key = std::format("svg {:016x} {} {}x{}", std::hash<std::string_view>{}(source), source.size(), width, height);
+    if (ImTextureData* texture = cachedTexture(key, nullptr, width, height, [&] { return createTexture(width, height, whiteOfCoverage(rasterizeSvgToAlphaMask(source, width, height))); })) {
+        drawList.AddImage(texture->GetTexRef(), target.Min, target.Max, ImVec2{0.f, 0.f}, ImVec2{1.f, 1.f}, tint);
+    }
+}
+
+void drawStretched(ImDrawList& drawList, const std::shared_ptr<const Drawing>& drawing, const ImRect& target, std::span<const DrawingFill> fills, std::span<const std::string> hiddenIds) {
+    const ImVec2 scale  = ImGui::GetIO().DisplayFramebufferScale * std::min(1.f, kMaxMaskPixels / std::max({drawing->size.x, drawing->size.y, 1.f}));
+    const int    width  = static_cast<int>(std::lround(std::clamp(drawing->size.x * scale.x, 0.f, kMaxMaskPixels)));
+    const int    height = static_cast<int>(std::lround(std::clamp(drawing->size.y * scale.y, 0.f, kMaxMaskPixels)));
     if (width <= 0 || height <= 0) {
         return;
     }
-    if (ImTextureData* texture = maskTextureOfElementAtSize(layout, layoutNode.id, width, height)) {
-        const ImRect visible = visibleRectOfNode(layout, placed, node);
-        drawList.PushClipRect(visible.Min, visible.Max, true);
-        drawList.AddImage(texture->GetTexRef(), rect->Min, rect->Max, ImVec2{0.f, 0.f}, ImVec2{1.f, 1.f}, ImGui::ColorConvertFloat4ToU32(color));
-        drawList.PopClipRect();
+    std::string key = std::format("drawing {} {}x{}", static_cast<const void*>(drawing.get()), width, height);
+    for (const DrawingFill& fill : fills) {
+        key += std::format(" {}={:08x}", fill.id, fill.color);
+    }
+    for (const std::string& id : hiddenIds) {
+        key += std::format(" -{}", id);
+    }
+    ImTextureData* texture = cachedTexture(std::move(key), drawing, width, height, [&] { return createTexture(width, height, rasterizeDrawing(*drawing, fills, hiddenIds, width, height)); });
+    if (texture == nullptr) {
+        return;
+    }
+    const TileEdges columns = tileEdgesAlongAxis(*drawing, ImGuiAxis_X, target);
+    const TileEdges rows    = tileEdgesAlongAxis(*drawing, ImGuiAxis_Y, target);
+    // a stretched tile is sampled only between the centres of its outer texels, which are what it repeats
+    const ImVec2 halfTexel{.5f / static_cast<float>(width), .5f / static_cast<float>(height)};
+    for (std::size_t row = 0UZ; row + 1UZ < rows.drawn.size(); ++row) {
+        for (std::size_t column = 0UZ; column + 1UZ < columns.drawn.size(); ++column) {
+            const ImVec2 min{columns.placed[column], rows.placed[row]};
+            const ImVec2 max{columns.placed[column + 1UZ], rows.placed[row + 1UZ]};
+            if (max.x <= min.x || max.y <= min.y) {
+                continue;
+            }
+            ImVec2       uvMin{columns.drawn[column] / drawing->size.x, rows.drawn[row] / drawing->size.y};
+            ImVec2       uvMax{columns.drawn[column + 1UZ] / drawing->size.x, rows.drawn[row + 1UZ] / drawing->size.y};
+            const ImVec2 inset{columns.isStretched[column] ? halfTexel.x : 0.f, rows.isStretched[row] ? halfTexel.y : 0.f};
+            drawList.AddImage(texture->GetTexRef(), min, max, uvMin + inset, uvMax - inset);
+        }
     }
 }
 

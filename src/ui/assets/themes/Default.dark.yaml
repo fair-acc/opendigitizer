@@ -2,7 +2,6 @@
 schema: 1
 name: Default
 mode: dark
-signalPalette: matlab-dark
 ramps:
   gray:
     50: "#252525"
@@ -39,72 +38,113 @@ ramps:
   magenta:
     500: "#E2499D"
 layouts:
-  app: "embedded:assets/layouts/App.svg"
-  blockPanel: "embedded:assets/layouts/BlockPanel.svg"
-  flowgraphPage: "embedded:assets/layouts/FlowgraphPage.svg"
-  popupFrame: "" # popups are not framed
-colors:
+  # an <svg> each of the id mainWindow, flowgraphPage, blockPanel or popupFrame; without one of popupFrame, popups are not framed.
+  # Files beside it take their places where they have them: Default_<Page>.svg on the page Charts, Flowgraph or Dashboards,
+  # and in the compact layout Default_<Page>_Compact.svg, then Default_Compact.svg; and a layout's file alone, as Default_PopupFrame.svg.
+  file: "embedded:assets/layouts/Default.svg"
+palette:
   chart:
-    frequencyMarker: "#F28C1A"
     gridLines: "@gray.400"
     tagDroppedSamples: "@red.500"
     tagFishy: "@magenta.500"
+    signals: # handed to signals in this order; distinct with colour-blindness and 4:1 on every dark theme's charts
+      - "#42C6D1"
+      - "#F3B34C"
+      - "#70BD87"
+      - "#AF8EE3"
+      - "#FA846D"
+      - "#42A8FB"
+      - "#F769B0"
+      - "#D3D37A"
+      - "#C8CDD0"
   flowgraph:
     background: "@gray.50"
-    boundingBox: "@blue.400/#22"
-    boundingBoxHover: "@blue.400/#44"
-    boundingBoxOutline: "@blue.500"
-    boundingBoxOutlineHover: "@blue.700"
+    boundingBoxExteriorSelection: "@blue.400/#22"
+    boundingBoxExteriorSelectionHovered: "@blue.400/#44"
+    boundingBoxExteriorSelectionOutline: "@blue.500"
+    boundingBoxExteriorSelectionOutlineHovered: "@blue.700"
     graphPreviewBackground: "@gray.100"
     graphPreviewCloseButton: "@red.500"
     graphPreviewCloseButtonActive: "@red.700"
-    graphPreviewCloseButtonHover: "@red.700"
+    graphPreviewCloseButtonHovered: "@red.700"
     graphPreviewCloseButtonIcon: "#FFFFFF"
     graphPreviewTarget: "@blue.500"
     grid: "@gray.400/#80"
     linkHighlighted: "@orange.500"
-    linkHover: "@blue.400"
+    linkHovered: "@blue.400"
     linkSelected: "@blue.500"
-    node: "@gray.200"
+    nodeBackground: "@gray.200"
     nodeBorder: "@gray.900"
     gpu: "#F84000"
     tpu: "#26C6DA"
     hostLink: "@gray.700"
     gpuError: "@red.700"
-    nodeBorderHover: "@gray.600"
+    nodeBorderHovered: "@gray.600"
     nodeBorderSelected: "@blue.500"
     nodeMenuButtonActive: "@gray.500"
-    nodeMenuButtonHover: "@gray.400"
-    pin: "@blue.400/#40"
-    pinBorder: "@blue.500/#80"
-    selection: "@blue.400/#26"
-    selectionBorder: "@blue.500/#99"
+    nodeMenuButtonHovered: "@gray.400"
+    pinRect: "@blue.400/#40"
+    pinRectBorder: "@blue.500/#80"
+    selectionRect: "@blue.400/#26"
+    selectionRectBorder: "@blue.500/#99"
     uiControlConnectionIndicator: "@gray.800"
     uiControlHighlight: "@blue.500"
     uiControlPendingConnection: "@blue.500"
     uiControlUnlink: "@red.500"
     uiControlUnlinkPressed: "@red.700"
   header:
-    devButton: "@blue.500"
-    devIcon: "@gray.700"
-    iconButtonBg: "@gray.200/#00"
-    iconButtonBgActive: "@gray.300"
-    iconButtonBgHover: "@gray.200"
-    iconButtonBorder: "@gray.300"
+    developerMenuButton: "@blue.500"
+    developerIcon: "@gray.700"
+    iconButtonBackground: "@gray.200/#00"
+    iconButtonBackgroundActive: "@gray.300"
+    iconButtonBackgroundHovered: "@gray.200"
     logoButton: "#00000000"
     logoButtonActive: "#00000000"
-    logoButtonHover: "@gray.200"
-    mainButtonBg: "@gray.200/#00"
-    mainButtonBgActive: "@gray.300"
-    mainButtonBgHover: "@gray.200"
-    mainButtonIcon: "@gray.700"
+    logoButtonHovered: "@gray.200"
+    mainWindowButtonBackground: "@gray.200/#00"
+    mainWindowButtonBackgroundActive: "@gray.300"
+    mainWindowButtonBackgroundHovered: "@gray.200"
+    mainWindowButtonIcon: "@gray.700"
     menuButton: "@blue.500"
-    popupMenuIcon: text
-    quitButton: "@red.500"
-  highlight01: "@blue.500"
-  highlight02: "@blue.400"
-  highlight03: "@orange.500"
-  highlight04: "@blue.700"
+    popupMenuButtonIcon: text
+    developerMenuQuitButton: "@red.500"
+  highlights: ["@blue.500", "@blue.400", "@orange.500", "@blue.700"]
+  keypad:
+    button: "@blue.500"
+    functionKeyButtonMultiplier: "#E6E6FF"
+    text: "#FFFFFF"
+  legend:
+    button: "#00000000"
+    buttonActive: "@gray.900/#29"
+    buttonHovered: "@gray.900/#14"
+  notification:
+    none: "@gray.800"
+    error: "@red.500"
+    info: "@blue.500"
+    success: "@green.500"
+    warning: "@orange.500"
+    background: "@gray.50"
+  status:
+    error: "@red.500"
+    logPreviewActive: "@gray.300"
+    logPreviewHovered: "@blue.400/#88"
+    success: "@green.500"
+    trafficLightBackground: "#00000000"
+    warning: "@orange.500"
+  tooltip:
+    background: "@gray.50"
+    text: "@gray.800"
+  widget:
+    buttonContents: text
+    toggleKnob: "#FFFFFF"
+    trackInactive: "@gray.500"
+  window:
+    clear: "@gray.100"
+    currentDashboardPanelBackground: "@gray.200"
+    rowBackgroundAlternate: "@gray.200"
+    searchResultHighlight: "@blue.400/#55"
+    toolbarLine: "@gray.300"
+colors:
   imgui:
     Border: "@gray.300"
     BorderShadow: "@gray.300/#00"
@@ -190,64 +230,18 @@ colors:
     PlotBorder: "@gray.300"
     Selection: "@blue.500"
     TitleText: "@gray.900"
-  keypad:
-    button: "@blue.500"
-    functionKeyTint: "#E6E6FF"
-    text: "#FFFFFF"
-  legend:
-    button: "#00000000"
-    buttonActive: "@gray.900/#29"
-    buttonHover: "@gray.900/#14"
-  notification:
-    default: "@gray.800"
-    error: "@red.500"
-    info: "@blue.500"
-    success: "@green.500"
-    warning: "@orange.500"
-    window: "@gray.50"
-  status:
-    error: "@red.500"
-    logPreviewActive: "@gray.300"
-    logPreviewHover: "@blue.400/#88"
-    success: "@green.500"
-    trafficLightBackground: "#00000000"
-    warning: "@orange.500"
-  tooltip:
-    background: "@gray.50"
-    text: "@gray.800"
-  widget:
-    buttonText: text
-    toggleKnob: "#FFFFFF"
-    trackInactive: "@gray.500"
-  window:
-    clear: "@gray.100"
-    currentDashboardPanel: "@gray.200"
-    rowAlt: "@gray.200"
-    searchHighlight: "@blue.400/#55"
-    toolbarLine: "@gray.300"
 style:
-  isLcars: false
   imgui:
-    windowPadding:
-      x: 10
-      y: 10
+    windowPadding: { x: 10, y: 10 }
     windowRounding: 4
     childRounding: 4
     popupRounding: 4
-    framePadding:
-      x: 8
-      y: 4
+    framePadding: { x: 8, y: 4 }
     frameRounding: 4
     frameBorderSize: 1
-    itemSpacing:
-      x: 8
-      y: 6
-    itemInnerSpacing:
-      x: 6
-      y: 4
-    cellPadding:
-      x: 6
-      y: 4
+    itemSpacing: { x: 8, y: 6 }
+    itemInnerSpacing: { x: 6, y: 4 }
+    cellPadding: { x: 6, y: 4 }
     scrollbarSize: 12
     scrollbarRounding: 6
     scrollbarPadding: 3
@@ -259,73 +253,96 @@ style:
     dragDropTargetRounding: 4
     separatorTextBorderSize: 1
     disabledAlpha: 0.45
-  widget:
-    variant: spectrum
-    sliderTrackThickness: 4
-    sliderKnobRingThickness: 3
-    comboOutlineThickness: 1.5
-    comboChevronThickness: 2
-    toggleKnobInset: 2
-    searchHighlightRounding: 0
-    selectedLabelRoundingPercentage: 1
-    keypadRounding: 4
-    popupMenuButtonRounding: 4
-    popupMenuButtonAlpha: 1
-    notificationRounding: 4
-    notificationBorderSize: 1
-    devMenuButtonAlpha: 0.9
-    splitterWidth: 6
-    pillShapedFrames: false
-  header:
-    titleTypeface: regular
-    titleCapitalsFillHeight: false
-    uppercase: false
-  tab:
-    labelTypeface: regular
-    labelFontScale: 1
-    labelAlign:
-      x: 0.5
-      y: 0.5
-  flowgraph:
-    nodeRounding: 6
-    nodePadding: 13
-    nodeBorderWidth: 1
-    subgraphBorderWidth: 2
-    minimumPinGap: 10
-    portRounding: 2
-    groupNodeRounding: 6
-    rectangularPortRounding: 2
-    linkStrength: 60
-    newLinkThickness: 1
-    highlightThickness: 2
-    dropTargetOutlineThickness: 4
-    menuButtonRounding: 4
-    uiControlRegionBorderThickness: 2
-    previewBorderThickness: 1
-    boundingBoxOutlineThickness: 1
-    boundingBoxOutlineThicknessHover: 3
-    pinHoverHaloWidth: 2
-    dataTypeIconLineThickness: 1
-    filteredOutBlockAlpha: 0.25
-  chart:
-    tagAlpha: 0.35
-    maxHoldTraceAlpha: 0.9
-    minHoldTraceAlpha: 0.5
-    averageTraceAlpha: 0.7
-    rangeFillAlpha: 0.2
-    rangeLineWidth: 2
-    scatterMarkerSize: 2
-    scatterNewestMarkerSize: 5
-    localisationCurveWidth: 1.5
-  dashboard:
-    legendColorRectBorderThickness: 2
-    legendSwatchRounding: 0
-    layoutModePanelRounding: 0
-    infoTextAlpha: 0.6
-    statusDotUnlitAlpha: 0.3
-    trafficLightRingThicknessEms: 0
-  dashboardPage:
-    dashboardPreviewRounding: 4
-    dashboardPreviewChartRounding: 0
-    loadedDashboardIndicatorBorderThickness: 2
-    dashboardPreviewLineThickness: 1
+widget:
+  variant: spectrum
+  sliderTrackThickness: 4
+  sliderKnobRingThickness: 3
+  comboOutlineThickness: 1.5
+  comboChevronThickness: 2
+  toggleKnobInset: 2
+  searchHighlightRounding: 0
+  selectedLabelRoundingFraction: 1
+  keypadRounding: 4
+  popupMenuButtonRounding: 4
+  popupMenuButtonAlpha: 1
+  notificationRounding: 4
+  notificationBorderSize: 1
+  developerMenuButtonAlpha: 0.9
+  splitterWidth: 6
+  pillShapedFrames: false
+titleStyle:
+  typeface: regular
+  capitalsFillHeight: false
+  uppercase: false
+tabLabelStyle:
+  typeface: regular
+  fontScale: 1
+  align: { x: 0.5, y: 0.5 }
+flowgraph:
+  graphPreviewStyle: inline
+  graphPreviewMaxCount: 3
+  graphPreviewInlineSize: { x: 240, y: 100 }
+  graphPreviewDockHeight: 150
+  graphPreviewRounding: 4
+  graphPreviewRemovalDelaySeconds: 30
+  nodeRounding: 6
+  nodePadding: 13
+  nodeBorderWidth: 1
+  subgraphBorderWidth: 2
+  minimumPinGap: 10
+  imguiNodeEditorPortRounding: 2
+  imguiNodeEditorGroupNodeRounding: 6
+  rectangularPortRounding: 2
+  linkStrength: 60
+  newLinkThickness: 1
+  highlightThickness: 2
+  dropTargetOutlineThickness: 4
+  menuButtonRounding: 4
+  uiControlRegionBorderThickness: 2
+  previewBorderThickness: 1
+  boundingBoxExteriorSelectionOutlineThickness: 1
+  boundingBoxExteriorSelectionOutlineThicknessHovered: 3
+  pinHoverHaloWidth: 2
+  dataTypeIconLineThickness: 1
+  filteredOutBlockAlpha: 0.25
+  bandOutlines: false # nodes and graph previews are framed by bands of segments, not by a border
+  outlineSegmentGap: 4
+  graphPreviewOutlineSideBandThickness: 6
+  graphPreviewOutlineEdgeBandThickness: 2
+  graphPreviewOutlineOuterRounding: 8
+  graphPreviewOutlineInnerRounding: 4
+  graphPreviewOutlineMiddleFraction: 0.3
+  nodeOutlineSideBandThickness: 12
+  nodeOutlineEdgeBandThickness: 4
+  nodeOutlineInnerRounding: 5
+  nodeOutlineInnerPadding: 8
+  nodeOutlinePortGap: 6
+  nodeOutlineMiddleFraction: 0.5
+  nodeOutlineMenuButtonSize: 20
+  nodeOutlineHoveredGrowth: 2
+  nodeOutlineSelectedGrowth: 4
+chartStyle:
+  colormapFloorAlpha: 0 # the lowest colour of Viridis and the other colour maps: transparent
+  frequencyMarkerColour: "#F28C1A"
+  tagAlpha: 0.35
+  maxHoldTraceAlpha: 0.9
+  minHoldTraceAlpha: 0.5
+  averageTraceAlpha: 0.7
+  rangeFillAlpha: 0.2
+  rangeLineWidth: 2
+  scatterMarkerSize: 2
+  scatterNewestMarkerSize: 5
+  localisationCurveWidth: 1.5
+dashboardStyle:
+  paneBackground: "#00000000" # transparent: the page and the layout's drawing show through
+  legendSwatchBorderThickness: 2
+  legendSwatchRounding: 0
+  layoutModePanelRounding: 0
+  infoTextAlpha: 0.6
+  statusDotUnlitAlpha: 0.3
+  trafficLightRingThicknessEms: 0
+openDashboardPageStyle:
+  dashboardPreviewRounding: 4
+  dashboardPreviewChartRounding: 0
+  loadedDashboardIndicatorBorderThickness: 2
+  dashboardPreviewLineThickness: 1

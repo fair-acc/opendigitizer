@@ -12,6 +12,7 @@
 #include "components/Dialog.hpp"
 #include "components/NewBlockSelectorFuzzySearch.hpp"
 #include "components/StyledWidgets.hpp"
+#include "components/TouchScroll.hpp"
 #include "components/VirtualScrollTable.hpp"
 #include "settings.hpp"
 
@@ -185,13 +186,10 @@ void wrapIfTooLarge(float nextItemWidth, float availableWidth = ImGui::GetConten
 [[nodiscard]] bool drawFavoriteButton(bool isFavorite) {
     const ImVec2 squareButtonSize{ImGui::GetFrameHeight(), ImGui::GetFrameHeight()};
 
-    ImGui::PushFont(isFavorite ? LookAndFeel::instance().fontIconsSolid : LookAndFeel::instance().fontIcons, squareButtonSize.y / 2.f);
     imw::StyleColor background(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_FrameBg));
     imw::StyleColor hoveredBackground(ImGuiCol_ButtonHovered, ImGui::GetStyleColorVec4(ImGuiCol_FrameBgHovered));
     imw::StyleColor activeBackground(ImGuiCol_ButtonActive, ImGui::GetStyleColorVec4(ImGuiCol_FrameBgActive));
-    const bool      pressed = ImGui::Button(kIconStar, squareButtonSize);
-    ImGui::PopFont();
-    return pressed;
+    return glyphButton(kIconStar, squareButtonSize, ImGui::GetStyleColorVec4(ImGuiCol_Text), isFavorite ? LookAndFeel::instance().fontIconsSolid : LookAndFeel::instance().fontIcons, squareButtonSize.y / 2.f);
 }
 
 /// frame-height selectable with rounded corners, respecting the style options
@@ -870,6 +868,7 @@ OpenDashboardPage::ViewResult OpenDashboardPage::drawDashboardFileTree(ImVec2 si
 
     {
         imw::Child treeChild("##dashboardFileTree", size, 0, ImGuiWindowFlags_HorizontalScrollbar);
+        components::scrollCurrentWindowWithOneFinger();
         if (_scrollToTop) {
             ImGui::SetScrollY(0.f);
         }
@@ -1064,7 +1063,7 @@ void OpenDashboardPage::drawCurrentDashboardPanel(Dashboard* optionalDashboard, 
     const bool   buttonsBelow  = panelPadding + previewWidth + panelItemSpacing + titleWidth + panelItemSpacing + buttonsWidth + panelPadding > panelWidth;
     const float  panelHeight   = previewHeight + 2.f * panelPadding + (buttonsBelow ? panelItemSpacing + buttonSide : 0.f);
 
-    ImGui::GetWindowDrawList()->AddRectFilled(panelStart, panelStart + ImVec2{panelWidth, panelHeight}, ImGui::ColorConvertFloat4ToU32(LookAndFeel::instance().palette().currentDashboardPanelBg), ImGui::GetStyle().ChildRounding);
+    ImGui::GetWindowDrawList()->AddRectFilled(panelStart, panelStart + ImVec2{panelWidth, panelHeight}, ImGui::ColorConvertFloat4ToU32(LookAndFeel::instance().palette().window.currentDashboardPanelBackground), ImGui::GetStyle().ChildRounding);
 
     bool         previewDrawn = false;
     const ImVec2 previewStart = panelStart + ImVec2{panelPadding, panelPadding};

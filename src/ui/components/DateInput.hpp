@@ -80,7 +80,7 @@ constexpr const char* kExampleDate = "00/00/0000";
                 closeCurrentPopup();
             }
         } else {
-            imw::StyleColor redText(ImGuiCol_Text, LookAndFeel::instance().palette().errorColor);
+            imw::StyleColor redText(ImGuiCol_Text, LookAndFeel::instance().palette().status.error);
             ImGui::TextUnformatted("Error parsing selected date...");
         }
     }

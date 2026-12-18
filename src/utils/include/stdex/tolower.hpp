@@ -13,7 +13,6 @@ inline char safe_tolower(char character) { //
     return static_cast<char>(std::tolower(static_cast<unsigned char>(character)));
 }
 
-/// `text` with its letters in upper case
 inline std::string to_upper_copy(std::string_view text) {
     std::string result(text);
     std::ranges::transform(result, result.begin(), [](char character) { return static_cast<char>(std::toupper(static_cast<unsigned char>(character))); });

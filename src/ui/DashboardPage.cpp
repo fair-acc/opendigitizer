@@ -31,12 +31,10 @@ namespace gr::od {
 namespace {
 bool plotSquareIconButton(const char* glyph, const char* tooltip, float buttonSize) noexcept {
     const bool ret = [&] {
-        imw::StyleColor buttonStyle(ImGuiCol_Button, LookAndFeel::instance().palette().mainWindowButtonBgInactive);
-        imw::StyleColor textStyle(ImGuiCol_Text, LookAndFeel::instance().palette().mainWindowButtonIcon.value_or(ImGui::GetStyleColorVec4(ImGuiCol_Text)));
-        imw::StyleColor buttonActiveStyle(ImGuiCol_ButtonActive, LookAndFeel::instance().palette().mainWindowButtonBgActive);
-        imw::StyleColor buttonHoveredStyle(ImGuiCol_ButtonHovered, LookAndFeel::instance().palette().mainWindowButtonBgHovered);
-        imw::Font       font(LookAndFeel::instance().fontIconsSolidLarge);
-        return ImGui::Button(glyph, {buttonSize, buttonSize});
+        imw::StyleColor buttonStyle(ImGuiCol_Button, LookAndFeel::instance().palette().header.mainWindowButtonBackground);
+        imw::StyleColor buttonActiveStyle(ImGuiCol_ButtonActive, LookAndFeel::instance().palette().header.mainWindowButtonBackgroundActive);
+        imw::StyleColor buttonHoveredStyle(ImGuiCol_ButtonHovered, LookAndFeel::instance().palette().header.mainWindowButtonBackgroundHovered);
+        return glyphButton(glyph, {buttonSize, buttonSize}, LookAndFeel::instance().palette().header.mainWindowButtonIcon, LookAndFeel::instance().fontIconsSolidLarge);
     }();
 
     if (ImGui::IsItemHovered()) {
@@ -300,7 +298,7 @@ void DashboardPage::drawBarTrailing(Mode mode, std::span<const BarButton> button
 }
 
 DashboardPage::LegendItemClickResult DashboardPage::drawChartsLegendAndEditPane(Mode mode, std::vector<std::size_t>& windowRemoveList) {
-    const float splitterWidth     = LookAndFeel::instance().splitterWidth;
+    const float splitterWidth     = LookAndFeel::instance().widget.splitterWidth;
     const float halfSplitterWidth = splitterWidth / 2.f;
 
     const float  left          = ImGui::GetCursorPosX();
@@ -309,7 +307,7 @@ DashboardPage::LegendItemClickResult DashboardPage::drawChartsLegendAndEditPane(
     const ImVec2 size          = ImGui::GetContentRegionAvail();
 
     const bool  horizontalSplit = size.x > size.y;
-    const float ratio           = mode == Mode::Interaction ? components::splitter(_splitter, size, horizontalSplit, splitterWidth, LookAndFeel::instance().splitterDefaultRatio, !_editPane.selectedBlock()) : 0.f;
+    const float ratio           = mode == Mode::Interaction ? components::splitter(_splitter, size, horizontalSplit, splitterWidth, components::blockControlsPanelRatio(_editPane, size, horizontalSplit), !_editPane.selectedBlock()) : 0.f;
 
     ImGui::SetCursorPosX(left);
     ImGui::SetCursorPosY(top);

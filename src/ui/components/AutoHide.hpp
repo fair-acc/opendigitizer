@@ -15,8 +15,9 @@ namespace gr::od::components {
 /// controls that slide out of sight once the pointer has stayed away from them for LookAndFeel::autoHideDelaySeconds and
 /// slide back when it comes within autoHideRevealDistance of where they belong (a tap there on touch screens)
 struct AutoHide {
-    float awaySeconds = 0.f;
-    float hidden      = 0.f; // 0: in place, 1: out of sight
+    float awaySeconds        = 0.f;
+    float hidden             = 0.f;   // 0: in place, 1: out of sight
+    bool  stillPointerIsAway = false; // a pointer near the controls holds them only while it moves, or a mouse hovers an item
 
     float advance(bool engaged, float dt) noexcept {
         const auto& look   = LookAndFeel::instance();
@@ -34,8 +35,10 @@ struct AutoHide {
         }
         ImRect zone = home;
         zone.Expand(LookAndFeel::instance().autoHideRevealDistance);
-        const float result           = advance(held || zone.Contains(ImGui::GetIO().MousePos), ImGui::GetIO().DeltaTime);
-        const bool  countdownOrSlide = hidden < 1.f && (hidden > 0.f || awaySeconds > 0.f);
+        const ImGuiIO& io               = ImGui::GetIO();
+        const bool     pointerActive    = !stillPointerIsAway || io.MouseDelta.x != 0.f || io.MouseDelta.y != 0.f || ImGui::IsAnyMouseDown() || (io.MouseSource == ImGuiMouseSource_Mouse && ImGui::IsAnyItemHovered());
+        const float    result           = advance(held || (pointerActive && zone.Contains(io.MousePos)), io.DeltaTime);
+        const bool     countdownOrSlide = hidden < 1.f && (hidden > 0.f || awaySeconds > 0.f);
         if (countdownOrSlide) {
             globalFramePacer().requestFrame();
         }

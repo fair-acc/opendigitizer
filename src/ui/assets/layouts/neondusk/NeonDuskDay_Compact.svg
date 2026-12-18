@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="412" height="915">
+  <svg id="mainWindow" x="0" y="0" width="412" height="915">
+    <!-- NeonDuskDay on a phone: a smaller sun and grid floor, a lower header -->
+    <defs>
+      <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#FFF3FA"/><stop offset="0.55" stop-color="#FFE1F0"/><stop offset="0.8" stop-color="#FFC9DE"/><stop offset="0.84" stop-color="#FF9EC4"/><stop offset="0.84" stop-color="#F4E8FF"/><stop offset="1" stop-color="#EADBFF"/>
+      </linearGradient>
+      <linearGradient id="sun" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFD86B"/><stop offset="0.5" stop-color="#FF9A5A"/><stop offset="1" stop-color="#FF5FA8"/></linearGradient>
+      <linearGradient id="chrome" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="0.5" stop-color="#FBEFFF"/><stop offset="1" stop-color="#F6E4FF"/></linearGradient>
+      <clipPath id="aboveHorizon"><rect x="0" y="0" width="412" height="800"/></clipPath>
+    </defs>
+    <g id="guides" fill="none" stroke="#f0f" stroke-opacity="0">
+      <rect id="stretchAcross" data-stretch="x" x="60" y="0" width="292" height="915"/>
+      <rect id="stretchDown" data-stretch="y" x="0" y="100" width="412" height="600"/>
+    </g>
+    <rect width="412" height="915" fill="url(#sky)"/>
+    <g><circle cx="129" cy="373" r="1.3" fill="#D61F7A" fill-opacity="0.25"/><circle cx="197" cy="538" r="1.3" fill="#D61F7A" fill-opacity="0.4"/><circle cx="328" cy="367" r="0.8" fill="#D61F7A" fill-opacity="0.6"/><circle cx="14" cy="535" r="1" fill="#D61F7A" fill-opacity="0.4"/><circle cx="290" cy="189" r="0.8" fill="#D61F7A" fill-opacity="0.6"/><circle cx="248" cy="346" r="1.3" fill="#D61F7A" fill-opacity="0.4"/><circle cx="211" cy="397" r="0.8" fill="#D61F7A" fill-opacity="0.25"/><circle cx="333" cy="147" r="1.3" fill="#D61F7A" fill-opacity="0.4"/><circle cx="387" cy="77" r="1.3" fill="#D61F7A" fill-opacity="0.25"/><circle cx="89" cy="458" r="1.3" fill="#D61F7A" fill-opacity="0.25"/><circle cx="162" cy="469" r="0.8" fill="#D61F7A" fill-opacity="0.4"/><circle cx="250" cy="374" r="1.3" fill="#D61F7A" fill-opacity="0.4"/><circle cx="373" cy="473" r="1" fill="#D61F7A" fill-opacity="0.4"/><circle cx="380" cy="480" r="1.3" fill="#D61F7A" fill-opacity="0.4"/><circle cx="76" cy="519" r="1" fill="#D61F7A" fill-opacity="0.25"/><circle cx="26" cy="139" r="1" fill="#D61F7A" fill-opacity="0.25"/><circle cx="140" cy="414" r="1" fill="#D61F7A" fill-opacity="0.6"/><circle cx="162" cy="285" r="1.3" fill="#D61F7A" fill-opacity="0.4"/><circle cx="301" cy="249" r="1.3" fill="#D61F7A" fill-opacity="0.6"/><circle cx="216" cy="369" r="0.8" fill="#D61F7A" fill-opacity="0.4"/><circle cx="357" cy="538" r="0.8" fill="#D61F7A" fill-opacity="0.4"/><circle cx="318" cy="413" r="1.3" fill="#D61F7A" fill-opacity="0.25"/><circle cx="365" cy="510" r="1" fill="#D61F7A" fill-opacity="0.6"/><circle cx="300" cy="361" r="0.8" fill="#D61F7A" fill-opacity="0.6"/><circle cx="343" cy="178" r="1.3" fill="#D61F7A" fill-opacity="0.6"/><circle cx="144" cy="215" r="0.8" fill="#D61F7A" fill-opacity="0.25"/><circle cx="254" cy="507" r="1.3" fill="#D61F7A" fill-opacity="0.4"/><circle cx="53" cy="246" r="0.8" fill="#D61F7A" fill-opacity="0.4"/><circle cx="85" cy="80" r="1" fill="#D61F7A" fill-opacity="0.4"/><circle cx="401" cy="282" r="0.8" fill="#D61F7A" fill-opacity="0.25"/><circle cx="317" cy="384" r="0.8" fill="#D61F7A" fill-opacity="0.4"/><circle cx="375" cy="370" r="1" fill="#D61F7A" fill-opacity="0.6"/><circle cx="150" cy="328" r="0.8" fill="#D61F7A" fill-opacity="0.25"/><circle cx="166" cy="73" r="0.8" fill="#D61F7A" fill-opacity="0.25"/><circle cx="315" cy="344" r="0.8" fill="#D61F7A" fill-opacity="0.25"/><circle cx="216" cy="219" r="1.3" fill="#D61F7A" fill-opacity="0.4"/><circle cx="87" cy="423" r="0.8" fill="#D61F7A" fill-opacity="0.4"/><circle cx="168" cy="254" r="0.8" fill="#D61F7A" fill-opacity="0.4"/><circle cx="200" cy="305" r="1.3" fill="#D61F7A" fill-opacity="0.4"/><circle cx="337" cy="513" r="1.3" fill="#D61F7A" fill-opacity="0.6"/></g>
+    <g clip-path="url(#aboveHorizon)"><circle cx="330" cy="790" r="120" fill="url(#sun)"/><rect x="230" y="768" width="220" height="2" fill="#FFE1F0"/><rect x="230" y="778" width="220" height="3" fill="#FFE1F0"/><rect x="230" y="788" width="220" height="3" fill="#FFE1F0"/><rect x="230" y="800" width="220" height="4" fill="#FFE1F0"/><rect x="230" y="812" width="220" height="4" fill="#FFE1F0"/></g>
+    <g stroke="#D61F7A" stroke-opacity="0.45" stroke-width="1.5" fill="none"><path d="M206,800 L-424,915"/><path d="M206,800 L-354,915"/><path d="M206,800 L-284,915"/><path d="M206,800 L-214,915"/><path d="M206,800 L-144,915"/><path d="M206,800 L-74,915"/><path d="M206,800 L-4,915"/><path d="M206,800 L66,915"/><path d="M206,800 L136,915"/><path d="M206,800 L206,915"/><path d="M206,800 L276,915"/><path d="M206,800 L346,915"/><path d="M206,800 L416,915"/><path d="M206,800 L486,915"/><path d="M206,800 L556,915"/><path d="M206,800 L626,915"/><path d="M206,800 L696,915"/><path d="M206,800 L766,915"/><path d="M206,800 L836,915"/><path d="M0,806 H412"/><path d="M0,810 H412"/><path d="M0,817 H412"/><path d="M0,826 H412"/><path d="M0,839 H412"/><path d="M0,858 H412"/><path d="M0,886 H412"/></g>
+    <path d="M0,800 H412" stroke="#0098B8" stroke-width="2"/>
+    <path d="M0,800 H412" stroke="#0098B8" stroke-opacity="0.25" stroke-width="8"/>
+    <rect x="0" y="0" width="412" height="56" fill="url(#chrome)"/>
+    <path d="M0,56 H412" stroke="#D61F7A" stroke-width="2"/>
+    <path d="M0,58 H412" stroke="#D61F7A" stroke-opacity="0.3" stroke-width="8"/>
+    <path d="M0,63 H412" stroke="#D61F7A" stroke-opacity="0.12" stroke-width="14"/>
+    <rect data-display-conditions="statusBarShown" x="6" y="876" width="400" height="32" rx="6" fill="#FFFFFF" fill-opacity="0.85" stroke="#0098B8" stroke-opacity="0.8"/>
+    <svg id="header" data-display-mode="hbox" x="10" y="6" width="392" height="44">
+      <g data-widget="menuButton" data-display-conditions="editable"/>
+      <g data-h-size="8px"/>
+      <g data-widget="logo" data-v-size="auto"/>
+      <g data-h-size="8px"/>
+      <g data-widget="title" data-h-size="auto" data-v-size="auto" data-align-in="parent"/>
+      <g data-h-size="8px"/>
+      <g data-widget="clock" data-v-size="auto"/>
+      <g data-widget="developerMenu" data-display-conditions="editable"/>
+    </svg>
+    <svg id="pageArea" data-display-mode="vbox" x="10" y="66" width="392" height="800">
+      <g data-widget="toolbar" data-h-size="auto" data-display-conditions="showToolbar"/>
+      <g data-v-size="8px" data-display-conditions="showToolbar"/>
+      <g data-widget="page" data-h-size="auto" data-v-size="auto"/>
+    </svg>
+    <svg id="statusBar" data-statusbar="" data-display-mode="hbox" x="14" y="878" width="384" height="28">
+      <g data-widget="trafficLights"/>
+      <g data-h-size="8px"/>
+      <g data-widget="logPreview" data-h-size="auto"/>
+      <g data-h-size="8px"/>
+      <g data-widget="statusBarBlocks"/>
+      <g data-h-size="8px"/>
+      <g data-widget="version"/>
+    </svg>
+  </svg>
+</svg>

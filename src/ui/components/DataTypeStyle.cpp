@@ -61,8 +61,8 @@ void drawHoveredPinForNodeEditor(ImDrawList* drawList, const ImVec2& min, const 
     const auto&  style  = *static_cast<const DataTypeStyle*>(userData);
     const ImVec2 center = (min + max) * 0.5f;
     const float  size   = std::min(max.x - min.x, max.y - min.y);
-    style.drawShapeSolid(drawList, center, size + (2.f * LookAndFeel::instance().flowgraph.pinHoverHaloWidth), LookAndFeel::getColorU32ImGui(&Palette::flowgraphPinRect));
-    style.drawShapeSolid(drawList, center, size, LookAndFeel::getColorU32ImGui(&Palette::flowgraphBg));
+    style.drawShapeSolid(drawList, center, size + (2.f * LookAndFeel::instance().flowgraph.pinHoverHaloWidth), LookAndFeel::getColorU32ImGui(LookAndFeel::instance().palette().flowgraph.pinRect));
+    style.drawShapeSolid(drawList, center, size, LookAndFeel::getColorU32ImGui(LookAndFeel::instance().palette().flowgraph.background));
     style.drawShape(drawList, center, size, withStyleAlpha(style.color(), alpha));
 }
 

@@ -1,0 +1,63 @@
+#ifndef OPENDIGITIZER_UI_COMPONENTS_BLOCKSHAPE_HPP
+#define OPENDIGITIZER_UI_COMPONENTS_BLOCKSHAPE_HPP
+
+#include "../common/LookAndFeel.hpp"
+
+#include <imgui.h>
+#include <imgui_internal.h>
+
+#include <gnuradio-4.0/annotated.hpp>
+
+#include <algorithm>
+#include <initializer_list>
+#include <utility>
+
+namespace gr::od {
+
+inline void drawBlockShape(ImDrawList& drawList, const ImRect& rect, gr::BlockShape shape, ImU32 fill, ImU32 border, float borderWidth, float rounding) {
+    const LookAndFeel::Flowgraph& flowgraph = LookAndFeel::instance().flowgraph;
+    const ImVec2                  min       = rect.Min;
+    const ImVec2                  max       = rect.Max;
+    const ImVec2                  mid       = rect.GetCenter();
+    const auto                    polygon   = [&](std::initializer_list<ImVec2> points) {
+        drawList.AddConvexPolyFilled(points.begin(), static_cast<int>(points.size()), fill);
+        drawList.AddPolyline(points.begin(), static_cast<int>(points.size()), border, ImDrawFlags_Closed, borderWidth);
+    };
+    const auto roundedRect = [&](float corner) {
+        drawList.AddRectFilled(min, max, fill, corner);
+        drawList.AddRect(min, max, border, corner, ImDrawFlags_None, borderWidth);
+    };
+    using enum gr::BlockShape;
+    switch (shape) {
+    case rectangle: roundedRect(rounding); return;
+    case pill: roundedRect(std::min(rect.GetWidth(), rect.GetHeight()) / 2.f); return;
+    case circle:
+        drawList.AddEllipseFilled(mid, rect.GetSize() / 2.f, fill);
+        drawList.AddEllipse(mid, rect.GetSize() / 2.f, border, 0.f, 0, borderWidth);
+        return;
+    case triangle: polygon({min, ImVec2{max.x, mid.y}, ImVec2{min.x, max.y}}); return;
+    case trapezoid: {
+        const float inset = rect.GetHeight() * flowgraph.trapezoidInsetPerHeight;
+        polygon({min, ImVec2{max.x, min.y + inset}, ImVec2{max.x, max.y - inset}, ImVec2{min.x, max.y}});
+        return;
+    }
+    case diamond: polygon({ImVec2{mid.x, min.y}, ImVec2{max.x, mid.y}, ImVec2{mid.x, max.y}, ImVec2{min.x, mid.y}}); return;
+    case cylinder: {
+        const ImVec2 cap{rect.GetWidth() / 2.f, std::min(rect.GetHeight() * flowgraph.cylinderCapPerHeight, rect.GetWidth() * flowgraph.cylinderMaxCapPerWidth)};
+        drawList.AddRectFilled(ImVec2{min.x, min.y + cap.y}, ImVec2{max.x, max.y - cap.y}, fill);
+        drawList.AddEllipseFilled(ImVec2{mid.x, max.y - cap.y}, cap, fill);
+        drawList.AddEllipseFilled(ImVec2{mid.x, min.y + cap.y}, cap, fill);
+        drawList.AddEllipse(ImVec2{mid.x, min.y + cap.y}, cap, border, 0.f, 0, borderWidth);
+        drawList.PathEllipticalArcTo(ImVec2{mid.x, max.y - cap.y}, cap, 0.f, 0.f, IM_PI);
+        drawList.PathStroke(border, ImDrawFlags_None, borderWidth);
+        drawList.AddLine(ImVec2{min.x, min.y + cap.y}, ImVec2{min.x, max.y - cap.y}, border, borderWidth);
+        drawList.AddLine(ImVec2{max.x, min.y + cap.y}, ImVec2{max.x, max.y - cap.y}, border, borderWidth);
+        return;
+    }
+    }
+    std::unreachable();
+}
+
+} // namespace gr::od
+
+#endif // OPENDIGITIZER_UI_COMPONENTS_BLOCKSHAPE_HPP

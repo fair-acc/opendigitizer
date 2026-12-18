@@ -61,7 +61,6 @@ inline void expectGrcResolves(gr::BlockRegistry& registry, std::string_view sour
     }
 }
 
-/// @returns the available content region in screen coordinates
 inline ImRect contentRegionFromCursor() { return ImRect(ImGui::GetCursorScreenPos(), ImGui::GetCursorScreenPos() + ImGui::GetContentRegionAvail()); }
 
 inline void drawToolbarAtCursor(ToolbarView& toolbar, GraphSession& session, bool schedulerControls) {

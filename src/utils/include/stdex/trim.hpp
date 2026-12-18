@@ -5,8 +5,7 @@
 
 namespace digitizer::utils {
 
-/// `text` without the whitespace at its start and at its end
-[[nodiscard]] constexpr std::string_view trimWhitespace(std::string_view text) {
+[[nodiscard]] constexpr std::string_view trim_whitespace(std::string_view text) {
     constexpr std::string_view kWhitespace = " \t\n\v\f\r";
     const std::size_t          first       = text.find_first_not_of(kWhitespace);
     if (first == std::string_view::npos) {

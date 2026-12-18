@@ -74,7 +74,7 @@ struct TestState : test::TestDashboardRunner {
     ToolbarView           toolbar;
     StatusBarView         view;
     bool                  viewModeLocked = false;
-    ImRect                pageRegion; // of the last frame
+    ImRect                lastFramePageRegion;
 };
 
 TestState* gState = nullptr;
@@ -89,7 +89,7 @@ std::string testClipboard;
 
 struct WidgetsDrawn {
     ImRect logPreviewRegion;
-    ImRect logPreviewVertexBounds; // of everything the log preview added to the draw list
+    ImRect logPreviewVertexBounds;
     ImVec2 versionTextSize;
     bool   isDrawn = false;
 };
@@ -135,20 +135,19 @@ struct TestApp : public test::ImGuiTestApp {
                 imw::Window window("Host", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
                 state.dashboard->session.receiveMessages();
                 const AppLayoutContents contents{
-                    .header            = state.header,
-                    .toolbar           = state.toolbar,
-                    .statusBar         = state.view,
-                    .session           = state.dashboard->isInitialised ? &state.dashboard->session : nullptr,
-                    .title             = "status bar",
-                    .editable          = true,
-                    .shownMode         = ViewMode::INTERACTION,
-                    .showToolbar       = false,
-                    .schedulerControls = false,
+                    .header                = state.header,
+                    .toolbar               = state.toolbar,
+                    .statusBar             = state.view,
+                    .session               = state.dashboard->isInitialised ? &state.dashboard->session : nullptr,
+                    .title                 = "status bar",
+                    .shownMode             = ViewMode::INTERACTION,
+                    .showToolbar           = false,
+                    .showSchedulerControls = false,
                 };
-                state.pageRegion = drawAppLayout(defaultAppLayout(), contents).pageRegion;
+                state.lastFramePageRegion = drawAppLayout(defaultAppLayout(), contents).pageRegion;
             }
             if (state.viewModeLocked) {
-                std::ignore = components::drawViewModeBlocker(state.pageRegion);
+                std::ignore = components::drawViewModeBlocker(state.lastFramePageRegion);
             }
         };
 
@@ -172,24 +171,41 @@ struct TestApp : public test::ImGuiTestApp {
 
             "without a warning or worse the bar slides out of sight after the auto-hide delay, until the pointer nears the bottom edge"_test = [&] {
                 logHistory().clear();
-                const float shownPageBottom = state.pageRegion.Max.y;
+                const float shownPageBottom = state.lastFramePageRegion.Max.y;
                 ctx->MouseMoveToPos(farFromBottom);
                 state.waitUntil(ctx, "the bar hides", [ctx] { return !ctx->ItemExists("**/###statusLine"); });
-                expect(gt(state.pageRegion.Max.y, shownPageBottom)) << "the page grows into the room of the hidden bar";
+                expect(gt(state.lastFramePageRegion.Max.y, shownPageBottom)) << "the page grows into the room of the hidden bar";
                 gr::log::info("routine");
                 expect(!ctx->ItemExists("**/###statusLine")) << "an info record keeps it hidden";
 
                 ctx->MouseMoveToPos(nearBottom);
                 state.waitUntil(ctx, "the pointer shows the bar", [ctx] { return ctx->ItemExists("**/###statusLine"); });
-                state.waitUntil(ctx, "the page leaves room for the shown bar again", [&state, shownPageBottom] { return state.pageRegion.Max.y == shownPageBottom; });
+                state.waitUntil(ctx, "the page leaves room for the shown bar again", [&state, shownPageBottom] { return state.lastFramePageRegion.Max.y == shownPageBottom; });
 
                 ctx->MouseMoveToPos(farFromBottom);
                 gr::log::warning("valve stuck");
                 state.waitUntil(ctx, "a warning shows the bar", [ctx] { return barInPlace() && barLabel(ctx).contains("valve stuck"); });
-                expect(ctx->ItemExists("**/###statusLine")) << "it stays while the warning is in the log";
+                expect(ctx->ItemExists("**/###statusLine")) << "it stays while the warning is pending";
+
+                const auto holdTime                                     = LookAndFeel::instance().statusBarWarningHoldTime;
+                LookAndFeel::mutableInstance().statusBarWarningHoldTime = std::chrono::seconds{0};
+                state.waitUntil(ctx, "the bar hides once the warning is no longer pending", [ctx] { return !ctx->ItemExists("**/###statusLine"); });
+                LookAndFeel::mutableInstance().statusBarWarningHoldTime = holdTime;
+                ctx->MouseMoveToPos(nearBottom);
+                state.waitUntil(ctx, "the pointer shows the bar, with the warning", [ctx] { return barInPlace() && barLabel(ctx).contains("valve stuck"); });
+
+                ImGuiIO&               io       = ImGui::GetIO();
+                const ImGuiMouseSource previous = io.MouseSource;
+                io.AddMouseSourceEvent(ImGuiMouseSource_TouchScreen);
+                ctx->MouseMoveToPos(nearBottom + ImVec2{1.f, 0.f});
+                state.waitUntil(ctx, "a finger resting near the bottom edge lets the bar hide", [ctx] { return !ctx->ItemExists("**/###statusLine"); });
+                ctx->MouseDown(ImGuiMouseButton_Left);
+                state.waitUntil(ctx, "a tap near the bottom edge shows the bar", [] { return barInPlace(); });
+                ctx->MouseUp(ImGuiMouseButton_Left);
+                io.AddMouseSourceEvent(previous);
 
                 logHistory().clear();
-                state.waitUntil(ctx, "clearing the log hides the bar", [ctx] { return !ctx->ItemExists("**/###statusLine"); });
+                ctx->MouseMoveToPos(farFromBottom);
                 ctx->MouseMoveToPos(nearBottom);
                 state.waitUntil(ctx, "the bar is back for the tests below", [ctx] { return ctx->ItemExists("**/###statusLine"); });
             };

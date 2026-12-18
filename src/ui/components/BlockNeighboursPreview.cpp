@@ -3,6 +3,7 @@
 #include "../common/Imw.hpp"
 #include "../common/LookAndFeel.hpp"
 #include "Block.hpp"
+#include "BlockShape.hpp"
 #include "DataTypeStyle.hpp"
 #include "StyledWidgets.hpp"
 
@@ -65,7 +66,7 @@ std::set<UiGraphPort*> portsForBlock(UiGraphBlock& block, UiGraphModel& model, g
     }) | std::ranges::to<std::set>();
 }
 
-std::set<UiGraphBlock*> neighbourBlocks(const UiGraphModel& model, const UiGraphBlock& block, gr::PortDirection direction) {
+std::set<UiGraphBlock*> visibleNeighbourBlocks(const UiGraphModel& model, const UiGraphBlock& block, gr::PortDirection direction) {
     const bool upstream                        = direction == gr::PortDirection::INPUT;
     const auto isConnectedEdgeInGivenDirection = [&block, upstream](const UiGraphEdge& edge) { //
         return edge.edgeSourcePort && edge.edgeDestinationPort && (upstream ? edge.edgeDestinationPort : edge.edgeSourcePort)->ownerBlock == &block;
@@ -79,7 +80,6 @@ namespace {
 
 constexpr float kPreviewFontScale = .7f;
 
-/// the width of the widest block name of `blocks` and the padding around it, in the current font
 [[nodiscard]] float widthOfWidestPreviewBlock(const std::set<UiGraphBlock*>& blocks) {
     float maxWidth = 0.0f;
     for (const auto& block : blocks) {
@@ -88,13 +88,28 @@ constexpr float kPreviewFontScale = .7f;
     return maxWidth + LookAndFeel::instance().flowgraph.previewBlockInnerPadding * 2;
 }
 
-/// the size of the graph of `leftBlocks`, the selected block and `rightBlocks`, in the current font
+[[nodiscard]] float centerBlockSize() {
+    const auto& lookAndFeel = LookAndFeel::instance();
+    if (!gAppState.compact) {
+        return lookAndFeel.flowgraph.previewCenterBlockSize;
+    }
+    const imw::Font blockTitleFont(lookAndFeel.fontBig());
+    return lookAndFeel.flowgraph.compactPreviewCenterBlockFontMultiple * ImGui::GetFontSize();
+}
+
+[[nodiscard]] ImVec2 previewMargin() {
+    const auto& flowgraph = LookAndFeel::instance().flowgraph;
+    return gAppState.compact ? flowgraph.previewMargin * (centerBlockSize() / flowgraph.previewCenterBlockSize) : flowgraph.previewMargin;
+}
+
+[[nodiscard]] float reservedScrollbarHeight() { return gAppState.compact ? 0.f : ImGui::GetStyle().ScrollbarSize; }
+
 [[nodiscard]] ImVec2 sizeOfNeighboursGraph(const std::set<UiGraphBlock*>& leftBlocks, const std::set<UiGraphBlock*>& rightBlocks) {
     const auto& flowgraphLookAndFeel = LookAndFeel::instance().flowgraph;
     const auto  maxRects             = static_cast<float>(std::max(leftBlocks.size(), rightBlocks.size()));
-    const float topMargin            = flowgraphLookAndFeel.previewMargin.y;
-    const float totalHeight          = std::max(maxRects * flowgraphLookAndFeel.previewBlockHeight + (maxRects - 1.0f) * flowgraphLookAndFeel.previewVerticalSpacing + (topMargin * 2), flowgraphLookAndFeel.previewCenterBlockSize + (topMargin * 2));
-    float       totalWidth           = flowgraphLookAndFeel.previewCenterBlockSize + flowgraphLookAndFeel.previewMargin.x * 2;
+    const float topMargin            = previewMargin().y;
+    const float totalHeight          = std::max(maxRects * flowgraphLookAndFeel.previewBlockHeight + (maxRects - 1.0f) * flowgraphLookAndFeel.previewVerticalSpacing + (topMargin * 2), centerBlockSize() + (topMargin * 2));
+    float       totalWidth           = centerBlockSize() + previewMargin().x * 2;
     if (!leftBlocks.empty()) {
         totalWidth += widthOfWidestPreviewBlock(leftBlocks) + flowgraphLookAndFeel.previewBlockSpacing;
     }
@@ -116,8 +131,8 @@ ImVec2 calculateBlockNeighboursPreviewPreferredSize(const BlockControlsPanelCont
         return {};
     }
     ScaleFont    font(kPreviewFontScale);
-    const ImVec2 graphSize = sizeOfNeighboursGraph(neighbourBlocks(*context.graphModel, *context.selectedBlock(), gr::PortDirection::INPUT), neighbourBlocks(*context.graphModel, *context.selectedBlock(), gr::PortDirection::OUTPUT));
-    return {graphSize.x, graphSize.y + ImGui::GetStyle().ScrollbarSize};
+    const ImVec2 graphSize = sizeOfNeighboursGraph(visibleNeighbourBlocks(*context.graphModel, *context.selectedBlock(), gr::PortDirection::INPUT), visibleNeighbourBlocks(*context.graphModel, *context.selectedBlock(), gr::PortDirection::OUTPUT));
+    return {graphSize.x, graphSize.y + reservedScrollbarHeight()};
 }
 
 void blockNeighboursPreview(BlockControlsPanelContext& context, ImVec2 availableSize) {
@@ -128,8 +143,8 @@ void blockNeighboursPreview(BlockControlsPanelContext& context, ImVec2 available
 
     ScaleFont font(kPreviewFontScale);
 
-    const auto leftBlocks  = neighbourBlocks(*context.graphModel, *context.selectedBlock(), gr::PortDirection::INPUT);
-    const auto rightBlocks = neighbourBlocks(*context.graphModel, *context.selectedBlock(), gr::PortDirection::OUTPUT);
+    const auto leftBlocks  = visibleNeighbourBlocks(*context.graphModel, *context.selectedBlock(), gr::PortDirection::INPUT);
+    const auto rightBlocks = visibleNeighbourBlocks(*context.graphModel, *context.selectedBlock(), gr::PortDirection::OUTPUT);
     const auto isLeftEdge  = [&leftBlocks, &context](const auto& edge) { //
         return edge.edgeSourcePort && edge.edgeDestinationPort && edge.edgeDestinationPort->ownerBlock == context.selectedBlock() && leftBlocks.contains(edge.edgeSourcePort->ownerBlock);
     };
@@ -148,18 +163,18 @@ void blockNeighboursPreview(BlockControlsPanelContext& context, ImVec2 available
     const float portWidth            = flowgraphLookAndFeel.previewPortSize.x;
     const float portHeight           = flowgraphLookAndFeel.previewPortSize.y;
 
-    const float centerBlockWidth  = flowgraphLookAndFeel.previewCenterBlockSize;
+    const float centerBlockWidth  = centerBlockSize();
     const float centerBlockHeight = centerBlockWidth;
 
     const bool hasLeft = !leftBlocks.empty();
 
-    const float  topMargin        = flowgraphLookAndFeel.previewMargin.y;
-    const float  horizontalMargin = flowgraphLookAndFeel.previewMargin.x;
+    const float  topMargin        = previewMargin().y;
+    const float  horizontalMargin = previewMargin().x;
     const ImVec2 graphSize        = sizeOfNeighboursGraph(leftBlocks, rightBlocks);
     const float  totalHeight      = graphSize.y;
     const float  totalWidth       = graphSize.x;
 
-    const float scrollbarHeight = ImGui::GetStyle().ScrollbarSize;
+    const float scrollbarHeight = reservedScrollbarHeight();
 
     ImGui::BeginChild("scroll_area", ImVec2(std::min(availableSize.x, totalWidth), totalHeight + scrollbarHeight), 0, ImGuiWindowFlags_HorizontalScrollbar);
     ImGui::BeginChild("blockNavigationPreview", ImVec2(totalWidth, totalHeight), false);
@@ -171,11 +186,11 @@ void blockNeighboursPreview(BlockControlsPanelContext& context, ImVec2 available
     const float rightBlocksX = middleBlockX + centerBlockWidth + blockSpacing;
 
     const auto& lookAndFeel      = LookAndFeel::instance();
-    const ImU32 fillColor        = ImGui::ColorConvertFloat4ToU32(lookAndFeel.palette().flowgraphNodeBg);
-    const ImU32 hoverColor       = ImGui::ColorConvertFloat4ToU32(lookAndFeel.palette().flowgraphNodeBorderHovered);
-    const ImU32 borderColor      = ImGui::ColorConvertFloat4ToU32(lookAndFeel.palette().flowgraphNodeBorder);
-    const ImU32 bgColor          = ImGui::ColorConvertFloat4ToU32(lookAndFeel.palette().flowgraphBg);
-    const ImU32 outerBorderColor = ImGui::ColorConvertFloat4ToU32(lookAndFeel.palette().flowgraphNodeBorderSelected);
+    const ImU32 fillColor        = ImGui::ColorConvertFloat4ToU32(lookAndFeel.palette().flowgraph.nodeBackground);
+    const ImU32 hoverColor       = ImGui::ColorConvertFloat4ToU32(lookAndFeel.palette().flowgraph.nodeBorderHovered);
+    const ImU32 borderColor      = ImGui::ColorConvertFloat4ToU32(lookAndFeel.palette().flowgraph.nodeBorder);
+    const ImU32 bgColor          = ImGui::ColorConvertFloat4ToU32(lookAndFeel.palette().flowgraph.background);
+    const ImU32 outerBorderColor = ImGui::ColorConvertFloat4ToU32(lookAndFeel.palette().flowgraph.nodeBorderSelected);
     const float borderThickness  = lookAndFeel.flowgraph.previewBorderThickness;
     const ImU32 lineColor        = ImGui::ColorConvertFloat4ToU32(ImGui::GetStyle().Colors[ImGuiCol_Text]);
     const ImU32 textColor        = ImGui::ColorConvertFloat4ToU32(ImGui::GetStyle().Colors[ImGuiCol_Text]);
@@ -218,9 +233,9 @@ void blockNeighboursPreview(BlockControlsPanelContext& context, ImVec2 available
         }
     }
 
-    drawList->AddRectFilled(centerBlockTopLeft, centerBlockBottomRight, fillColor, lookAndFeel.flowgraph.nodeRounding);
-    drawList->AddRect(centerBlockTopLeft - ImVec2(1, 1), centerBlockBottomRight + ImVec2(1, 1), outerBorderColor, lookAndFeel.flowgraph.nodeRounding, 0, borderThickness);
-    drawList->AddRect(centerBlockTopLeft, centerBlockBottomRight, borderColor, lookAndFeel.flowgraph.nodeRounding, 0, borderThickness);
+    const gr::BlockShape selectedShape = context.selectedBlock()->iconShape;
+    drawBlockShape(*drawList, ImRect(centerBlockTopLeft - ImVec2(1, 1), centerBlockBottomRight + ImVec2(1, 1)), selectedShape, IM_COL32_BLACK_TRANS, outerBorderColor, borderThickness, lookAndFeel.flowgraph.nodeRounding);
+    drawBlockShape(*drawList, ImRect(centerBlockTopLeft, centerBlockBottomRight), selectedShape, fillColor, borderColor, borderThickness, lookAndFeel.flowgraph.nodeRounding);
     if (ImGui::IsMouseHoveringRect(centerBlockTopLeft, centerBlockBottomRight)) {
         setTooltip("%s", context.selectedBlock()->blockName.c_str());
     }
@@ -262,8 +277,7 @@ void blockNeighboursPreview(BlockControlsPanelContext& context, ImVec2 available
         ImGui::SetCursorScreenPos(rectMin);
         const ImU32 blockColor = ImGui::IsMouseHoveringRect(rectMin, rectMax) ? hoverColor : fillColor;
 
-        drawList->AddRectFilled(rectMin, rectMax, blockColor, lookAndFeel.flowgraph.nodeRounding);
-        drawList->AddRect(rectMin, rectMax, borderColor, lookAndFeel.flowgraph.nodeRounding, 0, borderThickness);
+        drawBlockShape(*drawList, ImRect(rectMin, rectMax), block.iconShape, blockColor, borderColor, borderThickness, lookAndFeel.flowgraph.nodeRounding);
 
         std::string buttonId = (isLeft ? "left_block_" : "right_block_") + std::to_string(index);
         if (ImGui::InvisibleButton(buttonId.c_str(), ImVec2(blockWidth, blockHeight))) {

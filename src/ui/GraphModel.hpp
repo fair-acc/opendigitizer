@@ -8,6 +8,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <unordered_map>
@@ -37,11 +38,14 @@ template<typename TBlock>
 [[nodiscard]] bool isPlotSinkTypeName(std::string_view typeName);
 [[nodiscard]] bool isDataSetPlotSinkTypeName(std::string_view typeName);
 
-/// blocks whose ui_constraints map this key to true are ignored by the UI
-inline constexpr std::string_view kHiddenBlockUiConstraintsKey = "hidden";
+/// the UI ignores a block whose ui_constraints map kHiddenBlockUiConstraintsKey to true and kGraphPreviewIdUiConstraintsKey to an id
+/// its UiGraphModel issued, and shows a block hidden by another session or file
+inline constexpr std::string_view kHiddenBlockUiConstraintsKey    = "hidden";
+inline constexpr std::string_view kGraphPreviewIdUiConstraintsKey = "graph_preview";
 
-/// sanitize the result of gr::detail::saveGraphToMap to remove hidden blocks
-void removeHiddenBlocksAndConnections(gr::property_map& serializedGraph);
+void removeHiddenBlocksAndConnections(gr::property_map& serializedGraph, const std::set<std::uint64_t>& issuedGraphPreviewIds);
+
+[[nodiscard]] std::uint64_t randomGraphPreviewIdStart();
 
 struct UiGraphModel;
 struct UiGraphBlock;
@@ -51,9 +55,11 @@ struct UiGraphPort {
 
     UiGraphBlock* ownerBlock = nullptr;
 
-    std::string       portName;
-    std::string       portType;
-    gr::PortDirection portDirection;
+    std::string                portName; // "name#i" for member i of a port collection, as GR4 names it
+    std::string                portType;
+    gr::PortDirection          portDirection;
+    std::size_t                topLevel = 0UZ;
+    std::optional<std::size_t> subIndex;
 
     UiGraphPort(UiGraphBlock* owner) : ownerBlock(owner) {}
 
@@ -152,6 +158,9 @@ struct UiGraphBlock {
     std::string blockName;
     std::string blockTypeName;
     std::string blockCategory;
+
+    std::string    iconGlyphSvg; // empty: none
+    gr::BlockShape iconShape = gr::BlockShape::rectangle;
 
     // searched by name: linear search suffices for graphs of few blocks
     std::vector<std::unique_ptr<UiGraphBlock>> childBlocks;
@@ -342,6 +351,9 @@ struct UiGraphModel {
 
     std::uint64_t topologyGeneration = 0;
 
+    std::set<std::uint64_t> issuedGraphPreviewIds;
+    std::uint64_t           _lastGraphPreviewId = randomGraphPreviewIdStart(); // the ids of a loaded graph or of another session do not collide
+
     /// only for tests waiting for a scheduler reply
     std::unordered_map<std::size_t, std::function<void(const gr::Message&)>> _testResponseSubscriptions;
     std::size_t                                                              _lastResponseSubscriptionId = 0;
@@ -352,11 +364,12 @@ struct UiGraphModel {
 
     bool apply(const gr::Message& message); // true if consumed
 
-    void onTopologyChanged();
-    void rebuildNameRegistry();
-    void requestFullUpdate(std::source_location location = std::source_location::current());
-    void requestAvailableBlocksTypesUpdate();
-    void saveBlockPositions(gr::property_map& graphData);
+    void                        onTopologyChanged();
+    void                        rebuildNameRegistry();
+    void                        requestFullUpdate(std::source_location location = std::source_location::current());
+    void                        requestAvailableBlocksTypesUpdate();
+    void                        saveBlockPositions(gr::property_map& graphData);
+    [[nodiscard]] std::uint64_t issueGraphPreviewId();
 
     /// whether `block` connects to `tree`, directly or indirectly
     bool blockInTree(const UiGraphBlock& block, const UiGraphBlock& tree) const;

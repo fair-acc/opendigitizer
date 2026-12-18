@@ -55,10 +55,10 @@ inline OverlayButtonState drawMenuButton(const char* strId, const ImRect& rect) 
     const Palette& palette  = LookAndFeel::instance().palette();
     auto*          drawList = ImGui::GetWindowDrawList();
     if (state.hovered || state.held) {
-        const ImVec4 backgroundColor = state.held ? palette.flowgraphNodeMenuButtonActive : palette.flowgraphNodeMenuButtonHovered;
+        const ImVec4 backgroundColor = state.held ? palette.flowgraph.nodeMenuButtonActive : palette.flowgraph.nodeMenuButtonHovered;
         drawList->AddRectFilled(rect.Min, rect.Max, ImGui::GetColorU32(backgroundColor), LookAndFeel::instance().flowgraph.menuButtonRounding);
     }
-    const ImVec4 iconColor = palette.mainWindowButtonIcon.value_or(ImGui::GetStyleColorVec4(ImGuiCol_Text));
+    const ImVec4 iconColor = palette.header.mainWindowButtonIcon.value_or(ImGui::GetStyleColorVec4(ImGuiCol_Text));
     drawList->AddText(font, fontSize, rect.GetCenter() - imw::calcGlyphBounds(font, fontSize, kVerticalEllipsisIcon).GetCenter(), ImGui::GetColorU32(iconColor), kVerticalEllipsisIcon.data(), kVerticalEllipsisIcon.data() + kVerticalEllipsisIcon.size());
     return state;
 }

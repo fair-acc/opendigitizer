@@ -79,17 +79,18 @@ DashboardView::Result DashboardView::draw(Dashboard& dashboard, Mode mode, const
     ImGui::PushID(this);
     gr::on_scope_exit popId = [] { ImGui::PopID(); };
 
-    const DashboardStyle& style               = LookAndFeel::instance().dashboardStyle;
-    const int             nTransparentColours = style.background ? 0 : 4;
-    if (!style.background) {
-        for (const ImGuiCol colour : {ImGuiCol_WindowBg, ImGuiCol_ChildBg, ImGuiCol_Border, ImGuiCol_BorderShadow}) {
-            ImGui::PushStyleColor(colour, ImVec4{});
-        }
+    const DashboardStyle& style                   = LookAndFeel::instance().dashboardStyle;
+    const bool            isTransparent           = !style.background;
+    const auto            colourUnlessTransparent = [isTransparent](ImGuiCol colour) { return isTransparent ? ImVec4{} : ImGui::GetStyleColorVec4(colour); };
+    imw::StyleColor       windowBackground(ImGuiCol_WindowBg, isTransparent ? ImVec4{} : style.paneBackground);
+    imw::StyleColor       childBackground(ImGuiCol_ChildBg, colourUnlessTransparent(ImGuiCol_ChildBg));
+    imw::StyleColor       border(ImGuiCol_Border, colourUnlessTransparent(ImGuiCol_Border));
+    imw::StyleColor       borderShadow(ImGuiCol_BorderShadow, colourUnlessTransparent(ImGuiCol_BorderShadow));
+    if (isTransparent) {
         ImPlot::PushStyleColor(ImPlotCol_FrameBg, ImVec4{});
     }
-    gr::on_scope_exit popTransparentColours = [nTransparentColours] {
-        ImGui::PopStyleColor(nTransparentColours);
-        if (nTransparentColours > 0) {
+    gr::on_scope_exit popPlotFrameBackground = [isTransparent] {
+        if (isTransparent) {
             ImPlot::PopStyleColor();
         }
     };
@@ -161,7 +162,7 @@ void DashboardView::drawCharts(Mode mode, const Options& options, ImVec2 paneSiz
     imw::Group group;
 
     if (mode == Mode::Layout) {
-        const uint32_t gridLineColor = ImGui::ColorConvertFloat4ToU32(LookAndFeel::instance().palette().gridLines);
+        const uint32_t gridLineColor = ImGui::ColorConvertFloat4ToU32(LookAndFeel::instance().palette().chart.gridLines);
         const ImVec2   pos           = ImGui::GetCursorScreenPos();
         for (std::size_t i = 0UZ; i < kGridCells; ++i) {
             const float x = pos.x + paneSize.x * static_cast<float>(i) / static_cast<float>(kGridCells);

@@ -136,7 +136,7 @@ struct Symbol {
             const char* matchEnd   = exactMatch.data() + exactMatch.size();
             const auto  boxPos     = textCursorInitial + ImVec2{ImGui::CalcTextSize(fullSymbolName.data(), matchStart).x, 0.0};
             const auto  boxSize    = ImGui::CalcTextSize(matchStart, matchEnd);
-            window->DrawList->AddRectFilled(boxPos, boxPos + boxSize, ImGui::ColorConvertFloat4ToU32(LookAndFeel::instance().palette().highlightedSearchResultsBg), LookAndFeel::instance().searchHighlightRounding);
+            window->DrawList->AddRectFilled(boxPos, boxPos + boxSize, ImGui::ColorConvertFloat4ToU32(LookAndFeel::instance().palette().window.searchResultHighlight), LookAndFeel::instance().widget.searchHighlightRounding);
         }
 
         ImFont*    font      = LookAndFeel::instance().fontNormal();
