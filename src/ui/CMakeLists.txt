@@ -114,6 +114,7 @@ cmrc_add_resource_library(
   assets/layouts/LCARS/App.svg
   assets/layouts/LCARS/BlockPanel.svg
   assets/layouts/LCARS/FlowgraphPage.svg
+  assets/layouts/LCARS/Popup.svg
   assets/noto/NotoSans-Medium-letterlike.ttf
   assets/odglyphs/od-glyphs.ttf
   assets/roboto/Roboto-Medium-subscripts.ttf
@@ -365,6 +366,8 @@ add_library(
   components/FilterComboBoxes.hpp
   components/ImGuiNotify.hpp
   components/InputTextCompletion.hpp
+  components/FramedPopup.cpp
+  components/FramedPopup.hpp
   components/Keypad.cpp
   components/Keypad.hpp
   components/PopupMenu.hpp

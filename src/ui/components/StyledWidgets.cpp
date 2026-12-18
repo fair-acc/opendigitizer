@@ -2,6 +2,7 @@
 
 #include "../common/Imw.hpp"
 #include "../common/LookAndFeel.hpp"
+#include "FramedPopup.hpp"
 #include "SheetPopup.hpp"
 #include "SwipeGesture.hpp"
 
@@ -609,7 +610,10 @@ namespace {
 
 bool beginDesktopPopup(const char* id, const PopupOptions& options) {
     const bool isCloseRequested = detail::takePopupCloseRequest(ImGui::GetID(id));
-    const bool isOpen           = hasFlag(options.flags, PopupFlags::Modal) ? ImGui::BeginPopupModal(id, nullptr, options.desktopWindowFlags | ImGuiWindowFlags_NoTitleBar) : ImGui::BeginPopup(id, options.desktopWindowFlags);
+    const bool isOpen           = beginFramedPopup([id, &options](ImGuiWindowFlags frameFlags) {
+        const ImGuiWindowFlags flags = options.desktopWindowFlags | frameFlags;
+        return hasFlag(options.flags, PopupFlags::Modal) ? ImGui::BeginPopupModal(id, nullptr, flags | ImGuiWindowFlags_NoTitleBar) : ImGui::BeginPopup(id, flags);
+    });
     detail::resetFontScale();
     if (isOpen && isCloseRequested) {
         ImGui::CloseCurrentPopup();
@@ -631,7 +635,7 @@ void endPopup() {
     if (LookAndFeel::instance().usesSheetPopups()) {
         endPopupSheet();
     } else {
-        ImGui::EndPopup();
+        endFramedPopup();
         detail::resetFontScale();
     }
 }
@@ -650,7 +654,7 @@ bool beginMenu(const char* label) {
     if (LookAndFeel::instance().usesSheetPopups()) {
         return beginPopupSheetMenu(label, isEnabled);
     }
-    const bool isOpen = ImGui::BeginMenu(label, isEnabled);
+    const bool isOpen = beginFramedPopup([label, isEnabled](ImGuiWindowFlags) { return ImGui::BeginMenu(label, isEnabled); }); // a menu's window takes no flags
     detail::resetFontScale();
     return isOpen;
 }
@@ -659,7 +663,7 @@ void endMenu() {
     if (LookAndFeel::instance().usesSheetPopups()) {
         endPopupSheetMenu();
     } else {
-        ImGui::EndMenu();
+        endFramedPopup(&ImGui::EndMenu);
         detail::resetFontScale();
     }
 }

@@ -279,6 +279,7 @@ constexpr auto kTextBindings = std::to_array<TextBinding>({
     {"layouts.app", &LookAndFeel::appLayoutUri},
     {"layouts.blockPanel", &LookAndFeel::blockPanelLayoutUri},
     {"layouts.flowgraphPage", &LookAndFeel::flowgraphPageLayoutUri},
+    {"layouts.popupFrame", &LookAndFeel::popupFrameLayoutUri},
 });
 
 constexpr auto kBooleanBindings = std::to_array<BooleanBinding>({

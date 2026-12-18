@@ -561,6 +561,7 @@ struct LookAndFeel {
     std::string   appLayoutUri;           // of the SVG laying out the application's window
     std::string   blockPanelLayoutUri;    // of the SVG laying out the panel of the selected block
     std::string   flowgraphPageLayoutUri; // of the SVG laying out the flowgraph page
+    std::string   popupFrameLayoutUri;    // of the SVG framing desktop popups, empty: they are not framed
 
     // finds user themes by name and mode; bundled themes are looked up when it is empty or finds nothing
     std::function<const theme::ParsedTheme*(std::string_view, theme::Mode)> themeLookup;

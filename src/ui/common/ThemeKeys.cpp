@@ -187,6 +187,7 @@ const std::vector<KeyInfo>& sortedKeys() {
             {"layouts.app", ValueKind::text},
             {"layouts.blockPanel", ValueKind::text},
             {"layouts.flowgraphPage", ValueKind::text},
+            {"layouts.popupFrame", ValueKind::text},
             {"ramps.blue.400", ValueKind::rampColour},
             {"ramps.blue.500", ValueKind::rampColour},
             {"ramps.blue.600", ValueKind::rampColour},

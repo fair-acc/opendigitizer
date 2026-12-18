@@ -21,6 +21,7 @@
 #include "blocks/SchedulerStateIndicator.hpp"
 #include "common/Imw.hpp"
 #include "common/LookAndFeel.hpp"
+#include "components/FramedPopup.hpp"
 #include "components/ImGuiNotify.hpp"
 #include "components/StyledWidgets.hpp"
 
@@ -218,11 +219,11 @@ void StatusBarView::drawLogPopup(const ImRect& anchorRegion) {
 
     ImGui::SetNextWindowPos(anchorRegion.Min, ImGuiCond_Always, ImVec2(0.f, 1.f));
     ImGui::SetNextWindowSizeConstraints(ImVec2(anchorRegion.GetWidth(), 0.f), ImVec2(anchorRegion.GetWidth(), ImGui::GetMainViewport()->Size.y * .6f));
-    imw::Popup popup(kLogPopup, 0);
-    _logOpen = static_cast<bool>(popup);
-    if (!popup) {
+    _logOpen = beginFramedPopup([](ImGuiWindowFlags frameFlags) { return ImGui::BeginPopup(kLogPopup, frameFlags); });
+    if (!_logOpen) {
         return;
     }
+    gr::on_scope_exit endPopup = [] { endFramedPopup(); };
 
     const std::optional<Level> levelFilterBefore   = _levelFilter;
     const std::string          messageFilterBefore = _messageFilter;

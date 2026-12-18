@@ -33,6 +33,7 @@ layouts:
   app: "embedded:assets/layouts/LCARS/App.svg"
   blockPanel: "embedded:assets/layouts/LCARS/BlockPanel.svg"
   flowgraphPage: "embedded:assets/layouts/LCARS/FlowgraphPage.svg"
+  popupFrame: "embedded:assets/layouts/LCARS/Popup.svg"
 colors:
   header:
     devIcon: text

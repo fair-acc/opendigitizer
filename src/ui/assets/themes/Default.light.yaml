@@ -42,6 +42,7 @@ layouts:
   app: "embedded:assets/layouts/App.svg"
   blockPanel: "embedded:assets/layouts/BlockPanel.svg"
   flowgraphPage: "embedded:assets/layouts/FlowgraphPage.svg"
+  popupFrame: "" # popups are not framed
 colors:
   chart:
     frequencyMarker: "#F28C1A"

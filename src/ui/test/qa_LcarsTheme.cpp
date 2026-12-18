@@ -7,6 +7,8 @@
 
 #include <components/AppHeader.hpp>
 #include <components/Block.hpp>
+#include <components/FramedPopup.hpp>
+#include <components/StyledWidgets.hpp>
 #include <components/ThemeLayout.hpp>
 #include <layout/SvgLayout.hpp>
 #include <stdex/tolower.hpp>
@@ -15,6 +17,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cfloat>
 #include <chrono>
 #include <cmath>
 #include <expected>
@@ -23,6 +26,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 
 CMRC_DECLARE(sample_dashboards);
 CMRC_DECLARE(ui_assets);
@@ -139,10 +143,197 @@ void expectEmbeddedLayoutPlacesWidgetInEveryState(std::string_view path, std::st
 
 } // namespace
 
+// ---- framed popups and outlined graph previews ----
+
+namespace {
+
+constexpr const char* kTestPopupWindow             = "LCARS popup test";
+constexpr const char* kTestPopup                   = "lcarsTestPopup";
+constexpr const char* kTestPopupText               = "inside the frame";
+constexpr const char* kTestPopupSelectable         = "selectable";
+constexpr const char* kTestSubmenuItem             = "inside the submenu";
+constexpr int         kScrollingTestPopupLineCount = 100;
+
+struct FramedPopupTestState {
+    bool    openTestPopup    = false;
+    bool    testPopupScrolls = false; // its contents are taller than the popup may be
+    ImRect  testPopupWindow;          // the popup's own window, around the frame and the child window of its contents
+    ImRect  testPopupText;
+    ImRect  testPopupScrollbar; // empty without a scrollbar
+    ImVec2  testSubmenuItemCenter{};
+    ImVec2  testSelectableCenter{};      // the items are clicked where they are, as test references would name the IDs of the window holding them
+    ImVec2  testSubmenuMenuItemCenter{}; // inside the submenu
+    ImGuiID testPopupWindowId       = 0;
+    ImGuiID testPopupProbeId        = 0; // GetID() inside the popup's contents
+    float   topmostPopupWidth       = 0.f;
+    bool    isTopmostPopupWidthKept = false; // the topmost popup is as wide as at the frame before
+};
+
+FramedPopupTestState* gFramedPopupState = nullptr;
+
+void drawTestPopup() {
+    FramedPopupTestState& state = *gFramedPopupState;
+    ImGui::SetNextWindowPos(ImVec2{kScreenSize.x * .5f, kScreenSize.y * .5f});
+    imw::Window window(kTestPopupWindow, nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoBackground);
+    if (std::exchange(state.openTestPopup, false)) {
+        ImGui::OpenPopup(kTestPopup);
+    }
+    if (state.testPopupScrolls) {
+        ImGui::SetNextWindowSizeConstraints(ImVec2{}, ImVec2{FLT_MAX, kScreenSize.y * .3f});
+    }
+    if (auto popup = Popup(kTestPopup, PopupOptions{.flags = PopupFlags::None})) {
+        ImGui::TextUnformatted(kTestPopupText);
+        state.testPopupText             = ImRect{ImGui::GetItemRectMin(), ImGui::GetItemRectMax()};
+        const ImVec2 submenuItemTopLeft = ImGui::GetCursorScreenPos();
+        if (auto submenu = Menu("submenu")) {
+            ImGui::MenuItem(kTestSubmenuItem);
+            state.testSubmenuMenuItemCenter = (ImGui::GetItemRectMin() + ImGui::GetItemRectMax()) * .5f;
+        }
+        state.testSubmenuItemCenter = submenuItemTopLeft + ImVec2{ImGui::GetFontSize(), .5f * ImGui::GetTextLineHeight()};
+        if (!state.testPopupScrolls) {
+            ImGui::Button("wide", ImVec2{-FLT_MIN, 0.f});
+            ImGui::Selectable(kTestPopupSelectable);
+            state.testSelectableCenter = (ImGui::GetItemRectMin() + ImGui::GetItemRectMax()) * .5f;
+        }
+        for (int line = 0; state.testPopupScrolls && line < kScrollingTestPopupLineCount; ++line) {
+            ImGui::Text("line %d", line);
+        }
+        ImGuiWindow* contents    = ImGui::GetCurrentWindow();
+        state.testPopupWindow    = contents->RootWindow->Rect();
+        state.testPopupWindowId  = contents->RootWindow->ID;
+        state.testPopupProbeId   = ImGui::GetID("probe");
+        state.testPopupScrollbar = contents->ScrollbarY ? ImGui::GetWindowScrollbarRect(contents, ImGuiAxis_Y) : ImRect{};
+    }
+}
+
+[[nodiscard]] bool isTopmostPopupShown() {
+    const ImGuiWindow* popup = test::ImGuiTestApp::frontmostPopupWindow();
+    return popup != nullptr && !popup->Hidden;
+}
+
+/// a popup which widens every frame never keeps its width
+void observeTopmostPopupWidth() {
+    FramedPopupTestState& state   = *gFramedPopupState;
+    const ImGuiWindow*    popup   = test::ImGuiTestApp::frontmostPopupWindow();
+    const float           width   = popup != nullptr ? popup->Size.x : 0.f;
+    state.isTopmostPopupWidthKept = width > 0.f && width == std::exchange(state.topmostPopupWidth, width);
+}
+
+/// where the theme's popup frame places the contents of a popup whose window is `popupWindow`
+[[nodiscard]] ImRect rectOfFramedPopupContents(const ImRect& popupWindow) {
+    const layout::SvgLayout* frame = popupFrameLayoutOfTheme();
+    expect(frame != nullptr) << fatal << "the theme frames popups";
+    const layout::NodeRegionRects placed = layout::resolveLayout(*frame, layout::resolveDisplayedNodes(*frame, {}).isDisplayed, popupWindow, {});
+    return components::rectOfWidgetInPlacedLayout(*frame, placed, "popupContents").value_or(ImRect{});
+}
+
+/// whether a child window of `popup` lies where the frame places the contents
+[[nodiscard]] bool isPopupContentsWindowInsideItsFrame(const ImGuiWindow* popup) {
+    if (popup == nullptr) {
+        return false;
+    }
+    const ImRect contents = rectOfFramedPopupContents(popup->Rect());
+    return contents.GetArea() > 0.f && std::ranges::any_of(ImGui::GetCurrentContext()->Windows, [popup, &contents](const ImGuiWindow* window) { return window->ParentWindow == popup && window->Active && contents.Contains(window->Rect()); });
+}
+
+void closeTopmostPopupByClickingOutsideIt(ImGuiTestContext* ctx) {
+    ctx->MouseMoveToPos(ImVec2{kScreenSize.x * .5f, 1.f}); // the top band, outside the popup
+    ctx->MouseClick(ImGuiMouseButton_Left);
+    test::waitUntil(ctx, "the popup is closed", [] { return ImGui::GetCurrentContext()->OpenPopupStack.empty(); });
+}
+
+void registerFramedPopupTest(ImGuiTestEngine* engine) {
+    ImGuiTest* t = IM_REGISTER_TEST(engine, "lcars_theme", "the LCARS theme frames popups");
+    t->GuiFunc   = [](ImGuiTestContext*) {
+        drawLcarsApp();
+        if (gState->app) {
+            drawTestPopup();
+            observeTopmostPopupWidth();
+        }
+    };
+    t->TestFunc = [](ImGuiTestContext* ctx) { // NOSONAR test lambda length
+        FramedPopupTestState popupState;
+        gFramedPopupState = std::addressof(popupState);
+        App& app          = startAppInLcarsTheme(ctx);
+
+        "the traffic lights open the log popup in the frame"_test = [&] {
+            ctx->ItemClick("**/##errorDot");
+            test::waitUntil(ctx, "the log popup is open", [&app] { return app.statusBarView._logOpen; });
+            expect(isPopupContentsWindowInsideItsFrame(test::ImGuiTestApp::frontmostPopupWindow())) << "the log popup's contents are in a window inside its frame";
+            capture(ctx);
+            closeTopmostPopupByClickingOutsideIt(ctx);
+        };
+
+        "a popup draws its contents inside its frame"_test = [&] {
+            popupState.openTestPopup = true;
+            test::waitUntil(ctx, "the test popup is shown, sized to its contents", [&popupState] { return isTopmostPopupShown() && popupState.testPopupWindow.GetArea() > 0.f; });
+            expect(rectOfFramedPopupContents(popupState.testPopupWindow).Contains(popupState.testPopupText)) << "the text lies where the frame places the contents";
+            expect(eq(popupState.testPopupProbeId, ImHashStr("probe", 0, popupState.testPopupWindowId))) << "the contents have the IDs they would have in a popup without a frame";
+            test::waitUntil(ctx, "contents as wide as the popup's contents region leave the popup's width as it is", [&popupState] { return popupState.isTopmostPopupWidthKept; });
+            capture(ctx);
+            closeTopmostPopupByClickingOutsideIt(ctx);
+        };
+
+        "a submenu draws its contents inside its frame, as wide as they are"_test = [&] {
+            popupState.openTestPopup = true;
+            test::waitUntil(ctx, "the test popup is shown", [&popupState] { return isTopmostPopupShown() && popupState.testPopupWindow.GetArea() > 0.f; });
+            ctx->MouseMoveToPos(popupState.testSubmenuItemCenter);
+            test::waitUntil(ctx, "the submenu is shown", [] { return ImGui::GetCurrentContext()->OpenPopupStack.size() == 2UZ && isTopmostPopupShown(); });
+            expect(isPopupContentsWindowInsideItsFrame(test::ImGuiTestApp::frontmostPopupWindow())) << "the submenu's contents are in a window inside its frame";
+            test::waitUntil(ctx, "the submenu keeps its width", [&popupState] { return popupState.isTopmostPopupWidthKept; });
+            const float widestPopup = ImGui::GetMainViewport()->WorkSize.x - 2.f * ImGui::GetStyle().DisplaySafeAreaPadding.x;
+            expect(lt(popupState.topmostPopupWidth, widestPopup)) << "the submenu is as wide as its contents";
+            closeTopmostPopupByClickingOutsideIt(ctx);
+        };
+
+        "a selectable in a popup and a menu item in a submenu close the popups"_test = [&] {
+            popupState.openTestPopup = true;
+            test::waitUntil(ctx, "the test popup is shown", [&popupState] { return isTopmostPopupShown() && popupState.testPopupWindow.GetArea() > 0.f; });
+            ctx->MouseMoveToPos(popupState.testSelectableCenter);
+            ctx->MouseClick(ImGuiMouseButton_Left);
+            test::waitUntil(ctx, "the selectable closed the popup", [] { return ImGui::GetCurrentContext()->OpenPopupStack.empty(); });
+
+            popupState.openTestPopup = true;
+            test::waitUntil(ctx, "the test popup is shown", [&popupState] { return isTopmostPopupShown() && popupState.testPopupWindow.GetArea() > 0.f; });
+            ctx->MouseMoveToPos(popupState.testSubmenuItemCenter);
+            test::waitUntil(ctx, "the submenu is shown", [] { return ImGui::GetCurrentContext()->OpenPopupStack.size() == 2UZ && isTopmostPopupShown(); });
+            ctx->MouseMoveToPos(popupState.testSubmenuMenuItemCenter);
+            ctx->MouseClick(ImGuiMouseButton_Left);
+            test::waitUntil(ctx, "the menu item closed the popups", [] { return ImGui::GetCurrentContext()->OpenPopupStack.empty(); });
+        };
+
+        "a popup's scrollbar lies inside its frame"_test = [&] {
+            popupState.testPopupScrolls = true;
+            popupState.openTestPopup    = true;
+            const ImRect& scrollbar     = popupState.testPopupScrollbar;
+            // the popup widens by the scrollbar a frame after its contents
+            test::waitUntil(ctx, "the test popup is shown with a scrollbar where the frame places the contents", [&scrollbar, &popupState] { return isTopmostPopupShown() && scrollbar.GetArea() > 0.f && rectOfFramedPopupContents(popupState.testPopupWindow).Contains(scrollbar); });
+            capture(ctx);
+            closeTopmostPopupByClickingOutsideIt(ctx);
+            popupState.testPopupScrolls = false;
+        };
+
+        "the New Chart popup keeps its width"_test = [&] {
+            ctx->ItemClick(std::format("**/{}", DashboardPage::kNewChartButtonIcon).c_str());
+            test::waitUntil(ctx, "the New Chart popup is shown", [] { return isTopmostPopupShown(); });
+            test::waitUntil(ctx, "the Cancel button leaves the popup's width as it is", [&popupState] { return popupState.isTopmostPopupWidthKept; });
+            capture(ctx);
+            ctx->ItemClick("**/Cancel");
+            test::waitUntil(ctx, "the New Chart popup is closed", [] { return ImGui::GetCurrentContext()->OpenPopupStack.empty(); });
+        };
+
+        closeLcarsApp(ctx);
+        gFramedPopupState = nullptr;
+    };
+}
+
+} // namespace
+
 struct TestApp : test::ImGuiTestApp {
     using test::ImGuiTestApp::ImGuiTestApp;
 
     void registerTests() override {
+        registerFramedPopupTest(engine());
         ImGuiTest* t = IM_REGISTER_TEST(engine(), "lcars_theme", "the LCARS theme lays the application out in an outline of bands");
         t->GuiFunc   = [](ImGuiTestContext*) { drawLcarsApp(); };
         t->TestFunc  = [](ImGuiTestContext* ctx) { // NOSONAR test lambda length
