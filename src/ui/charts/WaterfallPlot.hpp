@@ -147,7 +147,6 @@ struct WaterfallPlot : gr::Block<WaterfallPlot, gr::Drawable<gr::UICategory::Con
 
     void resetRenderState() { _waterfall.clear(); }
 
-    /// function which indicates a mapping of data axes to how they are drawn, this is used to invert the graph axes depending on WaterfallOrientation
     [[nodiscard]] ImAxis plotAxisOf(AxisKind axis) const noexcept {
         const bool horizontal = orientation.value == WaterfallOrientation::Horizontal;
         return (axis == AxisKind::X) != horizontal ? ImAxis_X1 : ImAxis_Y1;

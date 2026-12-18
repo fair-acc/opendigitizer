@@ -6,11 +6,14 @@
 
 #include "components/Block.hpp"
 #include "components/ComputeDomainTag.hpp"
+#include "components/LegibleText.hpp"
 #include "components/NewBlockSelector.hpp"
 #include "components/Node.hpp"
 #include "components/SignalSelector.hpp"
 #include "components/Splitter.hpp"
 #include "components/UiControlInteractionComponents.hpp"
+
+#include "common/TouchHandler.hpp"
 
 #include <imgui_node_editor.h>
 
@@ -66,9 +69,8 @@ struct FlowgraphEditor {
     };
 
     struct NodeDrawResult {
-        ImVec2 topLeft;
-        // to prevent pins from overlapping with other content, only place them on some top portion of the node
-        float                                 pinAreaHeight = 0.F;
+        ImVec2                                topLeft;
+        float                                 pinAreaHeight = 0.F; // the pins are placed in the top part, clear of the other contents
         std::optional<GraphPreviewDrawResult> graphPreviewDrawResult;
         std::vector<ImRect>                   inputPortRects;
         std::vector<ImRect>                   outputPortRects;
@@ -90,13 +92,11 @@ struct FlowgraphEditor {
     };
 
     struct GraphDrawContext {
-        /// the property hovered in the multi-select popup of a UI control, which previews connections from the control to it
         struct HoveredMultiSelectProperty {
             std::string_view    property;
             const UiGraphBlock& control;
         };
 
-        /// a connection being dragged from a UI control
         struct UiControlDrag {
             const UiGraphBlock&                                     sourceControl;
             std::vector<UiGraphModel::BlockPointerPropertyNamePair> propertiesControlledBySource;
@@ -154,11 +154,13 @@ struct FlowgraphEditor {
 
     ax::NodeEditor::EditorContext* _editorPtr = nullptr;
 
-    bool   _firstDraw          = true;
-    bool   _rearrangeRequested = false;
-    bool   _fitRequested       = false;
-    bool   _fitJustApplied     = false;
-    ImVec2 _lastCanvasSize;
+    /// Fitted: the node editor restores the previous view when the canvas resizes, so the fit repeats
+    enum class Relayout : std::uint8_t { Idle, Measuring, Fitting, Fitted };
+
+    bool        _firstDraw       = true;
+    Relayout    _relayout        = Relayout::Idle;
+    std::size_t _measuringFrames = 0UZ;
+    ImVec2      _lastCanvasSize;
 
     const UiGraphBlock* _filterBlock = nullptr;
     std::string         _selectedBlockUniqueName;
@@ -179,6 +181,24 @@ struct FlowgraphEditor {
     std::optional<components::ModifyUiConnectionsPopup>    _modifyUiConnectionsPopup;
 
     std::optional<std::string> _focusBlockRequest;
+    std::optional<ImVec2>      _focusedNodeSize;
+
+    std::unordered_map<std::string, ImVec2> _measuredNodeSizes;
+    float                                   _settingsTextAlpha = 1.f;
+    std::optional<Pinch>                    _pinch;
+    struct OneFingerPan {
+        ImVec2 canvasPointUnderFinger;
+        ImVec2 pressedAt;
+        bool   pressedOnEmptyCanvas;
+        bool   dragging = false;
+    };
+    std::optional<OneFingerPan>  _oneFingerPan;
+    static constexpr std::size_t kMaximumMeasuringFrames = 4UZ;
+    void                         applyPinchZoom();
+    void                         applyOneFingerPan();
+    [[nodiscard]] ImVec2         measuredNodeSize(const UiGraphBlock& block) const;
+    [[nodiscard]] bool           isEveryNodeMeasured(const UiGraphBlock& rootBlock) const;
+    [[nodiscard]] float          reservedBottomPixels() const;
 
     UiGraphBlock* _blockContextMenuRequest = nullptr;
 
@@ -262,7 +282,7 @@ struct FlowgraphEditor {
         if (!LookAndFeel::instance().flowgraph.canvasBackground) {
             return std::nullopt; // transparent, let caller default to whatever is behind the canvas
         }
-        return LookAndFeel::instance().palette().flowgraphBg;
+        return LookAndFeel::instance().palette().flowgraph.background;
     }
 
     void updateStyle() {
@@ -279,38 +299,42 @@ struct FlowgraphEditor {
 
         using enum ax::NodeEditor::StyleColor;
         style.Colors[StyleColor_Bg]                  = canvasBackgroundColor().value_or(ImVec4{});
-        style.Colors[StyleColor_Grid]                = flowgraphLookAndFeel.canvasGrid ? palette.flowgraphGrid : ImVec4{};
-        style.Colors[StyleColor_NodeSelRect]         = palette.flowgraphSelectionRect;
-        style.Colors[StyleColor_NodeSelRectBorder]   = palette.flowgraphSelectionRectBorder;
-        style.Colors[StyleColor_HovLinkBorder]       = palette.flowgraphLinkHovered;
-        style.Colors[StyleColor_SelLinkBorder]       = palette.flowgraphLinkSelected;
-        style.Colors[StyleColor_HighlightLinkBorder] = palette.flowgraphLinkHighlighted;
-        style.Colors[StyleColor_LinkSelRect]         = palette.flowgraphSelectionRect;
-        style.Colors[StyleColor_LinkSelRectBorder]   = palette.flowgraphSelectionRectBorder;
-        style.Colors[StyleColor_PinRect]             = palette.flowgraphPinRect;
-        style.Colors[StyleColor_PinRectBorder]       = palette.flowgraphPinRectBorder;
+        style.Colors[StyleColor_Grid]                = flowgraphLookAndFeel.canvasGrid ? palette.flowgraph.grid : ImVec4{};
+        style.Colors[StyleColor_NodeSelRect]         = palette.flowgraph.selectionRect;
+        style.Colors[StyleColor_NodeSelRectBorder]   = palette.flowgraph.selectionRectBorder;
+        style.Colors[StyleColor_HovLinkBorder]       = palette.flowgraph.linkHovered;
+        style.Colors[StyleColor_SelLinkBorder]       = palette.flowgraph.linkSelected;
+        style.Colors[StyleColor_HighlightLinkBorder] = palette.flowgraph.linkHighlighted;
+        style.Colors[StyleColor_LinkSelRect]         = palette.flowgraph.selectionRect;
+        style.Colors[StyleColor_LinkSelRectBorder]   = palette.flowgraph.selectionRectBorder;
+        style.Colors[StyleColor_PinRect]             = palette.flowgraph.pinRect;
+        style.Colors[StyleColor_PinRectBorder]       = palette.flowgraph.pinRectBorder;
     }
 
-    /// @param graphPreviewDock: what the user did with the graph preview dock, which is drawn before the editor
+    /// `graphPreviewDock` was drawn before the editor
     void draw(const ImVec2& contentTopLeft, const ImVec2& contentSize, const GraphPreviewDockResult& graphPreviewDock);
 
-    /// rootBlock(), or when a graph exchange left a stale root block name, the newly loaded graph of the export target scheduler, which becomes the root
     [[nodiscard]] UiGraphBlock* rootBlockOrAdoptExchangedGraph();
     [[nodiscard]] Buttons       availableButtons() const;
     /// all buttons except closeWindow
-    void handleButtonClicks(const Buttons& clicked);
+    void applyClickedButtons(const Buttons& clicked);
     void drawExportPortNamePopup();
     void drawEdgeConflictPopup();
     void applyEdgeConflictResolution();
-    /// block selection, graph editing on double click, and opening the block and background context menus
-    void handleCanvasMouseClicks(const std::optional<GraphPreviewDrawResult>& graphPreviewDrawResult);
+    void selectOrOpenMenuOnCanvasClick(const std::optional<GraphPreviewDrawResult>& graphPreviewDrawResult);
     void drawBackgroundContextMenu();
     void forwardPendingGroupBlocksRequest();
     void requestBlockControlsPanelInSplitPane(ImVec2 contentScreenTopLeft, ImVec2 contentSize, bool horizontalSplit, float splitRatio);
 
-    void requestRelayout() { _rearrangeRequested = true; }
+    void requestRelayout() {
+        _relayout = Relayout::Measuring;
+        _measuredNodeSizes.clear();
+    }
 
-    void requestFocusOnBlock(std::string uniqueName) { _focusBlockRequest = std::move(uniqueName); }
+    void requestFocusOnBlock(std::string uniqueName) {
+        _focusBlockRequest = std::move(uniqueName);
+        _focusedNodeSize.reset();
+    }
 
     void drawPortExportToggleSubmenu(const char* submenuLabel, const char* submenuIcon, const std::vector<UiGraphPort>& ports, const char* portDirection);
 
@@ -321,15 +345,15 @@ struct FlowgraphEditor {
 
     void selectBlock(UiGraphBlock& block);
 
-    [[nodiscard]] bool                   isBlockHovered(std::string_view blockUniqueName);
+    [[nodiscard]] ImRect                 nodeRectInCanvas(const UiGraphBlock& block);
+    [[nodiscard]] bool                   isBlockHoveredOrSelected(std::string_view blockUniqueName);
     [[nodiscard]] GraphPreviewDockResult drawGraphPreviewDock(ImVec2 screenTopLeft, ImVec2 size);
     void                                 drawGraphPreviewTargetHighlight(const UiGraphBlock& block);
     void                                 drawGraphPreviewPortHighlight(const UiGraphBlock& block, const UiGraphBlock* exportTarget);
-    void                                 handleGraphPreviewDrawResult(const GraphPreviewDrawResult& drawResult);
+    void                                 applyGraphPreviewInteraction(const GraphPreviewDrawResult& drawResult);
     void                                 drawGraphPreviewContextMenu();
 
-    /// @param graphPreviewHoveredTarget: unique name of the block which should be highlighted to indicate that its graph preview is hovered/interacted with
-    /// @returns what to draw after the graph, above it
+    /// `graphPreviewHoveredTarget`: the block highlighted as the target of a hovered preview in the dock
     [[nodiscard]] DrawGraphResult drawGraph(const ImVec2& size, std::string_view graphPreviewHoveredTarget = {});
     /// this only makes sense during a call to drawGraph()
     [[nodiscard]] GraphDrawContext                      makeGraphDrawContext(std::span<UiGraphBlock* const> drawnBlocks, std::string_view graphPreviewHoveredTarget);
@@ -357,11 +381,11 @@ struct FlowgraphEditor {
     /// only while the editor is active, in canvas (local) space
     void drawBoundingBoxExterior(const BoundingBox& canvasSpacingBoundingBox);
 
-    Buttons drawButtons(const ImVec2& contentScreenTopLeft, const ImVec2& contentSize, Buttons buttons, float horizontalSplitRatio);
+    Buttons drawButtons(const ImVec2& canvasScreenTopLeft, const ImVec2& canvasSize, Buttons buttons);
 
     void sortNodes(UiGraphBlock* rootBlock) const;
 
-    void fitIntoView(const UiGraphBlock& rootBlock, float reservedBottomPixels) const;
+    void fitIntoView(const UiGraphBlock& rootBlock) const;
 
     void requestBlockDeletion(const std::string& blockName);
 
@@ -371,7 +395,6 @@ struct FlowgraphEditor {
 
     [[nodiscard]] std::vector<std::string> selectedBlockUniqueNames();
 
-    /// The choices of the choice menu that group the blocks @param uniqueNames
     void drawGroupingChoices(std::vector<std::string> uniqueNames);
 
     /// the block of _selectedBlockUniqueName, or nullptr when it does not exist (anymore)
@@ -477,7 +500,6 @@ struct FlowgraphPage {
     auto editorCount() const { return _editors.size(); }
     void pushEditor(std::string name, UiGraphModel& model, UiGraphBlock* rootBlock);
     void popEditor();
-    /// closes and opens subgraph editors until the current editor shows the graph which contains the block, then focuses the block
     void jumpViewToBlock(std::string_view blockUniqueName);
 
     void updateStyle(); // reads from LookAndFeel::instance().style

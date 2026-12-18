@@ -857,9 +857,9 @@ inline void drawTags(ForEachTagFn&& forEachTagFn, AxisScale axisScale, double xM
 
         const bool isDrop = properties.contains(gr::tag::kNDroppedSamples);
         if (properties.contains(kFishyTagKey)) {
-            ImPlot::SetNextLineStyle(LookAndFeel::instance().palette().chartTagFishy);
+            ImPlot::SetNextLineStyle(LookAndFeel::instance().palette().chart.tagFishy);
         } else if (isDrop) {
-            ImPlot::SetNextLineStyle(LookAndFeel::instance().palette().chartTagDroppedSamples);
+            ImPlot::SetNextLineStyle(LookAndFeel::instance().palette().chart.tagDroppedSamples);
         } else {
             ImPlot::SetNextLineStyle(tagColor);
         }
@@ -1185,7 +1185,6 @@ inline constexpr std::string_view kChartWidthKey    = "chartWidth";
 inline constexpr std::string_view kChartHeightKey   = "chartHeight";
 inline constexpr std::string_view kChartNoInputsKey = "chartNoInputs";
 
-/// @param size: if this is null then the chart will use the available content area
 [[nodiscard]] inline gr::property_map makeChartDrawConfig(ChartMode mode, std::optional<ImVec2> size = std::nullopt) {
     gr::property_map config{{std::pmr::string(kChartModeKey), std::string(gr::meta::enumName(mode).value_or(""))}};
     if (size) {
@@ -1197,10 +1196,8 @@ inline constexpr std::string_view kChartNoInputsKey = "chartNoInputs";
 
 inline constexpr std::string_view kChartAxisMenuKey = "axisMenu";
 
-/// get the map to pass to draw config to tell it to draw one axis-editing submenu per axis of the given kind which it drew
 [[nodiscard]] inline gr::property_map makeChartAxisMenuConfig(AxisKind axis) { return {{std::pmr::string(kChartAxisMenuKey), std::string(gr::meta::enumName(axis).value_or(""))}}; }
 
-/// the label of the submenu which adjusts the axis of the given kind and index, numbered if the chart has more than one axis of that kind
 [[nodiscard]] inline std::string axisAdjustmentMenuLabel(AxisKind axis, std::size_t axisIndex, std::size_t axisCountOfKind) {
     const std::string_view kindName = gr::meta::enumName(axis).value_or("");
     if (axisCountOfKind > 1UZ) {
@@ -1223,8 +1220,7 @@ inline constexpr std::string_view kChartAxisMenuKey = "axisMenu";
     return ImVec2{*width, *height};
 }
 
-/// whether the chart ignores mouse input, so it cannot be panned, zoomed, or box selected
-[[nodiscard]] inline bool chartNoInputsFrom(const gr::property_map& config) { return gr::getProperty<bool>(config, kChartNoInputsKey).value_or(false); }
+[[nodiscard]] inline bool chartIgnoresMouseInput(const gr::property_map& config) { return gr::getProperty<bool>(config, kChartNoInputsKey).value_or(false); }
 
 [[nodiscard]] inline ChartMode chartModeFrom(const gr::property_map& config) {
     const auto it = config.find(kChartModeKey);
@@ -1394,7 +1390,6 @@ void drawAutoFitControls(bool& autoFit, TOnToggled&& onToggled, TOnFitOnce&& onF
 
 [[nodiscard]] inline double limitSpinnerIncrementForRange(double range) { return (range > 0.0 && range < 1e10) ? range * 0.01 : 0.1; }
 
-/// a field for an axis limit which can be dragged, scrolled or typed into, between buttons which step it by @p increment. calls @p assign with each edited value
 template<typename TAssign>
 void drawLimitSpinner(const char* id, double value, double increment, TAssign&& assign) {
     const auto&       chartStyle = LookAndFeel::instance().chartStyle;
@@ -1479,7 +1474,6 @@ struct Chart {
     std::array<bool, 3UZ>                   _limitsForceAppliedX = {};
     std::array<bool, 3UZ>                   _limitsForceAppliedY = {};
 
-    // the imgui id of the plot from the last time it was drawn. used so the plot can reference itself when asked to draw things outside of the main chart draw function
     ImGuiID _lastDrawnPlotId = 0;
 
     template<typename Field>
@@ -1559,8 +1553,6 @@ struct Chart {
         TouchHandler<>::endZoomablePlot();
     }
 
-    /// the range shown on the given axis during this chart's most recent draw, or nothing if the chart has not been drawn yet.
-    /// this is able to be called outside of the begin/end plot calls, which makes it usable when drawing the standalone context menu
     [[nodiscard]] std::optional<ImPlotRange> lastDrawnAxisRange(ImAxis axis) const {
         const ImPlotPlot* plot = ImPlot::GetCurrentContext()->Plots.GetByKey(_lastDrawnPlotId);
         if (plot == nullptr) {
@@ -1569,8 +1561,6 @@ struct Chart {
         return plot->Axes[axis].Range;
     }
 
-    /// the indices of the axes of the given kind which the chart drew during its most recent draw, or only the first one if the chart has not been drawn yet.
-    /// this is able to be called outside of the begin/end plot calls
     template<typename Self>
     [[nodiscard]] std::vector<std::size_t> lastDrawnAxisIndices(this const Self& self, AxisKind axis) {
         if constexpr (requires { self.plotAxisOf(axis); }) {
@@ -1590,8 +1580,6 @@ struct Chart {
         }
     }
 
-    /// draws one submenu of axis-editing items per axis of the requested kind which the chart drew
-    /// @returns true if the config indicates that this was indeed the menu to draw, in which case the chart should not draw itself as it is probably inside a context menu right now
     template<typename Self>
     bool drawRequestedAxisStandaloneMenu(this Self& self, const gr::property_map& config) {
         const std::optional<AxisKind> axis = axisMenuFrom(config);
@@ -1607,7 +1595,6 @@ struct Chart {
         return true;
     }
 
-    /// draws a simple axis-editing menu which can be drawn standalone (outside of plot begin/end calls)
     template<typename Self>
     void drawMinimalAxisStandaloneMenuItems(this Self& self, AxisKind axis, std::size_t axisIndex) {
         using enum AxisPlacement;
@@ -1628,7 +1615,6 @@ struct Chart {
         }
     }
 
-    /// the ImPlot axis the chart draws the axis of the given kind and index on. a chart with a plotAxisOf() has only one axis of each kind, and the index does not apply to it
     template<typename Self>
     [[nodiscard]] ImAxis plotAxisOrDefaultOf(this const Self& self, AxisKind axis, std::size_t axisIndex) {
         if constexpr (requires { self.plotAxisOf(axis); }) {
@@ -1678,7 +1664,6 @@ struct Chart {
         writeAxisField(maxField, axisIndex, shownRange.Max);
     }
 
-    /// @param range: the range shown on the axis during the last draw, which the spinners show while the axis is auto-fitted
     static void drawAxisRangeSpinners(bool autoFit, const ImPlotRange& range, std::size_t axisIndex, auto& minField, auto& maxField) {
         imw::Disabled withoutEffect(autoFit);
         const double  min       = autoFit ? range.Min : readLimit(minField, axisIndex);
@@ -2550,7 +2535,7 @@ struct Chart {
             plotFlags |= ImPlotFlags_NoLegend;
         }
 
-        if (chartMode == ChartMode::Layout || chartNoInputsFrom(config)) {
+        if (chartMode == ChartMode::Layout || chartIgnoresMouseInput(config)) {
             plotFlags |= ImPlotFlags_NoInputs | ImPlotFlags_NoBoxSelect;
         }
 

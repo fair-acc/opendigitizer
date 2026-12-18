@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <format>
 #include <print>
+#include <ranges>
 #include <string>
 #include <utility>
 #include <vector>
@@ -47,14 +48,11 @@ constexpr const char* kQuitApplicationIcon  = "\u{f057}";
 
 bool headerIconButton(const char* label, ImVec4 iconColor, ImVec2 size) {
     const auto&        palette = LookAndFeel::instance().palette();
-    imw::StyleColor    buttonStyle(ImGuiCol_Button, palette.headerIconButtonBg);
-    imw::StyleColor    textStyle(ImGuiCol_Text, iconColor);
-    imw::StyleColor    buttonActiveStyle(ImGuiCol_ButtonActive, palette.headerIconButtonBgActive);
-    imw::StyleColor    buttonHoveredStyle(ImGuiCol_ButtonHovered, palette.headerIconButtonBgHovered);
-    imw::StyleColor    borderStyle(ImGuiCol_Border, palette.headerIconButtonBorder);
-    imw::StyleFloatVar rounding(ImGuiStyleVar_FrameRounding, LookAndFeel::instance().popupMenuButtonRounding);
-    imw::Font          font(LookAndFeel::instance().fontIconsSolidLarge);
-    return ImGui::Button(label, size);
+    imw::StyleColor    buttonStyle(ImGuiCol_Button, palette.header.iconButtonBackground);
+    imw::StyleColor    buttonActiveStyle(ImGuiCol_ButtonActive, palette.header.iconButtonBackgroundActive);
+    imw::StyleColor    buttonHoveredStyle(ImGuiCol_ButtonHovered, palette.header.iconButtonBackgroundHovered);
+    imw::StyleFloatVar rounding(ImGuiStyleVar_FrameRounding, LookAndFeel::instance().widget.popupMenuButtonRounding);
+    return glyphButton(label, size, iconColor, LookAndFeel::instance().fontIconsSolidLarge);
 }
 
 bool loadTextureFromFile(const char* filename, shader::Texture2D& outTexture, ImVec2& textureSize) {
@@ -102,7 +100,6 @@ enum class DeveloperMenuButton { Fullscreen, ThemeMode, Themes, PrototypeMode, M
 [[nodiscard]] ImFont*     touchDiagnosticsSwitchFont(bool diagnostics) { return diagnostics ? LookAndFeel::instance().fontIconsBig : LookAndFeel::instance().fontIconsSolidBig; }
 [[nodiscard]] const char* touchDiagnosticsSwitchToolTip(bool diagnostics) { return diagnostics ? "disable extra touch diagnostics" : "enable extra touch diagnostics"; }
 
-/// what clicking `button` asks the application to switch to from its current state
 [[nodiscard]] DeveloperMenuResult resultOfDeveloperMenuButton(DeveloperMenuButton button) {
     using enum WindowMode;
     using enum DeveloperMenuButton;
@@ -128,7 +125,7 @@ void addDeveloperMenuButton(RadialCircularMenu<2>& menu, DeveloperMenuButton but
     // the menu keeps the buttons it opened with until it closes: a button which leaves it open relabels itself on a click
     // for the state the click switches to, which is applied only after the frame
     switch (button) {
-    case Fullscreen: menu.addButton(gAppState.windowMode == FULLSCREEN ? kLeaveFullscreenIcon : kEnterFullscreenIcon, [&menu] { menu.forceClose(); }, lookAndFeel.fontIconsSolidLarge, "toggle between fullscreen and windowed mode", palette.devMenuButton, palette.popupMenuButtonIcon); return;
+    case Fullscreen: menu.addButton(gAppState.windowMode == FULLSCREEN ? kLeaveFullscreenIcon : kEnterFullscreenIcon, [&menu] { menu.forceClose(); }, lookAndFeel.fontIconsSolidLarge, "toggle between fullscreen and windowed mode", palette.header.developerMenuButton, palette.header.popupMenuButtonIcon); return;
     case ThemeMode:
         menu.addButton(
             themeModeSwitchIcon(lookAndFeel.themeMode),
@@ -137,13 +134,13 @@ void addDeveloperMenuButton(RadialCircularMenu<2>& menu, DeveloperMenuButton but
                 clicked.label                = themeModeSwitchIcon(switchedTo);
                 clicked.toolTip              = themeModeSwitchToolTip(switchedTo);
             },
-            lookAndFeel.fontIconsSolidBig, themeModeSwitchToolTip(lookAndFeel.themeMode), palette.devMenuButton, palette.popupMenuButtonIcon);
+            lookAndFeel.fontIconsSolidBig, themeModeSwitchToolTip(lookAndFeel.themeMode), palette.header.developerMenuButton, palette.header.popupMenuButtonIcon);
         return;
-    case Themes: menu.addButton(kOpenThemesIcon, [] {}, lookAndFeel.fontIconsSolidBig, "themes", palette.devMenuButton, palette.popupMenuButtonIcon); return;
-    case PrototypeMode: menu.addButton(prototypeModeSwitchIcon(gAppState.prototypeMode), [](MenuButton& clicked) { clicked.label = prototypeModeSwitchIcon(*resultOfDeveloperMenuButton(PrototypeMode).prototypeMode); }, lookAndFeel.fontIconsSolidBig, "switch between prototype and production mode", palette.devMenuButton, palette.popupMenuButtonIcon); return;
+    case Themes: menu.addButton(kOpenThemesIcon, [] {}, lookAndFeel.fontIconsSolidBig, "themes", palette.header.developerMenuButton, palette.header.popupMenuButtonIcon); return;
+    case PrototypeMode: menu.addButton(prototypeModeSwitchIcon(gAppState.prototypeMode), [](MenuButton& clicked) { clicked.label = prototypeModeSwitchIcon(*resultOfDeveloperMenuButton(PrototypeMode).prototypeMode); }, lookAndFeel.fontIconsSolidBig, "switch between prototype and production mode", palette.header.developerMenuButton, palette.header.popupMenuButtonIcon); return;
 
-    case MinimizeWindow: menu.addButton(kMinimizeWindowIcon, [] {}, lookAndFeel.fontIconsSolidBig, "minimise window", palette.devMenuButton, palette.popupMenuButtonIcon); return;
-    case MaximizeWindow: menu.addButton(gAppState.windowMode == RESTORED ? kMaximizeWindowIcon : kRestoreWindowIcon, [&menu] { menu.forceClose(); }, lookAndFeel.fontIconsSolidBig, gAppState.windowMode == MAXIMISED ? "restore window" : "maximise window", palette.devMenuButton, palette.popupMenuButtonIcon); return;
+    case MinimizeWindow: menu.addButton(kMinimizeWindowIcon, [] {}, lookAndFeel.fontIconsSolidBig, "minimise window", palette.header.developerMenuButton, palette.header.popupMenuButtonIcon); return;
+    case MaximizeWindow: menu.addButton(gAppState.windowMode == RESTORED ? kMaximizeWindowIcon : kRestoreWindowIcon, [&menu] { menu.forceClose(); }, lookAndFeel.fontIconsSolidBig, gAppState.windowMode == MAXIMISED ? "restore window" : "maximise window", palette.header.developerMenuButton, palette.header.popupMenuButtonIcon); return;
     case TouchDiagnostics: {
 #ifdef __EMSCRIPTEN__
         constexpr bool kNewLine = false;
@@ -157,18 +154,25 @@ void addDeveloperMenuButton(RadialCircularMenu<2>& menu, DeveloperMenuButton but
                 clicked.font          = touchDiagnosticsSwitchFont(switchedTo);
                 clicked.toolTip       = touchDiagnosticsSwitchToolTip(switchedTo);
             },
-            touchDiagnosticsSwitchFont(TouchHandler<>::diagnostics), touchDiagnosticsSwitchToolTip(TouchHandler<>::diagnostics), palette.devMenuButton, palette.popupMenuButtonIcon);
+            touchDiagnosticsSwitchFont(TouchHandler<>::diagnostics), touchDiagnosticsSwitchToolTip(TouchHandler<>::diagnostics), palette.header.developerMenuButton, palette.header.popupMenuButtonIcon);
         return;
     }
-    case QuitApplication: menu.addButton(kQuitApplicationIcon, [&menu] { menu.forceClose(); }, lookAndFeel.fontIconsBig, "close app", palette.devMenuQuitButton, palette.popupMenuButtonIcon); return;
+    case QuitApplication: menu.addButton(kQuitApplicationIcon, [&menu] { menu.forceClose(); }, lookAndFeel.fontIconsBig, "close app", palette.header.developerMenuQuitButton, palette.header.popupMenuButtonIcon); return;
     }
 }
 
 } // namespace
 
 void AppHeader::applyAutoHideOfResult(const AppHeaderResult& result) {
-    menuAutoHide          = result.menuAutoHide;
-    developerMenuAutoHide = result.developerMenuAutoHide;
+    menuAutoHide          = result.nextMenuAutoHide;
+    developerMenuAutoHide = result.nextDeveloperMenuAutoHide;
+}
+
+std::optional<std::size_t> AppHeader::rgbaBytesOfMenuLogo(std::size_t width, std::size_t height) {
+    if (width == 0UZ || height == 0UZ || width > kMaxMenuLogoSide || height > kMaxMenuLogoSide) {
+        return std::nullopt;
+    }
+    return width * height * 4UZ;
 }
 
 void AppHeader::loadAssets() {
@@ -219,8 +223,8 @@ void AppHeader::receiveMenuLogos() {
     for (int index = 0; MenuLogo& logo : menuLogos) {
         const auto width  = static_cast<std::size_t>(EM_ASM_INT({ return globalThis.odMenuLogos.found[$0]?.width ?? 0; }, index));
         const auto height = static_cast<std::size_t>(EM_ASM_INT({ return globalThis.odMenuLogos.found[$0]?.height ?? 0; }, index));
-        if (width > 0UZ && height > 0UZ) {
-            std::vector<std::uint8_t> rgba(width * height * 4UZ);
+        if (const std::optional<std::size_t> bytes = rgbaBytesOfMenuLogo(width, height)) {
+            std::vector<std::uint8_t> rgba(*bytes);
             EM_ASM({ new Uint8Array(wasmMemory.buffer, $1, $2).set(globalThis.odMenuLogos.found[$0].pixels); }, index, rgba.data(), static_cast<int>(rgba.size()));
             if (logo.texture.upload(width, height, rgba.data())) {
                 logo.size = ImVec2{static_cast<float>(width), static_cast<float>(height)};
@@ -250,13 +254,13 @@ std::optional<ViewMode> AppHeader::drawMenuButtonAndMenu(const ImRect& region) {
     const std::optional<ViewMode> pickedMode = pageMenu.clickedButtonIndex().transform([](std::size_t index) { return kPageButtons[index].mode; });
 
     ImGui::SetCursorScreenPos(region.Min);
-    const bool menuButtonPushed = headerIconButton(gAppState.prototypeMode ? kPrototypeMenuButtonLabel : kMenuButtonLabel, palette.headerIconButtonIcon.value_or(ImGui::GetStyleColorVec4(ImGuiCol_Text)), region.GetSize());
+    const bool menuButtonPushed = headerIconButton(gAppState.prototypeMode ? kPrototypeMenuButtonLabel : kMenuButtonLabel, palette.header.developerIcon.value_or(ImGui::GetStyleColorVec4(ImGuiCol_Text)), region.GetSize());
 
     if (menuButtonPushed || ImGui::IsItemHovered()) {
         const bool wasAlreadyOpen = pageMenu.isOpen();
 
         for (const ApplicationPageButton& page : kPageButtons) {
-            pageMenu.addButton(page.icon, [] {}, LookAndFeel::instance().fontIconsSolidLarge, page.tooltip, palette.headerMenuButton, palette.popupMenuButtonIcon);
+            pageMenu.addButton(page.icon, [] {}, LookAndFeel::instance().fontIconsSolidLarge, page.tooltip, palette.header.menuButton, palette.header.popupMenuButtonIcon);
         }
 
         if (wasAlreadyOpen && !ImGui::IsItemHovered()) {
@@ -277,17 +281,16 @@ void AppHeader::drawLogo(const ImRect& region) const {
     imw::ChangeStrId idScope(kIdScope);
     const auto&      palette = LookAndFeel::instance().palette();
     ImGui::SetCursorScreenPos(region.Min);
-    imw::StyleColor   normalStyle(ImGuiCol_Button, palette.appHeaderFAIRLogoButton);
-    imw::StyleColor   hoveredStyle(ImGuiCol_ButtonHovered, palette.appHeaderFAIRLogoButtonHovered);
-    imw::StyleColor   activeStyle(ImGuiCol_ButtonActive, palette.appHeaderFAIRLogoButtonActive);
-    imw::StyleVar     noPadding(ImGuiStyleVar_FramePadding, ImVec2{});
+    imw::StyleColor   normalStyle(ImGuiCol_Button, palette.header.logoButton);
+    imw::StyleColor   hoveredStyle(ImGuiCol_ButtonHovered, palette.header.logoButtonHovered);
+    imw::StyleColor   activeStyle(ImGuiCol_ButtonActive, palette.header.logoButtonActive);
     const ImTextureID texture = [this] {
         if (const MenuLogo* custom = customMenuLogo()) {
             return custom->texture.id();
         }
         return (LookAndFeel::instance().themeMode == theme::Mode::Dark ? imgFairLogoDark : imgFairLogo).id();
     }();
-    ImGui::ImageButton(kLogoLabel, texture, region.GetSize());
+    std::ignore = imageButton(kLogoLabel, texture, region.GetSize());
 }
 
 ImVec2 AppHeader::calculateTitlePreferredSize(std::string_view title) { return ImGui::CalcTextSize(title.data(), title.data() + title.size()); }
@@ -346,8 +349,7 @@ ImVec2 AppHeader::calculateDeveloperMenuButtonPreferredSize() {
 DeveloperMenuResult AppHeader::drawDeveloperMenuButtonAndMenu(const ImRect& region) {
     imw::ChangeStrId idScope(kIdScope);
 
-    RadialCircularMenu<2> developerMenu(region.GetSize(), LookAndFeel::instance().appHeaderRightMenuStartDegrees, LookAndFeel::instance().appHeaderRightMenuStopDegrees);
-    // the window buttons only where the application has a window of its own
+    RadialCircularMenu<2>                  developerMenu(region.GetSize(), LookAndFeel::instance().appHeaderRightMenuStartDegrees, LookAndFeel::instance().appHeaderRightMenuStopDegrees);
     const std::vector<DeveloperMenuButton> buttons = []() -> std::vector<DeveloperMenuButton> {
         using enum DeveloperMenuButton;
         if constexpr (LookAndFeel::kIsDesktop) {
@@ -357,8 +359,8 @@ DeveloperMenuResult AppHeader::drawDeveloperMenuButtonAndMenu(const ImRect& regi
     }();
     const DeveloperMenuResult result = developerMenu.clickedButtonIndex().transform([&buttons](std::size_t index) { return resultOfDeveloperMenuButton(buttons[index]); }).value_or(DeveloperMenuResult{});
 
-    ImVec4 iconColor = LookAndFeel::instance().palette().headerIconButtonIcon.value_or(ImGui::GetStyleColorVec4(ImGuiCol_Text));
-    iconColor.w      = LookAndFeel::instance().devMenuButtonAlpha;
+    ImVec4 iconColor = LookAndFeel::instance().palette().header.developerIcon.value_or(ImGui::GetStyleColorVec4(ImGuiCol_Text));
+    iconColor.w      = LookAndFeel::instance().widget.developerMenuButtonAlpha;
     ImGui::SetCursorScreenPos(region.Min);
     if (headerIconButton(kDeveloperMenuButtonLabel, iconColor, region.GetSize()) || ImGui::IsItemHovered()) {
         for (const DeveloperMenuButton button : buttons) {
@@ -387,13 +389,6 @@ namespace {
 using components::AppHeader;
 using components::AppHeaderResult;
 
-constexpr std::string_view kDefaultAppLayoutPath = "assets/layouts/App.svg";
-
-[[nodiscard]] components::LayoutOfUri& appLayoutLoader() {
-    static components::LayoutOfUri loader(kDefaultAppLayoutPath, "page");
-    return loader;
-}
-
 enum class SlideDirection { Left, Right, Down };
 
 [[nodiscard]] bool isPageShownInMode(const components::ApplicationPageButton& page, ViewMode shownMode) {
@@ -414,7 +409,7 @@ enum class SlideDirection { Left, Right, Down };
 struct TitleInk {
     float capitalTop; // below the top of the line
     float capitalHeight;
-    float leftBearing; // the space left of the ink of the first letter
+    float leftBearing;
     float rightBearing;
 };
 
@@ -438,7 +433,6 @@ struct TitleInk {
     return ink;
 }
 
-/// the size of the title's font, unscaled as ImGui::PushFont() takes it, at which its capital letters are `height` tall
 [[nodiscard]] float titleFontSizeFittingCapitalsToHeight(float height) {
     const auto sizeFittingCapitals = [height](float measuredSize) {
         imw::FontWithSize font(titleFontOfTheme(), measuredSize);
@@ -481,36 +475,20 @@ void drawTitleOfTheme(std::string_view title, const ImRect& rect) {
     AppHeader::drawTitle(titleText, lookAndFeel.fontNormal()->LegacySize, line);
 }
 
-[[nodiscard]] float toolbarPreferredHeight(const AppLayoutContents& contents) { return contents.session != nullptr ? contents.toolbar.calculatePreferredHeight(*contents.session, contents.schedulerControls) : 0.f; }
+[[nodiscard]] float toolbarPreferredHeight(const AppLayoutContents& contents) { return contents.session != nullptr ? contents.toolbar.calculatePreferredHeight(*contents.session, contents.showSchedulerControls) : 0.f; }
 
-[[nodiscard]] std::vector<components::LayoutCondition> appLayoutConditionsThatHold(const AppLayoutContents& contents, const ImRect& root) {
+[[nodiscard]] std::vector<components::LayoutCondition> appLayoutConditionsThatHold(const AppLayoutContents& contents) {
     using enum components::LayoutCondition;
-    std::vector<components::LayoutCondition> conditions;
-    if (contents.editable) {
-        conditions.push_back(Editable);
-    }
-    if (contents.session != nullptr) {
-        conditions.push_back(HasSession);
-    }
-    if (contents.session != nullptr && contents.statusBar.hasBlocksForSession(*contents.session)) {
-        conditions.push_back(HasStatusBarBlocks);
-    }
-    if (contents.showToolbar && toolbarPreferredHeight(contents) > 0.f) {
-        conditions.push_back(ShowToolbar);
-    }
-    if (gAppState.compact) {
-        conditions.push_back(Compact);
-    }
-    if (root.GetWidth() > root.GetHeight()) {
-        conditions.push_back(IsLandscape);
-    }
-    return conditions;
+    const std::array conditions{
+        std::pair{hasStatusBarBlocks, contents.session != nullptr && contents.statusBar.hasBlocksForSession(*contents.session)},
+        std::pair{showToolbar, contents.showToolbar && toolbarPreferredHeight(contents) > 0.f},
+        std::pair{statusBarShown, contents.statusBar.hiddenFraction() < 1.f},
+    };
+    return conditions | std::views::filter([](const auto& conditionAndHolds) { return conditionAndHolds.second; }) | std::views::keys | std::ranges::to<std::vector>();
 }
 
-/// the menu button and the gap before the logo
 [[nodiscard]] ImVec2 menuButtonPreferredSizeWithGap() { return AppHeader::calculateMenuButtonPreferredSize() + ImVec2{LookAndFeel::instance().appHeaderMenuToLogoGap, 0.f}; }
 
-/// the developer menu button and the item spacing after the clock
 [[nodiscard]] ImVec2 developerMenuButtonPreferredSizeWithGap() { return AppHeader::calculateDeveloperMenuButtonPreferredSize() + ImVec2{ImGui::GetStyle().ItemSpacing.x, 0.f}; }
 
 /// the width of a menu button and its gap shrinks while it slides out of sight, so that its neighbors move along; its
@@ -536,13 +514,11 @@ void drawTitleOfTheme(std::string_view title, const ImRect& rect) {
         {"version", statusBarItem(contents.statusBar.calculateVersionTextPreferredSize())},
     };
     for (const components::ApplicationPageButton& page : components::kPageButtons) {
-        sizes.emplace(page.tabWidget, layout::PreferredSize{.size = calculateIconTabButtonPreferredSize(page.icon, textInHeaderCase(page.label).c_str()), .widthPerHeight = 0.f});
+        sizes.emplace(page.tabWidgetId, layout::PreferredSize{.size = calculateIconTabButtonPreferredSize(page.icon, textInHeaderCase(page.label).c_str()), .widthPerHeight = 0.f});
     }
     return sizes;
 }
 
-/// whether no displayed widget or decoration other than `node` lies between `rect`, where `node` is drawn, and the edge of
-/// `window` in `direction`
 [[nodiscard]] bool isNothingBetweenNodeAndWindowEdge(const layout::SvgLayout& appLayout, const layout::NodeRegionRects& placed, std::size_t node, const ImRect& rect, const ImRect& window, SlideDirection direction) {
     const ImRect between = [&rect, &window, direction] {
         switch (direction) {
@@ -562,10 +538,7 @@ void drawTitleOfTheme(std::string_view title, const ImRect& rect) {
     return true;
 }
 
-/// Where a menu button of `size` (without its gap) is drawn: at the edge of `rect` facing `direction`, as high as `rect` if
-/// that is higher and centered on it vertically, moved by the fraction of `autoHide` until it is past the edge of `window`. Updates `autoHide` for the next frame: the button slides
-/// out of sight only when nothing lies between it and that edge.
-[[nodiscard]] ImRect drawnRectOfMenuButton(const layout::SvgLayout& appLayout, const layout::NodeRegionRects& placed, std::size_t node, ImVec2 size, components::AutoHide& autoHide, SlideDirection direction, const ImRect& window) {
+[[nodiscard]] ImRect updateAutoHideAndPlaceMenuButton(const layout::SvgLayout& appLayout, const layout::NodeRegionRects& placed, std::size_t node, ImVec2 size, components::AutoHide& autoHide, SlideDirection direction, const ImRect& window) {
     const ImRect& rect   = *placed[node];
     const float   height = std::max(rect.GetHeight(), size.y);
     const float   top    = rect.GetCenter().y - .5f * height;
@@ -581,14 +554,13 @@ void drawAppWidgetInRect(const AppLayoutContents& contents, std::string_view wid
     if (widget == "logo") {
         contents.header.drawLogo(rect);
     } else if (widget == "title") {
-        // a title wider than its container is drawn smaller, into the part of its rect inside the container
         ImRect visible = rect;
         visible.ClipWithFull(ImRect(ImGui::GetWindowDrawList()->GetClipRectMin(), ImGui::GetWindowDrawList()->GetClipRectMax()));
         drawTitleOfTheme(contents.title, visible);
     } else if (widget == "clock") {
         AppHeader::drawClockText(clockLinesOfFormFactor(), rect);
     } else if (widget == "toolbar" && contents.session != nullptr) {
-        contents.toolbar.draw(*contents.session, contents.schedulerControls, rect);
+        contents.toolbar.draw(*contents.session, contents.showSchedulerControls, rect);
     } else if (widget == "trafficLights") {
         StatusBarView::drawTrafficLights(rect.Min);
     } else if (widget == "logPreview") {
@@ -634,17 +606,22 @@ void drawAppWidgetInRect(const AppLayoutContents& contents, std::string_view wid
 
 } // namespace
 
-const layout::SvgLayout& defaultAppLayout() { return appLayoutLoader().defaultLayout(); }
+const layout::SvgLayout& defaultAppLayout() { return components::themeLayouts().mainWindow.defaultLayout(); }
 
-const layout::SvgLayout& appLayoutOfTheme() { return appLayoutLoader().layoutOfUri(LookAndFeel::instance().appLayoutUri); }
+const layout::SvgLayout& appLayoutOfTheme() { return components::themeLayouts().mainWindow.layout(); }
+
+std::string_view labelOfPageShownInMode(ViewMode mode) {
+    const auto page = std::ranges::find_if(components::kPageButtons, [mode](const components::ApplicationPageButton& button) { return isPageShownInMode(button, mode); });
+    return page == components::kPageButtons.end() ? std::string_view{} : std::string_view{page->label};
+}
 
 AppLayoutResult drawAppLayout(const layout::SvgLayout& appLayout, const AppLayoutContents& contents) {
     const ImRect                         window(ImGui::GetWindowPos(), ImGui::GetWindowPos() + ImGui::GetWindowSize());
-    const components::LayoutAndPlacement laidOut        = appLayoutLoader().place(appLayout, appLayoutConditionsThatHold(contents, window), window, appLayoutPreferredSizes(contents));
+    const components::LayoutAndPlacement laidOut        = components::themeLayouts().mainWindow.place(appLayout, appLayoutConditionsThatHold(contents), window, appLayoutPreferredSizes(contents));
     const layout::SvgLayout&             svgLayout      = laidOut.svgLayout;
     const std::optional<std::size_t>     statusBarNode  = firstPlacedStatusBarNode(svgLayout, laidOut.placed);
     const layout::NodeRegionRects        drawnPlacement = withoutStatusBarOutOfSight(svgLayout, laidOut.placed, statusBarNode, contents.statusBar);
-    AppHeaderResult                      header{.pickedMode = std::nullopt, .developerMenu = {}, .menuAutoHide = contents.header.menuAutoHide, .developerMenuAutoHide = contents.header.developerMenuAutoHide};
+    AppHeaderResult                      header{.pickedMode = std::nullopt, .developerMenu = {}, .nextMenuAutoHide = contents.header.menuAutoHide, .nextDeveloperMenuAutoHide = contents.header.developerMenuAutoHide};
     ImRect                               pageRegion;
     components::drawPlacedLayout(svgLayout, drawnPlacement, [&svgLayout, &drawnPlacement, &contents, &window, &header, &pageRegion](std::size_t node, const ImRect& rect) {
         const std::string_view widget = svgLayout.nodes[node].widget;
@@ -652,14 +629,14 @@ AppLayoutResult drawAppLayout(const layout::SvgLayout& appLayout, const AppLayou
             // at least as high as wide, a menu button reaches past the row it is placed in
             ImGui::PushClipRect(window.Min, window.Max, false);
             if (widget == "menuButton") {
-                header.pickedMode = AppHeader::drawMenuButtonAndMenu(drawnRectOfMenuButton(svgLayout, drawnPlacement, node, AppHeader::calculateMenuButtonPreferredSize(), header.menuAutoHide, SlideDirection::Left, window));
+                header.pickedMode = AppHeader::drawMenuButtonAndMenu(updateAutoHideAndPlaceMenuButton(svgLayout, drawnPlacement, node, AppHeader::calculateMenuButtonPreferredSize(), header.nextMenuAutoHide, SlideDirection::Left, window));
             } else {
-                header.developerMenu = AppHeader::drawDeveloperMenuButtonAndMenu(drawnRectOfMenuButton(svgLayout, drawnPlacement, node, AppHeader::calculateDeveloperMenuButtonPreferredSize(), header.developerMenuAutoHide, SlideDirection::Right, window));
+                header.developerMenu = AppHeader::drawDeveloperMenuButtonAndMenu(updateAutoHideAndPlaceMenuButton(svgLayout, drawnPlacement, node, AppHeader::calculateDeveloperMenuButtonPreferredSize(), header.nextDeveloperMenuAutoHide, SlideDirection::Right, window));
             }
             ImGui::PopClipRect();
         } else if (widget == "page") {
             pageRegion = rect;
-        } else if (const auto page = std::ranges::find(components::kPageButtons, widget, &components::ApplicationPageButton::tabWidget); page != components::kPageButtons.end()) {
+        } else if (const auto page = std::ranges::find(components::kPageButtons, widget, &components::ApplicationPageButton::tabWidgetId); page != components::kPageButtons.end()) {
             ImGui::SetCursorScreenPos(rect.Min);
             if (iconTabButton(page->icon, textInHeaderCase(page->label).c_str(), isPageShownInMode(*page, contents.shownMode), rect.GetSize())) {
                 header.pickedMode = page->mode;
@@ -669,7 +646,6 @@ AppLayoutResult drawAppLayout(const layout::SvgLayout& appLayout, const AppLayou
         }
     });
 
-    // above the status bar, or above the bottom edge of the window in a layout without one
     contents.statusBar.drawLogPopup(statusBarNode ? *laidOut.placed[*statusBarNode] : ImRect(window.GetBL(), window.Max));
     contents.statusBar.updateShown(window.Max.y, statusBarNode && isNothingBetweenNodeAndWindowEdge(svgLayout, laidOut.placed, *statusBarNode, *laidOut.placed[*statusBarNode], window, SlideDirection::Down));
     return AppLayoutResult{.header = header, .pageRegion = pageRegion};

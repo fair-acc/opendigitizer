@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2780" height="1000">
+  <svg id="mainWindow" x="0" y="0" width="1600" height="1000">
+    <defs>
+
+    </defs>
+    <g id="guides" fill="none" stroke="#f0f" stroke-opacity="0">
+      <rect id="stretchAcross" data-stretch="x" x="300" y="0" width="1000" height="1000"/>
+      <rect id="stretchDown" data-stretch="y" x="0" y="200" width="1600" height="600"/>
+    </g>
+    <rect data-fill-color="imgui.Border" x="8" y="8" width="1584" height="56" rx="8"/>
+    <rect data-fill-color="imgui.ChildBg" x="9" y="9" width="1582" height="54" rx="7"/>
+    <rect data-fill-color="highlights.0" x="9" y="20" width="3" height="32" rx="1.5"/>
+    <rect data-fill-color="imgui.Border" x="8" y="72" width="1584" height="880" rx="8"/>
+    <rect data-fill-color="imgui.ChildBg" x="9" y="73" width="1582" height="878" rx="7"/>
+    <rect data-fill-color="highlights.0" x="24" y="72" width="160" height="2" rx="1"/>
+    <rect data-display-conditions="statusBarShown" data-fill-color="imgui.Border" x="8" y="958" width="1584" height="34" rx="6"/>
+    <rect data-display-conditions="statusBarShown" data-fill-color="imgui.ChildBg" x="9" y="959" width="1582" height="32" rx="5"/>
+
+    <svg id="header" data-display-mode="hbox" x="24" y="10" width="1552" height="52">
+      <g data-widget="menuButton" data-display-conditions="editable"/>
+      <g data-h-size="8px"/>
+      <g data-widget="logo" data-v-size="auto"/>
+      <g data-h-size="8px"/>
+      <g data-widget="title" data-h-size="auto" data-v-size="auto" data-align-in="parent"/>
+      <g data-h-size="8px"/>
+      <g data-widget="clock" data-v-size="auto"/>
+      <g data-widget="developerMenu" data-display-conditions="editable"/>
+    </svg>
+    <svg id="pageArea" data-display-mode="vbox" x="18" y="82" width="1564" height="860">
+      <g data-widget="toolbar" data-h-size="auto" data-display-conditions="showToolbar"/>
+      <g data-v-size="8px" data-display-conditions="showToolbar"/>
+      <g data-widget="page" data-h-size="auto" data-v-size="auto"/>
+    </svg>
+    <svg id="statusBar" data-statusbar="" data-display-mode="hbox" x="20" y="961" width="1560" height="28">
+      <g data-widget="trafficLights"/>
+      <g data-h-size="8px"/>
+      <g data-widget="logPreview" data-h-size="auto"/>
+      <g data-h-size="8px"/>
+      <g data-widget="statusBarBlocks"/>
+      <g data-h-size="8px"/>
+      <g data-widget="version"/>
+    </svg>
+  </svg>
+  <svg id="flowgraphPage" x="1640" y="0" width="1100" height="650" data-display-mode="vbox">
+    <g data-display-mode="stack" data-h-size="auto">
+      <g data-display-mode="hbox" data-h-size="auto">
+        <g data-widget="flowgraphLocalTab"/>
+        <g data-h-size="6px"/>
+        <g data-widget="flowgraphYamlTab"/>
+        <g data-h-size="auto"/>
+      </g>
+      <g data-display-mode="vbox" data-h-size="auto" data-v-size="auto">
+        <g data-v-size="auto"/>
+        <rect data-fill-color="highlights.0" data-h-size="auto" data-v-size="2px" width="1" height="1"/>
+      </g>
+    </g>
+    <g data-v-size="8px"/>
+    <g data-widget="flowgraphTabContents" data-h-size="auto" data-v-size="auto"/>
+  </svg>
+  <svg id="blockPanel" x="1640" y="700" width="400" height="300" data-display-mode="vbox">
+    <rect data-fill-color="highlights.1" data-h-size="auto" data-v-size="3px" width="1" height="1"/>
+    <g data-v-size="6px"/>
+    <g data-widget="closeCountdown" data-h-size="auto"/>
+    <g data-v-size="6px"/>
+    <g data-display-mode="vbox" data-h-size="auto" data-v-size="auto">
+      <g data-display-mode="hbox" data-h-size="auto">
+        <g data-widget="blockNeighboursPreview"/>
+        <g data-h-size="8px"/>
+        <g data-widget="blockTitle" data-h-size="auto" data-v-size="auto"/>
+      </g>
+      <g data-v-size="6px"/>
+      <g data-widget="blockPropertiesEditor" data-h-size="auto" data-v-size="auto"/>
+    </g>
+  </svg>
+</svg>

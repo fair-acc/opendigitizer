@@ -28,7 +28,7 @@
 namespace gr::od {
 
 namespace {
-bool spectrumWidgets() { return LookAndFeel::instance().widgetVariant == LookAndFeel::WidgetVariant::spectrum; }
+bool spectrumWidgets() { return LookAndFeel::instance().widget.variant == LookAndFeel::WidgetVariant::spectrum; }
 
 using SpectrumColor = std::uint32_t SpectrumSchemeKeywordColors::*;
 
@@ -93,7 +93,6 @@ template<ImGuiNumber T>
     }
 }
 
-/// the bounds of the slider the user is dragging as they were when the user pressed it, and the value the user has dragged it to
 struct DraggedSlider {
     ImGuiDataTypeStorage minWhenPressed;
     ImGuiDataTypeStorage maxWhenPressed;
@@ -105,11 +104,9 @@ DraggedSlider& draggedSlider() {
     return slider;
 }
 
-/// the value the user has dragged the slider with @p sliderId to while they are dragging it, which may be outside of the slider's current bounds, else @p data
 void* valueToDisplayForSlider(ImGuiID sliderId, void* data) { return ImGui::GetActiveID() == sliderId ? static_cast<void*>(draggedSlider().draggedValue.Data) : data; }
 
-/// draw just the slider (not the text input)
-bool sliderImpl([[maybe_unused]] const char* label, ImGuiID id, float width, ImGuiDataType dataType, void* data, const void* min, const void* max, const char* format, ImGuiSliderFlags flags) {
+bool sliderWithoutTextInput([[maybe_unused]] const char* label, ImGuiID id, float width, ImGuiDataType dataType, void* data, const void* min, const void* max, const char* format, ImGuiSliderFlags flags) {
     const bool valueIsNaN = isFloatingPointNaN(dataType, data);
     const bool minIsNaN   = isFloatingPointNaN(dataType, min);
     const bool maxIsNaN   = isFloatingPointNaN(dataType, max);
@@ -165,7 +162,7 @@ bool sliderImpl([[maybe_unused]] const char* label, ImGuiID id, float width, ImG
 
     const bool   isSliderWideEnoughToDrawDragHandle = imguiDragRect.Max.x > imguiDragRect.Min.x; // imgui uses this to indicate invalid or too-small region, so drag handle can't be drawn
     const ImVec2 knobCenter                         = {isSliderWideEnoughToDrawDragHandle ? imguiDragRect.GetCenter().x : frame.Min.x + floatSliderDragHandleWidth, frame.GetCenter().y};
-    const float  halfThickness                      = lookAndFeel.sliderTrackThickness / 2.f;
+    const float  halfThickness                      = lookAndFeel.widget.sliderTrackThickness / 2.f;
     const ImU32  filledColor                        = ImGui::GetColorU32(ImGuiCol_Button);
     ImDrawList*  drawList                           = ImGui::GetWindowDrawList();
 
@@ -173,11 +170,11 @@ bool sliderImpl([[maybe_unused]] const char* label, ImGuiID id, float width, ImG
         drawList->AddRectFilled(ImVec2(frame.Min.x, knobCenter.y - halfThickness), ImVec2(knobCenter.x - floatSliderDragHandleWidth, knobCenter.y + halfThickness), filledColor, halfThickness);
     }
     if (knobCenter.x + floatSliderDragHandleWidth < frame.Max.x) {
-        drawList->AddRectFilled(ImVec2(knobCenter.x + floatSliderDragHandleWidth, knobCenter.y - halfThickness), ImVec2(frame.Max.x, knobCenter.y + halfThickness), ImGui::GetColorU32(lookAndFeel.palette().widgetTrackInactive), halfThickness);
+        drawList->AddRectFilled(ImVec2(knobCenter.x + floatSliderDragHandleWidth, knobCenter.y - halfThickness), ImVec2(frame.Max.x, knobCenter.y + halfThickness), ImGui::GetColorU32(lookAndFeel.palette().widget.trackInactive), halfThickness);
     }
     ImGui::RenderNavCursor(frame, id);
 
-    drawList->AddCircle(knobCenter, floatSliderDragHandleWidth - (lookAndFeel.sliderKnobRingThickness / 2.f), filledColor, 0, lookAndFeel.sliderKnobRingThickness);
+    drawList->AddCircle(knobCenter, floatSliderDragHandleWidth - (lookAndFeel.widget.sliderKnobRingThickness / 2.f), filledColor, 0, lookAndFeel.widget.sliderKnobRingThickness);
 
     if (anyIsNaN) {
         setItemTooltip("NaN");
@@ -268,7 +265,7 @@ SliderAction sliderScalar(const char* label, const SliderScalarParameters& param
     const char*       labelEnd   = ImGui::FindRenderedTextEnd(label);
 
     imw::Group   group;
-    SliderAction action       = sliderImpl(label, id, ImMax(0.f, totalWidth - numberLabelWidth - style.ItemInnerSpacing.x), dataType, data, min, max, format, flags) ? SliderAction::DraggedSlider : SliderAction::NotEdited;
+    SliderAction action       = sliderWithoutTextInput(label, id, ImMax(0.f, totalWidth - numberLabelWidth - style.ItemInnerSpacing.x), dataType, data, min, max, format, flags) ? SliderAction::DraggedSlider : SliderAction::NotEdited;
     const bool   rightClicked = ImGui::IsItemClicked(ImGuiMouseButton_Right);
     const bool   allowTyping  = (flags & ImGuiSliderFlags_NoInput) == 0;
 
@@ -291,13 +288,13 @@ SliderAction sliderScalar(const char* label, const SliderScalarParameters& param
 
 bool checkbox(const char* label, bool* value) {
     const LookAndFeel&       lookAndFeel            = LookAndFeel::instance();
-    const ImVec4             knobColor              = lookAndFeel.palette().toggleKnob;
-    const ImVec4             toggleSwitchOffBgColor = lookAndFeel.palette().widgetTrackInactive;
+    const ImVec4             knobColor              = lookAndFeel.palette().widget.toggleKnob;
+    const ImVec4             toggleSwitchOffBgColor = lookAndFeel.palette().widget.trackInactive;
     const ImGuiTogglePalette switchOffPalette       = {
               .Knob        = knobColor,
               .KnobHover   = knobColor,
               .Frame       = toggleSwitchOffBgColor,
-              .FrameHover  = ImLerp(toggleSwitchOffBgColor, ImVec4(0.f, 0.f, 0.f, toggleSwitchOffBgColor.w), lookAndFeel.toggleHoveredDarkenPercentage),
+              .FrameHover  = ImLerp(toggleSwitchOffBgColor, ImVec4(0.f, 0.f, 0.f, toggleSwitchOffBgColor.w), lookAndFeel.toggleHoveredDarkenFraction),
               .FrameBorder = {},
               .FrameShadow = {},
               .KnobBorder  = {},
@@ -320,8 +317,8 @@ bool checkbox(const char* label, bool* value) {
             .Flags             = ImGuiToggleFlags_Animated,
             .AnimationDuration = lookAndFeel.toggleAnimationSeconds,
             .WidthRatio        = lookAndFeel.toggleWidthFrameHeightRatio,
-            .On                = {.KnobInset = lookAndFeel.toggleKnobInset, .Palette = &switchOnPalette},
-            .Off               = {.KnobInset = lookAndFeel.toggleKnobInset, .Palette = &switchOffPalette},
+            .On                = {.KnobInset = lookAndFeel.widget.toggleKnobInset, .Palette = &switchOnPalette},
+            .Off               = {.KnobInset = lookAndFeel.widget.toggleKnobInset, .Palette = &switchOffPalette},
         });
 }
 
@@ -392,22 +389,22 @@ bool beginCombo(const char* label, const char* previewValue, ImGuiComboFlags fla
         // remove everything besides the text and behavior because we draw the rest of the combobox ourselves
         imw::StyleColor    frameBackground(ImGuiCol_FrameBg, ImVec4{});
         imw::StyleColor    frameBackgroundHovered(ImGuiCol_FrameBgHovered, ImVec4{});
-        imw::StyleColor    popupBorder(ImGuiCol_Border, lookAndFeel.palette().widgetTrackInactive);
+        imw::StyleColor    popupBorder(ImGuiCol_Border, lookAndFeel.palette().widget.trackInactive);
         imw::StyleFloatVar frameBorder(ImGuiStyleVar_FrameBorderSize, 0.f);
-        imw::StyleFloatVar popupBorderSize(ImGuiStyleVar_PopupBorderSize, lookAndFeel.comboOutlineThickness);
+        imw::StyleFloatVar popupBorderSize(ImGuiStyleVar_PopupBorderSize, lookAndFeel.widget.comboOutlineThickness);
         imw::StyleFloatVar popupRounding(ImGuiStyleVar_PopupRounding, rounding);
         return ImGui::BeginCombo(label, nullptr, (flags & ~ImGuiComboFlags_WidthFitPreview) | ImGuiComboFlags_NoArrowButton);
     }();
     if (open || ImGui::IsItemVisible()) {
         const bool  hovered      = !open && ImGui::IsItemHovered();
-        const ImU32 outlineColor = open ? ImGui::GetColorU32(ImGuiCol_Button) : hovered ? ImGui::GetColorU32(ImGuiCol_ButtonHovered) : ImGui::GetColorU32(lookAndFeel.palette().widgetTrackInactive);
-        const float outlineInset = lookAndFeel.comboOutlineThickness / 2.f;
-        window->DrawList->AddRect(frame.Min + ImVec2(outlineInset, outlineInset), frame.Max - ImVec2(outlineInset, outlineInset), outlineColor, rounding, ImDrawFlags_None, lookAndFeel.comboOutlineThickness);
+        const ImU32 outlineColor = open ? ImGui::GetColorU32(ImGuiCol_Button) : hovered ? ImGui::GetColorU32(ImGuiCol_ButtonHovered) : ImGui::GetColorU32(lookAndFeel.palette().widget.trackInactive);
+        const float outlineInset = lookAndFeel.widget.comboOutlineThickness / 2.f;
+        window->DrawList->AddRect(frame.Min + ImVec2(outlineInset, outlineInset), frame.Max - ImVec2(outlineInset, outlineInset), outlineColor, rounding, ImDrawFlags_None, lookAndFeel.widget.comboOutlineThickness);
 
         const float  chevronHalfWidth = comboChevronWidth() / 2.f;
         const ImVec2 chevronCenter    = {frame.Max.x - style.FramePadding.x - chevronHalfWidth, frame.GetCenter().y};
         const ImVec2 chevron[]        = {chevronCenter + ImVec2(-chevronHalfWidth, -chevronHalfWidth / 2.f), chevronCenter + ImVec2(0.f, chevronHalfWidth / 2.f), chevronCenter + ImVec2(chevronHalfWidth, -chevronHalfWidth / 2.f)};
-        window->DrawList->AddPolyline(chevron, IM_COUNTOF(chevron), ImGui::GetColorU32(ImGuiCol_Button), ImDrawFlags_None, lookAndFeel.comboChevronThickness);
+        window->DrawList->AddPolyline(chevron, IM_COUNTOF(chevron), ImGui::GetColorU32(ImGuiCol_Button), ImDrawFlags_None, lookAndFeel.widget.comboChevronThickness);
 
         if (previewValue) {
             const float valueMaxX = chevronCenter.x - chevronHalfWidth - style.ItemInnerSpacing.x;
@@ -432,7 +429,7 @@ void endCombo() {
 
 bool treeNodeEx(const char* label, ImGuiTreeNodeFlags flags) { return spectrumWidgets() ? spectrumTreeNodeEx(label, flags) : ImGui::TreeNodeEx(label, flags); }
 
-ImVec4 buttonContentsColor() { return LookAndFeel::instance().palette().buttonContents.value_or(ImGui::GetStyleColorVec4(ImGuiCol_Text)); }
+ImVec4 buttonContentsColor() { return LookAndFeel::instance().palette().widget.buttonContents.value_or(ImGui::GetStyleColorVec4(ImGuiCol_Text)); }
 
 bool button(const char* label, const ImVec2& size) {
     imw::StyleColor text(ImGuiCol_Text, buttonContentsColor());
@@ -442,6 +439,19 @@ bool button(const char* label, const ImVec2& size) {
 bool smallButton(const char* label) {
     imw::StyleColor text(ImGuiCol_Text, buttonContentsColor());
     return ImGui::SmallButton(label);
+}
+
+bool glyphButton(const char* glyph, const ImVec2& size, std::optional<ImVec4> colour, ImFont* font, float fontSize) {
+    imw::StyleFloatVar unframed(ImGuiStyleVar_FrameBorderSize, 0.f);
+    imw::StyleColor    text(ImGuiCol_Text, colour.value_or(buttonContentsColor()));
+    imw::FontWithSize  glyphFont(font != nullptr ? font : LookAndFeel::instance().fontIconsSolid, fontSize);
+    return ImGui::Button(glyph, size);
+}
+
+bool imageButton(const char* id, ImTextureRef texture, const ImVec2& size) {
+    imw::StyleFloatVar unframed(ImGuiStyleVar_FrameBorderSize, 0.f);
+    imw::StyleVar      noPadding(ImGuiStyleVar_FramePadding, ImVec2{});
+    return ImGui::ImageButton(id, texture, size);
 }
 
 bool textButton(const char* label, const ImVec2& size) {
@@ -556,27 +566,32 @@ constexpr int kTooltipColorCount = 2;
 
 void pushTooltipColors() {
     const Palette& palette = LookAndFeel::instance().palette();
-    ImGui::PushStyleColor(ImGuiCol_PopupBg, palette.tooltipBackground);
-    ImGui::PushStyleColor(ImGuiCol_Text, palette.tooltipText);
+    ImGui::PushStyleColor(ImGuiCol_PopupBg, palette.tooltip.background);
+    ImGui::PushStyleColor(ImGuiCol_Text, palette.tooltip.text);
+}
+
+IM_FMTLIST(1) void setTooltipV(const char* format, va_list arguments) {
+    pushTooltipColors();
+    ImGui::SetTooltipV(format, arguments);
+    ImGui::PopStyleColor(kTooltipColorCount);
 }
 } // namespace
 
 void setTooltip(const char* format, ...) {
-    pushTooltipColors();
     va_list arguments;
     va_start(arguments, format);
-    ImGui::SetTooltipV(format, arguments);
+    setTooltipV(format, arguments);
     va_end(arguments);
-    ImGui::PopStyleColor(kTooltipColorCount);
 }
 
 void setItemTooltip(const char* format, ...) {
-    pushTooltipColors();
+    if (!ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
+        return;
+    }
     va_list arguments;
     va_start(arguments, format);
-    ImGui::SetItemTooltipV(format, arguments);
+    setTooltipV(format, arguments);
     va_end(arguments);
-    ImGui::PopStyleColor(kTooltipColorCount);
 }
 
 bool beginTooltip() {
@@ -588,14 +603,7 @@ bool beginTooltip() {
     return true;
 }
 
-bool beginItemTooltip() {
-    pushTooltipColors();
-    if (!ImGui::BeginItemTooltip()) {
-        ImGui::PopStyleColor(kTooltipColorCount);
-        return false;
-    }
-    return true;
-}
+bool beginItemTooltip() { return ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip) && beginTooltip(); }
 
 void endTooltip() {
     ImGui::EndTooltip();
@@ -663,7 +671,7 @@ void endMenu() {
     if (LookAndFeel::instance().usesSheetPopups()) {
         endPopupSheetMenu();
     } else {
-        endFramedPopup(&ImGui::EndMenu);
+        endFramedMenu();
         detail::resetFontScale();
     }
 }

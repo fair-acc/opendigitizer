@@ -1,0 +1,86 @@
+# Aurora: night-blue glass over a soft polar-light glow; a floating pill header and status bar, glass cards with gradient rims
+schema: 1
+name: Aurora
+mode: dark
+ramps:
+  gray:
+    50: "#070A16"
+    75: "#0A0E1E"
+    100: "#0E1328"
+    200: "#151B36"
+    300: "#1E2647"
+    400: "#2C365E"
+    500: "#46517E"
+    600: "#6E79A6"
+    700: "#A3ACD1"
+    800: "#D3D8F0"
+    900: "#F4F6FF"
+  blue:
+    400: "#4CC9F0"
+    500: "#5E8BFF"
+    600: "#8AB4FF"
+    700: "#B9D2FF"
+layouts:
+  file: "embedded:assets/layouts/aurora/Aurora.svg"
+palette:
+  chart:
+    signals:
+      [
+        "#4CC9F0",
+        "#FF7AC6",
+        "#2EE6A6",
+        "#FFD166",
+        "#9D7BFF",
+        "#FF8C61",
+        "#7DF9FF",
+        "#E0E6FF",
+      ]
+  flowgraph:
+    background: "#0A0E1E40"
+    grid: "#FFFFFF0C"
+    nodeBackground: "#151B36D0"
+    nodeBorder: "#FFFFFF33"
+    nodeBorderHovered: "#4CC9F0"
+    nodeBorderSelected: "#FF7AC6"
+    linkHovered: "#4CC9F0"
+    linkSelected: "#FF7AC6"
+    pinRect: "#9D7BFF"
+  highlights: ["#4CC9F0", "#9D7BFF", "#FF7AC6", "#2EE6A6"]
+  window:
+    clear: "#070A16"
+    toolbarLine: "#FFFFFF1F"
+colors:
+  imgui:
+    WindowBg: "#0E132800"
+    ChildBg: "#151B3638"
+    PopupBg: "#151B36F0"
+    FrameBg: "#FFFFFF10"
+    FrameBgHovered: "#FFFFFF1C"
+    Border: "#FFFFFF22"
+    Tab: "#FFFFFF0C"
+    TabHovered: "#4CC9F040"
+    TabSelected: "#4CC9F060"
+    Button: "#FFFFFF12"
+    ButtonHovered: "#4CC9F040"
+    ButtonActive: "#9D7BFF70"
+    Header: "#9D7BFF40"
+    HeaderHovered: "#4CC9F040"
+    SliderGrab: "#4CC9F0"
+    CheckMark: "#4CC9F0"
+    TextDisabled: "#8A93BD"
+  implot:
+    PlotBg: "#0A0E1E40"
+    FrameBg: "#00000000"
+style:
+  imgui:
+    windowRounding: 16
+    childRounding: 16
+    frameRounding: 10
+    popupRounding: 12
+    tabRounding: 10
+    grabRounding: 10
+widget:
+  pillShapedFrames: true
+flowgraph:
+  graphPreviewStyle: bottomDock
+  nodeRounding: 12

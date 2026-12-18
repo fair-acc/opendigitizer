@@ -8,8 +8,10 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <format>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -18,14 +20,17 @@ using namespace gr::od::layout;
 
 namespace {
 
-constexpr int kNoCoverage   = 0;
-constexpr int kFullCoverage = 255;
+constexpr int kNoCoverage            = 0;
+constexpr int kFullCoverage          = 255;
+constexpr int kAntialiasingTolerance = 1;
 
 std::unique_ptr<lunasvg::Document> loadDocument(const std::string& svgText) {
     auto document = lunasvg::Document::loadFromData(svgText);
     expect(document != nullptr) << "the SVG of the test parses" << fatal;
     return document;
 }
+
+[[nodiscard]] std::vector<std::uint8_t> rasterizeWholeElementToAlphaMask(const lunasvg::Document& document, const std::string& elementId, int width, int height) { return rasterizeElementToAlphaMask(document, elementId, width, height, PixelRegion{.left = 0, .top = 0, .width = width, .height = height}); }
 
 int coverageAtPixel(const std::vector<std::uint8_t>& coverage, int width, int x, int y) { return coverage[static_cast<std::size_t>(y) * static_cast<std::size_t>(width) + static_cast<std::size_t>(x)]; }
 
@@ -57,7 +62,7 @@ const boost::ut::suite<"SvgRasterizer"> svgRasterizerTests = [] {
             </svg>)svg");
 
         for (const auto& [width, height] : std::vector<std::pair<int, int>>{{40, 40}, {80, 40}, {40, 120}, {33, 71}}) {
-            const std::vector<std::uint8_t> coverage = rasterizeElementToAlphaMask(*document, "corner", width, height);
+            const std::vector<std::uint8_t> coverage = rasterizeWholeElementToAlphaMask(*document, "corner", width, height);
             expect(eq(coverage.size(), static_cast<std::size_t>(width * height))) << fatal;
             expectQuarterEllipseCoverage(coverage, width, height);
         }
@@ -70,7 +75,7 @@ const boost::ut::suite<"SvgRasterizer"> svgRasterizerTests = [] {
             </svg>)svg");
 
         for (const auto& [width, height] : std::vector<std::pair<int, int>>{{1, 1}, {10, 4}, {37, 23}, {200, 3}}) {
-            const std::vector<std::uint8_t> coverage = rasterizeElementToAlphaMask(*document, "bar", width, height);
+            const std::vector<std::uint8_t> coverage = rasterizeWholeElementToAlphaMask(*document, "bar", width, height);
             expect(eq(coverage.size(), static_cast<std::size_t>(width * height))) << fatal;
             expect(std::ranges::all_of(coverage, [](std::uint8_t pixelCoverage) { return pixelCoverage == kFullCoverage; })) << "at" << width << "x" << height;
         }
@@ -86,15 +91,34 @@ const boost::ut::suite<"SvgRasterizer"> svgRasterizerTests = [] {
                 </g>
               </g>
             </svg>)svg");
-        constexpr int width    = 60;
-        constexpr int height   = 20;
+        constexpr int kWidth   = 60;
+        constexpr int kHeight  = 20;
 
-        const std::vector<std::uint8_t> coverage = rasterizeElementToAlphaMask(*document, "twoBlocks", width, height);
-        expect(eq(coverage.size(), static_cast<std::size_t>(width * height))) << fatal;
-        for (int y = 0; y < height; ++y) {
-            for (int x = 0; x < width; ++x) {
-                const bool insideABlock = x < width / 3 || x >= 2 * width / 3;
-                expect(eq(coverageAtPixel(coverage, width, x, y), insideABlock ? kFullCoverage : kNoCoverage)) << "at" << x << y;
+        const std::vector<std::uint8_t> coverage = rasterizeWholeElementToAlphaMask(*document, "twoBlocks", kWidth, kHeight);
+        expect(eq(coverage.size(), static_cast<std::size_t>(kWidth * kHeight))) << fatal;
+        for (int y = 0; y < kHeight; ++y) {
+            for (int x = 0; x < kWidth; ++x) {
+                const bool insideABlock = x < kWidth / 3 || x >= 2 * kWidth / 3;
+                expect(eq(coverageAtPixel(coverage, kWidth, x, y), insideABlock ? kFullCoverage : kNoCoverage)) << "at" << x << y;
+            }
+        }
+    };
+
+    "a region of the stretched element is rasterized as that part of the whole mask"_test = [] {
+        const auto            document = loadDocument(R"svg(
+            <svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100">
+              <path id="corner" fill="#ff9966" d="M 0 40 A 40 40 0 0 1 40 0 L 40 40 Z"/>
+            </svg>)svg");
+        constexpr int         kWidth   = 40;
+        constexpr int         kHeight  = 60;
+        constexpr PixelRegion kRegion{.left = 10, .top = 5, .width = 20, .height = 30};
+
+        const std::vector<std::uint8_t> whole = rasterizeWholeElementToAlphaMask(*document, "corner", kWidth, kHeight);
+        const std::vector<std::uint8_t> part  = rasterizeElementToAlphaMask(*document, "corner", kWidth, kHeight, kRegion);
+        expect(eq(part.size(), static_cast<std::size_t>(kRegion.width * kRegion.height))) << fatal;
+        for (int y = 0; y < kRegion.height; ++y) {
+            for (int x = 0; x < kRegion.width; ++x) {
+                expect(le(std::abs(coverageAtPixel(part, kRegion.width, x, y) - coverageAtPixel(whole, kWidth, kRegion.left + x, kRegion.top + y)), kAntialiasingTolerance)) << "at" << x << y;
             }
         }
     };
@@ -105,12 +129,20 @@ const boost::ut::suite<"SvgRasterizer"> svgRasterizerTests = [] {
               <rect id="shape" x="0" y="0" width="10" height="10"/>
               <g id="emptyGroup"/>
             </svg>)svg");
-        expect(!rasterizeElementToAlphaMask(*document, "shape", 10, 10).empty()) << "the valid arguments rasterize";
+        expect(!rasterizeWholeElementToAlphaMask(*document, "shape", 10, 10).empty()) << "the valid arguments rasterize";
 
-        expect(rasterizeElementToAlphaMask(*document, "noSuchShape", 10, 10).empty());
-        expect(rasterizeElementToAlphaMask(*document, "emptyGroup", 10, 10).empty());
-        expect(rasterizeElementToAlphaMask(*document, "shape", 0, 10).empty());
-        expect(rasterizeElementToAlphaMask(*document, "shape", 10, 0).empty());
+        expect(rasterizeWholeElementToAlphaMask(*document, "noSuchShape", 10, 10).empty());
+        expect(rasterizeWholeElementToAlphaMask(*document, "emptyGroup", 10, 10).empty());
+        expect(rasterizeWholeElementToAlphaMask(*document, "shape", 0, 10).empty());
+        expect(rasterizeWholeElementToAlphaMask(*document, "shape", 10, 0).empty());
+        expect(rasterizeElementToAlphaMask(*document, "shape", 10, 10, PixelRegion{.left = 0, .top = 0, .width = 0, .height = 10}).empty());
+    };
+
+    "an SVG document which would read an image from outside of itself is not rasterized"_test = [] {
+        constexpr std::string_view kShape   = R"svg(<rect width="10" height="10"/>)svg";
+        const auto                 document = [kShape](std::string_view extra) { return std::format(R"svg(<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">{}{}</svg>)svg", extra, kShape); };
+        expect(!rasterizeSvgToAlphaMask(document(""), 10, 10).empty()) << "the shape alone rasterizes";
+        expect(rasterizeSvgToAlphaMask(document(R"svg(<image href="/etc/hostname" width="10" height="10"/>)svg"), 10, 10).empty());
     };
 };
 

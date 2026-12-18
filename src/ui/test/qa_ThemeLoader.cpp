@@ -1,16 +1,21 @@
+#include "common/LookAndFeel.hpp"
 #include "common/Theme.hpp"
 
 #include <boost/ut.hpp>
 
 #include <algorithm>
 #include <cmath>
+#include <format>
+#include <optional>
 #include <string>
 
 namespace {
 using namespace gr::od::theme;
 
+const std::span<const KeyInfo> kSchema = gr::od::LookAndFeel::themeSchema();
+
 [[nodiscard]] ParsedTheme parseOrFail(std::string_view yaml) {
-    auto parsed = parseTheme(yaml);
+    auto parsed = parseTheme(yaml, kSchema);
     boost::ut::expect(parsed.has_value()) << (parsed ? "" : parsed.error().message);
     return parsed ? std::move(*parsed) : ParsedTheme{};
 }
@@ -28,18 +33,17 @@ const boost::ut::suite<"ThemeKeys"> themeKeysTests = [] {
     using namespace boost::ut;
 
     "the key table is sorted and unique"_test = [] {
-        const auto keys = themeKeys();
-        expect(!keys.empty());
-        expect(std::ranges::adjacent_find(keys, [](const KeyInfo& a, const KeyInfo& b) { return !(a.path < b.path); }) == keys.end());
+        expect(!kSchema.empty());
+        expect(std::ranges::adjacent_find(kSchema, [](const KeyInfo& a, const KeyInfo& b) { return !(a.path < b.path); }) == kSchema.end());
     };
 
     "keys and groups are told apart"_test = [] {
-        expect(findThemeKey("colors.window.clear") != nullptr);
-        expect(findThemeKey("colors.window") == nullptr);
-        expect(isThemeKeyGroup("colors.window"));
-        expect(isThemeKeyGroup("colors"));
-        expect(!isThemeKeyGroup("colors.window.clear"));
-        expect(!isThemeKeyGroup("colors.windo"));
+        expect(findThemeKey(kSchema, "palette.window.clear") != nullptr);
+        expect(findThemeKey(kSchema, "palette.window") == nullptr);
+        expect(isThemeKeyGroup(kSchema, "palette.window"));
+        expect(isThemeKeyGroup(kSchema, "palette"));
+        expect(!isThemeKeyGroup(kSchema, "palette.window.clear"));
+        expect(!isThemeKeyGroup(kSchema, "palette.windo"));
     };
 };
 
@@ -91,23 +95,23 @@ const boost::ut::suite<"ThemeParse"> themeParseTests = [] {
     using namespace boost::ut;
 
     "a document without schema or mode is rejected"_test = [] {
-        expect(!parseTheme("name: x\nmode: dark\n").has_value());
-        expect(!parseTheme("schema: 2\nname: x\nmode: dark\n").has_value());
-        expect(!parseTheme("schema: 1\nname: x\n").has_value());
-        expect(!parseTheme("schema: 1\nname: x\nmode: sepia\n").has_value());
+        expect(!parseTheme("name: x\nmode: dark\n", kSchema).has_value());
+        expect(!parseTheme("schema: 2\nname: x\nmode: dark\n", kSchema).has_value());
+        expect(!parseTheme("schema: 1\nname: x\n", kSchema).has_value());
+        expect(!parseTheme("schema: 1\nname: x\nmode: sepia\n", kSchema).has_value());
     };
 
     "a YAML syntax error is reported, not thrown"_test = [] {
-        const auto parsed = parseTheme("schema: 1\nname: [unclosed\n");
+        const auto parsed = parseTheme("schema: 1\nname: [unclosed\n", kSchema);
         expect(!parsed.has_value());
     };
 
     "documents are bounded before YAML parsing"_test = [] {
         std::string boundary = withHeader("#");
         boundary.resize(kMaxThemeBytes, 'x');
-        expect(parseTheme(boundary).has_value());
+        expect(parseTheme(boundary, kSchema).has_value());
         boundary.push_back('x');
-        const auto oversized = parseTheme(boundary);
+        const auto oversized = parseTheme(boundary, kSchema);
         expect(!oversized.has_value() && oversized.error().message.contains("byte limit"));
 
         std::string nested = withHeader("unknown: ");
@@ -116,14 +120,14 @@ const boost::ut::suite<"ThemeParse"> themeParseTests = [] {
         }
         nested += '1';
         nested.append(10'000UZ, '}');
-        const auto flow = parseTheme(nested);
+        const auto flow = parseTheme(nested, kSchema);
         expect(!flow.has_value() && flow.error().message.contains("complexity limit"));
 
         std::string block(kHeader);
         for (std::size_t i = 0UZ; i < 40UZ; ++i) {
             block += std::string(i * 2UZ, ' ') + "unknown:\n";
         }
-        const auto indented = parseTheme(block);
+        const auto indented = parseTheme(block, kSchema);
         expect(!indented.has_value() && indented.error().message.contains("indentation limit"));
     };
 
@@ -137,13 +141,13 @@ const boost::ut::suite<"ThemeParse"> themeParseTests = [] {
     };
 
     "a document that must have a name reports why it has none as one line of text"_test = [] {
-        const auto named = parseNamedTheme(kHeader);
+        const auto named = parseNamedTheme(kHeader, kSchema);
         expect(named.has_value() && named->name == "Test");
-        const auto nameless = parseNamedTheme("schema: 1\nmode: light\n");
+        const auto nameless = parseNamedTheme("schema: 1\nmode: light\n", kSchema);
         expect(!nameless.has_value() && nameless.error().contains("needs a name"));
-        const auto wrongSchema = parseNamedTheme("schema: 9\nname: X\nmode: light\n");
+        const auto wrongSchema = parseNamedTheme("schema: 9\nname: X\nmode: light\n", kSchema);
         expect(!wrongSchema.has_value() && wrongSchema.error().contains("schema"));
-        const auto syntax = parseNamedTheme("schema: 1\nname: [unclosed\n");
+        const auto syntax = parseNamedTheme("schema: 1\nname: [unclosed\n", kSchema);
         expect(!syntax.has_value() && !syntax.error().empty());
     };
 
@@ -158,11 +162,12 @@ const boost::ut::suite<"ThemeParse"> themeParseTests = [] {
 ramps:
   blue:
     500: "#0000FF"
-colors:
+palette:
   window:
     clear: "@blue.500"
   widget:
-    buttonText: text
+    buttonContents: text
+colors:
   imgui:
     Button: "@blue.500/#55"
   implot:
@@ -173,62 +178,62 @@ style:
     framePadding:
       x: 8
       y: 4.5
-  widget:
-    variant: spectrum
+widget:
+  variant: spectrum
 )"));
         expect(theme.warnings.empty()) << (theme.warnings.empty() ? "" : theme.warnings.front().path + ": " + theme.warnings.front().message);
         const auto resolved = resolveTheme(theme, nullptr);
         expect(resolved.colour("ramps.blue.500").value().rgba == Rgba{0x00, 0x00, 0xFF, 0xFF});
-        expect(resolved.colour("colors.window.clear").value().rgba == Rgba{0x00, 0x00, 0xFF, 0xFF});
-        expect(resolved.colour("colors.widget.buttonText").value().kind == ResolvedColour::Kind::text);
+        expect(resolved.colour("palette.window.clear").value().rgba == Rgba{0x00, 0x00, 0xFF, 0xFF});
+        expect(resolved.colour("palette.widget.buttonContents").value().kind == ResolvedColour::Kind::text);
         expect(resolved.colour("colors.imgui.Button").value().rgba == Rgba{0x00, 0x00, 0xFF, 0x55});
         expect(resolved.colour("colors.implot.AxisGrid").value().kind == ResolvedColour::Kind::automatic);
         expect(resolved.number("style.imgui.windowRounding").value() == 4.f);
         expect(resolved.vector("style.imgui.framePadding").value() == std::array<float, 2UZ>{8.f, 4.5f});
-        expect(resolved.text("style.widget.variant").value() == "spectrum");
+        expect(resolved.text("widget.variant").value() == "spectrum");
     };
 
     "unknown keys and groups are ignored with a warning"_test = [] {
         const auto theme = parseOrFail(withHeader(R"(
-colors:
+palette:
   window:
     nothing: "#FFFFFF"
   nothing:
     at: "#FFFFFF"
 extra: 1
 )"));
-        expect(hasWarning(theme, "colors.window.nothing"));
-        expect(hasWarning(theme, "colors.nothing"));
+        expect(hasWarning(theme, "palette.window.nothing"));
+        expect(hasWarning(theme, "palette.nothing"));
         expect(hasWarning(theme, "extra"));
         expect(theme.values.empty());
     };
 
     "wrong types and bad values are ignored with a warning"_test = [] {
         const auto theme = parseOrFail(withHeader(R"(
-colors:
+palette:
   window:
     clear: "#12"
-    rowAlt: 5
+    rowBackgroundAlternate: 5
     toolbarLine: "red"
 style:
   imgui:
     windowRounding: big
     framePadding: 3
-  widget:
-    variant: fancy
+widget:
+  variant: fancy
 )"));
-        expect(hasWarning(theme, "colors.window.clear"));
-        expect(hasWarning(theme, "colors.window.rowAlt"));
-        expect(hasWarning(theme, "colors.window.toolbarLine"));
+        expect(hasWarning(theme, "palette.window.clear"));
+        expect(hasWarning(theme, "palette.window.rowBackgroundAlternate"));
+        expect(hasWarning(theme, "palette.window.toolbarLine"));
         expect(hasWarning(theme, "style.imgui.windowRounding"));
         expect(hasWarning(theme, "style.imgui.framePadding"));
-        expect(hasWarning(theme, "style.widget.variant"));
+        expect(hasWarning(theme, "widget.variant"));
         expect(theme.values.empty());
     };
 
     "an unquoted # colour is a YAML comment and is reported"_test = [] {
-        const auto theme = parseOrFail(withHeader("colors:\n  window:\n    clear: #FFFFFF\n"));
-        expect(hasWarning(theme, "colors.window.clear"));
+        const auto theme = parseOrFail(withHeader("palette:\n  window:\n    clear: #FFFFFF\n"));
+        expect(hasWarning(theme, "palette.window.clear"));
     };
 
     "numbers are clamped"_test = [] {
@@ -237,17 +242,19 @@ style:
   imgui:
     windowRounding: -3
     disabledAlpha: 2
-    framePadding:
-      x: -1
-      y: 2
+    framePadding: {x: -1, y: 2}
+tabLabelStyle:
+  align: {x: 2, y: 0.5}
 )"));
         expect(hasWarning(theme, "style.imgui.windowRounding"));
         expect(hasWarning(theme, "style.imgui.disabledAlpha"));
         expect(hasWarning(theme, "style.imgui.framePadding"));
+        expect(hasWarning(theme, "tabLabelStyle.align"));
         const auto resolved = resolveTheme(theme, nullptr);
         expect(resolved.number("style.imgui.windowRounding").value() == 0.f);
         expect(resolved.number("style.imgui.disabledAlpha").value() == 1.f);
         expect(resolved.vector("style.imgui.framePadding").value() == std::array<float, 2UZ>{0.f, 2.f});
+        expect(resolved.vector("tabLabelStyle.align").value() == std::array<float, 2UZ>{1.f, .5f}) << "a range of kThemeKeyRanges";
     };
 
     "large finite geometry is clamped before narrowing to renderer coordinates"_test = [] {
@@ -265,6 +272,32 @@ style:
         const auto theme = parseOrFail(withHeader("ramps:\n  blue:\n    500: \"@red.500\"\n"));
         expect(hasWarning(theme, "ramps.blue.500"));
     };
+
+    "layouts given relative to the theme document lie beside it"_test = [] {
+        const auto resolved = [](std::string_view file, std::string_view documentUri) -> std::optional<std::string> {
+            auto theme = parseOrFail(withHeader(std::format("layouts:\n  file: \"{}\"\n", file)));
+            resolveLayoutPathsAgainstDocument(theme, documentUri);
+            const auto it = theme.values.find("layouts.file");
+            return it == theme.values.end() ? std::nullopt : std::optional(std::get<std::string>(it->second));
+        };
+        constexpr std::string_view kDocument = "file:/home/me/themes/Mine.dark.yaml";
+        expect(resolved("Mine.svg", kDocument) == "file:/home/me/themes/Mine.svg");
+        expect(resolved("sub/Mine.svg", kDocument) == "file:/home/me/themes/sub/Mine.svg");
+        expect(resolved("sub/../Mine.svg", kDocument) == "file:/home/me/themes/sub/../Mine.svg");
+        expect(resolved("Mine.svg", "https://example.org/themes/Mine.dark.yaml") == "https://example.org/themes/Mine.svg");
+        expect(resolved("embedded:assets/layouts/Default.svg", kDocument) == "embedded:assets/layouts/Default.svg");
+        expect(resolved("", kDocument) == "");
+        expect(resolved("Mine.svg", "") == std::nullopt) << "without a document a relative layout is dropped, so the fallback's applies";
+        expect(resolved("embedded:assets/layouts/Default.svg", "") == "embedded:assets/layouts/Default.svg");
+    };
+
+    "a theme's layouts stay embedded or below its own directory"_test = [] {
+        for (const std::string_view file : {"/etc/Mine.svg", "C:Mine.svg", "file:/home/me/Mine.svg", "https://elsewhere.org/Mine.svg", "dialog:/open", "../Mine.svg", "sub/../../Mine.svg", "%2e%2e/Mine.svg", "#mainWindow"}) {
+            const auto theme = parseOrFail(withHeader(std::format("layouts:\n  file: \"{}\"\n", file)));
+            expect(!theme.values.contains("layouts.file")) << file;
+            expect(hasWarning(theme, "layouts.file")) << file;
+        }
+    };
 };
 
 const boost::ut::suite<"ThemeResolve"> themeResolveTests = [] {
@@ -274,7 +307,7 @@ const boost::ut::suite<"ThemeResolve"> themeResolveTests = [] {
 ramps:
   blue:
     500: "#0000FF"
-colors:
+palette:
   status:
     success: "@blue.500"
     warning: "@blue.500/#80"
@@ -287,30 +320,30 @@ style:
 
     "a missing key takes the fallback"_test = [&] {
         const auto resolved = resolveTheme(parseOrFail(kHeader), &fallback);
-        expect(resolved.colour("colors.window.clear").value().rgba == Rgba{0x10, 0x10, 0x10, 0xFF});
+        expect(resolved.colour("palette.window.clear").value().rgba == Rgba{0x10, 0x10, 0x10, 0xFF});
         expect(resolved.number("style.imgui.windowRounding").value() == 2.f);
     };
 
     "a set key wins over the fallback"_test = [&] {
-        const auto resolved = resolveTheme(parseOrFail(withHeader("colors:\n  window:\n    clear: \"#202020\"\n")), &fallback);
-        expect(resolved.colour("colors.window.clear").value().rgba == Rgba{0x20, 0x20, 0x20, 0xFF});
+        const auto resolved = resolveTheme(parseOrFail(withHeader("palette:\n  window:\n    clear: \"#202020\"\n")), &fallback);
+        expect(resolved.colour("palette.window.clear").value().rgba == Rgba{0x20, 0x20, 0x20, 0xFF});
     };
 
     "references are late-bound against the final ramps"_test = [&] {
         const auto resolved = resolveTheme(parseOrFail(withHeader("ramps:\n  blue:\n    500: \"#FF0000\"\n")), &fallback);
-        expect(resolved.colour("colors.status.success").value().rgba == Rgba{0xFF, 0x00, 0x00, 0xFF});
-        expect(resolved.colour("colors.status.warning").value().rgba == Rgba{0xFF, 0x00, 0x00, 0x80});
+        expect(resolved.colour("palette.status.success").value().rgba == Rgba{0xFF, 0x00, 0x00, 0xFF});
+        expect(resolved.colour("palette.status.warning").value().rgba == Rgba{0xFF, 0x00, 0x00, 0x80});
     };
 
     "a reference to a missing ramp step warns and shows magenta"_test = [] {
-        const auto resolved = resolveTheme(parseOrFail(withHeader("colors:\n  status:\n    error: \"@green.500\"\n")), nullptr);
-        expect(resolved.colour("colors.status.error").value().rgba == Rgba{0xFF, 0x00, 0xFF, 0xFF});
-        expect(std::ranges::any_of(resolved.warnings, [](const ThemeWarning& warning) { return warning.path == "colors.status.error"; }));
+        const auto resolved = resolveTheme(parseOrFail(withHeader("palette:\n  status:\n    error: \"@green.500\"\n")), nullptr);
+        expect(resolved.colour("palette.status.error").value().rgba == Rgba{0xFF, 0x00, 0xFF, 0xFF});
+        expect(std::ranges::any_of(resolved.warnings, [](const ThemeWarning& warning) { return warning.path == "palette.status.error"; }));
     };
 
     "a key neither side sets is absent"_test = [&] {
         const auto resolved = resolveTheme(parseOrFail(kHeader), &fallback);
-        expect(!resolved.colour("colors.window.rowAlt").has_value());
+        expect(!resolved.colour("palette.window.rowBackgroundAlternate").has_value());
     };
 };
 

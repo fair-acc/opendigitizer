@@ -5,6 +5,7 @@
 #include "PropertyLimitsTarget.hpp"
 #include "TestDashboardRunner.hpp"
 #include "UiControlCompatibilityTarget.hpp"
+#include "common/TouchHandler.hpp"
 
 #include <ToolbarView.hpp>
 #include <common/ImguiNodeEditorWrap.hpp>
@@ -66,13 +67,18 @@ constexpr const char* kSimpleGraph = "connections: []\n"
 using namespace test;
 
 constexpr ImVec2 kUiControlWindowSize{1024.f, 800.f};
-ImVec2           gUiControlWindowSize = kUiControlWindowSize; // of the test window of the UI control tests
+ImVec2           gUiControlWindowSize = kUiControlWindowSize;
 
 struct TestApp : public FlowgraphTestApp { // NOSONAR (more methods than authorized)
     using FlowgraphTestApp::FlowgraphTestApp;
 
     static constexpr std::array  kEditingButtons{"Add block...", "Add sub graph...", "Add remote signal...", "Rearrange blocks"};
     static constexpr const char* kLocalTabRef = "//Fit Window/Local";
+
+    [[nodiscard]] static ImGuiTestRef toolbarButton(const char* name) {
+        ImGuiWindow* overlay = ImGui::FindWindowByName("Button Overlay");
+        return overlay == nullptr ? ImGuiTestRef{} : ImGuiTestRef{overlay->GetID(std::format("###{}", name).c_str())};
+    }
 
     static constexpr auto fitGuiFunc = [](ImGuiTestContext*) {
         imw::Window window("Fit Window", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoSavedSettings);
@@ -128,16 +134,9 @@ struct TestApp : public FlowgraphTestApp { // NOSONAR (more methods than authori
         return nullptr;
     }
 
-    static ImRect getBlockRegionCanvasSpace(FlowgraphEditor& editor, const UiGraphBlock* block) {
-        editor.makeCurrent();
-        const auto   nodeId   = ax::NodeEditor::NodeId(block);
-        const ImVec2 position = ax::NodeEditor::GetNodePosition(nodeId);
-        return ImRect(position, position + ax::NodeEditor::GetNodeSize(nodeId));
-    }
-
     // do Yield(2) before calling this if the node was just created
     static ImVec2 nodeCentreOnScreen(FlowgraphEditor& editor, const UiGraphBlock* block) {
-        const ImRect node = getBlockRegionCanvasSpace(editor, block);
+        const ImRect node = editor.nodeRectInCanvas(*block);
         expect(node.Min.x < FLT_MAX && node.Min.y < FLT_MAX) << fatal << "the node editor does not know about this block yet";
         expect(node.GetWidth() > 0.f && node.GetHeight() > 0.f) << fatal << "the node has not been laid out yet, probably do Yield(2) in the test";
         return ax::NodeEditor::CanvasToScreen(node.GetCenter());
@@ -291,6 +290,9 @@ struct TestApp : public FlowgraphTestApp { // NOSONAR (more methods than authori
     }
 
     static void pressAndHoldUiControlDragHandle(ImGuiTestContext* ctx, FlowgraphEditor& editor, const UiGraphBlock* control) {
+        editor.makeCurrent();
+        ax::NodeEditor::NavigateToContent(0.0f);
+        ctx->Yield(2);
         ctx->MouseTeleportToPos(centerUiControlDragHandleInView(ctx, editor, control));
         ctx->Yield();
         ctx->MouseDown(ImGuiMouseButton_Left);
@@ -319,7 +321,7 @@ struct TestApp : public FlowgraphTestApp { // NOSONAR (more methods than authori
             for (const float fractionY : {0.5f, 0.1f, 0.9f}) {
                 const ImVec2 screenPos{view.Min.x + view.GetWidth() * fractionX, view.Min.y + view.GetHeight() * fractionY};
                 const ImVec2 canvasPos = ax::NodeEditor::ScreenToCanvas(screenPos);
-                const bool   onNode    = std::ranges::any_of(gState->blocks(), [&](const auto& block) { return getBlockRegionCanvasSpace(editor, block.get()).Contains(canvasPos); });
+                const bool   onNode    = std::ranges::any_of(gState->blocks(), [&](const auto& block) { return editor.nodeRectInCanvas(*block).Contains(canvasPos); });
                 if (!onNode) {
                     return screenPos;
                 }
@@ -444,6 +446,61 @@ struct TestApp : public FlowgraphTestApp { // NOSONAR (more methods than authori
     }
 
     void registerTests() override { // NOSONAR (cognitive complexity)
+        {
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "flowgraph", "drawBlockShape draws each gr::BlockShape inside its rectangle, each with its own outline");
+            t->TestFunc  = [](ImGuiTestContext*) {
+                constexpr ImU32 kFill = IM_COL32(10, 20, 30, 255);
+                const ImRect    rect({0.f, 0.f}, {200.f, 60.f});
+                constexpr float kBorder        = 2.f;
+                constexpr int   kProbesPerSide = 21;
+                constexpr float kOffCentre     = .37f; // no probe on the diagonal two fill triangles share
+                const auto      filledAt       = [](const ImDrawList& drawList, ImVec2 point) {
+                    for (int i = 0; i + 2 < drawList.IdxBuffer.Size; i += 3) {
+                        const ImDrawVert& a = drawList.VtxBuffer[static_cast<int>(drawList.IdxBuffer[i])];
+                        const ImDrawVert& b = drawList.VtxBuffer[static_cast<int>(drawList.IdxBuffer[i + 1])];
+                        const ImDrawVert& c = drawList.VtxBuffer[static_cast<int>(drawList.IdxBuffer[i + 2])];
+                        if (a.col != kFill || b.col != kFill || c.col != kFill) {
+                            continue;
+                        }
+                        if (ImTriangleContainsPoint(a.pos, b.pos, c.pos, point)) {
+                            return true;
+                        }
+                    }
+                    return false;
+                };
+
+                std::vector<std::vector<bool>> coverages;
+                for (const gr::BlockShape shape : gr::meta::enumValues<gr::BlockShape>()) {
+                    const std::string_view shapeName = gr::meta::enumName(shape).value_or("");
+                    ImDrawList             drawList(ImGui::GetDrawListSharedData());
+                    drawList._ResetForNewFrame();
+                    drawList.Flags &= ~(ImDrawListFlags_AntiAliasedLines | ImDrawListFlags_AntiAliasedLinesUseTex | ImDrawListFlags_AntiAliasedFill); // mitred joins would reach past the rectangle
+                    drawList.PushClipRectFullScreen();
+                    gr::od::drawBlockShape(drawList, rect, shape, kFill, IM_COL32_WHITE, kBorder, 0.f);
+                    expect(drawList.VtxBuffer.Size > 0) << shapeName;
+                    const ImRect bounds(rect.Min - ImVec2(kBorder, kBorder), rect.Max + ImVec2(kBorder, kBorder));
+                    expect(std::ranges::all_of(drawList.VtxBuffer, [&bounds](const ImDrawVert& vertex) { return bounds.Contains(vertex.pos); })) << shapeName << " stays inside its rectangle";
+
+                    std::vector<bool> coverage;
+                    for (int row = 0; row < kProbesPerSide; ++row) {
+                        for (int column = 0; column < kProbesPerSide; ++column) {
+                            const ImVec2 fraction{(static_cast<float>(column) + kOffCentre) / kProbesPerSide, (static_cast<float>(row) + .5f) / kProbesPerSide};
+                            coverage.push_back(filledAt(drawList, rect.Min + rect.GetSize() * fraction));
+                        }
+                    }
+                    expect(coverage[(kProbesPerSide * kProbesPerSide) / 2]) << shapeName << " fills its centre";
+                    if (shape == gr::BlockShape::rectangle) {
+                        expect(std::ranges::all_of(coverage, std::identity{})) << "the rectangle fills it all";
+                    } else {
+                        expect(!coverage[kProbesPerSide - 1]) << shapeName << " leaves the top-right corner free";
+                    }
+                    coverages.push_back(std::move(coverage));
+                }
+                std::ranges::sort(coverages);
+                expect(std::ranges::adjacent_find(coverages) == coverages.end()) << "no two shapes cover the same probes";
+            };
+        }
+
         constexpr auto basicGuiFunc = [](ImGuiTestContext*) {
             imw::Window window("Test Window", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoSavedSettings);
             ImGui::SetWindowPos({0, 0});
@@ -907,7 +964,7 @@ struct TestApp : public FlowgraphTestApp { // NOSONAR (more methods than authori
                 expect(arithmeticBlockCount() == 0) << fatal << "initial number of blocks should be 0, verifying that it increases to 1";
 
                 ctx->SetRef("Test Window");
-                ctx->ItemClick("//Button Overlay/Add block...");
+                ctx->ItemClick(toolbarButton("Add block..."));
                 ctx->Yield();
 
                 chooseInBlockSelector(ctx, "opendigitizer::Arithmetic", "<float64>");
@@ -1161,7 +1218,7 @@ connections:
                     expect(gpu->computeDomainFallbackReason.empty() && tpu->computeDomainFallbackReason.empty()) << "both run on their domains" << fatal;
 
                     const auto onScreen = [&editor](const UiGraphBlock* node) {
-                        const ImRect rect = getBlockRegionCanvasSpace(editor, node);
+                        const ImRect rect = editor.nodeRectInCanvas(*node);
                         return ImRect(ax::NodeEditor::CanvasToScreen(rect.Min), ax::NodeEditor::CanvasToScreen(rect.Max));
                     };
                     // between two blocks' facing edges, inset past their port icons, which keep their data type's colour
@@ -1172,7 +1229,7 @@ connections:
                     // the glyph's upper half, clear of the bottom border that runs through it
                     const auto& style     = LookAndFeel::instance().flowgraph;
                     const auto  glyphArea = [&editor, &style](const UiGraphBlock* node) {
-                        const ImVec2 corner = getBlockRegionCanvasSpace(editor, node).Max;
+                        const ImVec2 corner = editor.nodeRectInCanvas(*node).Max;
                         const float  size   = style.computeDomainGlyphSize;
                         const ImVec2 min    = ax::NodeEditor::CanvasToScreen(ImVec2(corner.x - style.nodeRounding - size - 1.f, corner.y - .5f * size - 1.f));
                         const ImVec2 max    = ax::NodeEditor::CanvasToScreen(ImVec2(corner.x - style.nodeRounding + 1.f, corner.y));
@@ -1197,7 +1254,7 @@ connections:
                         return share > .4f && std::hypot(p.x - share * d.x, p.y - share * d.y, p.z - share * d.z) < .15f;
                     };
                     const auto inkPixelsOver = [ctx, &inkOf](const ImRect& screenRect, const ImVec4& background, const ImVec4& colour) { return std::ranges::count_if(captureSettledPixels(*ctx, screenRect).rgba, [&](unsigned int pixel) { return inkOf(pixel, background, colour); }); };
-                    const auto inkPixels     = [&inkPixelsOver, &palette](const ImRect& screenRect, const ImVec4& colour) { return inkPixelsOver(screenRect, palette.flowgraphNodeBg, colour); };
+                    const auto inkPixels     = [&inkPixelsOver, &palette](const ImRect& screenRect, const ImVec4& colour) { return inkPixelsOver(screenRect, palette.flowgraph.nodeBackground, colour); };
                     const auto linkPixels    = [&inkPixelsOver](const ImRect& screenRect, const ImVec4& colour) { return inkPixelsOver(screenRect, FlowgraphEditor::canvasBackgroundColor().value_or(ImGui::GetStyleColorVec4(ImGuiCol_WindowBg)), colour); };
                     const auto float32Style  = ImGui::ColorConvertU32ToFloat4(styleForDataType("float32").color());
 
@@ -1205,23 +1262,23 @@ connections:
                         expect(LookAndFeel::instance().fontGlyphs->IsGlyphInFont(static_cast<ImWchar>(codepoint))) << std::format("od-glyphs has U+{:04X}", static_cast<unsigned>(codepoint));
                     }
                     // ~80 of a 1.5 px border around a 63 x 42 px block are unblended; a chip glyph's upper half inks 14 pixels, none without it
-                    for (const auto& [node, colour, name] : {std::tuple{gpu, palette.flowgraphGpu, "GPU"}, std::tuple{tpu, palette.flowgraphTpu, "TPU"}}) {
+                    for (const auto& [node, colour, name] : {std::tuple{gpu, palette.flowgraph.gpu, "GPU"}, std::tuple{tpu, palette.flowgraph.tpu, "TPU"}}) {
                         const auto border = pixelsOf(onScreen(node), colour);
                         const auto glyph  = inkPixels(glyphArea(node), colour);
                         expect(border > 40) << std::format("the {} block's border: {} pixels", name, border);
                         expect(glyph > 6) << std::format("the {} block's glyph: {} pixels", name, glyph);
                     }
-                    const auto gpuLink  = linkPixels(linkArea(source, gpu), palette.flowgraphGpu); // each counts its own colour only: the three links fan out of one port
-                    const auto tpuLink  = linkPixels(linkArea(source, tpu), palette.flowgraphTpu);
-                    const auto hostLink = linkPixels(linkArea(source, stuck), palette.flowgraphHostLink);
+                    const auto gpuLink  = linkPixels(linkArea(source, gpu), palette.flowgraph.gpu); // each counts its own colour only: the three links fan out of one port
+                    const auto tpuLink  = linkPixels(linkArea(source, tpu), palette.flowgraph.tpu);
+                    const auto hostLink = linkPixels(linkArea(source, stuck), palette.flowgraph.hostLink);
                     // a 1 px link inks at least one pixel of every column of the gap it crosses, wherever it lies on the pixel grid
                     const auto halfGap = [&](const UiGraphBlock* to) { return static_cast<std::ptrdiff_t>(linkArea(source, to).GetWidth() / 2.f); };
                     expect(gpuLink > halfGap(gpu) && tpuLink > halfGap(tpu)) << std::format("the links into the device blocks: {} GPU, {} TPU pixels", gpuLink, tpuLink);
                     expect(hostLink > halfGap(stuck)) << std::format("the host link: {} pixels", hostLink);
                     expect(eq(pixelsOf(linkArea(source, stuck), float32Style), 0)) << "no link in its data type's colour";
-                    expect(eq(pixelsOf(onScreen(source), palette.flowgraphGpu), 0)) << "the host block's border";
-                    expect(eq(pixelsOf(onScreen(stuck), palette.flowgraphGpu), 0)) << "the block that fell back has the host's border";
-                    const auto glyphOnStuck = inkPixels(glyphArea(stuck), palette.flowgraphGpuError);
+                    expect(eq(pixelsOf(onScreen(source), palette.flowgraph.gpu), 0)) << "the host block's border";
+                    expect(eq(pixelsOf(onScreen(stuck), palette.flowgraph.gpu), 0)) << "the block that fell back has the host's border";
+                    const auto glyphOnStuck = inkPixels(glyphArea(stuck), palette.flowgraph.gpuError);
                     expect(glyphOnStuck > 10) << std::format("the red glyph of the block that fell back: {} pixels", glyphOnStuck);
 
                     // below the GPU block only its glyph has the GPU colour: its ink ends where the corner's rounding begins
@@ -1232,7 +1289,7 @@ connections:
                         ImRect       ink(ImVec2(FLT_MAX, FLT_MAX), ImVec2(-FLT_MAX, -FLT_MAX));
                         for (int y = 0; y < image.height; ++y) {
                             for (int x = 0; x < image.width; ++x) {
-                                if (inkOf(image.rgba[static_cast<std::size_t>(y * image.width + x)], palette.flowgraphNodeBg, palette.flowgraphGpu)) {
+                                if (inkOf(image.rgba[static_cast<std::size_t>(y * image.width + x)], palette.flowgraph.nodeBackground, palette.flowgraph.gpu)) {
                                     ink.Add(below.Min + ImVec2(static_cast<float>(x), static_cast<float>(y)));
                                 }
                             }
@@ -1244,20 +1301,105 @@ connections:
                     expect(gpuInk.Max.x <= roundingStart + .5f && gpuInk.Max.x > roundingStart - 3.f) << std::format("the glyph's ink ends at {}, where the rounding begins at {}", gpuInk.Max.x, roundingStart);
 
                     // zoomed out, the glyph shrinks with its block: its ink shrinks with the area, under half of it below a zoom of 0.6
-                    const auto   glyphAtOne = inkPixels(glyphArea(gpu), palette.flowgraphGpu);
+                    const auto   glyphAtOne = inkPixels(glyphArea(gpu), palette.flowgraph.gpu);
                     auto*        context    = imw::node_editor::toEditorContextInternal(editor._editorPtr);
                     const ImRect view       = context->GetViewRect();
                     context->NavigateTo(ImRect(view.GetCenter() - view.GetSize(), view.GetCenter() + view.GetSize()), true, 0.f);
                     waitForSettledView(ctx, editor);
                     const float zoomedOut  = viewZoom(editor);
-                    const auto  glyphSmall = inkPixels(glyphArea(gpu), palette.flowgraphGpu);
+                    const auto  glyphSmall = inkPixels(glyphArea(gpu), palette.flowgraph.gpu);
                     expect(zoomedOut < .6f) << std::format("zoomed out: {}", zoomedOut);
                     expect(2 * glyphSmall < glyphAtOne) << std::format("the GPU glyph: {} pixels at 1:1, {} at {:.2f}", glyphAtOne, glyphSmall, zoomedOut);
 
-                    ctx->MouseMoveToPos(glyphArea(stuck).GetCenter());
+                    const ImVec2 stuckCorner = editor.nodeRectInCanvas(*stuck).Max;
+                    ctx->MouseMoveToPos(ax::NodeEditor::CanvasToScreen(ImVec2(stuckCorner.x - style.nodeRounding - .5f * style.computeDomainGlyphSize, stuckCorner.y)));
                     gState->waitUntil(ctx, "the glyph of the block that fell back shows its tooltip", [] { return std::ranges::any_of(GImGui->Windows, [](const ImGuiWindow* window) { return window->WasActive && std::string_view(window->Name).contains("##Tooltip"); }); });
                     captureScreenshot(*ctx, "Fit Window");
                 };
+                gState->stopScheduler();
+            };
+        }
+
+        {
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "flowgraph", "A two-finger pinch zooms the view about the fingers, which keep the canvas point between them");
+            t->GuiFunc   = fitGuiFunc;
+
+            t->TestFunc = [](ImGuiTestContext* ctx) {
+                using Touch  = TouchHandler<>;
+                auto& editor = loadGraph(ctx, 2UZ);
+                waitForSettledView(ctx, editor);
+                auto*        context = imw::node_editor::toEditorContextInternal(editor._editorPtr);
+                const ImVec2 centre  = context->GetRect().GetCenter();
+                editor.makeCurrent();
+                const ImVec2 canvasPointAtCentre = ax::NodeEditor::ScreenToCanvas(centre);
+                const float  zoomBefore          = viewZoom(editor);
+
+                const auto placeFingers = [&centre](float halfDistance) {
+                    Touch::nFingers         = 2UZ;
+                    Touch::fingerPressed[0] = Touch::fingerPressed[1] = true;
+                    Touch::fingerPos[0]                               = centre - ImVec2(halfDistance, 0.f);
+                    Touch::fingerPos[1]                               = centre + ImVec2(halfDistance, 0.f);
+                    Touch::gestureCentre                              = centre;
+                    Touch::fingerLastChangeTimeStamp[0] = Touch::fingerLastChangeTimeStamp[1] = std::chrono::system_clock::now();
+                };
+                for (float halfDistance = 40.f; halfDistance <= 80.f; halfDistance += 5.f) {
+                    placeFingers(halfDistance);
+                    ctx->Yield();
+                }
+                Touch::nFingers         = 0UZ;
+                Touch::fingerPressed[0] = Touch::fingerPressed[1] = false;
+                waitForSettledView(ctx, editor);
+
+                expect(approx(viewZoom(editor), 2.f * zoomBefore, .05f * zoomBefore)) << std::format("spreading the fingers to twice their distance doubles the zoom: {} -> {}", zoomBefore, viewZoom(editor));
+                editor.makeCurrent();
+                const ImVec2 drift = ax::NodeEditor::ScreenToCanvas(centre) - canvasPointAtCentre;
+                expect(std::abs(drift.x) < 2.f && std::abs(drift.y) < 2.f) << std::format("the canvas point between the fingers stays there, drift ({}, {})", drift.x, drift.y);
+                gState->stopScheduler();
+            };
+        }
+
+        {
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "flowgraph", "A one-finger drag on the empty canvas pans the view at the same zoom; one starting on a block does not");
+            t->GuiFunc   = fitGuiFunc;
+
+            t->TestFunc = [](ImGuiTestContext* ctx) {
+                using Touch  = TouchHandler<>;
+                auto& editor = loadGraph(ctx, 2UZ);
+                waitForSettledView(ctx, editor);
+                auto*      context    = imw::node_editor::toEditorContextInternal(editor._editorPtr);
+                const auto dragFinger = [&](ImVec2 from, ImVec2 to) {
+                    ctx->MouseMoveToPos(from);
+                    Touch::nFingers         = 1UZ;
+                    Touch::fingerPressed[0] = true;
+                    constexpr int kSteps    = 10;
+                    for (int step = 0; step <= kSteps; ++step) {
+                        Touch::fingerPos[0]                 = from + (to - from) * (static_cast<float>(step) / kSteps);
+                        Touch::fingerLastChangeTimeStamp[0] = std::chrono::system_clock::now();
+                        ctx->Yield();
+                    }
+                    Touch::nFingers          = 0UZ;
+                    Touch::fingerPressed[0]  = false;
+                    Touch::gestureDragActive = false;
+                    ctx->Yield();
+                };
+
+                const ImVec2 emptyPoint = context->GetRect().Min + ImVec2(8.f, 8.f);
+                editor.makeCurrent();
+                const ImVec2 canvasPointUnderFinger = ax::NodeEditor::ScreenToCanvas(emptyPoint);
+                const float  zoomBefore             = viewZoom(editor);
+                const ImVec2 moveBy{120.f, 60.f};
+                dragFinger(emptyPoint, emptyPoint + moveBy);
+                editor.makeCurrent();
+                const ImVec2 drift = ax::NodeEditor::ScreenToCanvas(emptyPoint + moveBy) - canvasPointUnderFinger;
+                expect(std::abs(drift.x) < 2.f && std::abs(drift.y) < 2.f) << std::format("the canvas point under the finger follows it, drift ({}, {})", drift.x, drift.y);
+                expect(approx(viewZoom(editor), zoomBefore, .01f * zoomBefore)) << "panning keeps the zoom";
+
+                editor.makeCurrent();
+                const ImVec2 blockCentre = ax::NodeEditor::CanvasToScreen(editor.nodeRectInCanvas(*gState->blocks().front()).GetCenter());
+                const ImVec2 viewBefore  = context->GetViewRect().Min;
+                dragFinger(blockCentre, blockCentre + moveBy);
+                const ImVec2 viewMoved = context->GetViewRect().Min - viewBefore;
+                expect(std::abs(viewMoved.x) < 1.f && std::abs(viewMoved.y) < 1.f) << std::format("a drag starting on a block leaves the view, moved ({}, {})", viewMoved.x, viewMoved.y);
                 gState->stopScheduler();
             };
         }
@@ -1272,13 +1414,13 @@ connections:
 
                 const ImGuiWindow* buttonOverlay = ctx->GetWindowByRef("//Button Overlay");
                 for (const char* label : kEditingButtons) {
-                    expect(ctx->ItemExists(std::format("//Button Overlay/{}", label).c_str())) << std::format("'{}' shown by default", label);
-                    const ImRect button = ctx->ItemInfo(std::format("//Button Overlay/{}", label).c_str()).RectFull;
+                    expect(ctx->ItemExists(toolbarButton(label))) << std::format("'{}' shown by default", label);
+                    const ImRect button = ctx->ItemInfo(toolbarButton(label)).RectFull;
                     expect(buttonOverlay != nullptr && buttonOverlay->InnerClipRect.Contains(button)) << std::format("'{}' is not cut off by the bar", label);
                 }
                 expect(ctx->ItemExists(kLocalTabRef)) << "tab bar shown by default";
 
-                ctx->ItemClick("//Button Overlay/Rearrange blocks");
+                ctx->ItemClick(toolbarButton("Rearrange blocks"));
                 waitForSettledView(ctx, editor);
                 const auto arrangedByButton = nodePositions(editor);
 
@@ -1309,7 +1451,7 @@ connections:
                 waitForSettledView(ctx, largeEditor);
 
                 for (const char* label : kEditingButtons) {
-                    expect(!ctx->ItemExists(std::format("//Button Overlay/{}", label).c_str())) << std::format("'{}' hidden", label);
+                    expect(toolbarButton(label).ID == 0 || !ctx->ItemExists(toolbarButton(label))) << std::format("'{}' hidden", label);
                 }
                 expect(!ctx->ItemExists(kLocalTabRef)) << "no tab bar";
 
@@ -1649,10 +1791,7 @@ connections:
 
                 "the button for the trigger is in the block itself"_test = [&] {
                     const ImRect button = canvasItemRect(ctx, "**/Trig");
-                    editor.makeCurrent();
-                    const auto   nodeId       = ax::NodeEditor::NodeId(findRootChildByName("controlTrigger"));
-                    const ImVec2 nodePosition = ax::NodeEditor::GetNodePosition(nodeId);
-                    expect(ImRect(nodePosition, nodePosition + ax::NodeEditor::GetNodeSize(nodeId)).Contains(button));
+                    expect(editor.nodeRectInCanvas(*findRootChildByName("controlTrigger")).Contains(button));
                 };
 
                 "pressing the button sets the targeted property"_test = [&] {
@@ -1912,12 +2051,9 @@ connections:
 
                 "the target list is drawn below the control block, within its horizontal extent"_test = [&] {
                     const ImRect button = canvasItemRect(ctx, specificTargetUnlinkButton);
-                    editor.makeCurrent();
-                    const auto   nodeId       = ax::NodeEditor::NodeId(findRootChildByName("controlA"));
-                    const ImVec2 nodePosition = ax::NodeEditor::GetNodePosition(nodeId);
-                    const ImVec2 nodeSize     = ax::NodeEditor::GetNodeSize(nodeId);
-                    expect(ge(button.Min.y, nodePosition.y + nodeSize.y)) << "drawn below the block";
-                    expect(ge(button.Min.x, nodePosition.x) && le(button.Max.x, nodePosition.x + nodeSize.x)) << "drawn between the min and max X of the block";
+                    const ImRect node   = editor.nodeRectInCanvas(*findRootChildByName("controlA"));
+                    expect(ge(button.Min.y, node.Max.y)) << "drawn below the block";
+                    expect(ge(button.Min.x, node.Min.x) && le(button.Max.x, node.Max.x)) << "drawn between the min and max X of the block";
                 };
 
                 "pressing the line above the dot of a target removes that entry from the target_map"_test = [&] {
@@ -1946,7 +2082,7 @@ connections:
                     clickCanvasItem(ctx, editor, "**/controlA.target.sinkA:signal_quantity.unlink");
                     expect(gState->waitUntil(ctx, "the target has been removed", [] { return getTargetMapForBlock("controlA").empty(); })) << fatal;
                     expect(gState->waitUntil(ctx, "the line segment of the target is gone", [&] { return !ctx->ItemExists("**/controlA.target.sinkA:signal_quantity.unlink"); }));
-                    expect(ge(canvasItemRect(ctx, "**/controlA.uiDragHandle").Min.y, getBlockRegionCanvasSpace(editor, control).Max.y)) << "below the block";
+                    expect(ge(canvasItemRect(ctx, "**/controlA.uiDragHandle").Min.y, editor.nodeRectInCanvas(*control).Max.y)) << "below the block";
                     captureScreenshot(*ctx);
                 };
 
@@ -2217,7 +2353,7 @@ connections:
         }
 
         {
-            ImGuiTest* t = IM_REGISTER_TEST(engine(), "flowgraph", "the block panel places its widgets by the theme's layout, beside and below the graph");
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "flowgraph", "the block panel places the editor below the preview and from its left edge, beside and below the graph");
             t->GuiFunc   = uiControlGuiFunc;
 
             t->TestFunc = [](ImGuiTestContext* ctx) {
@@ -2233,43 +2369,103 @@ connections:
                 auto&      editor       = loadUiControlGraph(ctx, "examples/qa_property_limits.grc");
                 openBlockPropertyPanelWaitMetainfo(ctx, editor, "doubleToNumericLimit");
 
-                "a panel beside the graph has the neighbors preview above the tabs, and the tabs above the editor"_test = [&] {
+                const auto editorBelowPreviewFromItsLeftEdge = [&] {
                     const ImRect preview     = rectOfWindow(windowNamed("scroll_area"));
                     const ImRect editorChild = rectOfWindow(windowNamed("Settings"));
-                    const ImRect settingsTab = ctx->ItemInfo("**/settings_tabs/Settings").RectFull;
-                    const ImRect moreTab     = ctx->ItemInfo("**/settings_tabs/more...").RectFull;
-                    expect(preview.GetArea() > 0.f && editorChild.GetArea() > 0.f) << fatal << "the preview and the editor are drawn";
-                    expect(le(preview.Max.y, settingsTab.Min.y) && le(settingsTab.Max.y, editorChild.Min.y)) << "preview, tabs, editor from top to bottom";
-                    expect(le(settingsTab.Max.x, moreTab.Min.x) && eq(settingsTab.Min.y, moreTab.Min.y)) << "the tabs side by side";
+                    return preview.GetArea() > 0.f && editorChild.GetArea() > 0.f && preview.Max.y <= editorChild.Min.y && std::abs(preview.Min.x - editorChild.Min.x) <= 1.f;
                 };
 
-                "the more... tab shows the settings that are not visible"_test = [&] {
-                    expect(ctx->ItemExists("**/##parameter_value")) << "the visible setting on the Settings tab";
-                    ctx->ItemClick("**/settings_tabs/more...");
-                    gState->waitUntil(ctx, "the visible setting is gone", [ctx] { return !ctx->ItemExists("**/##parameter_value"); });
-                    ctx->ItemClick("**/settings_tabs/Settings");
-                    gState->waitUntil(ctx, "the visible setting is back", [ctx] { return ctx->ItemExists("**/##parameter_value"); });
+                "a panel beside the graph has the neighbors preview above the editor, which starts at its left edge, and no tabs"_test = [&] {
+                    expect(editorBelowPreviewFromItsLeftEdge());
+                    expect(!ctx->ItemExists("**/settings_tabs/more...")) << "one list, no tabs";
                 };
 
-                "a panel below the graph has the neighbors preview beside the tabs and the editor"_test = [&] {
+                "one list has the visible settings first and the others below them"_test = [&] {
+                    expect(ctx->ItemExists("**/##parameter_value") && ctx->ItemExists("**/##parameter_compute_domain")) << fatal << "a visible and a further setting";
+                    expect(lt(ctx->ItemInfo("**/##parameter_value").RectFull.Max.y, ctx->ItemInfo("**/##parameter_compute_domain").RectFull.Min.y)) << "the visible one first";
+                };
+
+                "the settings beside the graph fit without a horizontal scrollbar"_test = [&] {
+                    const ImGuiWindow* editorChild = windowNamed("Settings");
+                    expect(editorChild != nullptr) << fatal;
+                    expect(le(editorChild->ScrollMax.x, 0.f)) << std::format("{} px scroll", editorChild->ScrollMax.x);
+                };
+
+                "a panel below the graph has the neighbors preview above the editor too, which starts at its left edge"_test = [&] {
                     gUiControlWindowSize = ImVec2{700.f, 900.f};
-                    gState->waitUntil(ctx, "the panel below the graph has the preview left of the editor", [&] {
-                        const ImRect preview     = rectOfWindow(windowNamed("scroll_area"));
-                        const ImRect editorChild = rectOfWindow(windowNamed("Settings"));
-                        return preview.GetArea() > 0.f && editorChild.GetArea() > 0.f && preview.Max.x <= editorChild.Min.x;
-                    });
+                    gState->waitUntil(ctx, "the panel below the graph has the editor below the preview, from its left edge", editorBelowPreviewFromItsLeftEdge);
                     gUiControlWindowSize = kUiControlWindowSize;
                 };
 
-                "a block without visible settings has no tabs"_test = [] {
-                    const layout::SvgLayout            panelLayout = components::readAndParseLayout("assets/layouts/BlockPanel.svg");
-                    const layout::NodeIsDisplayedBools displayed   = layout::resolveDisplayedNodes(panelLayout, {{"hasVisibleSettings", false}, {"isLandscape", false}});
-                    for (std::size_t node = 0UZ; node < panelLayout.nodes.size(); ++node) {
-                        const std::string& widget = panelLayout.nodes[node].widget;
-                        expect(!displayed.isDisplayed[node] || (widget != "blockSettingsTab" && widget != "blockMoreTab")) << widget;
-                    }
+                "on a phone the panel's block icon is as high as the block's name, in a margin scaled with it"_test = [&] {
+                    auto&             lookAndFeel              = LookAndFeel::mutableInstance();
+                    gr::on_scope_exit restoreCompactThresholds = [&lookAndFeel, enter = lookAndFeel.compactEnterShortSide, leave = lookAndFeel.compactLeaveShortSide] {
+                        lookAndFeel.compactEnterShortSide = enter;
+                        lookAndFeel.compactLeaveShortSide = leave;
+                    };
+                    lookAndFeel.compactEnterShortSide = std::numeric_limits<float>::max();
+                    lookAndFeel.compactLeaveShortSide = std::numeric_limits<float>::max();
+                    gState->waitUntil(ctx, "the frame is compact", [] { return gAppState.compact; });
+                    ctx->Yield(2);
+                    const ImGuiWindow* preview = windowNamed("scroll_area");
+                    expect(preview != nullptr) << fatal;
+                    ImGui::PushFont(lookAndFeel.fontBig());
+                    const float nameHeight = ImGui::GetFontSize();
+                    ImGui::PopFont();
+                    const auto& flowgraph  = lookAndFeel.flowgraph;
+                    const float iconHeight = flowgraph.compactPreviewCenterBlockFontMultiple * nameHeight;
+                    const float margin     = flowgraph.previewMargin.y * iconHeight / flowgraph.previewCenterBlockSize;
+                    expect(approx(preview->Size.y, iconHeight + 2.f * margin, 1.f)) << std::format("preview {} px, name {} px", preview->Size.y, nameHeight);
                 };
 
+                finishUiControlTest();
+            };
+        }
+
+        {
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "flowgraph", "a one-finger drag up the settings scrolls them and leaves the graph where it is");
+            t->GuiFunc   = uiControlGuiFunc;
+
+            t->TestFunc = [](ImGuiTestContext* ctx) {
+                using Touch          = TouchHandler<>;
+                gUiControlWindowSize = ImVec2{1200.f, 360.f};
+                auto& editor         = loadUiControlGraph(ctx, "examples/qa_property_limits.grc");
+                openBlockPropertyPanelWaitMetainfo(ctx, editor, "doubleToNumericLimit");
+                const auto settingsWindow = [] {
+                    for (ImGuiWindow* window : ImGui::GetCurrentContext()->Windows) {
+                        if (window->WasActive && std::string_view(window->Name).starts_with("BlockControlsPanel/") && std::string_view(window->Name).contains("Settings")) {
+                            return window;
+                        }
+                    }
+                    return static_cast<ImGuiWindow*>(nullptr);
+                };
+                gState->waitUntil(ctx, "the settings overflow their list", [&] { return settingsWindow() != nullptr && settingsWindow()->ScrollMax.y > 0.f; });
+
+                auto*        context    = imw::node_editor::toEditorContextInternal(editor._editorPtr);
+                const ImVec2 viewBefore = context->GetViewRect().Min;
+                const ImRect list       = settingsWindow()->InnerRect;
+                const ImVec2 from{list.Min.x + 4.f, list.Max.y - 8.f};
+                const ImVec2 to = from - ImVec2{0.f, list.GetHeight() / 2.f};
+                ctx->MouseMoveToPos(from);
+                Touch::nFingers         = 1UZ;
+                Touch::fingerPressed[0] = true;
+                constexpr int kSteps    = 10;
+                for (int step = 0; step <= kSteps; ++step) {
+                    Touch::fingerPos[0]                 = from + (to - from) * (static_cast<float>(step) / kSteps);
+                    Touch::fingerLastChangeTimeStamp[0] = std::chrono::system_clock::now();
+                    ctx->Yield();
+                }
+                Touch::nFingers          = 0UZ;
+                Touch::fingerPressed[0]  = false;
+                Touch::gestureDragActive = false;
+                ctx->Yield();
+
+                expect(gt(settingsWindow()->Scroll.y, 0.f)) << "the list follows the finger";
+                expect(approx(settingsWindow()->Scroll.y, std::min(from.y - to.y, settingsWindow()->ScrollMax.y), 2.f));
+                const ImVec2 viewDrift = context->GetViewRect().Min - viewBefore;
+                expect(std::abs(viewDrift.x) < 1.f && std::abs(viewDrift.y) < 1.f) << "the graph under the panel does not pan";
+                expect(!components::InputKeypad::isVisible()) << "the release opens no keypad";
+                gUiControlWindowSize = kUiControlWindowSize;
                 finishUiControlTest();
             };
         }

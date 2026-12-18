@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="412" height="915">
+  <svg id="mainWindow" x="0" y="0" width="412" height="915">
+    <!-- AuroraDawn on a phone: the glows, a narrower header pill and status pill -->
+    <defs>
+      <linearGradient id="night" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FDF6FF"/><stop offset="1" stop-color="#EAF2FF"/></linearGradient>
+      <radialGradient id="glowA" cx="0.5" cy="0.5" r="0.5">
+        <stop offset="0" stop-color="#7BE0C3" stop-opacity="0.55"/><stop offset="0.55" stop-color="#8FD3FF" stop-opacity="0.18"/><stop offset="1" stop-color="#8FD3FF" stop-opacity="0"/>
+      </radialGradient>
+      <radialGradient id="glowB" cx="0.5" cy="0.5" r="0.5">
+        <stop offset="0" stop-color="#C6B4FF" stop-opacity="0.5"/><stop offset="0.6" stop-color="#FFB3DA" stop-opacity="0.12"/><stop offset="1" stop-color="#FFB3DA" stop-opacity="0"/>
+      </radialGradient>
+      <linearGradient id="rimMain" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0" stop-color="#4CC9F0"/><stop offset="0.5" stop-color="#9D7BFF"/><stop offset="1" stop-color="#FF7AC6"/>
+      </linearGradient>
+    </defs>
+    <g id="guides" fill="none" stroke="#f0f" stroke-opacity="0">
+      <rect id="stretchAcross" data-stretch="x" x="60" y="0" width="292" height="915"/>
+      <rect id="stretchDown" data-stretch="y" x="0" y="150" width="412" height="600"/>
+    </g>
+    <rect width="412" height="915" fill="url(#night)"/>
+    <ellipse cx="60" cy="90" rx="260" ry="200" fill="url(#glowA)"/>
+    <ellipse cx="360" cy="840" rx="280" ry="220" fill="url(#glowB)"/>
+    <ellipse cx="350" cy="40" rx="160" ry="100" fill="url(#glowB)" opacity="0.6"/>
+    <ellipse cx="70" cy="820" rx="200" ry="140" fill="url(#glowA)" opacity="0.45"/>
+    <rect x="6" y="6" width="400" height="50" rx="25" fill="#FFFFFF" fill-opacity="0.55" stroke="#B9C6F0" stroke-opacity="0.9"/>
+    <rect x="24" y="55" width="364" height="2" rx="1" fill="url(#rimMain)" opacity="0.85"/>
+    <rect data-display-conditions="statusBarShown" x="6" y="874" width="400" height="34" rx="17" fill="#FFFFFF" fill-opacity="0.55" stroke="#B9C6F0" stroke-opacity="0.9"/>
+    <svg id="header" data-display-mode="hbox" x="20" y="8" width="372" height="46">
+      <g data-widget="menuButton" data-display-conditions="editable"/>
+      <g data-h-size="8px"/>
+      <g data-widget="logo" data-v-size="auto"/>
+      <g data-h-size="8px"/>
+      <g data-widget="title" data-h-size="auto" data-v-size="auto" data-align-in="parent"/>
+      <g data-h-size="8px"/>
+      <g data-widget="clock" data-v-size="auto"/>
+      <g data-widget="developerMenu" data-display-conditions="editable"/>
+    </svg>
+    <svg id="pageArea" data-display-mode="vbox" x="8" y="64" width="396" height="802">
+      <g data-widget="toolbar" data-h-size="auto" data-display-conditions="showToolbar"/>
+      <g data-v-size="8px" data-display-conditions="showToolbar"/>
+      <g data-widget="page" data-h-size="auto" data-v-size="auto"/>
+    </svg>
+    <svg id="statusBar" data-statusbar="" data-display-mode="hbox" x="18" y="877" width="376" height="28">
+      <g data-widget="trafficLights"/>
+      <g data-h-size="8px"/>
+      <g data-widget="logPreview" data-h-size="auto"/>
+      <g data-h-size="8px"/>
+      <g data-widget="statusBarBlocks"/>
+      <g data-h-size="8px"/>
+      <g data-widget="version"/>
+    </svg>
+  </svg>
+</svg>

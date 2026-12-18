@@ -20,7 +20,7 @@ struct SearchPaths {
     std::vector<std::string> paths;
 
     inline static std::string normalisePath(std::string_view path) {
-        std::string trimmedPath(utils::trimWhitespace(path));
+        std::string trimmedPath(utils::trim_whitespace(path));
         if (trimmedPath.empty() || trimmedPath.starts_with("http://") || trimmedPath.starts_with("https://")) {
             return trimmedPath;
         }

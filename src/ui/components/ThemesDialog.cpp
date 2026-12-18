@@ -11,9 +11,11 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <format>
 #include <memory>
+#include <ranges>
 #include <tuple>
 #include <utility>
 
@@ -36,24 +38,108 @@ constexpr const char* kGlyphExport = "\u{f0c7}###themeExport"; // floppy-disk
 [[nodiscard]] std::uint32_t swatchColour(const theme::ResolvedTheme& resolved, std::string_view path) {
     const auto colour = resolved.colour(path);
     const auto rgba   = colour ? colour->rgba : theme::Rgba{};
-    return rgbToImGuiABGR((static_cast<std::uint32_t>(rgba.r) << 16) | (static_cast<std::uint32_t>(rgba.g) << 8) | rgba.b, rgba.a);
+    return rgbToImGuiABGR(theme::packedRgb(rgba), rgba.a);
+}
+
+[[nodiscard]] std::string hexOf(theme::Rgba colour) { return colour.a == 0xFFU ? std::format("#{:02X}{:02X}{:02X}", colour.r, colour.g, colour.b) : std::format("#{:02X}{:02X}{:02X}{:02X}", colour.r, colour.g, colour.b, colour.a); }
+
+[[nodiscard]] bool editColour(const char* label, theme::Rgba& colour) {
+    std::array<float, 3UZ> rgb{colour.r / 255.f, colour.g / 255.f, colour.b / 255.f};
+    if (!colorEdit3(label, rgb.data(), ImGuiColorEditFlags_NoInputs)) {
+        return false;
+    }
+    const auto byte = [](float channel) { return static_cast<std::uint8_t>(std::lround(std::clamp(channel, 0.f, 1.f) * 255.f)); };
+    colour          = {byte(rgb[0]), byte(rgb[1]), byte(rgb[2]), colour.a};
+    return true;
+}
+
+[[nodiscard]] std::optional<theme::ThemeEdit> editedThemeValue(const theme::KeyInfo& key, const theme::ResolvedTheme& resolved, float width) {
+    using enum theme::ValueKind;
+    ImGui::SetNextItemWidth(width);
+    switch (key.kind) {
+    case colour:
+    case colourOrText:
+    case colourOrAuto:
+    case rampColour: {
+        auto value = resolved.colour(key.path);
+        if (!value || value->kind != theme::ResolvedColour::Kind::value) {
+            ImGui::TextDisabled("%s", value && value->kind == theme::ResolvedColour::Kind::automatic ? "auto" : "text");
+            return std::nullopt;
+        }
+        return editColour("##colour", value->rgba) ? std::optional<theme::ThemeEdit>(hexOf(value->rgba)) : std::nullopt;
+    }
+    case colourList: {
+        std::vector<theme::Rgba> items   = resolved.colourList(key.path);
+        bool                     changed = false;
+        for (std::size_t index = 0UZ; index < items.size(); ++index) {
+            imw::ChangeId id(static_cast<int>(index));
+            changed |= editColour("##item", items[index]);
+            ImGui::SameLine(0.f, 2.f);
+        }
+        if (textButton("+") && items.size() < theme::kMaxThemeListItems) {
+            items.push_back(items.empty() ? theme::Rgba{} : items.back());
+            changed = true;
+        }
+        ImGui::SameLine(0.f, 2.f);
+        if (textButton("-") && items.size() > 1UZ) {
+            items.pop_back();
+            changed = true;
+        }
+        return changed ? std::optional<theme::ThemeEdit>(items | std::views::transform(hexOf) | std::ranges::to<std::vector>()) : std::nullopt;
+    }
+    case number: {
+        float      value  = resolved.number(key.path).value_or(key.min);
+        const bool edited = key.max <= 1.f ? ImGui::SliderFloat("##number", &value, key.min, key.max, "%.2f") : ImGui::DragFloat("##number", &value, .1f, key.min, key.max, "%.1f", ImGuiSliderFlags_AlwaysClamp);
+        return edited ? std::optional<theme::ThemeEdit>(static_cast<double>(value)) : std::nullopt;
+    }
+    case size2: {
+        auto value = resolved.vector(key.path).value_or(std::array<float, 2UZ>{key.min, key.min});
+        return ImGui::DragFloat2("##vector", value.data(), .05f, key.min, key.max, "%.2f", ImGuiSliderFlags_AlwaysClamp) ? std::optional<theme::ThemeEdit>(value) : std::nullopt;
+    }
+    case boolean: {
+        bool value = resolved.boolean(key.path).value_or(false);
+        return checkbox("##boolean", &value) ? std::optional<theme::ThemeEdit>(value) : std::nullopt;
+    }
+    case choice: {
+        const std::string               current = resolved.text(key.path).value_or(std::string{});
+        std::optional<theme::ThemeEdit> picked;
+        if (beginCombo("##choice", current.c_str())) {
+            for (const auto option : std::views::split(key.choices, '|')) {
+                const std::string text(option.begin(), option.end());
+                if (selectable(text.c_str(), text == current)) {
+                    picked = text;
+                }
+            }
+            endCombo();
+        }
+        return picked;
+    }
+    case text:
+    case file: {
+        std::string value = resolved.text(key.path).value_or(std::string{});
+        return ImGui::InputText("##text", &value) ? std::optional<theme::ThemeEdit>(value) : std::nullopt;
+    }
+    }
+    return std::nullopt;
 }
 
 [[nodiscard]] bool isActive(std::string_view name) { return theme::themeKey(name) == theme::themeKey(LookAndFeel::instance().themeName); }
+
+[[nodiscard]] bool checkedTextButton(std::string_view label, std::string_view idPrefix, bool checked) {
+    imw::StyleColor   buttonBackground(ImGuiCol_Button, ImGui::GetStyleColorVec4(checked ? ImGuiCol_ButtonActive : ImGuiCol_Button));
+    const std::string buttonLabel = std::format("{}{}###{}{}", checked ? kGlyphSelectedWithPadding : "", label, idPrefix, label);
+    return textButton(buttonLabel.c_str());
+}
 
 void drawGraphPreviewStyleButtons() {
     ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted("Graph previews:");
     using enum GraphPreviewStyle;
+    const GraphPreviewStyle shownStyle = gAppState.graphPreviewStyle.value_or(LookAndFeel::instance().flowgraph.graphPreviewStyle);
     for (const auto& [style, label, toolTip] : {std::tuple{Disabled, "Disabled", "disable graph previews"}, std::tuple{Inline, "Inline", "show graph previews inline"}, std::tuple{BottomDock, "Dock", "show graph previews in a dock"}}) {
         ImGui::SameLine();
-        GraphPreviewStyle& configuredStyle = LookAndFeel::mutableInstance().flowgraph.graphPreviewStyle;
-        const bool         selected        = style == configuredStyle;
-        const ImVec4       background      = ImGui::GetStyleColorVec4(selected ? ImGuiCol_ButtonActive : ImGuiCol_Button);
-        imw::StyleColor    buttonBackground(ImGuiCol_Button, background);
-        const std::string  buttonLabel = std::format("{}{}###graphPreviewStyle{}", selected ? kGlyphSelectedWithPadding : "", label, label);
-        if (textButton(buttonLabel.c_str())) {
-            configuredStyle = style;
+        if (checkedTextButton(label, "graphPreviewStyle", style == shownStyle)) {
+            gAppState.graphPreviewStyle = style;
         }
         setItemTooltip("%s", toolTip);
     }
@@ -63,11 +149,10 @@ void drawGraphPreviewMaxCountInput() {
     ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted("Maximum graph previews:");
     ImGui::SameLine();
-    std::size_t& graphPreviewMaxCount = LookAndFeel::mutableInstance().flowgraph.graphPreviewMaxCount;
-    int          shownCount           = static_cast<int>(graphPreviewMaxCount);
+    int shownCount = static_cast<int>(gAppState.graphPreviewMaxCount.value_or(LookAndFeel::instance().flowgraph.graphPreviewMaxCount));
     ImGui::SetNextItemWidth(LookAndFeel::instance().chartStyle.menuSettingWidgetWidth);
     if (ImGui::InputInt("##graphPreviewMaxCount", &shownCount)) {
-        graphPreviewMaxCount = static_cast<std::size_t>(std::max(0, shownCount));
+        gAppState.graphPreviewMaxCount = static_cast<std::size_t>(std::clamp(shownCount, 1, static_cast<int>(kMaxGraphPreviewCount)));
     }
 }
 } // namespace
@@ -88,6 +173,7 @@ void ThemesDialog::setCurrentTheme(const std::string& theme, theme::Mode mode) {
     showSelectedSource();
     if (requestApplyTheme) {
         requestApplyTheme(theme, appliedMode);
+        _previewing = false;
     }
 }
 
@@ -101,7 +187,7 @@ void ThemesDialog::showSelectedSource() {
         chosen = row->light != nullptr ? row->light : row->dark; // the theme has only the other mode
     }
     if (chosen != nullptr) {
-        _pasteText            = chosen->source; // the Create theme tab starts from the selected theme
+        _pasteText            = chosen->source; // the Edit theme tab starts from the selected theme
         _pasteNeedsEvaluation = true;
     }
 }
@@ -151,19 +237,82 @@ void ThemesDialog::evaluatePaste(const theme::ThemeStore& store) {
     if (_pasteText.empty()) {
         return;
     }
-    const auto parsed = theme::parseNamedTheme(_pasteText);
+    auto parsed = theme::parseNamedTheme(_pasteText, LookAndFeel::themeSchema());
     if (!parsed) {
         _paste.error = parsed.error();
         return;
     }
-    _paste.valid       = true;
-    _paste.displayName = store.displayNameFor(parsed->name);
-    _paste.mode        = parsed->mode;
-    _paste.warnings    = parsed->warnings;
+    _paste.valid                       = true;
+    _paste.displayName                 = store.displayNameFor(parsed->name);
+    _paste.mode                        = parsed->mode;
+    theme::ParsedTheme withoutDocument = *parsed;
+    theme::resolveLayoutPathsAgainstDocument(withoutDocument, {});
+    _paste.warnings            = withoutDocument.warnings;
+    _paste.resolvedOverDefault = theme::resolveTheme(withoutDocument, LookAndFeel::findBundledTheme("Default", parsed->mode));
+    _paste.parsed              = std::move(*parsed);
+}
+
+void ThemesDialog::edit(std::string_view path, const theme::ThemeEdit& value, const theme::ThemeStore& store) {
+    auto       yaml   = theme::withThemeValue(_pasteText, path, value);
+    const auto parsed = yaml.and_then([](const std::string& text) { return theme::parseNamedTheme(text, LookAndFeel::themeSchema()); });
+    if (!parsed) {
+        Notification::error(std::format("Cannot edit the theme: {}", parsed.error()));
+        return;
+    }
+    _pasteText = std::move(*yaml);
+    evaluatePaste(store);
+    if (_paste.valid && requestPreviewTheme) {
+        requestPreviewTheme(_paste.resolvedOverDefault);
+        _previewing = true;
+    }
+}
+
+void ThemesDialog::drawForm(const theme::ThemeStore& store) {
+    if (!_paste.parsed) {
+        ImGui::TextDisabled("Select a theme under Available themes, or paste one on the YAML tab");
+        return;
+    }
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    ImGui::InputTextWithHint("##themeFormFilter", "filter the keys, e.g. chart.signals", &_formFilter);
+    const float width = LookAndFeel::instance().chartStyle.menuSettingWidgetWidth;
+    std::string group;
+    bool        open = false;
+    for (const theme::KeyInfo& key : LookAndFeel::themeSchema()) {
+        if (!key.path.contains(_formFilter)) {
+            continue;
+        }
+        if (std::string top = key.path.substr(0UZ, key.path.find('.')); top != group) {
+            group = std::move(top);
+            open  = ImGui::CollapsingHeader(group.c_str(), _formFilter.empty() ? 0 : ImGuiTreeNodeFlags_DefaultOpen);
+        }
+        if (!open) {
+            continue;
+        }
+        imw::ChangeStrId id(key.path.c_str());
+        if (const auto value = editedThemeValue(key, _paste.resolvedOverDefault, width)) {
+            edit(key.path, *value, store);
+        }
+        ImGui::SameLine();
+        if (_paste.parsed->values.contains(key.path) || _paste.parsed->colourListPaths.contains(key.path)) {
+            ImGui::TextUnformatted(key.path.c_str());
+            ImGui::SameLine();
+            if (textButton("\u{2716}##themeKeyReset")) {
+                edit(key.path, std::monostate{}, store);
+            }
+        } else {
+            ImGui::TextDisabled("%s", key.path.c_str());
+        }
+    }
 }
 
 void ThemesDialog::save(theme::ThemeStore& store) {
-    const auto saved = store.save(_pasteText);
+    std::string yaml = _pasteText;
+    if (const auto parsed = theme::parseTheme(_pasteText, LookAndFeel::themeSchema())) {
+        if (const theme::ParsedTheme* defaults = LookAndFeel::findBundledTheme("Default", parsed->mode)) {
+            yaml = theme::differingYaml(*parsed, *defaults); // a theme keeps only what it changes, so it follows later Default changes
+        }
+    }
+    const auto saved = store.save(yaml);
     if (!saved) {
         Notification::error(std::format("Cannot save the theme: {}", saved.error()));
         return;
@@ -207,10 +356,9 @@ void ThemesDialog::drawList(const theme::ThemeStore& store) {
     if (const auto& messages = store.messages(); !messages.empty()) {
         ImGui::Spacing();
         if (ImGui::CollapsingHeader(std::format("Problems loading themes ({})###themeLoadProblems", messages.size()).c_str())) {
+            imw::StyleColor warning(ImGuiCol_Text, LookAndFeel::instance().palette().status.warning);
             for (const std::string& message : messages) {
-                ImGui::PushStyleColor(ImGuiCol_Text, LookAndFeel::instance().palette().warningColor);
                 ImGui::TextWrapped("%s", message.c_str());
-                ImGui::PopStyleColor();
             }
         }
     }
@@ -239,21 +387,14 @@ void ThemesDialog::drawDetails() {
             continue;
         }
         ImGui::SameLine();
-        const bool        selected   = mode == _selectedMode;
-        const ImVec4      background = ImGui::GetStyleColorVec4(selected ? ImGuiCol_ButtonActive : ImGuiCol_Button);
-        imw::StyleColor   buttonBackground(ImGuiCol_Button, background);
-        const std::string buttonLabel = std::format("{}{}###themeMode{}", selected ? kGlyphSelectedWithPadding : "", label, label);
-        if (textButton(buttonLabel.c_str())) {
+        if (checkedTextButton(label, "themeMode", mode == _selectedMode)) {
             setCurrentTheme(_selectedTheme, mode);
         }
     }
 
     // export and delete: glyph buttons at the right end of the row of the mode buttons
     const ImVec2 glyphButtonSize{ImGui::GetFrameHeight(), ImGui::GetFrameHeight()};
-    const auto   glyphButton = [&glyphButtonSize](const char* label) {
-        imw::Font glyphs(LookAndFeel::instance().fontIconsSolid);
-        return button(label, glyphButtonSize);
-    };
+    const auto   glyphButton = [&glyphButtonSize](const char* label) { return gr::od::glyphButton(label, glyphButtonSize); };
     ImGui::SameLine(0.f, 0.f);
     ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.f, ImGui::GetContentRegionAvail().x - (2.f * glyphButtonSize.x + ImGui::GetStyle().ItemSpacing.x)));
     if (const theme::ParsedTheme* shown = _selectedMode == theme::Mode::Light ? row->light : row->dark; glyphButton(kGlyphExport) && shown != nullptr) {
@@ -272,7 +413,6 @@ void ThemesDialog::drawDetails() {
         setTooltip("%s", row->builtin ? "Built-in themes cannot be deleted" : "Delete the theme");
     }
 
-    // TODO: these probably belong in a general settings page
     drawGraphPreviewStyleButtons();
     drawGraphPreviewMaxCountInput();
 
@@ -286,29 +426,36 @@ void ThemesDialog::drawDetails() {
 }
 
 void ThemesDialog::drawPaste(theme::ThemeStore& store) {
-    const auto& look = LookAndFeel::instance().themesDialogStyle;
-    ImGui::TextUnformatted("Paste a theme (YAML)");
-    const float  statusHeight = ImGui::GetFrameHeightWithSpacing() * 2.f;
-    const ImVec2 size{ImGui::GetContentRegionAvail().x, std::max(look.pasteBoxMinHeight, ImGui::GetContentRegionAvail().y - statusHeight)};
-    if (ImGui::InputTextMultiline("##themePaste", &_pasteText, size)) {
-        evaluatePaste(store);
+    const auto& look         = LookAndFeel::instance().themesDialogStyle;
+    const float statusHeight = ImGui::GetFrameHeightWithSpacing() * 2.f;
+    if (auto tabs = imw::TabBar("##themeEditTabs", ImGuiTabBarFlags_None)) {
+        if (auto tab = imw::TabItem("Form", nullptr, ImGuiTabItemFlags_None)) {
+            imw::Child form("##themeForm", ImVec2{0.f, std::max(look.pasteBoxMinHeight, ImGui::GetContentRegionAvail().y - statusHeight)}, false, 0);
+            drawForm(store);
+        }
+        if (auto tab = imw::TabItem("YAML", nullptr, ImGuiTabItemFlags_None)) {
+            const ImVec2 size{ImGui::GetContentRegionAvail().x, std::max(look.pasteBoxMinHeight, ImGui::GetContentRegionAvail().y - statusHeight)};
+            if (ImGui::InputTextMultiline("##themePaste", &_pasteText, size)) {
+                evaluatePaste(store);
+            }
+        }
     }
 
     if (_pasteText.empty()) {
         ImGui::TextDisabled("A document with schema, name and mode, as exported or written by hand.");
     } else if (_paste.valid) {
-        ImGui::PushStyleColor(ImGuiCol_Text, LookAndFeel::instance().palette().successColor);
-        ImGui::Text("Valid: '%s' (%s)", _paste.displayName.c_str(), theme::modeName(_paste.mode).data());
-        ImGui::PopStyleColor();
+        {
+            imw::StyleColor success(ImGuiCol_Text, LookAndFeel::instance().palette().status.success);
+            ImGui::Text("Valid: '%s' (%s)", _paste.displayName.c_str(), theme::modeName(_paste.mode).data());
+        }
         if (!_paste.warnings.empty() && ImGui::CollapsingHeader(std::format("Warnings ({})###themePasteWarnings", _paste.warnings.size()).c_str())) {
             for (const auto& warning : _paste.warnings) {
                 ImGui::TextWrapped("%s: %s", warning.path.c_str(), warning.message.c_str());
             }
         }
     } else {
-        ImGui::PushStyleColor(ImGuiCol_Text, LookAndFeel::instance().palette().errorColor);
+        imw::StyleColor error(ImGuiCol_Text, LookAndFeel::instance().palette().status.error);
         ImGui::TextWrapped("%s", _paste.error.c_str());
-        ImGui::PopStyleColor();
     }
 
     {
@@ -403,7 +550,7 @@ void ThemesDialog::draw(theme::ThemeStore& store) {
             if (auto tab = imw::TabItem("Available themes", nullptr, availableFlags)) {
                 page = Page::AvailableThemes;
             }
-            if (auto tab = imw::TabItem("Create theme", nullptr, ImGuiTabItemFlags_None)) {
+            if (auto tab = imw::TabItem("Edit theme", nullptr, ImGuiTabItemFlags_None)) {
                 page = Page::CreateTheme;
             }
         }
@@ -441,6 +588,9 @@ void ThemesDialog::draw(theme::ThemeStore& store) {
 
     if (close || (ImGui::IsKeyPressed(ImGuiKey_Escape) && !_confirmOpen && !exportOpen)) {
         ImGui::CloseCurrentPopup();
+        if (std::exchange(_previewing, false) && requestApplyTheme) {
+            requestApplyTheme(LookAndFeel::instance().themeName, LookAndFeel::instance().themeMode);
+        }
     }
 }
 

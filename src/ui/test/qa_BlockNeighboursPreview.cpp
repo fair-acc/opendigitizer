@@ -104,7 +104,7 @@ int main(int argc, char* argv[]) {
     {
         auto hiddenBlockOwner       = std::make_unique<UiGraphBlock>(&graphModel, nullptr);
         hiddenBlockOwner->blockName = "Hidden";
-        hiddenBlockOwner->blockSettings.insert_or_assign(std::pmr::string("ui_constraints"), gr::property_map{{std::pmr::string(kHiddenBlockUiConstraintsKey), true}});
+        hiddenBlockOwner->blockSettings.insert_or_assign(std::pmr::string("ui_constraints"), gr::property_map{{std::pmr::string(kHiddenBlockUiConstraintsKey), true}, {std::pmr::string(kGraphPreviewIdUiConstraintsKey), graphModel.issueGraphPreviewId()}});
         auto* hiddenBlock = hiddenBlockOwner.get();
         blocks.push_back(std::move(hiddenBlockOwner));
         UiGraphPort hiddenIn(hiddenBlock);
@@ -118,10 +118,10 @@ int main(int argc, char* argv[]) {
 
         ut::test("hidden blocks are not shown in block neighbor preview") = [&] {
             ut::expect(hiddenBlock->isHidden());
-            const auto downstream = components::neighbourBlocks(graphModel, *mainBlock, gr::PortDirection::OUTPUT);
+            const auto downstream = components::visibleNeighbourBlocks(graphModel, *mainBlock, gr::PortDirection::OUTPUT);
             ut::expect(downstream.contains(dstBlock));
             ut::expect(!downstream.contains(hiddenBlock));
-            const auto upstream = components::neighbourBlocks(graphModel, *mainBlock, gr::PortDirection::INPUT);
+            const auto upstream = components::visibleNeighbourBlocks(graphModel, *mainBlock, gr::PortDirection::INPUT);
             ut::expect(upstream.contains(srcBlock));
             ut::expect(ut::eq(upstream.size(), 1UZ));
         };

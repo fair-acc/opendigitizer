@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" id="mainWindow" width="412" height="915">
+  <!-- the LCARS theme's application window in the compact layout: a narrow left band, and the menu button in the header.
+       The frame is drawn; the rows in it are laid out in their regions. The guides stretch what crosses them. -->
+  <g id="guides" fill="none" stroke="#f0f" stroke-dasharray="8 4">
+    <rect id="stretchAcross" data-stretch="x" x="100" y="0" width="290" height="915"/>
+    <rect id="stretchDown" data-stretch="y" x="0" y="200" width="412" height="600"/>
+  </g>
+  <g id="frame" fill="#7292DF">
+    <path id="upperBand" data-fill-color="highlights.0" d="M10,120 V76 A66,66 0 0 1 22,38 A66,66 0 0 1 76,10 V54 H44 A22,22 0 0 0 22,76 V120 Z"/>
+    <path id="lowerBand" data-fill-color="highlights.0" d="M10,124 H22 V877 A66,66 0 0 1 10,839 Z"/>
+    <path id="lowerInnerCorner" data-fill-color="highlights.0" d="M22,860 V876.95 A66,66 0 0 0 25.93,882 H44 A22,22 0 0 1 22,860 Z"/>
+    <path id="lowerCorner" data-fill-color="highlights.0" d="M26,882 H76 V905 A66,66 0 0 1 26,882 Z"/>
+    <rect id="rightMargin" data-fill-color="imgui.WindowBg" fill="#081121" x="402" y="10" width="10" height="895"/>
+    <rect id="bottomMargin" data-fill-color="imgui.WindowBg" fill="#081121" x="0" y="905" width="412" height="10"/>
+  </g>
+  <svg id="header" data-display-mode="hbox" x="80" y="10" width="322" height="44">
+    <g data-display-mode="stack" data-aspect-ratio="square" data-v-size="auto" data-text-color="imgui.WindowBg">
+      <rect data-fill-color="highlights.1" data-h-size="auto" data-v-size="auto" width="1" height="1"/>
+      <rect data-fill-color="highlights.0" data-h-size="auto" data-v-size="auto" width="1" height="1" data-display-conditions="editable"/>
+      <g data-widget="menuButton" data-display-conditions="editable"/>
+    </g>
+    <g data-h-size="4px"/>
+    <g data-display-mode="hbox" data-h-size="auto" data-v-size="auto">
+      <g data-widget="title" data-v-size="auto"/>
+      <g data-h-size="4px"/>
+      <rect data-fill-color="highlights.0" data-h-size="auto" data-v-size="auto" width="1" height="1"/>
+    </g>
+    <g data-h-size="4px"/>
+    <g data-display-mode="stack" data-v-size="auto" data-text-color="imgui.WindowBg">
+      <rect data-fill-color="highlights.1" data-h-size="auto" data-v-size="auto" width="1" height="1"/>
+      <g data-display-mode="vbox" data-v-size="auto">
+        <g data-v-size="4px"/>
+        <g data-display-mode="hbox">
+          <g data-h-size="8px"/>
+          <g data-widget="clock"/>
+          <g data-h-size="8px"/>
+        </g>
+        <g data-v-size="4px"/>
+      </g>
+    </g>
+    <g data-h-size="4px"/>
+    <g data-display-mode="stack" data-aspect-ratio="square" data-v-size="auto" data-text-color="imgui.WindowBg">
+      <path data-fill-color="highlights.0" data-h-size="auto" data-v-size="auto" d="M0,0 H27 A27,27 0 0 1 27,54 H0 Z"/>
+      <g data-widget="developerMenu" data-display-conditions="editable"/>
+    </g>
+  </svg>
+  <svg id="pageArea" data-display-mode="vbox" x="28" y="60" width="374" height="816">
+    <g data-widget="toolbar" data-h-size="auto" data-display-conditions="showToolbar"/>
+    <g data-v-size="6px" data-display-conditions="showToolbar"/>
+    <g data-widget="page" data-h-size="auto" data-v-size="auto"/>
+  </svg>
+  <svg id="statusBar" data-statusbar="" data-display-mode="hbox" x="80" y="882" width="322" height="23">
+    <g data-display-mode="stack" data-v-size="auto" data-text-color="imgui.WindowBg">
+      <rect data-fill-color="highlights.0" data-h-size="auto" data-v-size="auto" width="1" height="1"/>
+      <g data-display-mode="hbox" data-v-size="auto">
+        <g data-h-size="8px"/>
+        <g data-widget="trafficLights"/>
+        <g data-h-size="8px"/>
+      </g>
+    </g>
+    <g data-h-size="4px"/>
+    <g data-display-mode="stack" data-h-size="auto" data-v-size="auto" data-text-color="imgui.WindowBg">
+      <rect data-fill-color="highlights.0" data-h-size="auto" data-v-size="auto" width="1" height="1"/>
+      <g data-display-mode="vbox" data-h-size="auto" data-v-size="auto">
+        <g data-v-size="4px"/>
+        <g data-display-mode="hbox" data-h-size="auto">
+          <g data-h-size="8px"/>
+          <g data-widget="logPreview" data-h-size="auto"/>
+          <g data-h-size="8px"/>
+        </g>
+        <g data-v-size="4px"/>
+      </g>
+    </g>
+    <g data-display-mode="hbox" data-v-size="auto" data-display-conditions="hasStatusBarBlocks">
+      <g data-h-size="8px"/>
+      <g data-widget="statusBarBlocks"/>
+      <g data-h-size="12px"/>
+    </g>
+    <g data-h-size="4px" data-display-conditions="!hasStatusBarBlocks"/>
+    <g data-display-mode="hbox" data-v-size="auto" data-text-color="imgui.WindowBg">
+      <g data-display-mode="stack" data-v-size="auto">
+        <rect data-fill-color="highlights.1" data-h-size="auto" data-v-size="auto" width="1" height="1"/>
+        <g data-display-mode="hbox" data-v-size="auto">
+          <g data-h-size="8px"/>
+          <g data-widget="version"/>
+        </g>
+      </g>
+      <path data-fill-color="highlights.1" data-aspect-ratio="square" data-v-size="auto" d="M0,0 H14 A14,14 0 0 1 14,28 H0 Z"/>
+    </g>
+  </svg>
+</svg>

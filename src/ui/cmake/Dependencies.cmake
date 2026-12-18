@@ -59,7 +59,7 @@ FetchContent_Declare(
   # rasterizes the decorations of SVG layouts
   lunasvg
   GIT_REPOSITORY https://github.com/sammycage/lunasvg.git
-  GIT_TAG v3.5.0
+  GIT_TAG ${GIT_SHA_LUNASVG}
   # a line drawn right to left or upwards has a bounding box of negative size, which asserts in a debug build
   PATCH_COMMAND git checkout -- . && git apply ${CMAKE_CURRENT_LIST_DIR}/patches/lunasvg-line-box.patch
                 EXCLUDE_FROM_ALL SYSTEM)

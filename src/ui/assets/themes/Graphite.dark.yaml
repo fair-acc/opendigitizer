@@ -1,0 +1,48 @@
+# Graphite: a precise, readable field instrument; graphite ground, slate cards, cyan selection, amber attention
+schema: 1
+name: Graphite
+mode: dark
+ramps:
+  gray:
+    50: "#101419"
+    75: "#12171C"
+    100: "#14191F"
+    200: "#202A33"
+    300: "#2C3640"
+    400: "#3A4651"
+    500: "#56636E"
+    600: "#77848E"
+    700: "#9AA6AE"
+    800: "#C4CCCF"
+    900: "#E3E8E8"
+  blue:
+    400: "#46C9D4"
+    500: "#36B3BE"
+    600: "#2A9AA4"
+    700: "#1F7F88"
+  orange:
+    500: "#F3B34C"
+  green:
+    500: "#70BD87"
+  red:
+    500: "#D64545"
+layouts:
+  file: "embedded:assets/layouts/graphite/Graphite.svg"
+palette:
+  highlights: ["@blue.400", "@orange.500", "@green.500", "@blue.600"]
+colors:
+  imgui:
+    ChildBg: "@gray.200"
+    TabSelected: "@blue.400"
+    CheckMark: "@blue.400"
+    SliderGrab: "@blue.400"
+style:
+  imgui:
+    windowRounding: 8
+    childRounding: 8
+    popupRounding: 6
+chartStyle:
+  plotBackground: "#14191F"
+flowgraph:
+  graphPreviewStyle: bottomDock
+  nodeRounding: 4

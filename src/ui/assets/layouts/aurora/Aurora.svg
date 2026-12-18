@@ -1,0 +1,96 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2780" height="1400">
+  <svg id="mainWindow" x="0" y="0" width="1600" height="1000">
+    <defs>
+      <linearGradient id="night" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0B1030"/><stop offset="1" stop-color="#05070F"/></linearGradient>
+      <radialGradient id="glowA" cx="0.5" cy="0.5" r="0.5">
+        <stop offset="0" stop-color="#2EE6A6" stop-opacity="0.55"/><stop offset="0.55" stop-color="#4CC9F0" stop-opacity="0.18"/><stop offset="1" stop-color="#4CC9F0" stop-opacity="0"/>
+      </radialGradient>
+      <radialGradient id="glowB" cx="0.5" cy="0.5" r="0.5">
+        <stop offset="0" stop-color="#9D7BFF" stop-opacity="0.5"/><stop offset="0.6" stop-color="#FF7AC6" stop-opacity="0.12"/><stop offset="1" stop-color="#FF7AC6" stop-opacity="0"/>
+      </radialGradient>
+      <linearGradient id="rimMain" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0" stop-color="#4CC9F0"/><stop offset="0.5" stop-color="#9D7BFF"/><stop offset="1" stop-color="#FF7AC6"/>
+      </linearGradient>
+    </defs>
+    <g id="guides" fill="none" stroke="#f0f" stroke-opacity="0">
+      <rect id="stretchAcross" data-stretch="x" x="420" y="0" width="760" height="1000"/>
+      <rect id="stretchDown" data-stretch="y" x="0" y="300" width="1600" height="400"/>
+    </g>
+    <rect width="1600" height="1000" fill="url(#night)"/>
+    <ellipse cx="260" cy="120" rx="560" ry="320" fill="url(#glowA)"/>
+    <ellipse cx="1380" cy="930" rx="600" ry="340" fill="url(#glowB)"/>
+    <ellipse cx="1350" cy="60" rx="380" ry="170" fill="url(#glowB)" opacity="0.6"/>
+    <ellipse cx="300" cy="900" rx="420" ry="200" fill="url(#glowA)" opacity="0.45"/>
+    <rect x="16" y="12" width="1568" height="60" rx="30" fill="#FFFFFF" fill-opacity="0.07" stroke="#FFFFFF" stroke-opacity="0.16"/>
+    <rect x="46" y="71" width="1508" height="2" rx="1" fill="url(#rimMain)" opacity="0.85"/>
+    <rect data-display-conditions="statusBarShown" x="16" y="954" width="1568" height="34" rx="17" fill="#FFFFFF" fill-opacity="0.07" stroke="#FFFFFF" stroke-opacity="0.16"/>
+    <svg id="header" data-display-mode="hbox" x="36" y="14" width="1528" height="56">
+      <g data-widget="menuButton" data-display-conditions="editable"/>
+      <g data-h-size="8px"/>
+      <g data-widget="logo" data-v-size="auto"/>
+      <g data-h-size="8px"/>
+      <g data-widget="title" data-h-size="auto" data-v-size="auto" data-align-in="parent"/>
+      <g data-h-size="8px"/>
+      <g data-widget="clock" data-v-size="auto"/>
+      <g data-widget="developerMenu" data-display-conditions="editable"/>
+    </svg>
+    <svg id="pageArea" data-display-mode="vbox" x="20" y="84" width="1560" height="860">
+      <g data-widget="toolbar" data-h-size="auto" data-display-conditions="showToolbar"/>
+      <g data-v-size="8px" data-display-conditions="showToolbar"/>
+      <g data-widget="page" data-h-size="auto" data-v-size="auto"/>
+    </svg>
+    <svg id="statusBar" data-statusbar="" data-display-mode="hbox" x="32" y="957" width="1536" height="28">
+      <g data-widget="trafficLights"/>
+      <g data-h-size="8px"/>
+      <g data-widget="logPreview" data-h-size="auto"/>
+      <g data-h-size="8px"/>
+      <g data-widget="statusBarBlocks"/>
+      <g data-h-size="8px"/>
+      <g data-widget="version"/>
+    </svg>
+  </svg>
+  <svg id="flowgraphPage" x="1640" y="0" width="1100" height="650">
+    <defs><linearGradient id="rimFlow" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0" stop-color="#4CC9F0"/><stop offset="0.5" stop-color="#9D7BFF"/><stop offset="1" stop-color="#FF7AC6"/>
+      </linearGradient></defs>
+    <g id="flowGuides" fill="none" stroke="#f0f" stroke-opacity="0">
+      <rect id="flowStretchAcross" data-stretch="x" x="300" y="0" width="500" height="650"/>
+      <rect id="flowStretchDown" data-stretch="y" x="0" y="150" width="1100" height="350"/>
+    </g>
+    <rect x="1" y="40" width="1098" height="609" rx="18" fill="#FFFFFF" fill-opacity="0.042" stroke="#FFFFFF" stroke-opacity="0.16"/>
+    <rect x="1" y="0" width="420" height="36" rx="18" fill="#FFFFFF" fill-opacity="0.07" stroke="#FFFFFF" stroke-opacity="0.16"/>
+    <rect x="24" y="40" width="1052" height="2" rx="1" fill="url(#rimFlow)"/>
+    <svg id="flowTabs" data-display-mode="hbox" x="12" y="4" width="400" height="28">
+      <g data-widget="flowgraphLocalTab"/>
+      <g data-h-size="6px"/>
+      <g data-widget="flowgraphYamlTab"/>
+    </svg>
+    <svg id="flowContents" data-display-mode="vbox" x="8" y="48" width="1084" height="594">
+      <g data-widget="flowgraphTabContents" data-h-size="auto" data-v-size="auto"/>
+    </svg>
+  </svg>
+  <svg id="blockPanel" x="1640" y="700" width="400" height="700">
+    <defs><linearGradient id="rimPanel" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0" stop-color="#4CC9F0"/><stop offset="0.5" stop-color="#9D7BFF"/><stop offset="1" stop-color="#FF7AC6"/>
+      </linearGradient></defs>
+    <g id="panelGuides" fill="none" stroke="#f0f" stroke-opacity="0">
+      <rect id="panelStretchAcross" data-stretch="x" x="100" y="0" width="200" height="700"/>
+      <rect id="panelStretchDown" data-stretch="y" x="0" y="100" width="400" height="500"/>
+    </g>
+    <rect x="1" y="1" width="398" height="698" rx="18" fill="#FFFFFF" fill-opacity="0.056" stroke="#FFFFFF" stroke-opacity="0.16"/>
+    <rect x="18" y="1" width="364" height="3" rx="1.5" fill="url(#rimPanel)"/>
+    <svg id="panelContents" data-display-mode="vbox" x="12" y="12" width="376" height="676">
+      <g data-widget="closeCountdown" data-h-size="auto"/>
+      <g data-v-size="6px"/>
+      <g data-display-mode="vbox" data-h-size="auto" data-v-size="auto">
+        <g data-display-mode="hbox" data-h-size="auto">
+          <g data-widget="blockNeighboursPreview"/>
+          <g data-h-size="8px"/>
+          <g data-widget="blockTitle" data-h-size="auto" data-v-size="auto"/>
+        </g>
+        <g data-v-size="6px"/>
+        <g data-widget="blockPropertiesEditor" data-h-size="auto" data-v-size="auto"/>
+      </g>
+    </svg>
+  </svg>
+</svg>

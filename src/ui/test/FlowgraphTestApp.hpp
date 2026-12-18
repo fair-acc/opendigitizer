@@ -139,7 +139,7 @@ struct FlowgraphTestApp : public test::ImGuiTestApp {
         std::size_t stableFrames = 0UZ;
         test::waitUntil(ctx, "the view of the node editor is unchanged for five frames", [context, &editor, &previous, &stableFrames] {
             const ImRect current = context->GetViewRect();
-            const bool   pending = editor._firstDraw || editor._rearrangeRequested || editor._fitRequested || editor._fitJustApplied || editor.graphModel()->requestedFullUpdate;
+            const bool   pending = editor._firstDraw || editor._relayout != FlowgraphEditor::Relayout::Idle || editor.graphModel()->requestedFullUpdate;
             stableFrames         = (!pending && current.Min == previous.Min && current.Max == previous.Max) ? stableFrames + 1UZ : 0UZ;
             previous             = current;
             return stableFrames >= 5UZ;

@@ -324,7 +324,7 @@ Frames a sink received but the chart never showed are counted and indicated.)"">
             const double      share = 100.0 * static_cast<double>(layer.skipped) / static_cast<double>(layer.skipped + layer.displayed);
             const std::string label = plotLabel(*_signalSinks[i]);
             const std::string text  = std::format("{}: shows {:.0f} of {:.0f} fps, skipped {} ({:.0f} %)", std::string_view(label).substr(0UZ, label.find("##")), layer.shownRate, layer.receivedRate, layer.skipped, share);
-            ImPlot::GetPlotDrawList()->AddText(pos, ImGui::GetColorU32(look.palette().warningColor), text.c_str());
+            ImPlot::GetPlotDrawList()->AddText(pos, ImGui::GetColorU32(look.palette().status.warning), text.c_str());
             pos.y += ImGui::GetTextLineHeight();
         }
     }

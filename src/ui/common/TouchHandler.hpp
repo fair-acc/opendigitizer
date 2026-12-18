@@ -9,6 +9,7 @@
 #include <format>
 #include <map>
 #include <numbers>
+#include <optional>
 #include <print>
 #include <stack>
 #include <unordered_map>
@@ -52,10 +53,26 @@ namespace gr::od {
 #endif
 }
 
+struct Pinch {
+    float  distance; // between the two fingers, in pixels
+    ImVec2 centre;
+};
+
+/// the canvas rect `canvas` (screen pixels) shows after the fingers moved from `previous` to `current`, when it showed `view`:
+/// zoomed by the ratio of the finger distances, clamped to [minZoom, maxZoom], with the canvas point under the previous centre under the current one
+[[nodiscard]] inline ImRect pinchedView(const ImRect& view, const ImRect& canvas, const Pinch& previous, const Pinch& current, float minZoom, float maxZoom) {
+    const float  viewUnitsPerPixel = view.GetWidth() / canvas.GetWidth();
+    const float  zoom              = std::clamp(current.distance / (previous.distance * viewUnitsPerPixel), minZoom, maxZoom);
+    const ImVec2 anchor            = view.Min + (previous.centre - canvas.Min) * viewUnitsPerPixel;
+    const ImVec2 topLeft           = anchor - (current.centre - canvas.Min) / zoom;
+    return ImRect(topLeft, topLeft + canvas.GetSize() / zoom);
+}
+
 template<typename ClockSourceType = std::chrono::system_clock, bool zoomViaMouseWheel = false>
 struct TouchHandler {
-    using TimePoint                                 = std::chrono::time_point<ClockSourceType>;
-    constexpr static inline std::size_t kMaxFingers = 10;
+    using TimePoint                                        = std::chrono::time_point<ClockSourceType>;
+    constexpr static inline std::size_t kMaxFingers        = 10;
+    constexpr static inline auto        kLostFingerTimeout = std::chrono::seconds(5); // a finger held still sends no events
 
     static inline std::unordered_map<SDL_FingerID, std::size_t> fingerIdToIndex;
     static inline std::stack<std::size_t>                       releasedIndices;
@@ -92,22 +109,30 @@ struct TouchHandler {
     inline static std::map<ImGuiID, std::pair<std::array<float, 2>, std::pair<ImPlotRange, ImPlotRange>>> initialAxisData;
     inline static ImGuiID                                                                                 zoomablePlotInit = 0UL;
 
-    static std::size_t getOrAssignIndex(SDL_FingerID fingerId) {
-        if (auto [it, inserted] = fingerIdToIndex.emplace(fingerId, nextAvailableIndex); !inserted) {
-            return it->second;
+    /// nullopt when kMaxFingers fingers are down
+    static std::optional<std::size_t> getOrAssignIndex(SDL_FingerID fingerId) {
+        if (const auto known = fingerIdToIndex.find(fingerId); known != fingerIdToIndex.end()) {
+            return known->second;
         }
-
+        std::size_t index = nextAvailableIndex;
         if (!releasedIndices.empty()) {
-            const std::size_t index = releasedIndices.top();
+            index = releasedIndices.top();
             releasedIndices.pop();
-            fingerIdToIndex[fingerId] = index;
-            return index;
+        } else if (nextAvailableIndex < kMaxFingers) {
+            ++nextAvailableIndex;
+        } else {
+            return std::nullopt;
         }
-
-        fingerIdToIndex[fingerId] = nextAvailableIndex;
-        assert(((nextAvailableIndex + 1) < kMaxFingers) && "more fingers than kMaxFingers detected");
-        return nextAvailableIndex++;
+        fingerIdToIndex.emplace(fingerId, index);
+        return index;
     }
+
+    [[nodiscard]] static bool isTwoFingerGesture(TimePoint now) {
+        const auto isPressedRecently = [now](std::size_t finger) { return fingerPressed[finger] && now - fingerLastChangeTimeStamp[finger] <= kLostFingerTimeout; };
+        return nFingers == 2UZ && isPressedRecently(0UZ) && isPressedRecently(1UZ);
+    }
+
+    [[nodiscard]] static Pinch currentPinch() { return Pinch{.distance = std::hypot(fingerPos[0].x - fingerPos[1].x, fingerPos[0].y - fingerPos[1].y), .centre = gestureCentre}; }
 
     static void releaseIndex(SDL_FingerID fingerId) {
         if (fingerIdToIndex.find(fingerId) != fingerIdToIndex.end()) {
@@ -182,12 +207,20 @@ struct TouchHandler {
     }
 
     static void onSdlEvent(const SDL_Event& event) {
-        const auto& displaySize = ImGui::GetIO().DisplaySize;
-        const auto  now         = ClockSourceType::now();
+        const auto& displaySize           = ImGui::GetIO().DisplaySize;
+        const auto  now                   = ClockSourceType::now();
+        const bool  isFingerMadeFromMouse = event.type >= SDL_EVENT_FINGER_DOWN && event.type <= SDL_EVENT_FINGER_CANCELED && event.tfinger.touchID == SDL_MOUSE_TOUCHID;
+        if (isFingerMadeFromMouse) {
+            return;
+        }
 
         switch (event.type) {
         case SDL_EVENT_FINGER_DOWN: {
-            const std::size_t fingerIndex          = getOrAssignIndex(event.tfinger.fingerID);
+            const std::optional<std::size_t> assignedIndex = getOrAssignIndex(event.tfinger.fingerID);
+            if (!assignedIndex) {
+                break;
+            }
+            const std::size_t fingerIndex          = *assignedIndex;
             touchActive                            = true;
             fingerDown                             = true;
             fingerLastChangeTimeStamp[fingerIndex] = now;
@@ -300,11 +333,11 @@ struct TouchHandler {
     static void updateGestures() {
         const auto now = ClockSourceType::now();
 
-        // auto-lift a finger inactive for more than 5 s: its SDL_EVENT_FINGER_UP was probably lost
+        // auto-lift an inactive finger: its SDL_EVENT_FINGER_UP was probably lost
         const auto timeSinceAnyLastActive = std::chrono::duration_cast<std::chrono::milliseconds>(now - *std::max_element(fingerLastChangeTimeStamp.begin(), fingerLastChangeTimeStamp.end()));
         for (std::size_t fingerIndex = 0UL; fingerIndex < kMaxFingers; fingerIndex++) {
             const auto timeSinceLastActive = std::chrono::duration_cast<std::chrono::milliseconds>(now - fingerLastChangeTimeStamp[fingerIndex]);
-            if (fingerPressed[fingerIndex] && (timeSinceLastActive > std::chrono::seconds(5)) && (timeSinceAnyLastActive > std::chrono::seconds(5))) {
+            if (fingerPressed[fingerIndex] && (timeSinceLastActive > kLostFingerTimeout) && (timeSinceAnyLastActive > kLostFingerTimeout)) {
                 releaseFinger(fingerIndex);
                 fingerUp = true;
                 std::print("WARNING: probably lost SDL_FINGER_UP event -> reset inactive fingerID {} out of {} - timeSinceLifted {}\n", fingerIndex, nFingers, timeSinceLastActive);
@@ -432,7 +465,7 @@ struct TouchHandler {
     }
 
     static void applyPinchZoom() {
-        if (!gestureActive || gestureDragActive || nFingers != 2) {
+        if (!gestureActive || gestureDragActive || !isTwoFingerGesture(ClockSourceType::now())) {
             return;
         }
         const auto isPointInRect = [](const ImVec2& point, const ImRect& rect) { return point.x >= rect.Min.x && point.x <= rect.Max.x && point.y >= rect.Min.y && point.y <= rect.Max.y; };

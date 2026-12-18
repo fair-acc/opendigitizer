@@ -59,16 +59,18 @@ using ComboBox = stdex::c_resource<bool, &beginCombo, &endCombo>;
 
 bool treeNodeEx(const char* label, ImGuiTreeNodeFlags flags = 0);
 
-// the colour of text and icons on ImGuiCol_Button, selectables and checkboxes; see Palette::buttonContents
 ImVec4 buttonContentsColor();
 bool   button(const char* label, const ImVec2& size = ImVec2{0.f, 0.f}); // ImGui::Button() in buttonContentsColor()
 bool   smallButton(const char* label);
 bool   textButton(const char* label, const ImVec2& size = ImVec2{0.f, 0.f});
+/// an icon button: a glyph of `font` (the solid icons by default) in `colour` (buttonContentsColor() by default), or an
+/// image; unframed, whatever the theme's frame border, so the icon stands for itself
+bool   glyphButton(const char* glyph, const ImVec2& size, std::optional<ImVec4> colour = std::nullopt, ImFont* font = nullptr, float fontSize = 0.f);
+bool   imageButton(const char* id, ImTextureRef texture, const ImVec2& size);
 ImVec2 calcTextButtonSize(const char* label);
 
 [[nodiscard]] ImVec2 calculateTabButtonPreferredSize(const char* label);
-/// @param size: if this is zero it will use its preferred size, if it is negative then it will try to fill available area
-bool                 tabButton(const char* label, bool selected, ImVec2 size = ImVec2{0.f, 0.f});
+bool                 tabButton(const char* label, bool selected, ImVec2 size = ImVec2{0.f, 0.f}); // size 0: preferred, < 0: fill
 [[nodiscard]] ImVec2 calculateIconTabButtonPreferredSize(const char* icon, const char* label);
 bool                 iconTabButton(const char* icon, const char* label, bool selected, ImVec2 size = ImVec2{0.f, 0.f});
 
@@ -83,8 +85,7 @@ void setItemTooltip(const char* format, ...) IM_FMTARGS(1);
 bool beginTooltip();
 bool beginItemTooltip();
 void endTooltip();
-using Tooltip     = stdex::c_resource<bool, &beginTooltip, &endTooltip>;
-using ItemTooltip = stdex::c_resource<bool, &beginItemTooltip, &endTooltip>;
+using Tooltip = stdex::c_resource<bool, &beginTooltip, &endTooltip>;
 
 enum class PopupFlags : std::uint32_t {
     None = 0,

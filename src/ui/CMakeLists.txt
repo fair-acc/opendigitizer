@@ -108,13 +108,22 @@ cmrc_add_resource_library(
   assets/fair-logo/FAIR_Logo_rgb_72dpi_dark.png
   assets/fontawesome/fa-regular-400.otf
   assets/fontawesome/fa-solid-900.otf
-  assets/layouts/App.svg
-  assets/layouts/BlockPanel.svg
-  assets/layouts/FlowgraphPage.svg
-  assets/layouts/LCARS/App.svg
-  assets/layouts/LCARS/BlockPanel.svg
-  assets/layouts/LCARS/FlowgraphPage.svg
-  assets/layouts/LCARS/Popup.svg
+  assets/layouts/aurora/Aurora.svg
+  assets/layouts/aurora/AuroraDawn.svg
+  assets/layouts/aurora/AuroraDawn_Compact.svg
+  assets/layouts/aurora/Aurora_Compact.svg
+  assets/layouts/benchtop/Benchtop.svg
+  assets/layouts/benchtop/Benchtop_Compact.svg
+  assets/layouts/Default.svg
+  assets/layouts/graphite/Graphite.svg
+  assets/layouts/graphite/Graphite_Compact.svg
+  assets/layouts/lcars/LCARS.svg
+  assets/layouts/lcars/LCARS_Compact.svg
+  assets/layouts/lcars/LCARS_PopupFrame.svg
+  assets/layouts/neondusk/NeonDusk.svg
+  assets/layouts/neondusk/NeonDuskDay.svg
+  assets/layouts/neondusk/NeonDuskDay_Compact.svg
+  assets/layouts/neondusk/NeonDusk_Compact.svg
   assets/noto/NotoSans-Medium-letterlike.ttf
   assets/odglyphs/od-glyphs.ttf
   assets/roboto/Roboto-Medium-subscripts.ttf
@@ -124,9 +133,18 @@ cmrc_add_resource_library(
   ui_themes
   NAMESPACE
   ui_themes
+  assets/themes/Aurora.dark.yaml
+  assets/themes/Aurora.light.yaml
+  assets/themes/Benchtop.dark.yaml
+  assets/themes/Benchtop.light.yaml
   assets/themes/Default.dark.yaml
   assets/themes/Default.light.yaml
-  assets/themes/LCARS.dark.yaml)
+  assets/themes/Graphite.dark.yaml
+  assets/themes/Graphite.light.yaml
+  assets/themes/LCARS.dark.yaml
+  assets/themes/LCARS.light.yaml
+  assets/themes/NeonDusk.dark.yaml
+  assets/themes/NeonDusk.light.yaml)
 cmrc_add_resource_library(
   fonts
   NAMESPACE
@@ -319,7 +337,10 @@ target_include_directories(opendigitizer-ui-common PUBLIC $<BUILD_INTERFACE:${CM
 target_link_libraries(
   opendigitizer-ui-common
   PRIVATE opendigitizer-options
-  PUBLIC implot raii_wrapper digitizer_common_utils)
+  PUBLIC implot
+         raii_wrapper
+         digitizer_common_utils
+         gnuradio4::gnuradio-core)
 
 # themes: YAML parsing, validation and resolution, no ImGui
 add_library(
@@ -328,8 +349,6 @@ add_library(
   common/FileIoThemeBackend.hpp
   common/Theme.cpp
   common/Theme.hpp
-  common/ThemeKeys.cpp
-  common/ThemeKeys.hpp
   common/ThemeStore.cpp
   common/ThemeStore.hpp)
 target_include_directories(opendigitizer-theme PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>)
@@ -555,6 +574,7 @@ add_library(
   components/Block.hpp
   components/BlockNeighboursPreview.cpp
   components/BlockNeighboursPreview.hpp
+  components/BlockShape.hpp
   components/ComputeDomainTag.hpp
   components/DashboardPreview.cpp
   components/DashboardPreview.hpp
@@ -593,6 +613,8 @@ add_library(
   GraphPreview.cpp
   GraphPreview.hpp
   common/ImguiNodeEditorWrap.hpp
+  components/LegibleText.hpp
+  components/TouchScroll.hpp
   components/UiControlInteractionComponents.cpp
   components/UiControlInteractionComponents.hpp
   components/NewBlockSelector.cpp

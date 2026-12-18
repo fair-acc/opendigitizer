@@ -1,5 +1,7 @@
 #include "ThemeStore.hpp"
 
+#include <gnuradio-4.0/YamlPmt.hpp>
+
 #include <algorithm>
 #include <cassert>
 #include <cctype>
@@ -23,9 +25,24 @@ std::string themeFileSlug(std::string_view name) {
     return slug.empty() ? std::string("theme") : slug;
 }
 
+namespace {
+[[nodiscard]] std::optional<ThemeSelection> parseSelection(std::string_view yaml) {
+    const auto document = gr::pmt::yaml::deserialize(yaml);
+    if (!document) {
+        return std::nullopt;
+    }
+    const std::string name = document->value_or<std::string>("name", {});
+    const std::string mode = document->value_or<std::string>("mode", {});
+    if (name.empty() || (mode != modeName(Mode::Light) && mode != modeName(Mode::Dark))) {
+        return std::nullopt;
+    }
+    return ThemeSelection{.name = name, .mode = mode == modeName(Mode::Dark) ? Mode::Dark : Mode::Light};
+}
+} // namespace
+
 bool isThemeSource(std::string_view setting) { return setting.contains("://") || setting.ends_with(".yaml") || setting.ends_with(".yml"); }
 
-ThemeStore::ThemeStore(std::unique_ptr<ThemeBackend> backend, const std::vector<std::string>& reservedNames) : _backend(std::move(backend)) {
+ThemeStore::ThemeStore(std::unique_ptr<ThemeBackend> backend, const std::vector<std::string>& reservedNames, std::span<const KeyInfo> schema) : _backend(std::move(backend)), _schema(schema) {
     for (const auto& name : reservedNames) {
         _reserved.push_back(themeKey(name));
     }
@@ -51,11 +68,12 @@ void ThemeStore::refresh() {
 }
 
 std::optional<ParsedTheme> ThemeStore::parseRead(const ThemeBackend::ReadResult& read) {
-    auto parsed = read.text ? parseNamedTheme(*read.text) : std::unexpected(std::format("cannot read: {}", read.text.error()));
+    auto parsed = read.text ? parseNamedTheme(*read.text, _schema) : std::unexpected(std::format("cannot read: {}", read.text.error()));
     if (!parsed) {
         _messages.push_back(std::format("{}: {}", read.fileName, parsed.error()));
         return std::nullopt;
     }
+    resolveLayoutPathsAgainstDocument(*parsed, _backend->uriOf(read.fileName));
     return std::move(*parsed);
 }
 
@@ -66,6 +84,15 @@ void ThemeStore::update() {
 
     bool refreshRead = false;
     for (auto& read : reads) {
+        if (read.fileName == kThemeSelectionFileName) {
+            std::erase_if(_expected, [](const ThemeBackend::FileInfo& file) { return file.fileName == kThemeSelectionFileName; });
+            refreshRead          = true;
+            _rememberedSelection = read.text ? parseSelection(*read.text) : std::nullopt;
+            if (!_rememberedSelection) {
+                _messages.push_back(std::format("{}: not a theme selection (ignored)", read.fileName));
+            }
+            continue;
+        }
         if (const auto pending = std::ranges::find(_externalPending, read.fileName); pending != _externalPending.end()) {
             _externalPending.erase(pending);
             if (auto parsed = parseRead(read)) {
@@ -188,7 +215,7 @@ std::expected<ThemeStore::SaveResult, std::string> ThemeStore::save(std::string_
     if (!_ready) {
         return std::unexpected("themes are still loading; try saving again once they are ready");
     }
-    auto parsed = parseNamedTheme(yaml);
+    auto parsed = parseNamedTheme(yaml, _schema);
     if (!parsed) {
         return std::unexpected(parsed.error());
     }
@@ -212,6 +239,7 @@ std::expected<ThemeStore::SaveResult, std::string> ThemeStore::save(std::string_
             fileName = std::format("{}-{}.{}.yaml", slug, suffix, modeName(mode));
         }
     }
+    resolveLayoutPathsAgainstDocument(*parsed, _backend->uriOf(fileName));
     const bool replaced = contains(displayName, mode);
     if (existing != _themes.end()) {
         existing->displayName = displayName;
@@ -223,6 +251,18 @@ std::expected<ThemeStore::SaveResult, std::string> ThemeStore::save(std::string_
     _backend->beginWrite(fileName, yaml);
     ++_generation;
     return SaveResult{.displayName = displayName, .replaced = replaced};
+}
+
+void ThemeStore::rememberSelection(const ThemeSelection& selection) {
+    if (_rememberedSelection == selection) {
+        return;
+    }
+    _rememberedSelection = selection;
+    gr::property_map document;
+    std::ignore = document.insert_or_assign("name", selection.name);
+    std::ignore = document.insert_or_assign("mode", std::string(modeName(selection.mode)));
+    ++_pendingWrites;
+    _backend->beginWrite(kThemeSelectionFileName, gr::pmt::yaml::serialize(document));
 }
 
 bool ThemeStore::remove(std::string_view displayName) {

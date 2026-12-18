@@ -13,9 +13,11 @@
 #include <implot_internal.h>
 #pragma GCC diagnostic pop
 
+#include <format>
 #include <memory>
 #include <print>
 #include <source_location>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -24,6 +26,11 @@ struct ImGuiTestEngine;
 struct ImGuiTestEngineIO;
 
 namespace gr::od::test {
+
+inline constexpr ImVec2 kLandscapeScreenSize{1600.f, 1000.f};
+inline constexpr ImVec2 kPortraitScreenSize{700.f, 1000.f};
+
+[[nodiscard]] inline std::string formatImRect(const ImRect& rect) { return std::format("({}, {})-({}, {})", rect.Min.x, rect.Min.y, rect.Max.x, rect.Max.y); }
 
 struct TestOptions {
     // the tests start from a dialog, for debugging a test

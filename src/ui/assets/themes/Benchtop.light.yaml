@@ -1,0 +1,67 @@
+# Benchtop: a calm bench-top analyser; white cards on a cool grey ground, navy accents, channels from blue to violet
+schema: 1
+name: Benchtop
+mode: light
+ramps:
+  gray:
+    75: "#FAFBFC"
+    100: "#F4F6F9"
+    200: "#EBEEF3"
+    300: "#DDE2E9"
+    400: "#C3CAD4"
+    500: "#9AA3B0"
+    600: "#6B7584"
+    700: "#4A5363"
+    800: "#2B3340"
+    900: "#141A24"
+  blue:
+    400: "#2F74E0"
+    500: "#1F63D8"
+    600: "#1A4FA8"
+    700: "#1F3A63"
+  green:
+    500: "#2E9E5B"
+  red:
+    500: "#D9534F"
+  orange:
+    500: "#E8632B"
+layouts:
+  file: "embedded:assets/layouts/benchtop/Benchtop.svg"
+palette:
+  chart:
+    signals: # handed to signals in this order: the channels' blue to violet, then a second bank of the same hues
+      - "#1F63D8"
+      - "#1C8FD0"
+      - "#17A589"
+      - "#6DB33F"
+      - "#F2A93B"
+      - "#E8633A"
+      - "#D6457A"
+      - "#9B5CC4"
+      - "#143F8C"
+      - "#126A99"
+      - "#0E7A65"
+      - "#4A7D27"
+      - "#B5781A"
+      - "#AD4220"
+      - "#A02D5A"
+      - "#6E3D94"
+  highlights: { 1: "@blue.700", 2: "@green.500", 3: "@blue.400" }
+colors:
+  imgui:
+    ChildBg: "@gray.50"
+    TabHovered: "#E6EFFB"
+    TabSelected: "#D6E6FA"
+    Header: "#D6E6FA"
+    SliderGrab: "@blue.500"
+style:
+  imgui:
+    windowRounding: 8
+    childRounding: 8
+    frameRounding: 6
+    popupRounding: 8
+    tabRounding: 6
+chartStyle:
+  plotBackground: "#FFFFFF"
+flowgraph:
+  graphPreviewStyle: bottomDock

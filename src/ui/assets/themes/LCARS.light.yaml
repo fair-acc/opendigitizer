@@ -1,0 +1,83 @@
+# LCARS: the application laid out in outlines of colored bands, in daylight: grays tinted navy, the bands in deeper tones
+schema: 1
+name: LCARS
+mode: light
+ramps:
+  gray:
+    50: "#FBFCFF"
+    75: "#F4F6FC"
+    100: "#EBEFF8"
+    200: "#DCE2F0"
+    300: "#C7D0E5"
+    400: "#A3B1D3"
+    500: "#7587B6"
+    600: "#506395"
+    700: "#36477A"
+    800: "#202E56"
+    900: "#0B1426"
+  blue:
+    400: "#3F55D8"
+    500: "#4A68BE"
+    600: "#2D4A9E"
+    700: "#1E3577"
+  red:
+    500: "#D64541"
+    700: "#A8322E"
+  orange:
+    500: "#D99A1E"
+  green:
+    500: "#2E9E63"
+  magenta:
+    500: "#A84DB8"
+layouts:
+  file: "embedded:assets/layouts/lcars/LCARS.svg" # with LCARS_Compact.svg and LCARS_PopupFrame.svg beside it
+palette:
+  flowgraph:
+    nodeBorderHovered: "@blue.600"
+    nodeBorderSelected: "#C0611C"
+  header:
+    iconButtonBackground: "#00000000"
+    iconButtonBackgroundActive: "#B8864A"
+    iconButtonBackgroundHovered: "@blue.600"
+    popupMenuButtonIcon: "@gray.50"
+  highlights: { 2: "#C0611C", 3: "@blue.600" } # 0 and 1 as Default's
+  status:
+    logPreviewActive: "#B8864A"
+    logPreviewHovered: "@blue.600"
+    trafficLightBackground: "#1E3577"
+  tooltip:
+    background: "@blue.600"
+    text: "@gray.50"
+colors:
+  imgui:
+    SliderGrab: "@blue.400/#99"
+    Tab: "@blue.500"
+    TabHovered: "@blue.600"
+    TabSelected: "#C0611C"
+    TextDisabled: "@blue.500"
+style:
+  imgui:
+    windowRounding: 8
+    childRounding: 8 # the inner corners of the block panel's and the flowgraph page's bands
+    tabRounding: 0
+widget:
+  pillShapedFrames: true # like the ends of the bands
+  developerMenuButtonAlpha: 1
+titleStyle:
+  typeface: condensed
+  capitalsFillHeight: true
+  uppercase: true
+tabLabelStyle:
+  typeface: condensed
+  fontScale: 1.25 # Antonio's letters are smaller than Roboto's
+  align: { x: 1, y: 0.5 }
+flowgraph:
+  nodeRounding: 16
+  subgraphBorderWidth: 0 # the outline is the border of a sub-graph
+  minimumPinGap: 20
+  graphPreviewStyle: bottomDock
+  bandOutlines: true
+dashboardStyle:
+  infoTextAlpha: 1
+  statusDotUnlitAlpha: 0 # an unlit light shows only its background
+  trafficLightRingThicknessEms: 0.18

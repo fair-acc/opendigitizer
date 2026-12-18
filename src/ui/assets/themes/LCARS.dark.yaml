@@ -14,7 +14,6 @@ ramps:
     600: "#59729D"
     700: "#819AC6"
     800: "#BAD7FF"
-    900: "#FFFFFF"
   blue:
     400: "#6376FF"
     500: "#7292DF"
@@ -30,62 +29,55 @@ ramps:
   magenta:
     500: "#D585E0"
 layouts:
-  app: "embedded:assets/layouts/LCARS/App.svg"
-  blockPanel: "embedded:assets/layouts/LCARS/BlockPanel.svg"
-  flowgraphPage: "embedded:assets/layouts/LCARS/FlowgraphPage.svg"
-  popupFrame: "embedded:assets/layouts/LCARS/Popup.svg"
-colors:
+  file: "embedded:assets/layouts/lcars/LCARS.svg" # with LCARS_Compact.svg and LCARS_PopupFrame.svg beside it
+palette:
   flowgraph:
-    nodeBorderHover: "@blue.600"
+    nodeBorderHovered: "@blue.600"
     nodeBorderSelected: "#D47737"
   header:
-    devIcon: text
-    iconButtonBg: "#00000000"
-    iconButtonBgActive: "#D5AE7A"
-    iconButtonBgHover: "@blue.600"
-    iconButtonBorder: "#00000000"
-    popupMenuIcon: "@gray.100"
-  highlight01: "@blue.500"
-  highlight02: "@blue.400"
-  highlight03: "#D47737"
-  highlight04: "@blue.600"
+    developerIcon: text
+    iconButtonBackground: "#00000000"
+    iconButtonBackgroundActive: "#D5AE7A"
+    iconButtonBackgroundHovered: "@blue.600"
+    popupMenuButtonIcon: "@gray.100"
+  highlights: { 2: "#D47737", 3: "@blue.600" } # 0 and 1 as Default's
+  status:
+    logPreviewActive: "#D5AE7A"
+    logPreviewHovered: "@blue.600"
+    trafficLightBackground: "#282FB1"
+  tooltip:
+    background: "@blue.400"
+    text: "@gray.100"
+colors:
   imgui:
     SliderGrab: "@blue.400/#99"
     Tab: "@blue.500"
     TabHovered: "@blue.600"
     TabSelected: "#D47737"
     TextDisabled: "@blue.500"
-  status:
-    logPreviewActive: "#D5AE7A"
-    logPreviewHover: "@blue.600"
-    trafficLightBackground: "#282FB1"
-  tooltip:
-    background: "@blue.400"
-    text: "@gray.100"
 style:
-  isLcars: true
   imgui:
     windowRounding: 8
     childRounding: 8 # the inner corners of the block panel's and the flowgraph page's bands
     tabRounding: 0
-  widget:
-    pillShapedFrames: true # like the ends of the bands
-    devMenuButtonAlpha: 1
-  header:
-    titleTypeface: condensed
-    titleCapitalsFillHeight: true
-    uppercase: true
-  tab:
-    labelTypeface: condensed
-    labelFontScale: 1.25 # Antonio's letters are smaller than Roboto's
-    labelAlign:
-      x: 1
-      y: 0.5
-  flowgraph:
-    nodeRounding: 16
-    subgraphBorderWidth: 0 # the outline is the border of a sub-graph
-    minimumPinGap: 20
-  dashboard:
-    infoTextAlpha: 1
-    statusDotUnlitAlpha: 0 # an unlit light shows only its background
-    trafficLightRingThicknessEms: 0.18
+widget:
+  pillShapedFrames: true # like the ends of the bands
+  developerMenuButtonAlpha: 1
+titleStyle:
+  typeface: condensed
+  capitalsFillHeight: true
+  uppercase: true
+tabLabelStyle:
+  typeface: condensed
+  fontScale: 1.25 # Antonio's letters are smaller than Roboto's
+  align: { x: 1, y: 0.5 }
+flowgraph:
+  nodeRounding: 16
+  subgraphBorderWidth: 0 # the outline is the border of a sub-graph
+  minimumPinGap: 20
+  graphPreviewStyle: bottomDock
+  bandOutlines: true
+dashboardStyle:
+  infoTextAlpha: 1
+  statusDotUnlitAlpha: 0 # an unlit light shows only its background
+  trafficLightRingThicknessEms: 0.18

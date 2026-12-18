@@ -37,7 +37,7 @@ private:
         std::optional<gr::algorithm::fileio::Writer> writer;
     };
 
-    [[nodiscard]] std::string uriOf(std::string_view fileName) const;
+    [[nodiscard]] std::string uriOf(std::string_view fileName) const override;
 
     std::filesystem::path     _directory;
     std::vector<PendingRead>  _reads;

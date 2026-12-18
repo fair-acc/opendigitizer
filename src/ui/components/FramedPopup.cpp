@@ -16,8 +16,8 @@ namespace gr::od {
 
 namespace {
 
-constexpr const char*      kFramedPopupContentsId = "##framedPopupContents";
-constexpr std::string_view kPopupContentsWidget   = "popupContents";
+constexpr const char* kFramedPopupContentsId = "##framedPopupContents";
+using components::kPopupContentsWidget;
 
 [[nodiscard]] std::vector<bool> displayedNodesOfFrame(const layout::SvgLayout& frame) { return layout::resolveDisplayedNodes(frame, {}).isDisplayed; }
 
@@ -75,7 +75,6 @@ struct FramedPopupContentsSizing {
     return sizing;
 }
 
-/// draws `frame` in the current window and begins the child window inside it which holds the contents
 void beginFramedPopupContents(const layout::SvgLayout& frame, const FramedPopupContentsSizing& sizing) {
     const ImRect                  window(ImGui::GetWindowPos(), ImGui::GetWindowPos() + ImGui::GetWindowSize());
     const layout::NodeRegionRects placed = placeFrameInRect(frame, window);
@@ -99,13 +98,9 @@ void beginFramedPopupContents(const layout::SvgLayout& frame, const FramedPopupC
 } // namespace
 
 const layout::SvgLayout* popupFrameLayoutOfTheme() {
-    const std::string& uri = LookAndFeel::instance().popupFrameLayoutUri;
-    if (uri.empty()) {
-        return nullptr;
-    }
-    static components::LayoutOfUri loader("", kPopupContentsWidget);
-    const layout::SvgLayout&       frame = loader.layoutOfUri(uri);
-    return &frame == &loader.defaultLayout() ? nullptr : &frame;
+    components::LayoutOfTheme& layouts = components::themeLayouts().popupFrame;
+    const layout::SvgLayout&   frame   = layouts.layout();
+    return &frame == &layouts.defaultLayout() ? nullptr : &frame;
 }
 
 bool beginFramedPopup(const std::function<bool(ImGuiWindowFlags)>& beginPopup) {
@@ -127,7 +122,9 @@ bool beginFramedPopup(const std::function<bool(ImGuiWindowFlags)>& beginPopup) {
     return isOpen;
 }
 
-void endFramedPopup(void (*endPopup)()) {
+namespace {
+
+void endFramedPopupContentsThen(void (*endPopup)()) {
     if (isCurrentWindowFramedPopupContents()) {
         const ImVec2 contentsSize = measureCurrentWindowFittingContents();
         unmarkCurrentWindowAsPopup();
@@ -143,5 +140,11 @@ void endFramedPopup(void (*endPopup)()) {
     }
     endPopup();
 }
+
+} // namespace
+
+void endFramedPopup() { endFramedPopupContentsThen(&ImGui::EndPopup); }
+
+void endFramedMenu() { endFramedPopupContentsThen(&ImGui::EndMenu); }
 
 } // namespace gr::od

@@ -3,6 +3,7 @@
 
 #include "../common/LookAndFeel.hpp"
 #include "StyledWidgets.hpp"
+#include "TouchScroll.hpp"
 
 #include <imgui.h>
 #include <imgui_internal.h> // for GetCurrentTable
@@ -59,6 +60,7 @@ struct VirtualScrollTable {
         if (!_tableVisible) {
             return;
         }
+        scrollCurrentWindowWithOneFinger(); // BeginTable() with ScrollY made the table's inner child the current window
 
         for (std::size_t columnIndex = 0UZ; columnIndex < _params.columns.size(); ++columnIndex) {
             const float fixedWidth = columnIndex < _params.fixedColumnWidths.size() ? _params.fixedColumnWidths[columnIndex] : 0.f;

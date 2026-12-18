@@ -29,7 +29,7 @@ struct UserThemes {
     std::vector<theme::ParsedTheme> themes;
 
     void add(std::string_view yaml) {
-        auto parsed = theme::parseTheme(yaml);
+        auto parsed = theme::parseTheme(yaml, LookAndFeel::themeSchema());
         boost::ut::expect(parsed.has_value());
         if (parsed) {
             themes.push_back(std::move(*parsed));
@@ -63,9 +63,12 @@ const boost::ut::suite<"LookAndFeelThemes"> lookAndFeelThemeTests = [] {
     using namespace boost::ut;
     const auto& look = LookAndFeel::instance();
 
-    "Default is bundled for both modes, LCARS for the dark mode"_test = [] {
+    "the bundled themes have both modes and are listed with Default first and LCARS last"_test = [] {
         const auto names = LookAndFeel::bundledThemeNames();
-        expect(std::set<std::string>(names.begin(), names.end()) == std::set<std::string>{"Default", "LCARS"});
+        expect(names == std::vector<std::string>{"Default", "Aurora", "Graphite", "Benchtop", "Neon Dusk", "LCARS"});
+        for (const theme::ThemeEntry& entry : LookAndFeel::bundledThemeEntries()) {
+            expect(entry.light != nullptr && entry.dark != nullptr) << entry.name;
+        }
         const auto entries      = LookAndFeel::bundledThemeEntries();
         const auto defaultEntry = std::ranges::find(entries, "Default", &theme::ThemeEntry::name);
         expect(defaultEntry != entries.end() && defaultEntry->light != nullptr && defaultEntry->dark != nullptr);
@@ -73,7 +76,7 @@ const boost::ut::suite<"LookAndFeelThemes"> lookAndFeelThemeTests = [] {
             expect(defaultEntry->light->mode == theme::Mode::Light && defaultEntry->dark->mode == theme::Mode::Dark);
         }
         const auto lcarsEntry = std::ranges::find(entries, "LCARS", &theme::ThemeEntry::name);
-        expect(lcarsEntry != entries.end() && lcarsEntry->light == nullptr && lcarsEntry->dark != nullptr);
+        expect(lcarsEntry != entries.end() && lcarsEntry->light != nullptr && lcarsEntry->dark != nullptr);
         for (const char* name : {"Default", "default", "DEFAULT"}) {
             expect(LookAndFeel::findBundledTheme(name, theme::Mode::Light) != nullptr) << name;
             expect(LookAndFeel::findBundledTheme(name, theme::Mode::Dark) != nullptr) << name;
@@ -84,41 +87,41 @@ const boost::ut::suite<"LookAndFeelThemes"> lookAndFeelThemeTests = [] {
     "Default is derived from the ramps"_test = [&] {
         apply("Default", kLight);
         expect(look.spectrumColours().gray400 == 0xCACACAU);
-        expect(rgb(look.palette().gridLines) == 0xCACACAU);
-        expect(rgb(look.palette().errorColor) == look.spectrumColours().red500);
-        expect(alpha(look.palette().flowgraphBoundingBoxExteriorSelection) == 0x22U);
+        expect(rgb(look.palette().chart.gridLines) == 0xCACACAU);
+        expect(rgb(look.palette().status.error) == look.spectrumColours().red500);
+        expect(alpha(look.palette().flowgraph.boundingBoxExteriorSelection) == 0x22U);
         apply("Default", kDark);
         expect(look.spectrumColours().gray400 == 0x4D4D4DU);
-        expect(rgb(look.palette().gridLines) == 0x4D4D4DU);
+        expect(rgb(look.palette().chart.gridLines) == 0x4D4D4DU);
     };
 
     "compute domain colours follow the ramps"_test = [&] {
         for (const auto mode : {kLight, kDark}) {
             apply("Default", mode);
-            expect(rgb(look.palette().flowgraphNodeBorder) == look.spectrumColours().gray900);
-            expect(rgb(look.palette().flowgraphHostLink) == look.spectrumColours().gray700);
-            expect(rgb(look.palette().flowgraphGpuError) == look.spectrumColours().red700);
+            expect(rgb(look.palette().flowgraph.nodeBorder) == look.spectrumColours().gray900);
+            expect(rgb(look.palette().flowgraph.hostLink) == look.spectrumColours().gray700);
+            expect(rgb(look.palette().flowgraph.gpuError) == look.spectrumColours().red700);
         }
         apply("Default", kLight);
-        expect(rgb(look.palette().flowgraphGpu) == 0xF84000U);
-        expect(rgb(look.palette().flowgraphTpu) == 0x0097A7U);
+        expect(rgb(look.palette().flowgraph.gpu) == 0xF84000U);
+        expect(rgb(look.palette().flowgraph.tpu) == 0x0097A7U);
         apply("Default", kDark);
-        expect(rgb(look.palette().flowgraphTpu) == 0x26C6DAU);
+        expect(rgb(look.palette().flowgraph.tpu) == 0x26C6DAU);
     };
 
     "geometry and the widget variant come from the theme"_test = [&] {
         apply("Default", kLight);
         expect(look.flowgraph.nodeBorderWidth == 1.f);
-        expect(look.widgetVariant == LookAndFeel::WidgetVariant::spectrum);
-        expect(look.keypadRounding == 4.f);
+        expect(look.widget.variant == LookAndFeel::WidgetVariant::spectrum);
+        expect(look.widget.keypadRounding == 4.f);
 
         UserThemes users;
-        users.add("schema: 1\nname: Flat\nmode: light\nstyle:\n  widget:\n    variant: native\n    keypadRounding: 0\n  flowgraph:\n    nodeBorderWidth: 3\n");
+        users.add("schema: 1\nname: Flat\nmode: light\nwidget:\n  variant: native\n  keypadRounding: 0\nflowgraph:\n  nodeBorderWidth: 3\n");
         users.install();
         apply("Flat", kLight);
         expect(look.flowgraph.nodeBorderWidth == 3.f);
-        expect(look.widgetVariant == LookAndFeel::WidgetVariant::native);
-        expect(look.keypadRounding == 0.f);
+        expect(look.widget.variant == LookAndFeel::WidgetVariant::native);
+        expect(look.widget.keypadRounding == 0.f);
     };
 
     "the look of the title and of the tabs' labels comes from the theme"_test = [&] {
@@ -126,17 +129,14 @@ const boost::ut::suite<"LookAndFeelThemes"> lookAndFeelThemeTests = [] {
         users.add(R"(schema: 1
 name: Bands
 mode: dark
-style:
-  header:
-    titleTypeface: condensed
-    titleCapitalsFillHeight: true
-    uppercase: true
-  tab:
-    labelTypeface: condensed
-    labelFontScale: 1.5
-    labelAlign:
-      x: 1
-      y: 0.5
+titleStyle:
+  typeface: condensed
+  capitalsFillHeight: true
+  uppercase: true
+tabLabelStyle:
+  typeface: condensed
+  fontScale: 1.5
+  align: {x: 1, y: 0.5}
 )");
         users.install();
         apply("Bands", kDark);
@@ -148,57 +148,98 @@ style:
         expect(look.tabLabelStyle.typeface == Typeface::Regular && look.tabLabelStyle.fontScale == 1.f);
     };
 
-    "the signal palette follows the theme and mode"_test = [&] {
+    "the chart signal colours follow the theme and mode, a theme's list replacing Default's"_test = [&] {
         apply("Default", kLight);
-        expect(look.signalPalette == "tuneviewer");
+        expect(eq(look.palette().chart.signals.size(), 9UZ));
+        expect(eq(ImGui::ColorConvertFloat4ToU32(look.palette().chart.signals.front()), IM_COL32(0, 0, 200, 255)));
         apply("Default", kDark);
-        expect(look.signalPalette == "matlab-dark");
+        expect(eq(look.palette().chart.signals.size(), 9UZ));
+        UserThemes users;
+        users.add("schema: 1\nname: Two Signals\nmode: dark\npalette:\n  chart:\n    signals: [\"#FF0000\", \"@blue.500\"]\n");
+        users.install();
+        apply("Two Signals", kDark);
+        expect(eq(look.palette().chart.signals.size(), 2UZ));
+        expect(eq(ImGui::ColorConvertFloat4ToU32(look.palette().chart.signals.front()), IM_COL32(255, 0, 0, 255)));
+        expect(look.colorOfPaletteKey("chart.signals.1").has_value()) << "an entry of the list is a palette key";
+        expect(!look.colorOfPaletteKey("chart.signals.2").has_value());
     };
 
-    "LCARS lays the application out in its own layout, in the dark mode only"_test = [&] {
+    "LCARS lays the application out in its own layout, in both modes"_test = [&] {
         apply("LCARS", kLight);
-        expect(look.themeMode == kDark) << "the theme has only the dark mode";
-        expect(look.appLayoutUri.contains("LCARS"));
+        expect(look.themeMode == kLight);
+        expect(look.layouts.file.contains("LCARS"));
         apply("Default", kDark);
-        expect(!look.appLayoutUri.contains("LCARS"));
+        expect(!look.layouts.file.contains("LCARS"));
     };
 
-    "every key of the schema reaches the look"_test = [] {
-        for (const theme::KeyInfo& key : theme::themeKeys()) {
-            expect(LookAndFeel::isThemeKeyBound(key.path)) << key.path;
+    "the schema is the reflected look: a key per member, its kind from the member's type, its range from kThemeKeyRanges"_test = [] {
+        const auto schema = LookAndFeel::themeSchema();
+        const auto kindOf = [schema](std::string_view path) {
+            const theme::KeyInfo* key = theme::findThemeKey(schema, path);
+            expect(key != nullptr) << path;
+            return key != nullptr ? std::optional(key->kind) : std::nullopt;
+        };
+        using enum theme::ValueKind;
+        expect(kindOf("palette.highlights.3") == colour);
+        expect(kindOf("palette.header.developerIcon") == colourOrText);
+        expect(kindOf("chartStyle.plotBackground") == colour);
+        expect(kindOf("chartStyle.gridAlpha") == number);
+        expect(kindOf("flowgraph.graphPreviewMaxCount") == number);
+        expect(kindOf("tabLabelStyle.align") == size2);
+        expect(kindOf("widget.pillShapedFrames") == boolean);
+        expect(kindOf("layouts.file") == file);
+        expect(kindOf("ramps.green.700") == rampColour);
+        expect(kindOf("palette.chart.signals") == colourList);
+        expect(kindOf("style.imgui.disabledAlpha") == number);
+        expect(kindOf("style.imgui.cellPadding") == size2);
+        expect(kindOf("colors.imgui.WindowBg") == colour);
+        expect(kindOf("colors.implot.Line") == colourOrAuto);
+        expect(theme::findThemeKey(schema, "widget.variant")->choices == "native|spectrum");
+        expect(theme::findThemeKey(schema, "flowgraph.graphPreviewStyle")->choices == "disabled|inline|bottomDock");
+        expect(theme::findThemeKey(schema, "palette.highlights.4") == nullptr);
+        expect(theme::findThemeKey(schema, "flowgraph.pinWidth") == nullptr) << "unreflected members are no keys";
+
+        for (const theme::KeyRange& range : kThemeKeyRanges) {
+            const theme::KeyInfo* key = theme::findThemeKey(schema, range.path);
+            expect(key != nullptr) << range.path << " is a key of the schema";
+            if (key != nullptr) {
+                expect(key->kind == number || key->kind == size2) << range.path;
+                expect(key->min == range.min && key->max == range.max) << range.path;
+            }
         }
-        expect(!LookAndFeel::isThemeKeyBound("colors.nothing.here"));
+        const theme::KeyInfo* size = theme::findThemeKey(schema, "flowgraph.nodeRounding");
+        expect(size != nullptr && size->min == 0.f && size->max == static_cast<float>(theme::kMaxThemeGeometry)) << "a key outside kThemeKeyRanges";
     };
 
     "an unknown theme falls back to Default"_test = [&] {
         apply("Default", kLight);
-        const auto defaultNode = rgb(look.palette().flowgraphNodeBg);
+        const auto defaultNode = rgb(look.palette().flowgraph.nodeBackground);
         apply("No Such Theme", kLight);
-        expect(rgb(look.palette().flowgraphNodeBg) == defaultNode);
-        expect(look.widgetVariant == LookAndFeel::WidgetVariant::spectrum);
+        expect(rgb(look.palette().flowgraph.nodeBackground) == defaultNode);
+        expect(look.widget.variant == LookAndFeel::WidgetVariant::spectrum);
     };
 
     "theme names match ignoring case, spaces and hyphens"_test = [&] {
         UserThemes users;
-        users.add("schema: 1\nname: My Theme\nmode: light\ncolors:\n  window:\n    clear: \"#0A0B0C\"\n");
+        users.add("schema: 1\nname: My Theme\nmode: light\npalette:\n  window:\n    clear: \"#0A0B0C\"\n");
         users.install();
         for (const char* name : {"My Theme", "my theme", "MY-THEME", "mytheme"}) {
             apply("Default", kLight);
             apply(name, kLight);
-            expect(rgb(look.palette().clearColor) == 0x0A0B0CU) << name;
+            expect(rgb(look.palette().window.clear) == 0x0A0B0CU) << name;
         }
     };
 
     "a theme that sets only style keeps Default's colours"_test = [&] {
         apply("Default", kLight);
-        const auto defaultNode = rgb(look.palette().flowgraphNodeBg);
+        const auto defaultNode = rgb(look.palette().flowgraph.nodeBackground);
         UserThemes users;
-        users.add("schema: 1\nname: Round\nmode: light\nstyle:\n  flowgraph:\n    nodeRounding: 12\n  widget:\n    variant: native\n");
+        users.add("schema: 1\nname: Round\nmode: light\nwidget:\n  variant: native\nflowgraph:\n  nodeRounding: 12\n");
         users.install();
         apply("Round", kLight);
-        expect(rgb(look.palette().flowgraphNodeBg) == defaultNode);
+        expect(rgb(look.palette().flowgraph.nodeBackground) == defaultNode);
         expect(look.flowgraph.nodeRounding == 12.f);
-        expect(look.widgetVariant == LookAndFeel::WidgetVariant::native);
+        expect(look.widget.variant == LookAndFeel::WidgetVariant::native);
     };
 
     "user themes are found through themeLookup and are validated"_test = [&] {
@@ -209,57 +250,66 @@ mode: light
 ramps:
   gray:
     400: "#123456"
-colors:
+palette:
   window:
     clear: "#ABCDEF"
   nothing:
     here: "#000000"
-style:
-  flowgraph:
-    nodeRounding: -5
+flowgraph:
+  nodeRounding: -5
 )");
         users.install();
         apply("mine", kLight);
-        expect(rgb(look.palette().clearColor) == 0xABCDEFU);
-        expect(rgb(look.palette().gridLines) == 0x123456U) << "derived from the user's ramp";
+        expect(rgb(look.palette().window.clear) == 0xABCDEFU);
+        expect(rgb(look.palette().chart.gridLines) == 0x123456U) << "derived from the user's ramp";
         expect(look.flowgraph.nodeRounding == 0.f) << "clamped";
-        expect(look.widgetVariant == LookAndFeel::WidgetVariant::spectrum) << "the rest is Default";
+        expect(look.widget.variant == LookAndFeel::WidgetVariant::spectrum) << "the rest is Default";
 
         apply("mine", kDark);
         expect(look.themeMode == kLight) << "no dark variant: the theme's own light one is applied, and the mode follows";
-        expect(rgb(look.palette().clearColor) == 0xABCDEFU);
+        expect(rgb(look.palette().window.clear) == 0xABCDEFU);
     };
 
-    "a theme sets the graph preview mode only where it gives one"_test = [&] {
+    "Default shows graph previews inline, LCARS and a theme that says so dock them; the session's choice is kept"_test = [&] {
         UserThemes users;
-        users.add("schema: 1\nname: Docked\nmode: dark\nstyle:\n  flowgraph:\n    graphPreviewStyle: bottomDock\n");
+        users.add("schema: 1\nname: Docked\nmode: dark\nflowgraph:\n  graphPreviewStyle: bottomDock\n");
         users.install();
-        GraphPreviewStyle& graphPreviewStyle = LookAndFeel::mutableInstance().flowgraph.graphPreviewStyle;
+        const GraphPreviewStyle& graphPreviewStyle = look.flowgraph.graphPreviewStyle;
+        gAppState.graphPreviewStyle                = GraphPreviewStyle::Disabled;
 
-        graphPreviewStyle = GraphPreviewStyle::Inline;
         apply("Default", kDark);
-        expect(graphPreviewStyle == GraphPreviewStyle::Inline) << "Default keeps the style chosen at runtime";
+        expect(graphPreviewStyle == GraphPreviewStyle::Inline);
         apply("Docked", kDark);
         expect(graphPreviewStyle == GraphPreviewStyle::BottomDock);
-
-        graphPreviewStyle = GraphPreviewStyle::Disabled;
+        apply("Default", kLight);
+        expect(graphPreviewStyle == GraphPreviewStyle::Inline);
+        apply("LCARS", kDark);
+        expect(graphPreviewStyle == GraphPreviewStyle::BottomDock);
         apply("Default", kDark);
+        expect(gAppState.graphPreviewStyle == GraphPreviewStyle::Disabled);
+        gAppState.graphPreviewStyle.reset();
     };
 
-    "a theme sets the maximum number of graph previews only where it gives one"_test = [&] {
+    "a theme sets the maximum number of graph previews within its bounds; the session's choice is kept"_test = [&] {
         UserThemes users;
-        users.add("schema: 1\nname: Many Previews\nmode: dark\nstyle:\n  flowgraph:\n    graphPreviewMaxCount: 7\n");
+        users.add("schema: 1\nname: Many Previews\nmode: dark\nflowgraph:\n  graphPreviewMaxCount: 7\n");
+        users.add("schema: 1\nname: Too Many Previews\nmode: dark\nflowgraph:\n  graphPreviewMaxCount: 999\n");
+        users.add("schema: 1\nname: No Previews\nmode: dark\nflowgraph:\n  graphPreviewMaxCount: -5\n");
         users.install();
-        std::size_t&      graphPreviewMaxCount = LookAndFeel::mutableInstance().flowgraph.graphPreviewMaxCount;
-        const std::size_t initialMaxCount      = graphPreviewMaxCount;
+        const std::size_t& graphPreviewMaxCount = look.flowgraph.graphPreviewMaxCount;
+        gAppState.graphPreviewMaxCount          = 3UZ;
 
-        graphPreviewMaxCount = 5UZ;
         apply("Default", kDark);
-        expect(graphPreviewMaxCount == 5UZ) << "Default keeps the maximum chosen at runtime";
+        expect(graphPreviewMaxCount == 3UZ);
         apply("Many Previews", kDark);
         expect(graphPreviewMaxCount == 7UZ);
+        apply("Too Many Previews", kDark);
+        expect(graphPreviewMaxCount == kMaxGraphPreviewCount);
+        apply("No Previews", kDark);
+        expect(graphPreviewMaxCount == 1UZ);
+        expect(gAppState.graphPreviewMaxCount == 3UZ);
 
-        graphPreviewMaxCount = initialMaxCount;
+        gAppState.graphPreviewMaxCount.reset();
         apply("Default", kDark);
     };
 
@@ -278,33 +328,33 @@ style:
             apply(name, requested);
             expect(look.themeMode == effective);
             expect(look.spectrumColours().gray400 == expectedGray);
-            expect(look.signalPalette == (effective == kLight ? "tuneviewer" : "matlab-dark"));
+            expect(eq(look.palette().chart.signals.size(), 9UZ));
         }
     };
 
     "a user theme does not shadow a bundled one in the lookup order"_test = [&] {
         UserThemes users;
-        users.add("schema: 1\nname: Default\nmode: light\ncolors:\n  window:\n    clear: \"#010203\"\n");
+        users.add("schema: 1\nname: Default\nmode: light\npalette:\n  window:\n    clear: \"#010203\"\n");
         users.install();
         apply("Default", kLight);
-        expect(rgb(look.palette().clearColor) == 0x010203U) << "the lookup is asked first; the store renames such themes so it never answers for a bundled name";
+        expect(rgb(look.palette().window.clear) == 0x010203U) << "the lookup is asked first; the store renames such themes so it never answers for a bundled name";
     };
 
     "optional colours accept text and colours"_test = [&] {
         UserThemes users;
-        users.add("schema: 1\nname: Buttons\nmode: light\ncolors:\n  widget:\n    buttonText: \"#FF0000\"\n  header:\n    devIcon: text\n");
+        users.add("schema: 1\nname: Buttons\nmode: light\npalette:\n  widget:\n    buttonContents: \"#FF0000\"\n  header:\n    developerIcon: text\n");
         users.install();
         apply("Buttons", kLight);
-        expect(look.palette().buttonContents.has_value() && rgb(*look.palette().buttonContents) == 0xFF0000U);
-        expect(!look.palette().headerIconButtonIcon.has_value());
+        expect(look.palette().widget.buttonContents.has_value() && rgb(*look.palette().widget.buttonContents) == 0xFF0000U);
+        expect(!look.palette().header.developerIcon.has_value());
         apply("Default", kLight);
-        expect(!look.palette().buttonContents.has_value());
+        expect(!look.palette().widget.buttonContents.has_value());
     };
 
     "chart values a theme sets are reset when it is replaced, a host's are not"_test = [&] {
         auto&      mutableLook = LookAndFeel::mutableInstance();
         UserThemes users;
-        users.add("schema: 1\nname: Lines\nmode: light\nstyle:\n  chart:\n    lineWidth: 3\n    gridAlpha: 0.5\ncolors:\n  chart:\n    axis: \"#00FF00\"\n");
+        users.add("schema: 1\nname: Lines\nmode: light\nchartStyle:\n  lineWidth: 3\n  gridAlpha: 0.5\n  axisColour: \"#00FF00\"\n");
         users.install();
         apply("Default", kLight);
         mutableLook.chartStyle.axisAlpha = .3f; // a host's own setting
@@ -333,6 +383,7 @@ const boost::ut::suite<"LookAndFeelImGui"> lookAndFeelImGuiTests = [] {
         expect(rgb(ImGui::GetStyle().Colors[ImGuiCol_Text]) == LookAndFeel::instance().spectrumColours().gray800);
         expect(ImGui::GetStyle().Colors[ImGuiCol_WindowBg].w == 1.f) << "the window background is always opaque";
         expect(ImPlot::GetStyle().Colors[ImPlotCol_Line].w == -1.f) << "auto: follows ImGui";
+        expect(eq(ImPlot::GetStyle().PlotBorderSize, 0.f)) << "the plot area is not framed";
 
         apply("Default", kLight);
         expect(ImGui::GetStyle().WindowRounding == 4.f);
@@ -342,7 +393,7 @@ const boost::ut::suite<"LookAndFeelImGui"> lookAndFeelImGuiTests = [] {
         expect(rgb(ImPlot::GetStyle().Colors[ImPlotCol_AxisGrid]) == LookAndFeel::instance().spectrumColours().gray400);
 
         UserThemes users;
-        users.add("schema: 1\nname: Pills\nmode: dark\nstyle:\n  widget:\n    pillShapedFrames: true\n");
+        users.add("schema: 1\nname: Pills\nmode: dark\nwidget:\n  pillShapedFrames: true\n");
         users.install();
         apply("Pills", kDark);
         const ImGuiStyle& style = ImGui::GetStyle();

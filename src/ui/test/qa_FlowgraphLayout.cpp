@@ -78,6 +78,32 @@ const boost::ut::suite<"FlowgraphLayout"> layoutTests = [] {
         const float secondBottom = std::max(positions[C].y + sizes[C].height, positions[D].y + sizes[D].height);
         expect(firstBottom < secondTop || secondBottom < firstTop) << "Disconnected graphs are separated vertically";
     };
+
+    "disconnected graphs are packed side by side in a wide area"_test = [] {
+        enum : std::size_t { A, B, C, D };
+        const std::vector<Size> sizes(4UZ, {100.f, 60.f});
+        const std::vector<Edge> edges = {{A, B, 30.f, 30.f}, {C, D, 30.f, 30.f}};
+
+        const auto positions = compute(sizes, edges, {.packedWidthPerHeight = 4.f});
+        expectValidLayout(sizes, positions);
+        expect(eq(positions[A].y, positions[C].y)) << "both graphs on one row";
+        expect(gt(positions[C].x, positions[B].x + sizes[B].width)) << "the second graph right of the first";
+    };
+
+    "a steep connection sets its columns further apart"_test = [] {
+        enum : std::size_t { Source, Near, Far, Tall };
+        const std::vector<Size> flatSizes = {{100.f, 60.f}, {100.f, 60.f}};
+        const std::vector<Edge> flat      = {{0UZ, 1UZ, 30.f, 30.f}};
+        const auto              level     = compute(flatSizes, flat, {.columnGapPerUnitEdgeSlope = 1.f});
+        expect(eq(level[1].x - level[0].x - flatSizes[0].width, Options{}.horizontalNodeSpacing)) << "a level connection keeps the plain gap";
+
+        const std::vector<Size> sizes = {{100.f, 60.f}, {100.f, 60.f}, {100.f, 60.f}, {100.f, 400.f}};
+        const std::vector<Edge> edges = {{Source, Near, 30.f, 30.f}, {Source, Far, 30.f, 30.f}, {Tall, Far, 370.f, 30.f}};
+        const auto              plain = compute(sizes, edges, {.columnGapPerUnitEdgeSlope = 0.f});
+        const auto              wide  = compute(sizes, edges, {.columnGapPerUnitEdgeSlope = 1.f});
+        expectValidLayout(sizes, wide);
+        expect(gt(wide[Far].x - wide[Tall].x, plain[Far].x - plain[Tall].x)) << "the rise of the steepest connection widens the gap";
+    };
 };
 
 const boost::ut::suite<"FlowgraphLayout wrapped rows"> wrappedRowsTests = [] { // NOSONAR test lambda length

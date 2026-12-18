@@ -45,7 +45,7 @@ struct MenuButton {
             const float        actualButtonSize = size();
             imw::Font          _(font);
             imw::StyleColor    iconStyle(ImGuiCol_Text, iconColor.value_or(ImGui::GetStyleColorVec4(ImGuiCol_Text)));
-            imw::StyleFloatVar frameStyle(ImGuiStyleVar_FrameRounding, buttonRounding < 0 ? LookAndFeel::instance().popupMenuRadialButtonRoundingPercentage * actualButtonSize : buttonRounding);
+            imw::StyleFloatVar frameStyle(ImGuiStyleVar_FrameRounding, buttonRounding < 0 ? LookAndFeel::instance().popupMenuRadialButtonRoundingFraction * actualButtonSize : buttonRounding);
 
             struct ButtonStyle {
                 imw::StyleColor normal, hover, active;
@@ -64,9 +64,9 @@ struct MenuButton {
                 ImVec4 buttonColorNormal = *buttonColor;
                 ImVec4 buttonColorHover  = scaledHsv(buttonColorNormal, LookAndFeel::instance().popupMenuButtonHoverLighten, 1.0f);
                 ImVec4 buttonColorActive = scaledHsv(buttonColorNormal, 1.0f, LookAndFeel::instance().popupMenuButtonActiveDarken);
-                buttonColorNormal.w      = LookAndFeel::instance().popupMenuButtonAlpha;
-                buttonColorHover.w       = LookAndFeel::instance().popupMenuButtonAlpha;
-                buttonColorActive.w      = LookAndFeel::instance().popupMenuButtonAlpha;
+                buttonColorNormal.w      = LookAndFeel::instance().widget.popupMenuButtonAlpha;
+                buttonColorHover.w       = LookAndFeel::instance().widget.popupMenuButtonAlpha;
+                buttonColorActive.w      = LookAndFeel::instance().widget.popupMenuButtonAlpha;
                 return std::make_optional<ButtonStyle>(buttonColorNormal, buttonColorHover, buttonColorActive);
             }();
 
@@ -92,7 +92,7 @@ struct PopupMenu {
         std::size_t numberOfButtonRows{};
     };
 
-    float frameRounding = LookAndFeel::instance().popupMenuButtonRounding;
+    float frameRounding = LookAndFeel::instance().widget.popupMenuButtonRounding;
 
     static std::vector<MenuButton> _buttons;
     static const std::string       _popupId;
@@ -107,7 +107,7 @@ struct PopupMenu {
     float                          _animationSpeed   = LookAndFeel::instance().popupMenuAnimationLengthSeconds;
     float                          _timeOut          = LookAndFeel::instance().popupMenuMouseoutCloseDelaySeconds;      // s, until the menu closes while the mouse is out of range
     float                          _autoCloseTimeOut = LookAndFeel::instance().popupMenuMouseInactiveCloseDelaySeconds; // s, until the menu closes while the mouse is inactive
-    std::optional<std::size_t>     _clickedButtonIndex;                                                                 // of the button clicked while drawing this menu
+    std::optional<std::size_t>     _clickedButtonIndex;
 
     explicit PopupMenu(ImVec2 menuSize = {100, 100}, float startAngle = 0.f, float stopAngle = 360.f, float extraRadius = 0.f, float animationSpeed = LookAndFeel::instance().popupMenuAnimationLengthSeconds, float timeOut = LookAndFeel::instance().popupMenuMouseoutCloseDelaySeconds) : _menuSize(menuSize), _startAngle(startAngle), _stopAngle(stopAngle), _extraRadius(extraRadius), _animationSpeed(animationSpeed), _timeOut(timeOut) { updateAndDraw(); }
 

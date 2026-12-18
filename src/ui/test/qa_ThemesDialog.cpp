@@ -8,6 +8,8 @@
 
 #include <boost/ut.hpp>
 
+#include <gnuradio-4.0/meta/utils.hpp>
+
 #include <imgui_internal.h>
 
 #include <algorithm>
@@ -33,8 +35,8 @@ constexpr const char* kOverwritePopup = "Replace theme##themesOverwrite";
 constexpr const char* kExportPopup    = "Save theme to file##themeExport";
 constexpr const char* kClose          = "**/\u2716";
 
-constexpr const char* kMineLight = "schema: 1\nname: Mine\nmode: light\ncolors:\n  window:\n    clear: \"#102030\"\n";
-constexpr const char* kMineDark  = "schema: 1\nname: Mine\nmode: dark\ncolors:\n  window:\n    clear: \"#203040\"\n";
+constexpr const char* kMineLight = "schema: 1\nname: Mine\nmode: light\npalette:\n  window:\n    clear: \"#102030\"\n";
+constexpr const char* kMineDark  = "schema: 1\nname: Mine\nmode: dark\npalette:\n  window:\n    clear: \"#203040\"\n";
 constexpr const char* kOtherDark = "schema: 1\nname: Other\nmode: dark\n";
 
 struct DialogVars {
@@ -53,7 +55,7 @@ struct DialogVars {
         memory->put("mine.light.yaml", kMineLight);
         memory->put("mine.dark.yaml", kMineDark);
         memory->put("other.dark.yaml", kOtherDark);
-        store                    = std::make_unique<theme::ThemeStore>(std::move(memory), LookAndFeel::bundledThemeNames());
+        store                    = std::make_unique<theme::ThemeStore>(std::move(memory), LookAndFeel::bundledThemeNames(), LookAndFeel::themeSchema());
         dialog.requestApplyTheme = [this](const std::string& name, theme::Mode mode) { applied.push_back({name, mode}); };
     }
 };
@@ -103,7 +105,8 @@ void closeDialog(ImGuiTestContext* ctx) {
 void select(ImGuiTestContext* ctx, const char* key) { ctx->ItemClick(std::format("**/###theme{}", key).c_str()); }
 
 void paste(ImGuiTestContext* ctx, const char* text) {
-    ctx->ItemClick("**/Create theme");
+    ctx->ItemClick("**/Edit theme");
+    ctx->ItemClick("**/YAML");
     gr::od::test::waitUntil(ctx, "the paste tab is visible", [&] { return ctx->ItemExists("**/##themePaste"); });
     ctx->ItemClick("**/##themePaste");
     ctx->KeyCharsReplace(text);
@@ -245,7 +248,7 @@ private:
         addTest("the two tabs share the header row with the close button", [](ImGuiTestContext* ctx) {
             openDialog(ctx);
             const auto& available = ctx->ItemInfo("**/Available themes");
-            const auto& create    = ctx->ItemInfo("**/Create theme");
+            const auto& create    = ctx->ItemInfo("**/Edit theme");
             const auto& close     = ctx->ItemInfo(kClose);
             ut::expect(std::abs(available.RectFull.Min.y - close.RectFull.Min.y) < 1.f);
             ut::expect(std::abs(create.RectFull.Min.y - close.RectFull.Min.y) < 1.f);
@@ -299,11 +302,11 @@ private:
             closeDialog(ctx);
         });
 
-        addTest("Create theme replaces the list and preserves text across tab switches", [](ImGuiTestContext* ctx) {
+        addTest("Edit theme replaces the list and preserves text across tab switches", [](ImGuiTestContext* ctx) {
             auto& vars = ctx->GetVars<DialogVars>();
             openDialog(ctx);
             ut::expect(ctx->ItemExists("**/Available themes"));
-            ut::expect(ctx->ItemExists("**/Create theme"));
+            ut::expect(ctx->ItemExists("**/Edit theme"));
             ut::expect(!ctx->ItemExists("**/##themePaste"));
             paste(ctx, "schema: 1\nname: Tabbed\nmode: light\n");
             ut::expect(!ctx->ItemExists("**/###themedefault"));
@@ -312,7 +315,8 @@ private:
             gr::od::test::waitUntil(ctx, "the available themes tab is visible", [&] { return ctx->ItemExists("**/###themeDelete"); });
             ut::expect(ctx->ItemExists("**/###themedefault"));
             ut::expect(!ctx->ItemExists("**/##themePaste"));
-            ctx->ItemClick("**/Create theme");
+            ctx->ItemClick("**/Edit theme");
+            ctx->ItemClick("**/YAML");
             gr::od::test::waitUntil(ctx, "the paste tab is visible", [&] { return ctx->ItemExists("**/##themePaste"); });
             ctx->ItemClick("**/Save as a new theme");
             gr::od::test::waitUntil(ctx, "the pasted theme has been saved", [&] { return vars.store->find("Tabbed", theme::Mode::Light) != nullptr; });
@@ -324,10 +328,63 @@ private:
             closeDialog(ctx);
         });
 
-        addTest("activating a theme puts its source into the Create theme tab", [](ImGuiTestContext* ctx) {
+        addTest("the form edits the theme's YAML key by key, and a key it gives goes back to Default's", [](ImGuiTestContext* ctx) {
+            auto& vars  = ctx->GetVars<DialogVars>();
+            std::ignore = openDialog(ctx);
+            paste(ctx, "schema: 1\nname: Formed\nmode: light\n");
+            ctx->ItemClick("**/Form");
+            gr::od::test::waitUntil(ctx, "the form is visible", [&] { return ctx->ItemExists("**/##themeFormFilter"); });
+            ctx->ItemInputValue("**/##themeFormFilter", "widget.pillShapedFrames");
+            gr::od::test::waitUntil(ctx, "the filtered key is shown", [&] { return ctx->ItemExists("**/##boolean"); });
+            ctx->ItemClick("**/##boolean");
+            gr::od::test::waitUntil(ctx, "the YAML has the key", [&] { return vars.dialog.pasteText().contains("pillShapedFrames: true"); });
+            ut::expect(vars.dialog.pasteText().contains("name: \"Formed\""));
+            ctx->ItemClick("**/\u{2716}##themeKeyReset");
+            gr::od::test::waitUntil(ctx, "the YAML no longer has the key", [&] { return !vars.dialog.pasteText().contains("pillShapedFrames"); });
+            closeDialog(ctx);
+        });
+
+        addTest("a form edit keeps a !! in the theme's name and the form stays", [](ImGuiTestContext* ctx) {
+            auto& vars  = ctx->GetVars<DialogVars>();
+            std::ignore = openDialog(ctx);
+            paste(ctx, "schema: 1\nname: \"Bang!!\"\nmode: light\n");
+            ctx->ItemClick("**/Form");
+            gr::od::test::waitUntil(ctx, "the form is visible", [&] { return ctx->ItemExists("**/##themeFormFilter"); });
+            ctx->ItemInputValue("**/##themeFormFilter", "widget.pillShapedFrames");
+            gr::od::test::waitUntil(ctx, "the filtered key is shown", [&] { return ctx->ItemExists("**/##boolean"); });
+            ctx->ItemClick("**/##boolean");
+            gr::od::test::waitUntil(ctx, "the YAML has the key", [&] { return vars.dialog.pasteText().contains("pillShapedFrames: true"); });
+            ut::expect(vars.dialog.pasteText().contains("name: \"Bang!!\"")) << vars.dialog.pasteText();
+            ut::expect(ctx->ItemExists("**/##boolean"));
+            closeDialog(ctx);
+        });
+
+        addTest("the graph preview choices are the session's: a theme apply keeps them, the maximum stays within its bounds", [](ImGuiTestContext* ctx) {
+            gr::on_scope_exit resetSessionChoices = [] {
+                gAppState.graphPreviewStyle.reset();
+                gAppState.graphPreviewMaxCount.reset();
+            };
+            openDialog(ctx);
+            ctx->ItemClick("**/###graphPreviewStyleDisabled");
+            ut::expect(gAppState.graphPreviewStyle == GraphPreviewStyle::Disabled);
+            LookAndFeel::mutableInstance().applyTheme();
+            ut::expect(LookAndFeel::instance().flowgraph.graphPreviewStyle != GraphPreviewStyle::Disabled) << "Default's own style";
+            gr::od::test::waitUntil(ctx, "the checkmark stays on the session's choice", [&] { return std::string_view(ctx->ItemInfo("**/###graphPreviewStyleDisabled").DebugLabel).starts_with("\u2713 "); });
+            ut::expect(gAppState.graphPreviewStyle == GraphPreviewStyle::Disabled);
+
+            ctx->ItemInputValue("**/##graphPreviewMaxCount", 999999);
+            ut::expect(gAppState.graphPreviewMaxCount == kMaxGraphPreviewCount);
+            ctx->ItemInputValue("**/##graphPreviewMaxCount", 0);
+            ut::expect(gAppState.graphPreviewMaxCount == 1UZ);
+            LookAndFeel::mutableInstance().applyTheme();
+            ut::expect(gAppState.graphPreviewMaxCount == 1UZ);
+            closeDialog(ctx);
+        });
+
+        addTest("activating a theme puts its source into the Edit theme tab", [](ImGuiTestContext* ctx) {
             auto& vars = ctx->GetVars<DialogVars>();
             openDialog(ctx);
-            ut::expect(vars.dialog.pasteText().contains("name: Default") && vars.dialog.pasteText().contains("mode: light")) << "the Create theme tab starts from the active theme";
+            ut::expect(vars.dialog.pasteText().contains("name: Default") && vars.dialog.pasteText().contains("mode: light")) << "the Edit theme tab starts from the active theme";
 
             select(ctx, "mine");
             ut::expect(vars.dialog.pasteText() == kMineLight);
@@ -336,7 +393,8 @@ private:
             select(ctx, "default");
             ut::expect(vars.dialog.pasteText().contains("name: Default") && vars.dialog.pasteText().contains("mode: dark")) << "a bundled theme's source";
 
-            ctx->ItemClick("**/Create theme");
+            ctx->ItemClick("**/Edit theme");
+            ctx->ItemClick("**/YAML");
             gr::od::test::waitUntil(ctx, "the paste tab shows the source", [&] { return ctx->ItemExists("**/##themePaste"); });
             paste(ctx, "schema: 1\nname: Typed\nmode: light\n");
             ut::expect(vars.dialog.pasteText().contains("name: Typed"));
@@ -350,7 +408,7 @@ private:
         addTest("a valid pasted theme can be saved and is then listed and selected", [](ImGuiTestContext* ctx) {
             auto& vars = ctx->GetVars<DialogVars>();
             openDialog(ctx);
-            paste(ctx, "schema: 1\nname: Pasted\nmode: dark\ncolors:\n  window:\n    clear: \"#ABCDEF\"\n");
+            paste(ctx, "schema: 1\nname: Pasted\nmode: dark\npalette:\n  window:\n    clear: \"#ABCDEF\"\n");
             ctx->ItemClick("**/Save as a new theme");
             gr::od::test::waitUntil(ctx, "the pasted theme has been saved", [&] { return vars.store->find("Pasted", theme::Mode::Dark) != nullptr; });
             ctx->ItemClick("**/Available themes");
@@ -377,7 +435,7 @@ private:
         addTest("saving over an existing theme asks first", [](ImGuiTestContext* ctx) {
             auto&             vars        = ctx->GetVars<DialogVars>();
             ImGuiWindow*      dialog      = openDialog(ctx);
-            const std::string replacement = "schema: 1\nname: Mine\nmode: light\ncolors:\n  window:\n    clear: \"#FFFFFF\"\n";
+            const std::string replacement = "schema: 1\nname: Mine\nmode: light\npalette:\n  window:\n    clear: \"#FFFFFF\"\n";
 
             paste(ctx, replacement.c_str());
             ctx->ItemClick("**/Save as a new theme");
@@ -394,7 +452,7 @@ private:
             ctx->ItemClick("Replace");
             gr::od::test::waitUntil(ctx, "the theme dialogue reaches its expected state", [] { return !isOpen(kOverwritePopup); });
             ctx->SetRef(dialog);
-            gr::od::test::waitUntil(ctx, "the theme dialogue reaches its expected state", [&] { return vars.backend->files["mine.light.yaml"] == replacement; });
+            gr::od::test::waitUntil(ctx, "the theme dialogue reaches its expected state", [&] { return vars.backend->files["mine.light.yaml"].contains("clear: \"#FFFFFF\""); }); // written with what differs from Default only
             closeDialog(ctx);
         });
 
@@ -476,7 +534,8 @@ private:
             const auto& details  = ctx->ItemInfo("**/###themeDelete");
             ut::expect(details.Window->Pos.y >= listItem.Window->Pos.y + listItem.Window->Size.y);
             ut::expect(!ctx->ItemExists("**/##themePaste"));
-            ctx->ItemClick("**/Create theme");
+            ctx->ItemClick("**/Edit theme");
+            ctx->ItemClick("**/YAML");
             gr::od::test::waitUntil(ctx, "the create theme tab is visible", [&] { return ctx->ItemExists("**/##themePaste"); });
             ut::expect(!ctx->ItemExists("**/###themedefault"));
             closeDialog(ctx);

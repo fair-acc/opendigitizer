@@ -47,7 +47,7 @@ inline bool xLabel(const char* label, const ImColor& color, const ImVec2& reques
     bool pressed = ImGui::ButtonBehavior(bb, id, &hovered, &held, ImGuiButtonFlags_None);
 
     ImGui::RenderNavHighlight(bb, id);
-    ImGui::RenderFrame(bb.Min, bb.Max, color, true, LookAndFeel::instance().selectedLabelRoundingPercentage * labelSize.y);
+    ImGui::RenderFrame(bb.Min, bb.Max, color, true, LookAndFeel::instance().widget.selectedLabelRoundingFraction * labelSize.y);
 
     bb.Min.x += padding;
     bb.Max.x -= textOffset + padding;

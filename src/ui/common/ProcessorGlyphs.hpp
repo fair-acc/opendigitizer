@@ -16,8 +16,13 @@ inline constexpr const char* kGpuOutline  = "";
 inline constexpr const char* kFpgaOutline = "";
 inline constexpr const char* kTpuOutline  = "";
 
+inline constexpr const char* kAddBlock        = "\uE008";
+inline constexpr const char* kAddSubGraph     = "\uE009";
+inline constexpr const char* kAddRemoteSignal = "\uE00A";
+inline constexpr const char* kExportPorts     = "\uE00B";
+
 inline constexpr char32_t kFirstCodepoint = 0xE000;
-inline constexpr char32_t kLastCodepoint  = 0xE007;
+inline constexpr char32_t kLastCodepoint  = 0xE00B;
 
 } // namespace gr::od::glyphs
 

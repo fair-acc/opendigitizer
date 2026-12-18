@@ -2,18 +2,29 @@
 #define OPENDIGITIZER_UI_APPSTATE_HPP
 
 #include <chrono>
+#include <cstddef>
+#include <optional>
+#include <string_view>
 
 enum class WindowMode { FULLSCREEN, MAXIMISED, MINIMISED, RESTORED };
 
 namespace gr::od {
 
+enum class GraphPreviewStyle { Disabled, Inline, BottomDock };
+
+inline constexpr std::size_t kMaxGraphPreviewCount = 16UZ;
+
 /// the application's state that widgets read; LookAndFeel holds only the look
 struct AppState {
-    WindowMode                windowMode = WindowMode::RESTORED;
-    std::chrono::milliseconds execTime{}; // to handle the events and draw one frame
-    bool                      prototypeMode = false;
-    bool                      compact       = false;
-    bool                      portrait      = false;
+    WindowMode                       windowMode = WindowMode::RESTORED;
+    std::chrono::milliseconds        execTime{}; // to handle the events and draw one frame
+    bool                             prototypeMode = false;
+    bool                             compact       = false;
+    bool                             portrait      = false;
+    bool                             editable      = true;
+    std::string_view                 shownPageLabel;
+    std::optional<GraphPreviewStyle> graphPreviewStyle;    // the session's choice, over the theme's
+    std::optional<std::size_t>       graphPreviewMaxCount; // the session's choice, over the theme's; 1..kMaxGraphPreviewCount
 };
 
 inline AppState gAppState;

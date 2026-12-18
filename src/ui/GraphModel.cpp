@@ -19,6 +19,7 @@
 #include <cstdint>
 #include <limits>
 #include <memory>
+#include <random>
 #include <ranges>
 #include <set>
 #include <span>
@@ -41,7 +42,24 @@ bool gr::od::isDataSetPlotSinkTypeName(std::string_view typeName) {
     return type != plotSinkTypes().end() && type->second;
 }
 
-bool UiGraphBlock::isHidden() const { return gr::getProperty<bool>(blockSettings, "ui_constraints", kHiddenBlockUiConstraintsKey).value_or(false); }
+namespace {
+constexpr std::size_t kMaxPortCollectionSize = 1024UZ;
+constexpr std::size_t kMaxIconGlyphBytes     = 64UZ * 1024UZ;
+
+[[nodiscard]] bool isHiddenByIssuedGraphPreview(const gr::property_map& parameters, const std::set<std::uint64_t>& issuedGraphPreviewIds) {
+    const auto previewId = gr::getProperty<std::uint64_t>(parameters, "ui_constraints", kGraphPreviewIdUiConstraintsKey);
+    return previewId && issuedGraphPreviewIds.contains(*previewId) && gr::getProperty<bool>(parameters, "ui_constraints", kHiddenBlockUiConstraintsKey).value_or(false);
+}
+} // namespace
+
+std::uint64_t gr::od::randomGraphPreviewIdStart() { return std::random_device{}(); }
+
+std::uint64_t UiGraphModel::issueGraphPreviewId() {
+    issuedGraphPreviewIds.insert(++_lastGraphPreviewId);
+    return _lastGraphPreviewId;
+}
+
+bool UiGraphBlock::isHidden() const { return ownerGraph != nullptr && isHiddenByIssuedGraphPreview(blockSettings, ownerGraph->issuedGraphPreviewIds); }
 
 UiGraphBlock::~UiGraphBlock() {
     if (ownerGraph) {
@@ -390,6 +408,16 @@ void UiGraphBlock::setBasicBlockData(const gr::property_map& blockData) {
 
     updateFieldFrom(blockCategory, blockData, blockCategory, "block_category"s);
 
+    if (const auto icon = gr::getProperty<gr::property_map>(blockData, "icon"s)) {
+        const auto glyph   = gr::getProperty<std::string>(*icon, "glyph"s).value_or(std::string{});
+        const bool isShown = glyph.size() <= kMaxIconGlyphBytes && gr::isInertSvg(glyph);
+        if (!isShown) {
+            gr::log::warning("the glyph of block {} is not an inert SVG of at most {} bytes: not shown", blockUniqueName, kMaxIconGlyphBytes);
+        }
+        iconGlyphSvg = isShown ? glyph : std::string{};
+        iconShape    = gr::meta::parseEnum<gr::BlockShape>(gr::getProperty<std::string>(*icon, "shape"s).value_or(std::string{})).value_or(gr::BlockShape::rectangle);
+    }
+
     if (!storedXY) {
         const auto x = gr::getProperty<float>(blockSettings, "ui_constraints", "x");
         const auto y = gr::getProperty<float>(blockSettings, "ui_constraints", "y");
@@ -404,16 +432,32 @@ bool UiGraphBlock::updatePorts(const gr::property_map& blockData) {
         portsCollection.clear();
 
         const auto appendDeclaredPorts = [&] {
-            const auto declaredPorts = gr::getProperty<gr::property_map>(blockData, portsField).value_or(gr::property_map{});
+            const auto  declaredPorts = gr::getProperty<gr::property_map>(blockData, portsField).value_or(gr::property_map{});
+            std::size_t topLevel      = 0UZ;
             for (const auto& [portName, portValue] : declaredPorts) {
                 const auto portData = portValue.get_if<gr::property_map>();
                 if (!portData) {
                     continue;
                 }
-                auto& port         = portsCollection.emplace_back(/*owner*/ this);
-                port.portName      = portName;
-                port.portType      = gr::getProperty<std::string>(*portData, "type"s).value_or(std::string{});
-                port.portDirection = direction;
+                const auto append = [&](std::string name, std::optional<std::size_t> subIndex) {
+                    auto& port         = portsCollection.emplace_back(/*owner*/ this);
+                    port.portName      = std::move(name);
+                    port.portType      = gr::getProperty<std::string>(*portData, "type"s).value_or(std::string{});
+                    port.portDirection = direction;
+                    port.topLevel      = topLevel;
+                    port.subIndex      = subIndex;
+                };
+                if (const auto collectionSize = gr::getProperty<gr::Size_t>(*portData, "size"s)) {
+                    if (*collectionSize > kMaxPortCollectionSize) {
+                        gr::log::warning("port collection {} of block {} has {} members: only the first {} are shown", std::string_view(portName), blockUniqueName, *collectionSize, kMaxPortCollectionSize);
+                    }
+                    for (std::size_t member = 0UZ; member < std::min<std::size_t>(*collectionSize, kMaxPortCollectionSize); ++member) {
+                        append(std::format("{}#{}", std::string_view(portName), member), member);
+                    }
+                } else {
+                    append(std::string(portName), std::nullopt);
+                }
+                ++topLevel;
             }
         };
 
@@ -434,6 +478,7 @@ bool UiGraphBlock::updatePorts(const gr::property_map& blockData) {
                     port.portName      = portDefinition.exportedName;
                     port.portType      = portFound.first->portType;
                     port.portDirection = direction;
+                    port.topLevel      = portsCollection.size() - 1UZ;
                 }
             }
         };
@@ -523,11 +568,10 @@ UiGraphPort* UiGraphBlock::resolveChildPort(const std::string& childNameOrUnique
 
     return std::visit(gr::meta::overloaded{//
                           [&ports](const gr::PortDefinition::IndexBased& indexBasedDefinition) -> UiGraphPort* {
-                              if (indexBasedDefinition.topLevel >= ports.size()) {
-                                  return nullptr;
-                              }
-
-                              return std::addressof(ports[indexBasedDefinition.topLevel]);
+                              auto portIt = std::ranges::find_if(ports, [&](const UiGraphPort& port) { //
+                                  return port.topLevel == indexBasedDefinition.topLevel && (!port.subIndex || port.subIndex == indexBasedDefinition.subIndex);
+                              });
+                              return portIt == ports.end() ? nullptr : std::addressof(*portIt);
                           },
                           [&ports](const gr::PortDefinition::StringBased& stringBasedDefinition) -> UiGraphPort* { //
                               auto portIt = std::ranges::find_if(ports, [&](const auto& port) {                    //
@@ -858,7 +902,7 @@ UiGraphModel::AvailableParametrizationsResult UiGraphModel::availableParametriza
     return UiGraphModel::AvailableParametrizationsResult{std::string(), std::string(), nullptr};
 }
 
-void gr::od::removeHiddenBlocksAndConnections(gr::property_map& serializedGraph) {
+void gr::od::removeHiddenBlocksAndConnections(gr::property_map& serializedGraph, const std::set<std::uint64_t>& issuedGraphPreviewIds) {
     const auto blocksView = serializedGraph.get_if<gr::TensorView<gr::pmt::Value>>("blocks");
     if (!blocksView) {
         return;
@@ -867,13 +911,13 @@ void gr::od::removeHiddenBlocksAndConnections(gr::property_map& serializedGraph)
     gr::Tensor<gr::pmt::Value>         visibleBlocks;
     for (const gr::pmt::Value& blockValue : blocksView->owned()) {
         auto block = blockValue.value_or(gr::property_map{});
-        if (gr::getProperty<bool>(block, gr::serialization_fields::BLOCK_PARAMETERS, "ui_constraints", kHiddenBlockUiConstraintsKey).value_or(false)) {
+        if (isHiddenByIssuedGraphPreview(gr::getProperty<gr::property_map>(block, gr::serialization_fields::BLOCK_PARAMETERS).value_or(gr::property_map{}), issuedGraphPreviewIds)) {
             hiddenBlockNames.emplace(block.value_or<std::string>(gr::serialization_fields::BLOCK_NAME, {}));
             continue;
         }
         if (const auto nestedGraphView = block.get_if<gr::ValueMapView>("graph")) {
             auto nestedGraph = nestedGraphView->owned();
-            removeHiddenBlocksAndConnections(nestedGraph);
+            removeHiddenBlocksAndConnections(nestedGraph, issuedGraphPreviewIds);
             block["graph"] = std::move(nestedGraph);
         }
         visibleBlocks.emplace_back(std::move(block));
@@ -887,7 +931,9 @@ void gr::od::removeHiddenBlocksAndConnections(gr::property_map& serializedGraph)
     const auto connectsHiddenBlock = [&hiddenBlockNames](const gr::pmt::Value& connection) {
         // the format for connections is [sourceBlockName, sourcePort, destinationBlockName, destinationPort, (minBufferSize)]
         const auto endpoints = connection.get_if<gr::TensorView<gr::pmt::Value>>();
-        assert(endpoints && endpoints->size() >= 4UZ);
+        if (!endpoints || endpoints->size() < 4UZ) {
+            return false;
+        }
         return hiddenBlockNames.contains((*endpoints)[0UZ].value_or(std::string_view{})) || hiddenBlockNames.contains((*endpoints)[2UZ].value_or(std::string_view{}));
     };
     gr::Tensor<gr::pmt::Value> visibleConnections;
@@ -1201,7 +1247,7 @@ bool UiGraphModel::apply(const gr::Message& message) {
                 return false;
             }
             saveBlockPositions(*graphData);
-            removeHiddenBlocksAndConnections(*graphData);
+            removeHiddenBlocksAndConnections(*graphData, issuedGraphPreviewIds);
             localFlowgraphGrc = gr::pmt::yaml::serialize(*graphData);
         } else {
             assert(false);

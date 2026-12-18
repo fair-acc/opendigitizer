@@ -1,6 +1,8 @@
 #ifndef APP_H
 #define APP_H
 
+#include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <filesystem>
@@ -24,7 +26,6 @@
 #include "common/FileIoThemeBackend.hpp"
 #include "common/ThemeStore.hpp"
 #include "components/AppHeader.hpp"
-#include "components/SignalColours.hpp"
 #include "components/ThemesDialog.hpp"
 #include "components/ViewModeBlocker.hpp"
 #include "components/YesNoPopup.hpp"
@@ -123,10 +124,12 @@ struct App {
 
     std::optional<bool> _forcedEditable; // Settings::deprecatedEditable until the user locks or unlocks; never saved to the .grc
 
-    theme::ThemeStore          themeStore{std::make_unique<theme::FileIoThemeBackend>(theme::FileIoThemeBackend::defaultDirectory()), LookAndFeel::bundledThemeNames()};
+    theme::ThemeStore          themeStore{std::make_unique<theme::FileIoThemeBackend>(theme::FileIoThemeBackend::defaultDirectory()), LookAndFeel::bundledThemeNames(), LookAndFeel::themeSchema()};
     components::ThemesDialog   themesDialog;
     std::uint64_t              _appliedThemeStoreGeneration = 0U;
-    std::optional<std::string> _externalThemeSource; // the theme document being read, whose theme is applied once it is
+    std::optional<std::string> _externalThemeSource;             // the theme document being read, whose theme is applied once it is
+    bool                       _remembersThemeSelection = false; // only once init()ed: App-based tests leave the user's theme directory alone
+    bool                       _restoresThemeSelection  = false;
 
     App() : openDashboardPage(restClient) {
         const digitizer::Settings& settings = digitizer::Settings::instance();
@@ -248,26 +251,34 @@ struct App {
         dashboard       = {};
     }
 
-    static void applySignalPalette() {
-        const auto& paletteName = LookAndFeel::instance().signalPalette;
-        if (paletteName.empty()) {
-            return;
-        }
-        if (!SignalColours::instance().setModePalette(LookAndFeel::instance().themeMode, paletteName)) {
-            std::println(stderr, "theme: unknown signal palette '{}'", paletteName);
-        }
-    }
-
     void setThemeMode(theme::Mode mode) {
         applyThemeMode(mode);
-        applySignalPalette();
         flowgraphPage.updateStyle();
     }
 
     void setTheme(std::string_view themeName) {
         applyTheme(themeName);
-        applySignalPalette();
         flowgraphPage.updateStyle();
+    }
+
+    void rememberThemeSelection() {
+        if (_remembersThemeSelection) {
+            themeStore.rememberSelection({.name = LookAndFeel::instance().themeName, .mode = LookAndFeel::instance().themeMode});
+        }
+    }
+
+    // a theme or mode given by the settings wins; "Default" is the settings' own default, so it does not count as given
+    void restoreRememberedThemeSelection() {
+        const auto& remembered = themeStore.rememberedSelection();
+        if (!remembered) {
+            return;
+        }
+        const auto                 isKnown  = [this](const std::string& name) { return std::ranges::any_of(std::array{theme::Mode::Light, theme::Mode::Dark}, [&](theme::Mode mode) { return themeStore.find(name, mode) != nullptr || LookAndFeel::findBundledTheme(name, mode) != nullptr; }); };
+        const digitizer::Settings& settings = digitizer::Settings::instance();
+        if (settings.theme == "Default" && isKnown(remembered->name)) {
+            LookAndFeel::mutableInstance().themeName = remembered->name;
+        }
+        setThemeMode(settings.darkMode ? LookAndFeel::instance().themeMode : remembered->mode);
     }
 
     void init(int argc, char** argv) {
@@ -290,10 +301,19 @@ struct App {
         flowgraphPage.requestApplyGraph         = [this](std::string graphYaml) { graphToApply = std::move(graphYaml); };
         flowgraphPage.requestBlockControlsPanel = &components::blockControlsPanel;
 
+        _remembersThemeSelection       = true;
+        _restoresThemeSelection        = true;
         themesDialog.requestApplyTheme = [this](const std::string& themeName, theme::Mode mode) {
             EventLoop::instance().executeLater([this, themeName, mode] {
                 LookAndFeel::mutableInstance().themeName = themeName;
                 setThemeMode(mode);
+                rememberThemeSelection();
+                globalFramePacer().requestFrame();
+            });
+        };
+        themesDialog.requestPreviewTheme = [](const theme::ResolvedTheme& resolved) {
+            EventLoop::instance().executeLater([resolved] {
+                LookAndFeel::mutableInstance().applyTheme(resolved);
                 globalFramePacer().requestFrame();
             });
         };
@@ -409,6 +429,9 @@ struct App {
             }
             _externalThemeSource.reset();
         }
+        if (themeStore.isReady() && std::exchange(_restoresThemeSelection, false)) {
+            restoreRememberedThemeSelection();
+        }
         if (themeStore.generation() != _appliedThemeStoreGeneration) {
             _appliedThemeStoreGeneration = themeStore.generation();
             const LookAndFeel& look      = LookAndFeel::instance();
@@ -423,16 +446,17 @@ struct App {
 
             const char* title = prepareForANewDashboardToLoad ? "Loading..." : dashboard ? dashboard->description->name.data() : "OpenDigitizer";
 
+            gAppState.shownPageLabel = labelOfPageShownInMode(mainViewMode);
+            gAppState.editable       = !locked();
             const AppLayoutContents contents{
-                .header            = header,
-                .toolbar           = toolbarView,
-                .statusBar         = statusBarView,
-                .session           = dashboard && dashboard->isInitialised ? &dashboard->session : nullptr,
-                .title             = title,
-                .editable          = !locked(),
-                .shownMode         = mainViewMode,
-                .showToolbar       = mainViewMode != ViewMode::OPEN_SAVE_DASHBOARD && !prepareForANewDashboardToLoad,
-                .schedulerControls = dashboard && dashboard->schedulerUi,
+                .header                = header,
+                .toolbar               = toolbarView,
+                .statusBar             = statusBarView,
+                .session               = dashboard && dashboard->isInitialised ? &dashboard->session : nullptr,
+                .title                 = title,
+                .shownMode             = mainViewMode,
+                .showToolbar           = mainViewMode != ViewMode::OPEN_SAVE_DASHBOARD && !prepareForANewDashboardToLoad,
+                .showSchedulerControls = dashboard && dashboard->schedulerUi,
             };
             const AppLayoutResult layout = drawAppLayout(appLayoutOfTheme(), contents);
             {
@@ -448,7 +472,6 @@ struct App {
         reportLaunch();
     }
 
-    /// applies to the application and to the header what the user did in the header
     void applyAppHeaderResult(const components::AppHeaderResult& result) {
         header.applyAutoHideOfResult(result);
         if (result.pickedMode) {
@@ -457,6 +480,7 @@ struct App {
         const components::DeveloperMenuResult& developerMenu = result.developerMenu;
         if (developerMenu.themeMode) {
             setThemeMode(*developerMenu.themeMode);
+            rememberThemeSelection();
             globalFramePacer().requestFrame();
         }
         if (developerMenu.openThemes) {
@@ -478,7 +502,6 @@ struct App {
         }
     }
 
-    /// a locked dashboard's page is covered by the view mode blocker in `pageRegion`
     void drawPage(const ImRect& pageRegion) {
         if (prepareForANewDashboardToLoad) {
             prepareForANewDashboardToLoad = false;

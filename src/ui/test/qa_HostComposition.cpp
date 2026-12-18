@@ -49,7 +49,7 @@ struct HostGraph {
 struct HostTestState {
     std::unique_ptr<HostGraph>     host;
     components::AppHeader          header;
-    layout::SvgLayout              hostLayout; // the toolbar above the editor, the status-bar blocks below it
+    layout::SvgLayout              hostLayout;
     ToolbarView                    toolbar;
     std::unique_ptr<StatusBarView> statusBar;
     std::unique_ptr<FlowgraphPage> editor;
@@ -87,15 +87,14 @@ struct TestApp : public test::ImGuiTestApp {
             imw::Window       window("Host", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
             state.host->session.receiveMessages();
             const AppLayoutContents contents{
-                .header            = state.header,
-                .toolbar           = state.toolbar,
-                .statusBar         = *state.statusBar,
-                .session           = &state.host->session,
-                .title             = "host",
-                .editable          = true,
-                .shownMode         = ViewMode::INTERACTION,
-                .showToolbar       = true,
-                .schedulerControls = true,
+                .header                = state.header,
+                .toolbar               = state.toolbar,
+                .statusBar             = *state.statusBar,
+                .session               = &state.host->session,
+                .title                 = "host",
+                .shownMode             = ViewMode::INTERACTION,
+                .showToolbar           = true,
+                .showSchedulerControls = true,
             };
             const AppLayoutResult layout = drawAppLayout(state.hostLayout, contents);
             ImGui::SetCursorScreenPos(layout.pageRegion.Min);

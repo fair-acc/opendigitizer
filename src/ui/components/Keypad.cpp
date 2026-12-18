@@ -611,7 +611,7 @@ struct KeypadState {
             if (auto keypadInput = imw::Child("drawKeypad Input", ImVec2{}, true, 0)) {
                 const ImVec2 windowSize = ImGui::GetContentRegionAvail();
 
-                imw::StyleFloatVar style(ImGuiStyleVar_FrameRounding, LookAndFeel::instance().keypadRounding);
+                imw::StyleFloatVar style(ImGuiStyleVar_FrameRounding, LookAndFeel::instance().widget.keypadRounding);
                 imw::Font          font(LookAndFeel::instance().fontBigger());
                 const Button       activatedKey = windowSize.x < windowSize.y ? drawPortraitKeypad(valueLabel, windowSize) : drawLandscapeKeypad(valueLabel, windowSize);
                 returnState                     = pressKey(activatedKey);
@@ -691,19 +691,19 @@ struct KeypadState {
         }
 
         {
-            imw::StyleColor button(ImGuiCol_Button, LookAndFeel::instance().palette().keypadButtonColor);
-            imw::StyleColor text(ImGuiCol_Text, LookAndFeel::instance().palette().keypadTextColor);
+            imw::StyleColor button(ImGuiCol_Button, LookAndFeel::instance().palette().keypad.button);
+            imw::StyleColor text(ImGuiCol_Text, LookAndFeel::instance().palette().keypad.text);
             key = keypadButton<SameLine, Escape, ImGuiKey_Escape>(buttonSize, key);
         }
 
         if (_altMode) {
             ImVec4 buttonColor = style.Colors[ImGuiCol_Button];
-            buttonColor.x *= LookAndFeel::instance().palette().keypadFunctionKeyButtonColorMultiplier.x;
-            buttonColor.y *= LookAndFeel::instance().palette().keypadFunctionKeyButtonColorMultiplier.y;
-            buttonColor.z *= LookAndFeel::instance().palette().keypadFunctionKeyButtonColorMultiplier.z;
+            buttonColor.x *= LookAndFeel::instance().palette().keypad.functionKeyButtonMultiplier.x;
+            buttonColor.y *= LookAndFeel::instance().palette().keypad.functionKeyButtonMultiplier.y;
+            buttonColor.z *= LookAndFeel::instance().palette().keypad.functionKeyButtonMultiplier.z;
 
             imw::StyleColor button(ImGuiCol_Button, buttonColor);
-            imw::StyleColor text(ImGuiCol_Text, LookAndFeel::instance().palette().keypadTextColor);
+            imw::StyleColor text(ImGuiCol_Text, LookAndFeel::instance().palette().keypad.text);
             key = keypadButton<None, Alt2nd, ImGuiKey_NumLock>(buttonSize, key);
 
         } else {
@@ -734,11 +734,11 @@ struct KeypadState {
 
         if (_invMode) {
             ImVec4 buttonColor = style.Colors[ImGuiCol_Button];
-            buttonColor.x *= LookAndFeel::instance().palette().keypadFunctionKeyButtonColorMultiplier.x;
-            buttonColor.y *= LookAndFeel::instance().palette().keypadFunctionKeyButtonColorMultiplier.y;
-            buttonColor.z *= LookAndFeel::instance().palette().keypadFunctionKeyButtonColorMultiplier.z;
+            buttonColor.x *= LookAndFeel::instance().palette().keypad.functionKeyButtonMultiplier.x;
+            buttonColor.y *= LookAndFeel::instance().palette().keypad.functionKeyButtonMultiplier.y;
+            buttonColor.z *= LookAndFeel::instance().palette().keypad.functionKeyButtonMultiplier.z;
             imw::StyleColor button(ImGuiCol_Button, buttonColor);
-            imw::StyleColor text(ImGuiCol_Text, LookAndFeel::instance().palette().keypadTextColor);
+            imw::StyleColor text(ImGuiCol_Text, LookAndFeel::instance().palette().keypad.text);
             key = keypadButton<None, AltInv, ImGuiKey_CapsLock>(buttonSize, key);
         } else {
             key = keypadButton<None, AltInv, ImGuiKey_CapsLock>(buttonSize, key);
@@ -783,8 +783,8 @@ struct KeypadState {
         key = keypadButton<SameLine, Button3, ImGuiKey_3, ImGuiKey_Keypad3>(buttonSize, key);
 
         {
-            imw::StyleColor button(ImGuiCol_Button, LookAndFeel::instance().palette().keypadButtonColor);
-            imw::StyleColor text(ImGuiCol_Text, LookAndFeel::instance().palette().keypadTextColor);
+            imw::StyleColor button(ImGuiCol_Button, LookAndFeel::instance().palette().keypad.button);
+            imw::StyleColor text(ImGuiCol_Text, LookAndFeel::instance().palette().keypad.text);
             const float     vposBeforeEnter = ImGui::GetCursorPosY();
             key                             = keypadButton<SameLine, Enter, ImGuiKey_Enter, ImGuiKey_KeypadEnter>({buttonSize.x, buttonSize.y * 2.f + 0.5f * style.WindowPadding.y}, key);
             ImGui::SetCursorPosY(vposBeforeEnter);
@@ -820,29 +820,29 @@ struct KeypadState {
         key = keypadButton<SameLine, Backspace, AllClear /* double-click action  */, ImGuiKey_Backspace, ImGuiKey_Delete>(buttonSize, key);
 
         {
-            imw::StyleColor button(ImGuiCol_Button, LookAndFeel::instance().palette().keypadButtonColor);
-            imw::StyleColor text(ImGuiCol_Text, LookAndFeel::instance().palette().keypadTextColor);
+            imw::StyleColor button(ImGuiCol_Button, LookAndFeel::instance().palette().keypad.button);
+            imw::StyleColor text(ImGuiCol_Text, LookAndFeel::instance().palette().keypad.text);
             key = keypadButton<SameLine, Escape, ImGuiKey_Escape>(buttonSize, key);
         }
 
         if (_altMode) {
             ImVec4 buttonColor = style.Colors[ImGuiCol_Button];
-            buttonColor.x *= LookAndFeel::instance().palette().keypadFunctionKeyButtonColorMultiplier.x;
-            buttonColor.y *= LookAndFeel::instance().palette().keypadFunctionKeyButtonColorMultiplier.y;
-            buttonColor.z *= LookAndFeel::instance().palette().keypadFunctionKeyButtonColorMultiplier.z;
+            buttonColor.x *= LookAndFeel::instance().palette().keypad.functionKeyButtonMultiplier.x;
+            buttonColor.y *= LookAndFeel::instance().palette().keypad.functionKeyButtonMultiplier.y;
+            buttonColor.z *= LookAndFeel::instance().palette().keypad.functionKeyButtonMultiplier.z;
             imw::StyleColor button(ImGuiCol_Button, buttonColor);
-            imw::StyleColor text(ImGuiCol_Text, LookAndFeel::instance().palette().keypadTextColor);
+            imw::StyleColor text(ImGuiCol_Text, LookAndFeel::instance().palette().keypad.text);
             key = keypadButton<None, Alt2nd, ImGuiKey_NumLock>(buttonSize, key);
         } else {
             key = keypadButton<None, Alt2nd, ImGuiKey_NumLock>(buttonSize, key);
         }
         if (_invMode) {
             ImVec4 buttonColor = style.Colors[ImGuiCol_Button];
-            buttonColor.x *= LookAndFeel::instance().palette().keypadFunctionKeyButtonColorMultiplier.x;
-            buttonColor.y *= LookAndFeel::instance().palette().keypadFunctionKeyButtonColorMultiplier.y;
-            buttonColor.z *= LookAndFeel::instance().palette().keypadFunctionKeyButtonColorMultiplier.z;
+            buttonColor.x *= LookAndFeel::instance().palette().keypad.functionKeyButtonMultiplier.x;
+            buttonColor.y *= LookAndFeel::instance().palette().keypad.functionKeyButtonMultiplier.y;
+            buttonColor.z *= LookAndFeel::instance().palette().keypad.functionKeyButtonMultiplier.z;
             imw::StyleColor button(ImGuiCol_Button, buttonColor);
-            imw::StyleColor text(ImGuiCol_Text, LookAndFeel::instance().palette().keypadTextColor);
+            imw::StyleColor text(ImGuiCol_Text, LookAndFeel::instance().palette().keypad.text);
             key = keypadButton<SameLine, AltInv, ImGuiKey_CapsLock>(buttonSize, key);
         } else {
             key = keypadButton<SameLine, AltInv, ImGuiKey_CapsLock>(buttonSize, key);
@@ -910,8 +910,8 @@ struct KeypadState {
         key = keypadButton<SameLine, Button2, ImGuiKey_2, ImGuiKey_Keypad2>(buttonSize, key);
         key = keypadButton<SameLine, Button3, ImGuiKey_3, ImGuiKey_Keypad3>(buttonSize, key);
         {
-            imw::StyleColor button(ImGuiCol_Button, LookAndFeel::instance().palette().keypadButtonColor);
-            imw::StyleColor text(ImGuiCol_Text, LookAndFeel::instance().palette().keypadTextColor);
+            imw::StyleColor button(ImGuiCol_Button, LookAndFeel::instance().palette().keypad.button);
+            imw::StyleColor text(ImGuiCol_Text, LookAndFeel::instance().palette().keypad.text);
             const float     vposBeforeEnter = ImGui::GetCursorPosY();
             key                             = keypadButton<SameLine, Enter, ImGuiKey_Enter, ImGuiKey_KeypadEnter>({buttonSize.x, buttonSize.y * 2.f + 0.5f * style.WindowPadding.y}, key);
             ImGui::SetCursorPosY(vposBeforeEnter);

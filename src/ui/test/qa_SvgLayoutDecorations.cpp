@@ -56,7 +56,6 @@ TestState* gState = nullptr;
     return CapturedPixels::rgb(pixels.rgba[y * static_cast<std::size_t>(pixels.width) + x]);
 }
 
-/// `color` drawn over `background`, as ImGui blends it
 [[nodiscard]] CapturedPixels::Rgb blendColorOverBackground(ImVec4 color, CapturedPixels::Rgb background) {
     const auto blend = [&color](float channel, int backgroundChannel) { return static_cast<int>(std::lround(channel * color.w * 255.f + static_cast<float>(backgroundChannel) * (1.f - color.w))); };
     return {.red = blend(color.x, background.red), .green = blend(color.y, background.green), .blue = blend(color.z, background.blue)};
@@ -74,24 +73,22 @@ TestState* gState = nullptr;
 
 [[nodiscard]] int userTextureCount() { return ImGui::GetCurrentContext()->UserTextures.Size; }
 
-/// the widths in framebuffer pixels of the decorations of the fixture that have a color, as placed in the current root
-[[nodiscard]] std::vector<int> widthsOfFixtureDecorationsWithColor(const TestState& state) {
+[[nodiscard]] std::vector<int> widthsOfFixtureDecorationsWithTextures(const TestState& state) {
     std::vector<int> widths;
-    for (const char* id : {"filled", "topLeftTriangle", "twiceAsHigh"}) {
+    for (const char* id : {"topLeftTriangle", "overflowing"}) {
         widths.push_back(static_cast<int>(std::lround(rectOfFixtureNode(state, id).GetWidth() * state.framebufferScale)));
     }
     std::ranges::sort(widths);
     return widths;
 }
 
-/// one texture per decoration with a color, each as wide as its decoration
 [[nodiscard]] bool areUserTexturesThoseOfFixtureDecorations(const TestState& state) {
     std::vector<int> widths;
     for (const ImTextureData* texture : ImGui::GetCurrentContext()->UserTextures) {
         widths.push_back(texture->Width);
     }
     std::ranges::sort(widths);
-    return widths == widthsOfFixtureDecorationsWithColor(state);
+    return widths == widthsOfFixtureDecorationsWithTextures(state);
 }
 
 /// the hidden test window renders only captured frames, and only a rendered frame lets the backend destroy a released texture
@@ -167,17 +164,29 @@ struct TestApp : test::ImGuiTestApp {
                 renderFramesUntil(ctx, "the textures are as large as the rects again", [&state] { return areUserTexturesThoseOfFixtureDecorations(state); });
             };
 
+            "a decoration is rasterized only where it is visible"_test = [&] {
+                renderFramesUntil(ctx, "the decorations are drawn", [&state] { return areUserTexturesThoseOfFixtureDecorations(state); });
+                expect(gt(rectOfFixtureNode(state, "overflowing").GetHeight(), 1000.f)) << "the fixture overflows its container";
+                const int visibleHeight = static_cast<int>(std::lround(state.root.GetHeight() * state.framebufferScale));
+                for (const ImTextureData* texture : ImGui::GetCurrentContext()->UserTextures) {
+                    expect(le(texture->Height, visibleHeight));
+                }
+            };
+
             "the textures of decorations that are no longer drawn are released"_test = [&] {
                 state.drawDecorations = false;
                 renderFramesUntil(ctx, "no texture is left", [] { return userTextureCount() == 0; });
                 state.drawDecorations = true;
             };
 
-            "a palette key is the path of a theme color below colors."_test = [] {
+            "a palette key is the path of a theme color below palette"_test = [] {
                 const LookAndFeel& lookAndFeel = LookAndFeel::instance();
-                expect(lookAndFeel.colorOfPaletteKey("window.toolbarLine").transform([&lookAndFeel](ImVec4 color) { return color == lookAndFeel.palette().toolbarLineColor; }).value_or(false)) << "a color of the palette";
+                expect(lookAndFeel.colorOfPaletteKey("window.toolbarLine").transform([&lookAndFeel](ImVec4 color) { return color == lookAndFeel.palette().window.toolbarLine; }).value_or(false)) << "a color of the palette";
                 expect(lookAndFeel.colorOfPaletteKey("imgui.TabSelected").transform([](ImVec4 color) { return color == ImGui::GetStyleColorVec4(ImGuiCol_TabSelected); }).value_or(false)) << "a color of ImGui's style";
                 expect(!lookAndFeel.colorOfPaletteKey("noSuchGroup.noSuchColor").has_value()) << "no color for an unknown key";
+                expect(lookAndFeel.colorOfPaletteKey("highlights.1").transform([&lookAndFeel](ImVec4 color) { return color == lookAndFeel.palette().highlights[1]; }).value_or(false)) << "an entry of a list of colors";
+                expect(!lookAndFeel.colorOfPaletteKey("highlights.4").has_value()) << "no color past the end of a list";
+                expect(!lookAndFeel.colorOfPaletteKey("window").has_value()) << "no color for a group";
             };
         };
     }

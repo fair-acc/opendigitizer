@@ -36,7 +36,10 @@ struct UiControlConnectionNotchResult {
     return ax::NodeEditor::GetStyle().NodePadding.x - LookAndFeel::instance().flowgraph.uiControlNotchLengthInwards + ImGui::GetStyle().ItemInnerSpacing.x;
 }
 
-[[nodiscard]] ImVec4 Palette::*unlinkPaletteColor(bool pressed) { return pressed ? &Palette::flowgraphUiControlUnlinkPressed : &Palette::flowgraphUiControlUnlink; }
+[[nodiscard]] const ImVec4& unlinkPaletteColor(bool pressed) {
+    const Palette::Flowgraph& colours = LookAndFeel::instance().palette().flowgraph;
+    return pressed ? colours.uiControlUnlinkPressed : colours.uiControlUnlink;
+}
 
 void drawUnlinkIcon(ImDrawList* drawList, ImVec2 center, float iconFontSize, bool pressed) {
     using namespace std::string_view_literals;
@@ -124,7 +127,7 @@ UiControlConnectionNotchResult drawUiControlConnectionNotch(std::string_view out
 namespace gr::od::components {
 
 void BlockDragConnectOverlay::draw() const {
-    const auto  lineColor = LookAndFeel::getColorU32ImGui(&Palette::flowgraphUiControlPendingConnection);
+    const auto  lineColor = LookAndFeel::getColorU32ImGui(LookAndFeel::instance().palette().flowgraph.uiControlPendingConnection);
     const float thickness = LookAndFeel::instance().flowgraph.highlightThickness;
 
     ImDrawList* drawList = ImGui::GetWindowDrawList();
@@ -194,7 +197,7 @@ ScrollableListSelectionPopupResult ScrollableListSelectionPopup::draw(const std:
                 }
             }
             if (_items.empty() && !_emptyListMessage.empty()) {
-                imw::StyleColor textColor(ImGuiCol_Text, LookAndFeel::instance().palette().errorColor);
+                imw::StyleColor textColor(ImGuiCol_Text, LookAndFeel::instance().palette().status.error);
                 ImGui::TextWrapped("%s", _emptyListMessage.c_str());
             }
         }
@@ -357,7 +360,7 @@ std::optional<ImVec2> drawUiControlTargetList(UiGraphModel& graphModel, const Ui
     const auto&  flowgraphLookAndFeel = LookAndFeel::instance().flowgraph;
     const float  rowHeight            = uiControlTargetRowHeight();
     const float  lineX                = node.Min.x + ax::NodeEditor::GetStyle().NodePadding.x;
-    const ImVec4 color                = LookAndFeel::instance().palette().flowgraphUiControlConnectionIndicator;
+    const ImVec4 color                = LookAndFeel::instance().palette().flowgraph.uiControlConnectionIndicator;
     const auto   calculateRowCenter   = [&](std::size_t index) { return ImVec2{lineX, node.Max.y + uiControlOutgoingConnectionRowCenterOffsetFromBlockBottom(index)}; };
     const auto   lastRowIndex         = uiControlTargetRowCount(entries.size()) - 1UZ;
     const ImVec2 handleHitboxSize     = uiControlDragHandleHitboxSize();
@@ -376,7 +379,7 @@ std::optional<ImVec2> drawUiControlTargetList(UiGraphModel& graphModel, const Ui
         ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
     }
     // GetColorU32 applies the style alpha, which greys out a filtered node
-    const ImU32 lineColor = ImGui::GetColorU32(isDragHandleActive ? LookAndFeel::instance().palette().flowgraphUiControlHighlight : color);
+    const ImU32 lineColor = ImGui::GetColorU32(isDragHandleActive ? LookAndFeel::instance().palette().flowgraph.uiControlHighlight : color);
 
     auto*             drawList = ImGui::GetWindowDrawList();
     imw::FontWithSize font(LookAndFeel::instance().fontTiny(), rowHeight);
@@ -407,7 +410,7 @@ std::optional<ImVec2> drawUiControlTargetList(UiGraphModel& graphModel, const Ui
             drawList->AddCircleFilled(dotCenter, flowgraphLookAndFeel.uiControlTargetDotRadius, lineColor);
         }
 
-        imw::StyleColor labelColor(ImGuiCol_Text, unlinkInteractionState.hovered || unlinkInteractionState.held ? LookAndFeel::instance().palette().*unlinkPaletteColor(unlinkInteractionState.held) : color);
+        imw::StyleColor labelColor(ImGuiCol_Text, unlinkInteractionState.hovered || unlinkInteractionState.held ? unlinkPaletteColor(unlinkInteractionState.held) : color);
         ImGui::RenderTextEllipsis(drawList, ImVec2{labelLeft, dotCenter.y - (rowHeight / 2.F)}, ImVec2{node.Max.x, dotCenter.y + (rowHeight / 2.F)}, node.Max.x, text.c_str(), nullptr, nullptr);
 
         if (unlinkInteractionState.clicked) {
@@ -459,7 +462,7 @@ constexpr int kNodeEditorBackgroundDrawChannel = 5;
 
 void drawUiControlRegionBackgroundRect(const ImRect& region) {
     constexpr std::uint8_t kFillAlpha = 0x33;
-    const std::uint32_t    opaque     = LookAndFeel::getColorU32Opaque(&Palette::flowgraphUiControlPendingConnection);
+    const std::uint32_t    opaque     = LookAndFeel::getColorU32Opaque(LookAndFeel::instance().palette().flowgraph.uiControlPendingConnection);
     auto* const            drawList   = ImGui::GetWindowDrawList();
 
     const int blockDrawChannel = drawList->_Splitter._Current;

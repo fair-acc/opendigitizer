@@ -7,6 +7,11 @@ target_link_libraries(qa_FlowgraphLayout PRIVATE ut opendigitizer-options)
 target_include_directories(qa_FlowgraphLayout PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
 add_test(NAME qa_FlowgraphLayout COMMAND qa_FlowgraphLayout)
 
+add_executable(qa_LegibleText qa_LegibleText.cpp)
+target_link_libraries(qa_LegibleText PRIVATE ut opendigitizer-options)
+target_include_directories(qa_LegibleText PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
+add_test(NAME qa_LegibleText COMMAND qa_LegibleText)
+
 add_executable(qa_SvgRasterizer qa_SvgRasterizer.cpp)
 target_link_libraries(
   qa_SvgRasterizer
@@ -74,7 +79,7 @@ target_include_directories(qa_ImguiXKCD PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
 add_test(NAME qa_ImguiXKCD COMMAND qa_ImguiXKCD)
 
 add_executable(qa_ThemeLoader qa_ThemeLoader.cpp)
-target_link_libraries(qa_ThemeLoader PRIVATE ut opendigitizer-theme opendigitizer-options)
+target_link_libraries(qa_ThemeLoader PRIVATE ut opendigitizer-look-and-feel opendigitizer-options)
 target_include_directories(qa_ThemeLoader PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
 add_test(NAME qa_ThemeLoader COMMAND qa_ThemeLoader)
 
@@ -82,14 +87,14 @@ add_executable(qa_BundledThemes qa_BundledThemes.cpp)
 target_link_libraries(
   qa_BundledThemes
   PRIVATE ut
-          opendigitizer-theme
+          opendigitizer-look-and-feel
           ui_themes
           opendigitizer-options)
 target_include_directories(qa_BundledThemes PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
 add_test(NAME qa_BundledThemes COMMAND qa_BundledThemes)
 
 add_executable(qa_ThemeStore qa_ThemeStore.cpp)
-target_link_libraries(qa_ThemeStore PRIVATE ut opendigitizer-theme opendigitizer-options)
+target_link_libraries(qa_ThemeStore PRIVATE ut opendigitizer-look-and-feel opendigitizer-options)
 target_include_directories(qa_ThemeStore PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
 add_test(NAME qa_ThemeStore COMMAND qa_ThemeStore)
 

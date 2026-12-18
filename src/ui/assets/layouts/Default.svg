@@ -1,0 +1,87 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2520" height="1440">
+  <!-- the layouts of the Default theme, each an <svg> of its id: mainWindow, flowgraphPage, blockPanel; popups are not framed -->
+  <svg id="mainWindow" x="0" y="0" width="1280" height="800" data-display-mode="vbox">
+    <!-- the application's window in the Default theme: 10 px window padding, 8 x 6 px item spacing, 6 px inner item spacing -->
+    <g data-v-size="10px"/>
+    <g id="header" data-display-mode="hbox" data-h-size="auto">
+      <g data-h-size="10px"/>
+      <g data-widget="menuButton" data-display-conditions="editable"/>
+      <g data-widget="logo" data-v-size="auto"/>
+      <g data-h-size="8px"/>
+      <g data-widget="title" data-h-size="auto" data-v-size="auto" data-align-in="parent" data-display-conditions="!compact"/>
+      <g data-widget="title" data-h-size="auto" data-v-size="auto" data-display-conditions="compact"/>
+      <g data-h-size="8px"/>
+      <g data-widget="clock" data-v-size="auto"/>
+      <g data-widget="developerMenu" data-display-conditions="editable"/>
+      <g data-h-size="10px"/>
+    </g>
+    <g data-v-size="6px"/>
+    <g data-display-mode="hbox" data-h-size="auto" data-display-conditions="showToolbar">
+      <g data-widget="toolbar" data-h-size="auto"/>
+      <g data-h-size="10px"/>
+    </g>
+    <g data-v-size="6px" data-display-conditions="showToolbar"/>
+    <g data-display-mode="hbox" data-h-size="auto" data-v-size="auto">
+      <g data-h-size="10px" data-display-conditions="showToolbar"/>
+      <g data-display-mode="vbox" data-h-size="auto" data-v-size="auto">
+        <g data-widget="page" data-h-size="auto" data-v-size="auto"/>
+        <g data-v-size="6px"/>
+        <g id="statusBar" data-statusbar="" data-display-mode="stack" data-h-size="auto">
+          <g data-display-mode="vbox" data-h-size="auto" data-v-size="auto">
+            <rect data-fill-color="window.toolbarLine" data-h-size="auto" data-v-size="1px" x="0" y="0" width="1260" height="1"/>
+          </g>
+          <g data-display-mode="hbox" data-h-size="auto">
+            <g data-display-mode="hbox" data-h-size="90%">
+              <g data-widget="trafficLights"/>
+              <g data-h-size="6px"/>
+              <g data-display-mode="vbox" data-h-size="auto" data-v-size="auto">
+                <g data-widget="logPreview" data-h-size="auto"/>
+                <g data-v-size="auto"/>
+              </g>
+              <g data-h-size="8px"/>
+              <g data-widget="statusBarBlocks"/>
+            </g>
+            <g data-h-size="8px"/>
+            <g data-display-mode="hbox" data-h-size="auto">
+              <g data-h-size="auto"/>
+              <g data-widget="version"/>
+            </g>
+          </g>
+        </g>
+      </g>
+      <g data-h-size="10px"/>
+    </g>
+    <g data-v-size="10px"/>
+  </svg>
+  <svg id="flowgraphPage" x="1320" y="0" width="1200" height="700" data-display-mode="vbox">
+    <!-- the flowgraph page in the Default theme: 6 px inner item spacing between the tabs, 6 px item spacing below them -->
+    <g data-display-mode="stack" data-h-size="auto">
+      <g data-display-mode="hbox" data-h-size="auto">
+        <g data-widget="flowgraphLocalTab"/>
+        <g data-h-size="6px"/>
+        <g data-widget="flowgraphYamlTab"/>
+        <g data-h-size="auto"/>
+      </g>
+      <g data-display-mode="vbox" data-h-size="auto" data-v-size="auto">
+        <g data-v-size="auto"/>
+        <rect data-fill-color="imgui.TabSelected" data-h-size="auto" data-v-size="1px" x="0" y="0" width="1200" height="1"/>
+      </g>
+    </g>
+    <g data-v-size="6px"/>
+    <g data-widget="flowgraphTabContents" data-h-size="auto" data-v-size="auto"/>
+  </svg>
+  <svg id="blockPanel" x="1320" y="740" width="400" height="700" data-display-mode="vbox">
+    <!-- the block panel in the Default theme: 6 px inner item spacing between the tabs, 8 x 6 px item spacing -->
+    <g data-widget="closeCountdown" data-h-size="auto"/>
+    <g data-v-size="6px"/>
+    <g data-display-mode="vbox" data-h-size="auto" data-v-size="auto">
+      <g data-display-mode="hbox" data-h-size="auto">
+        <g data-widget="blockNeighboursPreview"/>
+        <g data-h-size="8px"/>
+        <g data-widget="blockTitle" data-h-size="auto" data-v-size="auto"/>
+      </g>
+      <g data-v-size="6px"/>
+      <g data-widget="blockPropertiesEditor" data-h-size="auto" data-v-size="auto"/>
+    </g>
+  </svg>
+</svg>

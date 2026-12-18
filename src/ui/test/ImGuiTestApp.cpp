@@ -176,7 +176,7 @@ void ImGuiTestApp::initImGui() {
         ImPlot::GetStyle().Colors[ImPlotCol_FrameBg] = ImGui::GetStyle().Colors[ImGuiCol_WindowBg];
         auto&                        look            = LookAndFeel::mutableInstance();
         const LookAndFeel::Flowgraph defaults;
-        look.widgetVariant                    = LookAndFeel::WidgetVariant::native;
+        look.widget.variant                   = LookAndFeel::WidgetVariant::native;
         look.flowgraph.nodeBorderWidth        = defaults.nodeBorderWidth;
         look.flowgraph.subgraphBorderWidth    = defaults.subgraphBorderWidth;
         look.flowgraph.previewBorderThickness = defaults.previewBorderThickness;

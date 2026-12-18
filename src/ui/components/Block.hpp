@@ -50,13 +50,11 @@ struct JumpToControlPopup {
 
 struct BlockControlsPanelContext {
     enum class Mode { None, Insert, AddAndBranch };
-    enum class SettingsTab { Visible, More };
 
     UiGraphModel* graphModel = nullptr;
     std::string   targetGraph;
 
-    Mode        mode                = Mode::None;
-    SettingsTab selectedSettingsTab = SettingsTab::Visible;
+    Mode mode = Mode::None;
 
     bool showNeighboursPreview = false;
 
@@ -74,8 +72,9 @@ struct BlockControlsPanelContext {
     void          resetTime();
 };
 
-void blockControlsPanel(BlockControlsPanelContext& context, const ImVec2& pos, const ImVec2& frameSize);
-void blockSettingsControls(BlockControlsPanelContext& context, UiGraphBlock* block, const ImVec2& size = {0.f, 0.f});
+void                blockControlsPanel(BlockControlsPanelContext& context, const ImVec2& pos, const ImVec2& frameSize);
+[[nodiscard]] float blockControlsPanelRatio(const BlockControlsPanelContext& context, ImVec2 space, bool besideContent);
+void                blockSettingsControls(BlockControlsPanelContext& context, UiGraphBlock* block, const ImVec2& size = {0.f, 0.f});
 
 /// widgets editing a property of type string, bool, integer, float, enum or colour; monostate when unchanged
 [[nodiscard]] gr::pmt::Value editBlockProperty(const char* label, const std::string& propertyName, const gr::pmt::Value& currentPropertyValue, const UiGraphBlock::SettingsMetaInformation& meta);

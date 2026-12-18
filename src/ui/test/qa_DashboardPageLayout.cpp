@@ -52,8 +52,6 @@ TestState* gState = nullptr;
 
 ImRect screenRect() { return ImRect(ImVec2{}, ImGui::GetMainViewport()->Size); }
 
-std::string formatImRect(const ImRect& rect) { return std::format("({}, {})-({}, {})", rect.Min.x, rect.Min.y, rect.Max.x, rect.Max.y); }
-
 struct NamedRect {
     ImGuiID     id;
     std::string name;
@@ -168,7 +166,7 @@ struct TestApp : public test::ImGuiTestApp {
                         captureScreenshot(*ctx, screenRect());
                         const std::vector<NamedRect> charts = chartRects();
                         for (const NamedRect& chart : charts) {
-                            expect(chart.rect.GetArea() > 0.f && screenRect().Contains(chart.rect)) << std::format("{}: the chart {} at {} is inside the screen", description, chart.name, formatImRect(chart.rect));
+                            expect(chart.rect.GetArea() > 0.f && screenRect().Contains(chart.rect)) << std::format("{}: the chart {} at {} is inside the screen", description, chart.name, test::formatImRect(chart.rect));
                         }
 
                         const ImGuiID          barId       = barIdScope(ctx);
@@ -183,15 +181,15 @@ struct TestApp : public test::ImGuiTestApp {
                         expect(legendItems.size() >= kNumSignalsInManySignalsGrc) << fatal << description << ": all signals are present in the signal legend";
                         for (const std::vector<NamedRect>* items : {&legendItems, &otherBarItems}) {
                             for (const NamedRect& item : *items) {
-                                expect(screenRect().Contains(item.rect)) << std::format("{}: the bar item '{}' at {} is inside the screen", description, item.name, formatImRect(item.rect));
+                                expect(screenRect().Contains(item.rect)) << std::format("{}: the bar item '{}' at {} is inside the screen", description, item.name, test::formatImRect(item.rect));
                                 for (const NamedRect& chart : charts) {
-                                    expect(!item.rect.Overlaps(chart.rect)) << std::format("{}: the bar item '{}' at {} does not overlap the chart {} at {}", description, item.name, formatImRect(item.rect), chart.name, formatImRect(chart.rect));
+                                    expect(!item.rect.Overlaps(chart.rect)) << std::format("{}: the bar item '{}' at {} does not overlap the chart {} at {}", description, item.name, test::formatImRect(item.rect), chart.name, test::formatImRect(chart.rect));
                                 }
                             }
                         }
                         for (const NamedRect& item : otherBarItems) {
                             for (const NamedRect& legendItem : legendItems) {
-                                expect(!item.rect.Overlaps(legendItem.rect)) << std::format("{}: the bar item '{}' at {} does not overlap the signal legend item '{}' at {}", description, item.name, formatImRect(item.rect), legendItem.name, formatImRect(legendItem.rect));
+                                expect(!item.rect.Overlaps(legendItem.rect)) << std::format("{}: the bar item '{}' at {} does not overlap the signal legend item '{}' at {}", description, item.name, test::formatImRect(item.rect), legendItem.name, test::formatImRect(legendItem.rect));
                             }
                         }
 
@@ -205,9 +203,9 @@ struct TestApp : public test::ImGuiTestApp {
                             if (isComplexSignal(*sinks[signalIndex])) {
                                 expect(eq(buttons.size(), 2UZ)) << fatal << std::format("{}: the complex signal '{}' has a legend item for its real part and one for its imaginary part", description, signalName);
                                 const auto [realPart, imaginaryPart] = std::minmax(buttons[0], buttons[1], [](const NamedRect& left, const NamedRect& right) { return left.rect.Min.x < right.rect.Min.x; });
-                                expect(eq(realPart.rect.Min.y, imaginaryPart.rect.Min.y)) << std::format("{}: the imaginary part of '{}' at {} is on the same row as its real part at {}", description, signalName, formatImRect(imaginaryPart.rect), formatImRect(realPart.rect));
+                                expect(eq(realPart.rect.Min.y, imaginaryPart.rect.Min.y)) << std::format("{}: the imaginary part of '{}' at {} is on the same row as its real part at {}", description, signalName, test::formatImRect(imaginaryPart.rect), test::formatImRect(realPart.rect));
                                 expect(eq(realPart.rect.GetHeight(), imaginaryPart.rect.GetHeight())) << std::format("{}: the imaginary part of '{}' is drawn at the same size as its real part", description, signalName);
-                                expect(le(realPart.rect.Max.x, imaginaryPart.rect.Min.x)) << std::format("{}: the imaginary part of '{}' at {} is beside its real part at {}", description, signalName, formatImRect(imaginaryPart.rect), formatImRect(realPart.rect));
+                                expect(le(realPart.rect.Max.x, imaginaryPart.rect.Min.x)) << std::format("{}: the imaginary part of '{}' at {} is beside its real part at {}", description, signalName, test::formatImRect(imaginaryPart.rect), test::formatImRect(realPart.rect));
                             } else {
                                 expect(eq(buttons.size(), 1UZ)) << fatal << std::format("{}: the signal '{}' has one legend item", description, signalName);
                             }
@@ -215,7 +213,7 @@ struct TestApp : public test::ImGuiTestApp {
                         }
                         for (std::size_t first = 0UZ; first < signalRects.size(); ++first) {
                             for (std::size_t second = first + 1UZ; second < signalRects.size(); ++second) {
-                                expect(!signalRects[first].rect.Overlaps(signalRects[second].rect)) << std::format("{}: the legend items of '{}' at {} do not overlap those of '{}' at {}", description, signalRects[first].name, formatImRect(signalRects[first].rect), signalRects[second].name, formatImRect(signalRects[second].rect));
+                                expect(!signalRects[first].rect.Overlaps(signalRects[second].rect)) << std::format("{}: the legend items of '{}' at {} do not overlap those of '{}' at {}", description, signalRects[first].name, test::formatImRect(signalRects[first].rect), signalRects[second].name, test::formatImRect(signalRects[second].rect));
                             }
                         }
                     }
@@ -234,7 +232,7 @@ struct TestApp : public test::ImGuiTestApp {
                 std::vector<NamedRect> items         = gatherItemRects(ctx, signalIdScope(legendIdScope, signalIndex));
                 const NamedRect        imaginaryPart = std::ranges::max(outermostRects(items), {}, [](const NamedRect& button) { return button.rect.Min.x; });
                 const auto             colorBox      = std::ranges::find_if(items, [&imaginaryPart](const NamedRect& item) { return item.id != imaginaryPart.id && imaginaryPart.rect.Contains(item.rect); });
-                expect(colorBox != items.end()) << fatal << std::format("the imaginary part at {} has a color box inside it", formatImRect(imaginaryPart.rect));
+                expect(colorBox != items.end()) << fatal << std::format("the imaginary part at {} has a color box inside it", test::formatImRect(imaginaryPart.rect));
 
                 const auto isVisible  = [&graphModel, &uniqueName] { return graphModel.recursiveFindBlockByUniqueName(uniqueName).block->blockSettings.value_or<bool>("visible", true); };
                 const bool wasVisible = isVisible();
@@ -252,7 +250,9 @@ struct TestApp : public test::ImGuiTestApp {
                     const ImGuiWindow* popup = frontmostPopupWindow();
                     return popup != nullptr && !popup->Hidden && popup->ScrollbarY;
                 });
-                expect(le(ctx->ItemInfo("**/Cancel").RectFull.Max.x, frontmostPopupWindow()->InnerRect.Max.x)) << "the right of the Cancel button is left of the scrollbar";
+                if (const ImGuiWindow* popup = frontmostPopupWindow(); popup != nullptr) {
+                    expect(le(ctx->ItemInfo("**/Cancel").RectFull.Max.x, popup->InnerRect.Max.x)) << "the right of the Cancel button is left of the scrollbar";
+                }
                 captureScreenshot(*ctx, screenRect());
                 ctx->PopupCloseAll(); // "Cancel" button is below the end of the screen
                 state.waitUntil(ctx, "the New Chart popup is closed", [] { return ImGui::GetCurrentContext()->OpenPopupStack.empty(); });

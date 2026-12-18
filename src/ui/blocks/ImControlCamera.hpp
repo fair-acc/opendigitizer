@@ -75,7 +75,7 @@ priority and the camera controls that both the V4L2 and the browser backend offe
         const auto& look = LookAndFeel::instance();
         ImGui::Text("%s", std::format("{}x{} @ {:.1f} fps, {} dropped", targetSetting<gr::Size_t>(target, "actual_width"), targetSetting<gr::Size_t>(target, "actual_height"), targetSetting<float>(target, "measured_frame_rate"), targetSetting<gr::Size_t>(target, "dropped_frames")).c_str());
         if (const auto reason = targetSetting<std::string>(target, "fallback_reason"); !reason.empty()) {
-            ImGui::TextColored(look.palette().warningColor, "%s", std::format("test card: {}", reason).c_str());
+            ImGui::TextColored(look.palette().status.warning, "%s", std::format("test card: {}", reason).c_str());
         }
         const auto priority = targetSetting<std::string>(target, "priority");
         ImGui::SetNextItemWidth(look.chartStyle.menuSettingWidgetWidth);
