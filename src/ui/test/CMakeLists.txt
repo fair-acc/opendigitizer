@@ -7,6 +7,29 @@ target_link_libraries(qa_FlowgraphLayout PRIVATE ut opendigitizer-options)
 target_include_directories(qa_FlowgraphLayout PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
 add_test(NAME qa_FlowgraphLayout COMMAND qa_FlowgraphLayout)
 
+add_executable(qa_SvgRasterizer qa_SvgRasterizer.cpp)
+target_link_libraries(
+  qa_SvgRasterizer
+  PRIVATE ut
+          opendigitizer-ui-components
+          lunasvg
+          opendigitizer-options)
+add_test(NAME qa_SvgRasterizer COMMAND qa_SvgRasterizer)
+
+add_executable(qa_SvgLayoutParser qa_SvgLayoutParser.cpp)
+target_link_libraries(
+  qa_SvgLayoutParser
+  PRIVATE ut
+          opendigitizer-ui-components
+          lunasvg
+          opendigitizer-options)
+target_compile_definitions(qa_SvgLayoutParser PRIVATE OD_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../..")
+add_test(NAME qa_SvgLayoutParser COMMAND qa_SvgLayoutParser)
+
+add_executable(qa_SvgLayoutSolver qa_SvgLayoutSolver.cpp)
+target_link_libraries(qa_SvgLayoutSolver PRIVATE ut opendigitizer-ui-components opendigitizer-options)
+add_test(NAME qa_SvgLayoutSolver COMMAND qa_SvgLayoutSolver)
+
 # Headless chart abstraction tests (links opendigitizer-uilib for shared TestSinks.hpp)
 add_executable(qa_SignalSink qa_SignalSink.cpp)
 target_link_libraries(qa_SignalSink PRIVATE ut opendigitizer-uilib opendigitizer-options)
@@ -126,6 +149,7 @@ if(ENABLE_IMGUI_TEST_ENGINE)
     examples/fg_dipole_intensity_ramp.grc
     examples/qa_chart.grc
     examples/qa_image_chart.grc
+    examples/qa_graph_preview.grc
     examples/qa_grouping.grc
     examples/qa_layout.grc
     examples/qa_many_signals.grc
@@ -145,6 +169,15 @@ if(ENABLE_IMGUI_TEST_ENGINE)
     examples/qa_property_limits.grc
     examples/qa_toolbar.grc
     examples/qa_host_composition.grc
+    examples/layouts/qa_app_blocked_menu.svg
+    examples/layouts/qa_app_conditions.svg
+    examples/layouts/qa_app_duplicate_widgets.svg
+    examples/layouts/qa_app_text_color.svg
+    examples/layouts/qa_app_title_and_page_tabs.svg
+    examples/layouts/qa_app_unparsable.svg
+    examples/layouts/qa_app_without_page.svg
+    examples/layouts/qa_decorations.svg
+    examples/layouts/qa_host_composition.svg
     baselines/dashboard_layout.txt)
 
   # Code shared between all tests
@@ -227,16 +260,20 @@ if(ENABLE_IMGUI_TEST_ENGINE)
   add_imgui_test(qa_ImControl)
   add_imgui_test(qa_ImControlNumber)
   add_imgui_test(qa_StatusBarView)
+  add_imgui_test(qa_LcarsTheme)
   add_imgui_test(qa_HostComposition)
   add_imgui_test(qa_ChartStyle)
   add_imgui_test(qa_GpuRenderer)
   add_imgui_test(qa_ZoomablePlot)
   add_imgui_test(qa_SignalColours)
   add_imgui_test(qa_flowgraph)
+  add_imgui_test(qa_GraphPreviews)
   add_imgui_test(qa_GraphModel)
   add_imgui_test(qa_StyledWidgets)
   add_imgui_test(qa_ChoiceMenu)
   add_imgui_test(qa_ThemesDialog)
+  add_imgui_test(qa_SvgLayoutDecorations)
+  target_link_libraries(qa_SvgLayoutDecorations PRIVATE opendigitizer-ui-components)
 endif()
 
 # the WASM UI in headless Chrome, from the superbuild's ui-wasm output (or OD_WASM_WEB_DIR); skipped without it

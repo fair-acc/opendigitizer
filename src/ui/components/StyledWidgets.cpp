@@ -2,6 +2,7 @@
 
 #include "../common/Imw.hpp"
 #include "../common/LookAndFeel.hpp"
+#include "FramedPopup.hpp"
 #include "SheetPopup.hpp"
 #include "SwipeGesture.hpp"
 
@@ -10,7 +11,11 @@
 #include <imgui_toggle_palette.h>
 
 #include <algorithm>
+#include <cfloat>
+#include <cmath>
+#include <cstdarg>
 #include <cstdint>
+#include <cstring>
 #include <ranges>
 #include <tuple>
 #include <type_traits>
@@ -80,8 +85,42 @@ template<ImGuiNumber T>
     }(dataType, min, max, static_cast<ImGuiNumberTypes*>(nullptr));
 }
 
-/// the slider only, without the text input
+[[nodiscard]] bool isFloatingPointNaN(ImGuiDataType dataType, const void* data) {
+    switch (dataType) {
+    case ImGuiDataType_Float: return std::isnan(*static_cast<const float*>(data));
+    case ImGuiDataType_Double: return std::isnan(*static_cast<const double*>(data));
+    default: return false;
+    }
+}
+
+/// the bounds of the slider the user is dragging as they were when the user pressed it, and the value the user has dragged it to
+struct DraggedSlider {
+    ImGuiDataTypeStorage minWhenPressed;
+    ImGuiDataTypeStorage maxWhenPressed;
+    ImGuiDataTypeStorage draggedValue;
+};
+
+DraggedSlider& draggedSlider() {
+    static DraggedSlider slider{}; // only one item can be active at a time, so every slider shares this one
+    return slider;
+}
+
+/// the value the user has dragged the slider with @p sliderId to while they are dragging it, which may be outside of the slider's current bounds, else @p data
+void* valueToDisplayForSlider(ImGuiID sliderId, void* data) { return ImGui::GetActiveID() == sliderId ? static_cast<void*>(draggedSlider().draggedValue.Data) : data; }
+
+/// draw just the slider (not the text input)
 bool sliderImpl([[maybe_unused]] const char* label, ImGuiID id, float width, ImGuiDataType dataType, void* data, const void* min, const void* max, const char* format, ImGuiSliderFlags flags) {
+    const bool valueIsNaN = isFloatingPointNaN(dataType, data);
+    const bool minIsNaN   = isFloatingPointNaN(dataType, min);
+    const bool maxIsNaN   = isFloatingPointNaN(dataType, max);
+    const bool anyIsNaN   = valueIsNaN || minIsNaN || maxIsNaN;
+
+    ImGuiDataTypeStorage zeroInPlaceOfNaN{}; // all bits zero is 0 for float and double
+    void*                sliderValue = valueIsNaN ? static_cast<void*>(zeroInPlaceOfNaN.Data) : data;
+    const void*          sliderMin   = minIsNaN ? static_cast<const void*>(zeroInPlaceOfNaN.Data) : min;
+    const void*          sliderMax   = maxIsNaN ? static_cast<const void*>(zeroInPlaceOfNaN.Data) : max;
+    imw::Disabled        disabledWhileNaN(anyIsNaN);
+
     const ImGuiStyle&  style       = ImGui::GetStyle();
     const LookAndFeel& lookAndFeel = LookAndFeel::instance();
     const ImRect       frame       = {ImGui::GetCursorScreenPos(), ImGui::GetCursorScreenPos() + ImVec2(width, ImGui::GetFrameHeight())};
@@ -91,18 +130,35 @@ bool sliderImpl([[maybe_unused]] const char* label, ImGuiID id, float width, ImG
     }
     ImGui::ButtonBehavior(frame, id, nullptr, nullptr, ImGuiButtonFlags_PressedOnClick);
 
+    // while the user drags the slider it keeps the bounds it had when they pressed it, so that the caller changing the bounds does not move
+    // the drag handle out from under the cursor. the value given to the caller is clamped to the bounds the caller currently passes
+    const bool        isDragged = ImGui::IsItemActive();
+    const std::size_t dataSize  = ImGui::DataTypeGetInfo(dataType)->Size;
+    DraggedSlider&    dragged   = draggedSlider();
+    if (ImGui::IsItemActivated()) {
+        std::memcpy(dragged.minWhenPressed.Data, sliderMin, dataSize);
+        std::memcpy(dragged.maxWhenPressed.Data, sliderMax, dataSize);
+        std::memcpy(dragged.draggedValue.Data, sliderValue, dataSize);
+    }
+    void*       displayedValue = isDragged ? static_cast<void*>(dragged.draggedValue.Data) : sliderValue;
+    const void* displayedMin   = isDragged ? static_cast<const void*>(dragged.minWhenPressed.Data) : sliderMin;
+    const void* displayedMax   = isDragged ? static_cast<const void*>(dragged.maxWhenPressed.Data) : sliderMax;
+
     const float floatSliderDragHandleWidth = ImGui::GetFrameHeight() * lookAndFeel.sliderKnobRadiusFrameHeightRatio;
     ImRect      imguiDragRect{}; // where imgui would draw the rectangular drag handle
     const bool  changed = [&] {
         imw::StyleFloatVar         grabSize(ImGuiStyleVar_GrabMinSize, floatSliderDragHandleWidth * 2.f);
         const float                validDragAreaLength   = frame.GetWidth() - (floatSliderDragHandleWidth * 2.f);
-        const std::optional<float> stepCount             = getStepCountIfIntegerType(dataType, min, max);
+        const std::optional<float> stepCount             = getStepCountIfIntegerType(dataType, displayedMin, displayedMax);
         const float                grabHandleWidth       = stepCount ? ImMax(validDragAreaLength / *stepCount, floatSliderDragHandleWidth * 2.f) : floatSliderDragHandleWidth * 2.f;
         const float                boundingBoxExtraWidth = ((grabHandleWidth / 2.f) - floatSliderDragHandleWidth) + kImGuiSliderGrabHandleClampPadding;
         const ImRect               boundingBox           = {frame.Min - ImVec2(boundingBoxExtraWidth, 0.f), frame.Max + ImVec2(boundingBoxExtraWidth, 0.f)};
-        return ImGui::SliderBehavior(boundingBox, id, dataType, data, min, max, format, flags, &imguiDragRect);
+        return ImGui::SliderBehavior(boundingBox, id, dataType, displayedValue, displayedMin, displayedMax, format, flags, &imguiDragRect);
     }();
     if (changed) {
+        IM_ASSERT(isDragged); // SliderBehavior() only edits the value of the active item
+        std::memcpy(data, dragged.draggedValue.Data, dataSize);
+        ImGui::DataTypeClamp(dataType, data, min, max);
         ImGui::MarkItemEdited(id);
     }
     suppressSwipeGestureWhileItemActive();
@@ -122,6 +178,10 @@ bool sliderImpl([[maybe_unused]] const char* label, ImGuiID id, float width, ImG
     ImGui::RenderNavCursor(frame, id);
 
     drawList->AddCircle(knobCenter, floatSliderDragHandleWidth - (lookAndFeel.sliderKnobRingThickness / 2.f), filledColor, 0, lookAndFeel.sliderKnobRingThickness);
+
+    if (anyIsNaN) {
+        setItemTooltip("NaN");
+    }
 
     [[maybe_unused]] ImGuiContext& g = *GImGui;
     IMGUI_TEST_ENGINE_ITEM_INFO(id, label, ImGui::GetItemStatusFlags());
@@ -214,8 +274,10 @@ SliderAction sliderScalar(const char* label, const SliderScalarParameters& param
 
     ImGui::SameLine(0.f, style.ItemInnerSpacing.x);
     {
-        imw::OverrideId scope(id);
-        if (sliderNumberLabelOrTextInput("##value", resolved, allowTyping, rightClicked)) {
+        imw::OverrideId        scope(id);
+        SliderScalarParameters labelParameters = resolved;
+        labelParameters.data                   = valueToDisplayForSlider(id, data);
+        if (sliderNumberLabelOrTextInput("##value", labelParameters, allowTyping, rightClicked)) {
             action = SliderAction::TypedInTextField;
         }
     }
@@ -393,6 +455,62 @@ ImVec2 calcTextButtonSize(const char* label) {
     return imw::calcButtonSize(label);
 }
 
+namespace {
+
+[[nodiscard]] imw::FontWithSize pushTabLabelFont() {
+    const TabLabelStyle& style = LookAndFeel::instance().tabLabelStyle;
+    return imw::FontWithSize(LookAndFeel::instance().fontOfTypeface(style.typeface, ImGui::GetFont()), ImGui::GetCurrentContext()->FontSizeBase * style.fontScale);
+}
+
+} // namespace
+
+ImVec2 calculateTabButtonPreferredSize(const char* label) {
+    const imw::FontWithSize labelFont = pushTabLabelFont();
+    return ImGui::CalcTextSize(label, nullptr, true) + ImGui::GetStyle().FramePadding * 2.f;
+}
+
+bool tabButton(const char* label, bool selected, ImVec2 size) {
+    const ImVec2 preferredSize = calculateTabButtonPreferredSize(label);
+    const bool   clicked       = ImGui::InvisibleButton(label, ImMax(ImGui::CalcItemSize(size, preferredSize.x, preferredSize.y), ImVec2{1.f, 1.f}));
+    const bool   highlighted   = ImGui::IsItemHovered() || ImGui::IsItemActive();
+
+    const ImGuiStyle& style   = ImGui::GetStyle();
+    const ImRect      tabRect = {ImGui::GetItemRectMin(), ImGui::GetItemRectMax()};
+    const ImGuiCol    color   = [selected, highlighted] {
+        if (highlighted) {
+            return ImGuiCol_TabHovered;
+        }
+        return selected ? ImGuiCol_TabSelected : ImGuiCol_Tab;
+    }();
+    ImGui::GetWindowDrawList()->AddRectFilled(tabRect.Min, tabRect.Max, ImGui::GetColorU32(color), style.TabRounding, ImDrawFlags_RoundCornersTop);
+    const imw::FontWithSize labelFont = pushTabLabelFont();
+    ImGui::RenderTextClipped(tabRect.Min + style.FramePadding, tabRect.Max - style.FramePadding, label, nullptr, nullptr, LookAndFeel::instance().tabLabelStyle.align);
+    return clicked;
+}
+
+namespace {
+
+[[nodiscard]] ImVec2 calculateIconSize(const char* icon) {
+    ImFont* iconFont = LookAndFeel::instance().fontIconsSolidLarge;
+    return iconFont->CalcTextSizeA(iconFont->LegacySize, FLT_MAX, 0.f, icon);
+}
+
+} // namespace
+
+ImVec2 calculateIconTabButtonPreferredSize(const char* icon, const char* label) {
+    const ImVec2 labelTab = calculateTabButtonPreferredSize(label);
+    return ImVec2{calculateIconSize(icon).x + ImGui::GetStyle().FramePadding.x + labelTab.x, labelTab.y};
+}
+
+bool iconTabButton(const char* icon, const char* label, bool selected, ImVec2 size) {
+    const bool   clicked = tabButton(label, selected, size);
+    const ImRect tab(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
+    ImFont*      iconFont = LookAndFeel::instance().fontIconsSolidLarge;
+    const ImVec2 iconTopLeft{tab.Min.x + ImGui::GetStyle().FramePadding.x, tab.GetCenter().y - .5f * calculateIconSize(icon).y};
+    ImGui::GetWindowDrawList()->AddText(iconFont, iconFont->LegacySize, ImFloor(iconTopLeft), ImGui::GetColorU32(ImGuiCol_Text), icon);
+    return clicked;
+}
+
 ImVec4 selectableBackgroundColor(bool selected, bool hovered, bool held) {
     if (selected && spectrumWidgets()) {
         return spectrumSelectedColor(hovered, held);
@@ -434,6 +552,57 @@ bool menuItem(const char* label, const char* shortcut, bool selected, bool enabl
 }
 
 namespace {
+constexpr int kTooltipColorCount = 2;
+
+void pushTooltipColors() {
+    const Palette& palette = LookAndFeel::instance().palette();
+    ImGui::PushStyleColor(ImGuiCol_PopupBg, palette.tooltipBackground);
+    ImGui::PushStyleColor(ImGuiCol_Text, palette.tooltipText);
+}
+} // namespace
+
+void setTooltip(const char* format, ...) {
+    pushTooltipColors();
+    va_list arguments;
+    va_start(arguments, format);
+    ImGui::SetTooltipV(format, arguments);
+    va_end(arguments);
+    ImGui::PopStyleColor(kTooltipColorCount);
+}
+
+void setItemTooltip(const char* format, ...) {
+    pushTooltipColors();
+    va_list arguments;
+    va_start(arguments, format);
+    ImGui::SetItemTooltipV(format, arguments);
+    va_end(arguments);
+    ImGui::PopStyleColor(kTooltipColorCount);
+}
+
+bool beginTooltip() {
+    pushTooltipColors();
+    if (!ImGui::BeginTooltip()) {
+        ImGui::PopStyleColor(kTooltipColorCount);
+        return false;
+    }
+    return true;
+}
+
+bool beginItemTooltip() {
+    pushTooltipColors();
+    if (!ImGui::BeginItemTooltip()) {
+        ImGui::PopStyleColor(kTooltipColorCount);
+        return false;
+    }
+    return true;
+}
+
+void endTooltip() {
+    ImGui::EndTooltip();
+    ImGui::PopStyleColor(kTooltipColorCount);
+}
+
+namespace {
 [[nodiscard]] ImGuiID popupCloseRequestStorageId(ImGuiID popupId) {
     imw::OverrideId popupScope(popupId);
     return ImGui::GetID("##isCloseRequested");
@@ -441,7 +610,10 @@ namespace {
 
 bool beginDesktopPopup(const char* id, const PopupOptions& options) {
     const bool isCloseRequested = detail::takePopupCloseRequest(ImGui::GetID(id));
-    const bool isOpen           = hasFlag(options.flags, PopupFlags::Modal) ? ImGui::BeginPopupModal(id, nullptr, options.desktopWindowFlags | ImGuiWindowFlags_NoTitleBar) : ImGui::BeginPopup(id, options.desktopWindowFlags);
+    const bool isOpen           = beginFramedPopup([id, &options](ImGuiWindowFlags frameFlags) {
+        const ImGuiWindowFlags flags = options.desktopWindowFlags | frameFlags;
+        return hasFlag(options.flags, PopupFlags::Modal) ? ImGui::BeginPopupModal(id, nullptr, flags | ImGuiWindowFlags_NoTitleBar) : ImGui::BeginPopup(id, flags);
+    });
     detail::resetFontScale();
     if (isOpen && isCloseRequested) {
         ImGui::CloseCurrentPopup();
@@ -463,7 +635,7 @@ void endPopup() {
     if (LookAndFeel::instance().usesSheetPopups()) {
         endPopupSheet();
     } else {
-        ImGui::EndPopup();
+        endFramedPopup();
         detail::resetFontScale();
     }
 }
@@ -482,7 +654,7 @@ bool beginMenu(const char* label) {
     if (LookAndFeel::instance().usesSheetPopups()) {
         return beginPopupSheetMenu(label, isEnabled);
     }
-    const bool isOpen = ImGui::BeginMenu(label, isEnabled);
+    const bool isOpen = beginFramedPopup([label, isEnabled](ImGuiWindowFlags) { return ImGui::BeginMenu(label, isEnabled); }); // a menu's window takes no flags
     detail::resetFontScale();
     return isOpen;
 }
@@ -491,7 +663,7 @@ void endMenu() {
     if (LookAndFeel::instance().usesSheetPopups()) {
         endPopupSheetMenu();
     } else {
-        ImGui::EndMenu();
+        endFramedPopup(&ImGui::EndMenu);
         detail::resetFontScale();
     }
 }
@@ -499,9 +671,6 @@ void endMenu() {
 void closePopup(const char* id) { ImGui::GetStateStorage()->SetBool(popupCloseRequestStorageId(ImGui::GetID(id)), true); }
 
 bool colorEdit3(const char* label, float color[3], ImGuiColorEditFlags flags) {
-    if (!LookAndFeel::instance().usesSheetPopups()) {
-        return ImGui::ColorEdit3(label, color, flags);
-    }
     constexpr const char* kPickerPopupId = "picker";
     imw::ChangeStrId      colorEditScope(label);
     // reimplement a bit of ColorEdit3 since we need to customize the latter portion (the popup)

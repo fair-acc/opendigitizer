@@ -228,11 +228,10 @@ struct GpuLineRenderer {
         std::array<float, 4UZ>   yMapping{};
         std::array<GLint, 2UZ>   scaleKinds{};
         std::array<float, 2UZ>   symLogThresholds{};
-        std::array<float, 4UZ>   viewport{};
+        std::array<float, 4UZ>   viewport{}; // in the coordinate space of the axes, so in the flowgraph this is canvas space
         std::array<float, 4UZ>   color{};
         std::array<float, 2UZ>   width{};
-        ImVec2                   framebufferScale{};
-        float                    framebufferHeight = 0.0f;
+        ImGuiID                  viewportId = 0;
     };
 
     int  lastDrawnFrame = -1;
@@ -472,41 +471,45 @@ struct GpuLineRenderer {
     }
 
     [[nodiscard]] Frame makeFrame(const GpuLineProgram::Handles& program, const ImPlotAxis& xAxis, const ImPlotAxis& yAxis, const ImPlotNextItemData& item, bool antiAliased) const {
-        const ImGuiViewport& viewport         = *ImGui::GetWindowViewport();
-        const ImVec2         framebufferScale = viewport.FramebufferScale.x != 0.0f ? viewport.FramebufferScale : ImGui::GetIO().DisplayFramebufferScale;
-        const AxisMapping    xMapping         = axisMapping(xAxis, _origin - _shift);
-        const AxisMapping    yMapping         = axisMapping(yAxis, 0.0);
-        const std::size_t    segments         = _uploadedEnd - _windowBegin - 1UZ;
-        const std::size_t    firstSlot        = _windowBegin % _capacity;
-        const std::size_t    beforeWrap       = std::min(segments, _capacity - firstSlot);
-        const ImVec4         lineColor        = ImGui::ColorConvertU32ToFloat4(ImGui::GetColorU32(item.Colors[ImPlotCol_Line]));
+        const ImGuiViewport& viewport   = *ImGui::GetWindowViewport();
+        const AxisMapping    xMapping   = axisMapping(xAxis, _origin - _shift);
+        const AxisMapping    yMapping   = axisMapping(yAxis, 0.0);
+        const std::size_t    segments   = _uploadedEnd - _windowBegin - 1UZ;
+        const std::size_t    firstSlot  = _windowBegin % _capacity;
+        const std::size_t    beforeWrap = std::min(segments, _capacity - firstSlot);
+        const ImVec4         lineColor  = ImGui::ColorConvertU32ToFloat4(ImGui::GetColorU32(item.Colors[ImPlotCol_Line]));
         return Frame{
-            .program           = program,
-            .vao               = _vao,
-            .vbo               = _vbo,
-            .firstSlot         = static_cast<GLint>(firstSlot),
-            .segmentCounts     = {static_cast<GLsizei>(beforeWrap), static_cast<GLsizei>(segments - beforeWrap)},
-            .xMapping          = xMapping.coefficients,
-            .yMapping          = yMapping.coefficients,
-            .scaleKinds        = {std::to_underlying(xMapping.scaleKind), std::to_underlying(yMapping.scaleKind)},
-            .symLogThresholds  = {xMapping.symLogThreshold, yMapping.symLogThreshold},
-            .viewport          = {viewport.Pos.x, viewport.Pos.y, 2.0f / viewport.Size.x, 2.0f / viewport.Size.y},
-            .color             = {lineColor.x, lineColor.y, lineColor.z, lineColor.w},
-            .width             = {0.5f * std::max(1.0f, item.LineWeight), antiAliased ? 1.0f : 0.0f},
-            .framebufferScale  = framebufferScale,
-            .framebufferHeight = static_cast<float>(static_cast<int>(viewport.Size.y * framebufferScale.y)),
+            .program          = program,
+            .vao              = _vao,
+            .vbo              = _vbo,
+            .firstSlot        = static_cast<GLint>(firstSlot),
+            .segmentCounts    = {static_cast<GLsizei>(beforeWrap), static_cast<GLsizei>(segments - beforeWrap)},
+            .xMapping         = xMapping.coefficients,
+            .yMapping         = yMapping.coefficients,
+            .scaleKinds       = {std::to_underlying(xMapping.scaleKind), std::to_underlying(yMapping.scaleKind)},
+            .symLogThresholds = {xMapping.symLogThreshold, yMapping.symLogThreshold},
+            .viewport         = {viewport.Pos.x, viewport.Pos.y, 2.0f / viewport.Size.x, 2.0f / viewport.Size.y},
+            .color            = {lineColor.x, lineColor.y, lineColor.z, lineColor.w},
+            .width            = {0.5f * std::max(1.0f, item.LineWeight), antiAliased ? 1.0f : 0.0f},
+            .viewportId       = viewport.ID,
         };
     }
 
     static void renderCallback(const ImDrawList* /*parentList*/, const ImDrawCmd* command) {
         Frame frame;
         std::memcpy(&frame, command->UserCallbackData, sizeof(frame)); // the callback data is unaligned
-        const ImVec2 clipMin{(command->ClipRect.x - frame.viewport[0]) * frame.framebufferScale.x, (command->ClipRect.y - frame.viewport[1]) * frame.framebufferScale.y};
-        const ImVec2 clipMax{(command->ClipRect.z - frame.viewport[0]) * frame.framebufferScale.x, (command->ClipRect.w - frame.viewport[1]) * frame.framebufferScale.y};
+        const ImGuiViewport* viewport = ImGui::FindViewportByID(frame.viewportId);
+        if (viewport == nullptr || viewport->DrawData == nullptr) {
+            return;
+        }
+        const ImDrawData& drawData          = *viewport->DrawData;
+        const auto        framebufferHeight = static_cast<float>(static_cast<int>(drawData.DisplaySize.y * drawData.FramebufferScale.y));
+        const ImVec2      clipMin{(command->ClipRect.x - drawData.DisplayPos.x) * drawData.FramebufferScale.x, (command->ClipRect.y - drawData.DisplayPos.y) * drawData.FramebufferScale.y};
+        const ImVec2      clipMax{(command->ClipRect.z - drawData.DisplayPos.x) * drawData.FramebufferScale.x, (command->ClipRect.w - drawData.DisplayPos.y) * drawData.FramebufferScale.y};
         if (clipMax.x <= clipMin.x || clipMax.y <= clipMin.y) {
             return;
         }
-        glScissor(static_cast<GLint>(clipMin.x), static_cast<GLint>(frame.framebufferHeight - clipMax.y), static_cast<GLsizei>(clipMax.x - clipMin.x), static_cast<GLsizei>(clipMax.y - clipMin.y));
+        glScissor(static_cast<GLint>(clipMin.x), static_cast<GLint>(framebufferHeight - clipMax.y), static_cast<GLsizei>(clipMax.x - clipMin.x), static_cast<GLsizei>(clipMax.y - clipMin.y));
         glUseProgram(frame.program.program);
         glUniform4fv(frame.program.xMapping, 1, frame.xMapping.data());
         glUniform4fv(frame.program.yMapping, 1, frame.yMapping.data());

@@ -74,6 +74,11 @@ namespace gr::od {
 
 /// colours ImGuiStyle lacks
 struct Palette {
+    ImVec4 highlight01;
+    ImVec4 highlight02;
+    ImVec4 highlight03;
+    ImVec4 highlight04;
+
     ImVec4 gridLines;
 
     std::optional<ImVec4> buttonContents; // text on buttons, selectables and checkboxes; unset: ImGuiCol_Text
@@ -104,6 +109,12 @@ struct Palette {
     ImVec4 flowgraphUiControlUnlinkPressed;
     ImVec4 flowgraphNodeMenuButtonHovered;
     ImVec4 flowgraphNodeMenuButtonActive;
+    ImVec4 flowgraphGraphPreviewTarget;
+    ImVec4 flowgraphGraphPreviewBg;
+    ImVec4 flowgraphGraphPreviewCloseButton;
+    ImVec4 flowgraphGraphPreviewCloseButtonHovered;
+    ImVec4 flowgraphGraphPreviewCloseButtonActive;
+    ImVec4 flowgraphGraphPreviewCloseButtonIcon;
 
     ImVec4 flowgraphBoundingBoxExteriorSelection;
     ImVec4 flowgraphBoundingBoxExteriorSelectionOutline;
@@ -126,14 +137,24 @@ struct Palette {
     ImVec4 errorColor;
     ImVec4 warningColor;
     ImVec4 successColor;
+    ImVec4 trafficLightBackground; // a disc behind each of the status bar's traffic lights
+    ImVec4 logPreviewHovered;      // the status bar's log preview while it is hovered
+    ImVec4 logPreviewActive;
     ImVec4 currentDashboardPanelBg;
     ImVec4 clearColor;
+
+    ImVec4 tooltipBackground;
+    ImVec4 tooltipText;
 
     ImVec4                appHeaderFAIRLogoButton;
     ImVec4                appHeaderFAIRLogoButtonHovered;
     ImVec4                appHeaderFAIRLogoButtonActive;
     ImVec4                headerMenuButton;
-    std::optional<ImVec4> devMenuIcon; // ImGuiCol_Text by default
+    ImVec4                headerIconButtonBg; // of the menu button and the developer menu button
+    ImVec4                headerIconButtonBgHovered;
+    ImVec4                headerIconButtonBgActive;
+    ImVec4                headerIconButtonBorder;
+    std::optional<ImVec4> headerIconButtonIcon; // ImGuiCol_Text by default
     ImVec4                devMenuButton;
     std::optional<ImVec4> popupMenuButtonIcon; // ImGuiCol_Text by default
     ImVec4                devMenuQuitButton;
@@ -244,6 +265,7 @@ struct DashboardStyle {
     float legendMinFontScale             = .6f; // the legend will accept shrinking down to this size before starting to ellipsize the text
     float layoutModePanelRounding        = 0.f;
     float statusDotRadiusEms             = .3f; // relative to the font size
+    float trafficLightRingThicknessEms   = 0.f; // of Palette::trafficLightBackground around each traffic light, relative to the font size
     float infoTextAlpha                  = .6f; // multiplied with ImGuiCol_TextDisabled
     float statusDotUnlitAlpha            = .3f; // multiplied with ImGuiCol_TextDisabled
     float toolbarControlInputWidth       = 110.f;
@@ -278,6 +300,26 @@ struct ThemesDialogStyle {
     float  modeSwatchDiameter        = 14.f;
     float  modeSwatchGap             = 4.f;
     float  modeSwatchBorderThickness = 1.f;
+};
+
+enum class GraphPreviewStyle { Disabled, Inline, BottomDock };
+
+/// ATM we do not support arbitrary typefaces, instead we have two built-in ones
+enum class Typeface {
+    Regular,
+    Condensed,
+};
+
+struct TitleStyle {
+    Typeface typeface           = Typeface::Regular;
+    bool     capitalsFillHeight = false;
+    bool     uppercase          = false;
+};
+
+struct TabLabelStyle {
+    Typeface typeface  = Typeface::Regular;
+    float    fontScale = 1.f;
+    ImVec2   align{.5f, .5f}; // like ImGuiStyle::ButtonTextAlign
 };
 
 struct LookAndFeel {
@@ -331,7 +373,6 @@ struct LookAndFeel {
         float uiControlTargetRowSpacing            = 2.f;
         float previewBorderThickness               = 2.f;
         float filteredOutBlockAlpha                = .25f;
-        float controlsBarHeight                    = 37.f;
         float controlsBarPadding                   = 16.f;
         float nestedEditorInset                    = 16.f;
         float computeDomainTagMaxOffset            = 30.f; // from the left edge of the subgraph
@@ -357,6 +398,30 @@ struct LookAndFeel {
         float exportAreaFadeInSeconds    = 1.f;
         float exportAreaFadeInSpeedup    = 4.f; // while a pin is held
 
+        GraphPreviewStyle    graphPreviewStyle    = GraphPreviewStyle::Disabled;
+        std::size_t          graphPreviewMaxCount = 3UZ;
+        std::chrono::seconds graphPreviewRemovalDelay{30};
+        ImVec2               graphPreviewInlineSize{240.f, 100.f};
+        float                graphPreviewDockHeight = 150.f;
+        float                graphPreviewRounding   = 4.f;
+
+        // the outlines of the LCARS theme
+        float outlineSegmentGap                 = 4.f; // between two neighboring segments of a band
+        float graphPreviewOutlineSideBand       = 6.f;
+        float graphPreviewOutlineEdgeBand       = 2.f;
+        float graphPreviewOutlineOuterRounding  = 8.f;
+        float graphPreviewOutlineInnerRounding  = 4.f;
+        float graphPreviewOutlineMiddleFraction = .3f;  // fraction of the total width of the graph preview
+        float nodeOutlineSideBand               = 12.f; // the thickness of the left and the right band
+        float nodeOutlineEdgeBand               = 4.f;  // the thickness of the top and the bottom band
+        float nodeOutlineInnerRounding          = 5.f;  // the outer rounding is nodeRounding
+        float nodeOutlineInnerPadding           = 8.f;  // between the outline and the node's contents
+        float nodeOutlinePortGap                = 6.f;  // between a port and the side segments above and below it, and between those and the notches of connected UI controls
+        float nodeOutlineMiddleFraction         = .5f;  // of the node's width, the segments of the top and the bottom band between those of the sides
+        float nodeOutlineMenuButtonSize         = 20.f; // the side of a node's menu button, in a column of its own right of the contents
+        float nodeOutlineHoveredGrowth          = 2.f;  // how far the outline of a hovered node reaches beyond the node on each side
+        float nodeOutlineSelectedGrowth         = 4.f;
+
         bool canvasBackground = true;
         bool canvasGrid       = true;
         bool canvasBorder     = true;
@@ -378,6 +443,7 @@ struct LookAndFeel {
     ImFont*                fontIconsSolidBig     = nullptr;
     ImFont*                fontIconsSolidLarge   = nullptr;
     ImFont*                fontGlyphs            = nullptr; // OpenDigitizer's own glyphs (ProcessorGlyphs.hpp)
+    ImFont*                fontCondensed         = nullptr; // Typeface::Condensed
     std::chrono::seconds   editPaneCloseDelay{15};
     float                  editPaneCloseBarHeight                  = 3.f;
     float                  requiredDragDistanceForWindowUndock     = 30.f;
@@ -446,6 +512,8 @@ struct LookAndFeel {
     ChartStyle             chartStyle;
     DashboardStyle         dashboardStyle;
     OpenDashboardPageStyle openDashboardPageStyle;
+    TitleStyle             titleStyle;
+    TabLabelStyle          tabLabelStyle;
     ChoiceMenuStyle        choiceMenuStyle                          = ChoiceMenuStyle::Automatic;
     float                  radialMenuItemDiameterFrameHeightRatio   = 1.75f;
     float                  radialMenuHoveredScale                   = 1.3f;
@@ -477,6 +545,9 @@ struct LookAndFeel {
     [[nodiscard]] const SpectrumSchemeKeywordColors& spectrumColours() const noexcept; // of the applied theme
     [[nodiscard]] float                              mainWindowIconButtonSize() const noexcept;
 
+    /// given the yaml key, for example "window.toolbarLine", return the color in the palette, or null if it is not a color or invalid
+    [[nodiscard]] std::optional<ImVec4> colorOfPaletteKey(std::string_view paletteKey) const;
+
     /// whether popups that can be drawn as a sheet, like Popup and Menu, are drawn as one
     [[nodiscard]] bool usesSheetPopups() const;
     [[nodiscard]] bool touchscreenIsPrimaryPointer() const { return _isTouchscreenPrimaryPointer; }
@@ -493,6 +564,8 @@ struct LookAndFeel {
     [[nodiscard]] ImFont* fontBigger() const noexcept { return _fontBigger[gAppState.prototypeMode]; }
     [[nodiscard]] ImFont* fontLarge() const noexcept { return _fontLarge[gAppState.prototypeMode]; }
 
+    [[nodiscard]] ImFont* fontOfTypeface(Typeface typeface, ImFont* regular) const noexcept { return typeface == Typeface::Condensed ? fontCondensed : regular; }
+
     [[nodiscard]] float relativeFontSize(const ImFont* face) const noexcept {
         const ImFont* normal = fontNormal();
         return face && normal ? ImGui::GetStyle().FontSizeBase * face->LegacySize / normal->LegacySize : 0.f;
@@ -501,7 +574,12 @@ struct LookAndFeel {
     theme::Mode   themeMode     = theme::Mode::Light;
     std::string   themeName     = "Default";
     WidgetVariant widgetVariant = WidgetVariant::native;
-    std::string   signalPalette; // ColourManager palette name the theme asks for
+    std::string   signalPalette;          // ColourManager palette name the theme asks for
+    std::string   appLayoutUri;           // of the SVG laying out the application's window
+    std::string   blockPanelLayoutUri;    // of the SVG laying out the panel of the selected block
+    std::string   flowgraphPageLayoutUri; // of the SVG laying out the flowgraph page
+    std::string   popupFrameLayoutUri;    // of the SVG framing desktop popups, empty: they are not framed
+    bool          isLcars = false;        // nodes and graph previews are drawn in the LCARS theme's outlines, which no layout declares
 
     // finds user themes by name and mode; bundled themes are looked up when it is empty or finds nothing
     std::function<const theme::ParsedTheme*(std::string_view, theme::Mode)> themeLookup;

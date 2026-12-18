@@ -10,6 +10,8 @@
 #include <Dashboard.hpp>
 #include <DashboardPage.hpp>
 #include <OpenDashboardPage.hpp>
+#include <StatusBarView.hpp>
+#include <ToolbarView.hpp>
 #include <components/AppHeader.hpp>
 
 #include <cmrc/cmrc.hpp>
@@ -35,6 +37,8 @@ struct TestState : test::TestDashboardRunner {
     std::unique_ptr<DashboardPage>     page;
     std::unique_ptr<OpenDashboardPage> selection;
     components::AppHeader              header;
+    ToolbarView                        toolbar;
+    StatusBarView                      statusBar;
     bool                               showSelection = false;
 };
 
@@ -72,9 +76,22 @@ struct TestApp : public test::ImGuiTestApp {
             const ImGuiViewport* viewport = ImGui::GetMainViewport();
             ImGui::SetNextWindowPos(viewport->Pos);
             ImGui::SetNextWindowSize(viewport->Size);
-            imw::Window window("Main Window", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus);
-            state.header.draw(state.dashboard->description->name, LookAndFeel::instance().fontLarge(), LookAndFeel::instance().themeMode);
-            imw::Child pageArea("##pageArea", ImVec2{}, ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoBackground);
+            imw::Window             window("Main Window", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus);
+            const AppLayoutContents contents{
+                .header            = state.header,
+                .toolbar           = state.toolbar,
+                .statusBar         = state.statusBar,
+                .session           = nullptr,
+                .title             = state.dashboard->description->name,
+                .editable          = true,
+                .shownMode         = state.showSelection ? ViewMode::OPEN_SAVE_DASHBOARD : ViewMode::INTERACTION,
+                .showToolbar       = false,
+                .schedulerControls = false,
+            };
+            const AppLayoutResult layout = drawAppLayout(defaultAppLayout(), contents);
+            state.header.applyAutoHideOfResult(layout.header);
+            ImGui::SetCursorScreenPos(layout.pageRegion.Min);
+            imw::Child pageArea("##pageArea", layout.pageRegion.GetSize(), ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoBackground);
             if (state.showSelection) {
                 state.selection->draw(state.dashboard.get(), state.page.get());
             } else {
@@ -110,9 +127,7 @@ struct TestApp : public test::ImGuiTestApp {
             };
 
             "charts stack in a column in portrait and in a grid in landscape, and the stored layout is saved"_test = [&] {
-                while (state.dashboard->session.graphModel.recursiveGatherPlotSinks().size() < 6UZ) {
-                    ctx->Yield();
-                }
+                test::waitUntil(ctx, "the dashboard's six plot sinks are known", [&state] { return state.dashboard->session.graphModel.recursiveGatherPlotSinks().size() >= 6UZ; });
                 test::waitUntilAllSamplesDrawn(ctx, *state.dashboard);
                 test::waitForStableCharts(ctx, *state.dashboard);
 
@@ -136,9 +151,7 @@ struct TestApp : public test::ImGuiTestApp {
 
             "the selection page fits the window, with icon buttons, and the filters behind a toggle in the compact layout"_test = [&] {
                 state.showSelection = true;
-                while (!ctx->ItemExists("**/###Open a new Digitizer Window")) {
-                    ctx->Yield();
-                }
+                test::waitUntil(ctx, "the selection page's \"Open a new Digitizer Window\" button is drawn", [ctx] { return ctx->ItemExists("**/###Open a new Digitizer Window"); });
                 const auto openNewWindowButton = ctx->ItemInfo("**/###Open a new Digitizer Window");
                 expect(openNewWindowButton.ID != 0) << fatal;
                 expect(viewportRect().Contains(openNewWindowButton.RectFull)) << "the bottom buttons on screen";
@@ -147,9 +160,7 @@ struct TestApp : public test::ImGuiTestApp {
                     expect(info.ID != 0 && viewportRect().Contains(info.RectFull)) << std::format("'{}' on screen", button);
                 }
                 ctx->MouseMove("**/###Open empty dashboard");
-                while (activeWindowNamed("##Tooltip") == nullptr) {
-                    ctx->Yield();
-                }
+                test::waitUntil(ctx, "the tooltip of \"Open empty dashboard\" is shown", [] { return activeWindowNamed("##Tooltip") != nullptr; });
                 ctx->MouseMove("**/##dashboardSearch");
 
                 if (!expectedCompact()) {
@@ -162,17 +173,13 @@ struct TestApp : public test::ImGuiTestApp {
                 captureScreenshot(*ctx, viewportRect());
 
                 ctx->ItemClick("**/###Filter and view options");
-                while (activeWindowNamed("##dashboardFilters") == nullptr) {
-                    ctx->Yield();
-                }
+                test::waitUntil(ctx, "the filters are shown", [] { return activeWindowNamed("##dashboardFilters") != nullptr; });
                 const ImGuiWindow* filters = activeWindowNamed("##dashboardFilters");
                 expect(filters != nullptr) << fatal << "filters shown after the toggle";
                 expect(viewportRect().Contains(ImRect(filters->Pos, filters->Pos + filters->Size))) << "filters on screen";
                 captureScreenshot(*ctx, viewportRect());
                 ctx->ItemClick("**/###Filter and view options");
-                while (activeWindowNamed("##dashboardFilters") != nullptr) {
-                    ctx->Yield();
-                }
+                test::waitUntil(ctx, "the filters are hidden", [] { return activeWindowNamed("##dashboardFilters") == nullptr; });
             };
             state.showSelection = false;
         };

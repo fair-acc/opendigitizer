@@ -55,6 +55,15 @@ FetchContent_Declare(
   GIT_TAG ${GIT_SHA_STB}
   EXCLUDE_FROM_ALL SYSTEM)
 
+FetchContent_Declare(
+  # rasterizes the decorations of SVG layouts
+  lunasvg
+  GIT_REPOSITORY https://github.com/sammycage/lunasvg.git
+  GIT_TAG v3.5.0
+  # a line drawn right to left or upwards has a bounding box of negative size, which asserts in a debug build
+  PATCH_COMMAND git checkout -- . && git apply ${CMAKE_CURRENT_LIST_DIR}/patches/lunasvg-line-box.patch
+                EXCLUDE_FROM_ALL SYSTEM)
+
 # TODO use proper release once available
 FetchContent_Declare(
   opencmw-cpp
@@ -70,6 +79,7 @@ set(FETCH_CONTENT_UI_TARGETS
     imgui_toggle
     imgui-node-editor
     stb
+    lunasvg
     opencmw-cpp)
 
 if(OPENDIGITIZER_ENABLE_TESTING)

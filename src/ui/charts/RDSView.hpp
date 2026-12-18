@@ -10,6 +10,7 @@
 
 #include "../common/Imw.hpp"
 #include "../common/LookAndFeel.hpp"
+#include "../components/StyledWidgets.hpp"
 #include <imgui.h>
 
 #include <algorithm>
@@ -672,7 +673,7 @@ With `tuner` set, e.g. to "RTLSDR:frequency", the panel also tunes the radio: th
             }
         }
         if (!tooltip.empty()) {
-            ImGui::SetTooltip("%s", tooltip.c_str());
+            setTooltip("%s", tooltip.c_str());
         }
     }
 
@@ -798,7 +799,7 @@ With `tuner` set, e.g. to "RTLSDR:frequency", the panel also tunes the radio: th
         if (hovered || active) {
             const auto        known   = _heardStationsByKilohertz.find(std::llround(pointed / 1e3));
             const std::string tooltip = known == _heardStationsByKilohertz.end() ? std::format("{:.1f} MHz", pointed / 1e6) : std::format("{:.1f} MHz{}{}", pointed / 1e6, kSeparator, known->second.name);
-            ImGui::SetTooltip("%s", tooltip.c_str());
+            setTooltip("%s", tooltip.c_str());
         }
     }
 
@@ -862,7 +863,7 @@ With `tuner` set, e.g. to "RTLSDR:frequency", the panel also tunes the radio: th
                     _tuneRequest = hertzOf(network.alternativeFrequencies.front());
                 }
                 if (ImGui::IsItemHovered()) {
-                    ImGui::SetTooltip("tune to %.1f MHz", static_cast<double>(network.alternativeFrequencies.front()));
+                    setTooltip("tune to %.1f MHz", static_cast<double>(network.alternativeFrequencies.front()));
                 }
             } else {
                 text(networkName, _colours.text);
@@ -995,7 +996,7 @@ With `tuner` set, e.g. to "RTLSDR:frequency", the panel also tunes the radio: th
             ImGui::Dummy(ImVec2(area.width(), bottom + line - top.y));
         }
         if (!tooltip.empty()) {
-            ImGui::SetTooltip("%s", tooltip.c_str());
+            setTooltip("%s", tooltip.c_str());
         }
     }
 

@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <format>
 #include <map>
 #include <set>
 #include <string>
@@ -44,8 +45,8 @@ struct BundledTheme {
     return it == themes.end() ? nullptr : &it->parsed;
 }
 
-// unset by design: the host keeps ImPlot's own look unless a theme says otherwise
-constexpr std::array kOptionalKeys{"colors.chart.plotBackground", "colors.chart.axis", "colors.chart.grid", "style.chart.lineWidth", "style.chart.gridAlpha", "style.chart.axisAlpha"};
+// unset by design: the host keeps ImPlot's own look and the graph preview settings the user chose unless a theme says otherwise
+constexpr std::array kOptionalKeys{"colors.chart.plotBackground", "colors.chart.axis", "colors.chart.grid", "style.chart.lineWidth", "style.chart.gridAlpha", "style.chart.axisAlpha", "style.flowgraph.graphPreviewStyle", "style.flowgraph.graphPreviewMaxCount"};
 
 [[nodiscard]] bool isResolved(const ResolvedTheme& theme, const KeyInfo& key) {
     switch (key.kind) {
@@ -58,6 +59,7 @@ constexpr std::array kOptionalKeys{"colors.chart.plotBackground", "colors.chart.
     case ValueKind::size2: return theme.vector(key.path).has_value();
     case ValueKind::choice:
     case ValueKind::text: return theme.text(key.path).has_value();
+    case ValueKind::boolean: return theme.boolean(key.path).has_value();
     }
     return false;
 }
@@ -73,15 +75,14 @@ const boost::ut::suite<"BundledThemes"> bundledThemesTests = [] {
         for (const auto& theme : themes) {
             files.insert(theme.file);
         }
-        const std::set<std::string> expected{"Default.dark.yaml", "Default.light.yaml"};
+        const std::set<std::string> expected{"Default.dark.yaml", "Default.light.yaml", "LCARS.dark.yaml"};
         expect(files == expected);
     };
 
-    "the default theme parses without warnings and exists in both modes"_test = [&] {
+    "the bundled themes parse without warnings, are named after their files, and Default exists in both modes"_test = [&] {
         for (const auto& theme : themes) {
             expect(theme.parsed.warnings.empty()) << theme.file << (theme.parsed.warnings.empty() ? "" : ": " + theme.parsed.warnings.front().path + ": " + theme.parsed.warnings.front().message);
-            expect(theme.parsed.name == "Default") << theme.file;
-            expect(theme.file.find(std::string(modeName(theme.parsed.mode))) != std::string::npos) << theme.file;
+            expect(theme.file == std::format("{}.{}.yaml", theme.parsed.name, modeName(theme.parsed.mode))) << theme.file;
         }
         expect(find(themes, "Default", Mode::Light) != nullptr);
         expect(find(themes, "Default", Mode::Dark) != nullptr);

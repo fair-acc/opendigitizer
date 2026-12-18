@@ -103,10 +103,18 @@ cmrc_add_resource_library(
   ui_assets
   NAMESPACE
   ui_assets
+  assets/antonio/Antonio-Bold.ttf
   assets/fair-logo/FAIR_Logo_rgb_72dpi.png
   assets/fair-logo/FAIR_Logo_rgb_72dpi_dark.png
   assets/fontawesome/fa-regular-400.otf
   assets/fontawesome/fa-solid-900.otf
+  assets/layouts/App.svg
+  assets/layouts/BlockPanel.svg
+  assets/layouts/FlowgraphPage.svg
+  assets/layouts/LCARS/App.svg
+  assets/layouts/LCARS/BlockPanel.svg
+  assets/layouts/LCARS/FlowgraphPage.svg
+  assets/layouts/LCARS/Popup.svg
   assets/noto/NotoSans-Medium-letterlike.ttf
   assets/odglyphs/od-glyphs.ttf
   assets/roboto/Roboto-Medium-subscripts.ttf
@@ -117,7 +125,8 @@ cmrc_add_resource_library(
   NAMESPACE
   ui_themes
   assets/themes/Default.dark.yaml
-  assets/themes/Default.light.yaml)
+  assets/themes/Default.light.yaml
+  assets/themes/LCARS.dark.yaml)
 cmrc_add_resource_library(
   fonts
   NAMESPACE
@@ -357,8 +366,12 @@ add_library(
   components/FilterComboBoxes.hpp
   components/ImGuiNotify.hpp
   components/InputTextCompletion.hpp
+  components/FramedPopup.cpp
+  components/FramedPopup.hpp
   components/Keypad.cpp
   components/Keypad.hpp
+  components/LcarsOutline.cpp
+  components/LcarsOutline.hpp
   components/PopupMenu.hpp
   components/RadialMenu.cpp
   components/RadialMenu.hpp
@@ -378,14 +391,23 @@ add_library(
   components/StyledWidgets.hpp
   components/SwipeGesture.cpp
   components/SwipeGesture.hpp
+  components/ThemeLayout.cpp
+  components/ThemeLayout.hpp
   components/ThemesDialog.cpp
   components/ThemesDialog.hpp
   components/VirtualScrollTable.hpp
   components/ViewModeBlocker.hpp
-  components/YesNoPopup.hpp)
+  components/YesNoPopup.hpp
+  layout/SvgLayout.hpp
+  layout/SvgLayoutDecorations.cpp
+  layout/SvgLayoutDecorations.hpp
+  layout/SvgLayoutSolver.cpp
+  layout/SvgLayoutParser.cpp
+  layout/SvgRasterizer.cpp
+  layout/SvgRasterizer.hpp)
 target_link_libraries(
   opendigitizer-ui-components
-  PRIVATE opendigitizer-options
+  PRIVATE opendigitizer-options lunasvg
   PUBLIC opendigitizer-look-and-feel imguidatepicker imgui_toggle)
 
 add_library(opendigitizer-charts INTERFACE)
@@ -567,13 +589,17 @@ add_library(
   FlowgraphLayout.hpp
   FlowgraphPage.cpp
   FlowgraphPage.hpp
+  GraphPreview.cpp
+  GraphPreview.hpp
   common/ImguiNodeEditorWrap.hpp
   components/UiControlInteractionComponents.cpp
   components/UiControlInteractionComponents.hpp
   components/NewBlockSelector.cpp
   components/NewBlockSelector.hpp
   components/NewBlockSelectorFuzzySearch.cpp
-  components/NewBlockSelectorFuzzySearch.hpp)
+  components/NewBlockSelectorFuzzySearch.hpp
+  components/Node.cpp
+  components/Node.hpp)
 target_link_libraries(
   opendigitizer-flowgraph-editor
   PRIVATE opendigitizer-options
@@ -589,6 +615,7 @@ add_library(
   OpenDashboardPage.hpp
   common/ImGuiHelperSDL.hpp
   common/ImguiXKCD.hpp
+  components/AppHeader.cpp
   components/AppHeader.hpp
   utils/stb_impl.cpp) # STB is a library with linking issues -- impl instantiated only here
 target_link_libraries(

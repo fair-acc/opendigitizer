@@ -1,5 +1,6 @@
 #include "DashboardPage.hpp"
 
+#include <cfloat>
 #include <exception>
 #include <format>
 #include <gnuradio-4.0/Logger.hpp>
@@ -39,7 +40,7 @@ bool plotSquareIconButton(const char* glyph, const char* tooltip, float buttonSi
     }();
 
     if (ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("%s", tooltip);
+        setTooltip("%s", tooltip);
     }
 
     return ret;
@@ -78,7 +79,7 @@ DashboardPage::PropertyControlWindowContextMenuAction DashboardPage::drawPropert
         if (choiceMenuAction("Remove", {.icon = menu_icons::kRemove})) {
             params.removeList.push_back(params.windowId);
         }
-        ImGui::SetItemTooltip("Removes the window");
+        setItemTooltip("Removes the window");
         if (choiceMenuAction("Change Label", {.icon = menu_icons::kFormat})) {
             this->_propertyControlWindowID = params.windowId;
             action                         = PropertyControlWindowContextMenuAction::OpenChangeLabelPopup;
@@ -208,7 +209,7 @@ void DashboardPage::addSinkForRemoteSource(const SignalData& selectedRemoteSigna
 void DashboardPage::drawBarLeading(LegendItemClickResult& clickResult) noexcept {
     const float plotButtonSize = LookAndFeel::instance().mainWindowIconButtonSize();
     namespace dnd              = charts::dnd;
-    if (barControl(plotButtonSize, [&] { return plotSquareIconButton("\u{F201}", "create new chart", plotButtonSize); })) {
+    if (barControl(plotButtonSize, [&] { return plotSquareIconButton(kNewChartButtonIcon, "create new chart", plotButtonSize); })) {
         clickResult.shouldOpenNewPlotModal = true;
     }
     const bool dropped = dnd::acceptDrop(
@@ -379,10 +380,10 @@ DashboardPage::LegendItemClickResult DashboardPage::drawChartsLegendAndEditPane(
 
     if (horizontalSplit) {
         const float w = size.x * ratio;
-        components::blockControlsPanel(_editPane, {screenTopLeft.x + size.x - w + halfSplitterWidth, screenTopLeft.y}, {w - halfSplitterWidth, size.y}, true);
+        components::blockControlsPanel(_editPane, {screenTopLeft.x + size.x - w + halfSplitterWidth, screenTopLeft.y}, {w - halfSplitterWidth, size.y});
     } else {
         const float h = size.y * ratio;
-        components::blockControlsPanel(_editPane, {screenTopLeft.x, screenTopLeft.y + size.y - h + halfSplitterWidth}, {size.x, h - halfSplitterWidth}, false);
+        components::blockControlsPanel(_editPane, {screenTopLeft.x, screenTopLeft.y + size.y - h + halfSplitterWidth}, {size.x, h - halfSplitterWidth});
     }
 
     return legendClickResult;
@@ -441,7 +442,7 @@ void DashboardPage::drawNewPlotModal() {
         }
 
         ImGui::Separator();
-        if (textButton("Cancel", ImVec2(ImGui::GetWindowSize().x - (ImGui::GetStyle().WindowPadding.x * 2.f), 0))) {
+        if (textButton("Cancel", ImVec2(-FLT_MIN, 0.f))) {
             closeCurrentPopup();
         }
     }

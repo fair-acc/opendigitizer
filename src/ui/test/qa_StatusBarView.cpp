@@ -10,12 +10,14 @@
 #include <Dashboard.hpp>
 #include <LogHistory.hpp>
 #include <StatusBarView.hpp>
+#include <components/AppHeader.hpp>
 #include <components/ImGuiNotify.hpp>
 #include <components/ViewModeBlocker.hpp>
 
 #include <cmrc/cmrc.hpp>
 
 #include <array>
+#include <cfloat>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -65,10 +67,14 @@ struct TestStatusText : gr::Block<TestStatusText, gr::Drawable<gr::UICategory::S
 namespace {
 constexpr ImVec2 kHostPos{100.f, 80.f};
 constexpr ImVec2 kHostSize{900.f, 500.f};
+constexpr float  kRoundingTolerance = .01f; // of screen coordinates computed as position + size
 
 struct TestState : test::TestDashboardRunner {
-    StatusBarView view;
-    bool          viewModeLocked = false;
+    components::AppHeader header;
+    ToolbarView           toolbar;
+    StatusBarView         view;
+    bool                  viewModeLocked = false;
+    ImRect                pageRegion; // of the last frame
 };
 
 TestState* gState = nullptr;
@@ -80,6 +86,23 @@ std::string barLabel(ImGuiTestContext* ctx) { return ctx->ItemInfo("**/###status
 bool barInPlace() { return gState->view._autoHide.hidden <= 0.f; }
 
 std::string testClipboard;
+
+struct WidgetsDrawn {
+    ImRect logPreviewRegion;
+    ImRect logPreviewVertexBounds; // of everything the log preview added to the draw list
+    ImVec2 versionTextSize;
+    bool   isDrawn = false;
+};
+
+WidgetsDrawn gWidgetsDrawn;
+
+[[nodiscard]] ImRect boundsOfVerticesFromIndex(const ImDrawList& drawList, int firstVertex) {
+    ImRect bounds(ImVec2(FLT_MAX, FLT_MAX), ImVec2(-FLT_MAX, -FLT_MAX));
+    for (int index = firstVertex; index < drawList.VtxBuffer.Size; ++index) {
+        bounds.Add(drawList.VtxBuffer[index].pos);
+    }
+    return bounds;
+}
 
 std::uint64_t nowNanos() { return gr::settings::convertTimePointToUint64Ns(std::chrono::system_clock::now()); }
 
@@ -111,13 +134,21 @@ struct TestApp : public test::ImGuiTestApp {
             {
                 imw::Window window("Host", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
                 state.dashboard->session.receiveMessages();
-                state.view.updateShown(kHostPos.y + kHostSize.y);
-                ImGui::Dummy(ImVec2(0.f, ImGui::GetContentRegionAvail().y - state.view.height()));
-                const bool withGraph = state.dashboard->isInitialised;
-                state.view.draw(withGraph ? &state.dashboard->session : nullptr);
+                const AppLayoutContents contents{
+                    .header            = state.header,
+                    .toolbar           = state.toolbar,
+                    .statusBar         = state.view,
+                    .session           = state.dashboard->isInitialised ? &state.dashboard->session : nullptr,
+                    .title             = "status bar",
+                    .editable          = true,
+                    .shownMode         = ViewMode::INTERACTION,
+                    .showToolbar       = false,
+                    .schedulerControls = false,
+                };
+                state.pageRegion = drawAppLayout(defaultAppLayout(), contents).pageRegion;
             }
             if (state.viewModeLocked) {
-                std::ignore = components::drawViewModeBlocker(ImRect(kHostPos, kHostPos + kHostSize - ImVec2(0.f, state.view.height())));
+                std::ignore = components::drawViewModeBlocker(state.pageRegion);
             }
         };
 
@@ -141,15 +172,16 @@ struct TestApp : public test::ImGuiTestApp {
 
             "without a warning or worse the bar slides out of sight after the auto-hide delay, until the pointer nears the bottom edge"_test = [&] {
                 logHistory().clear();
+                const float shownPageBottom = state.pageRegion.Max.y;
                 ctx->MouseMoveToPos(farFromBottom);
                 state.waitUntil(ctx, "the bar hides", [ctx] { return !ctx->ItemExists("**/###statusLine"); });
-                expect(eq(state.view.height(), 0.f)) << "a hidden bar reserves nothing";
+                expect(gt(state.pageRegion.Max.y, shownPageBottom)) << "the page grows into the room of the hidden bar";
                 gr::log::info("routine");
                 expect(!ctx->ItemExists("**/###statusLine")) << "an info record keeps it hidden";
 
                 ctx->MouseMoveToPos(nearBottom);
                 state.waitUntil(ctx, "the pointer shows the bar", [ctx] { return ctx->ItemExists("**/###statusLine"); });
-                expect(gt(state.view.height(), 0.f)) << "a shown bar reserves its height";
+                state.waitUntil(ctx, "the page leaves room for the shown bar again", [&state, shownPageBottom] { return state.pageRegion.Max.y == shownPageBottom; });
 
                 ctx->MouseMoveToPos(farFromBottom);
                 gr::log::warning("valve stuck");
@@ -220,8 +252,8 @@ struct TestApp : public test::ImGuiTestApp {
                 state.waitUntil(ctx, "the log popup is open", [ctx] { return ctx->ItemExists("**/clearLogs"); });
                 expect(ctx->ItemExists("**/clearLogs")) << fatal << "the log popup is open";
                 const ImGuiWindow* logWindow = ctx->ItemInfo("**/clearLogs").Window;
-                const ImGuiWindow* barWindow = ctx->ItemInfo("**/###statusLine").Window;
-                expect(std::abs(logWindow->Size.x - barWindow->Size.x) < 1.f && std::abs(logWindow->Pos.x - barWindow->Pos.x) < 1.f) << std::format("the log spans the bar: {} px at {}, bar {} px at {}", logWindow->Size.x, logWindow->Pos.x, barWindow->Size.x, barWindow->Pos.x);
+                const ImRect       errorDot  = ctx->ItemInfo("**/##errorDot").RectFull;
+                expect(std::abs(logWindow->Pos.x - errorDot.Min.x) < 1.f && std::abs(logWindow->Pos.y + logWindow->Size.y - errorDot.Min.y) < 1.f) << std::format("the log opens above the bar at its left edge: at {} {} px high, the bar at {} {}", logWindow->Pos.x, logWindow->Size.y, errorDot.Min.x, errorDot.Min.y);
                 ctx->ItemClick("**/clearLogs", ImGuiMouseButton_Left, ImGuiTestOpFlags_NoFocusWindow);
                 state.waitUntil(ctx, "the history is cleared", [] { return logHistory().snapshot().empty(); });
                 expect(logHistory().snapshot().empty()) << "history cleared";
@@ -339,6 +371,25 @@ struct TestApp : public test::ImGuiTestApp {
                 expect(std::abs(text.RectFull.Max.x - nineTenths) <= ImGui::GetStyle().ItemSpacing.x + 1.f) << std::format("the blocks end at {}, nine tenths at {}", text.RectFull.Max.x, nineTenths);
             };
 
+            "the traffic lights are drawn at their preferred size"_test = [&] {
+                const ImGuiTestItemInfo errorDot = ctx->ItemInfo("**/##errorDot");
+                const ImGuiTestItemInfo infoDot  = ctx->ItemInfo("**/##infoDot");
+                expect(errorDot.ID != 0 && infoDot.ID != 0) << fatal;
+                const ImRect trafficLights(errorDot.RectFull.Min, infoDot.RectFull.Max);
+                const ImVec2 preferredSize = StatusBarView::calculateTrafficLightsPreferredSize();
+                expect(std::abs(trafficLights.GetWidth() - preferredSize.x) < kRoundingTolerance && std::abs(trafficLights.GetHeight() - preferredSize.y) < kRoundingTolerance) << std::format("drawn at {}x{}, the preferred size is {}x{}", trafficLights.GetWidth(), trafficLights.GetHeight(), preferredSize.x, preferredSize.y);
+            };
+
+            "a thicker ring around each traffic light widens them"_test = [&] {
+                DashboardStyle& dashboardStyle      = LookAndFeel::mutableInstance().dashboardStyle;
+                const float     themedWidth         = StatusBarView::calculateTrafficLightsPreferredSize().x;
+                const float     themedRingThickness = std::exchange(dashboardStyle.trafficLightRingThicknessEms, dashboardStyle.trafficLightRingThicknessEms + .5f);
+                const float     thickerRingWidth    = StatusBarView::calculateTrafficLightsPreferredSize().x;
+                expect(gt(thickerRingWidth, themedWidth));
+                test::waitUntil(ctx, "the traffic lights are drawn at the preferred size with the thicker ring", [ctx, thickerRingWidth] { return std::abs(ctx->ItemInfo("**/##infoDot").RectFull.Max.x - ctx->ItemInfo("**/##errorDot").RectFull.Min.x - thickerRingWidth) < kRoundingTolerance; });
+                dashboardStyle.trafficLightRingThicknessEms = themedRingThickness;
+            };
+
             "the indicator shows the scheduler's state"_test = [&] {
                 state.waitUntil(ctx, "the indicator shows RUNNING", [ctx] { return ctx->ItemInfo("**/###schedulerState").DebugLabel == std::string("RUNNING###schedulerState"); });
                 expect(ctx->ItemInfo("**/###schedulerState").DebugLabel == std::string("RUNNING###schedulerState")) << ctx->ItemInfo("**/###schedulerState").DebugLabel;
@@ -351,6 +402,42 @@ struct TestApp : public test::ImGuiTestApp {
                 });
                 expect(label == std::string("STOPPED###schedulerState")) << label;
             };
+        };
+
+        ImGuiTest* widgets = IM_REGISTER_TEST(engine(), "statusbarview", "the status bar's widgets stay in the regions they are given");
+        widgets->GuiFunc   = [](ImGuiTestContext*) {
+            constexpr float kLogPreviewWidth = 80.f; // narrower than the logged warning
+            ImGui::SetNextWindowPos(kHostPos);
+            ImGui::SetNextWindowSize(kHostSize);
+            imw::Window  window("Widgets", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+            ImDrawList*  drawList    = ImGui::GetWindowDrawList();
+            const ImVec2 topLeft     = ImGui::GetCursorScreenPos();
+            const ImRect region      = ImRect(topLeft, topLeft + ImVec2(kLogPreviewWidth, ImGui::GetFrameHeight()));
+            const int    firstVertex = drawList->VtxBuffer.Size;
+            StatusBarView::drawLogPreview(region);
+            gWidgetsDrawn.logPreviewRegion       = region;
+            gWidgetsDrawn.logPreviewVertexBounds = boundsOfVerticesFromIndex(*drawList, firstVertex);
+            gState->view.drawVersionText(ImVec2(topLeft.x, region.Max.y + ImGui::GetStyle().ItemSpacing.y));
+            gWidgetsDrawn.versionTextSize = ImGui::GetItemRectSize();
+            gWidgetsDrawn.isDrawn         = true;
+        };
+        widgets->TestFunc = [](ImGuiTestContext* ctx) {
+            logHistory().clear();
+            gr::log::warning("a warning much wider than the region of the log preview");
+            gWidgetsDrawn.isDrawn = false;
+            gState->waitUntil(ctx, "the widgets are drawn with the warning", [] { return gWidgetsDrawn.isDrawn && gWidgetsDrawn.logPreviewVertexBounds.GetWidth() > 0.f; });
+
+            "the log preview is clipped to its region"_test = [] {
+                const ImRect& region = gWidgetsDrawn.logPreviewRegion;
+                const ImRect& drawn  = gWidgetsDrawn.logPreviewVertexBounds;
+                expect(ge(drawn.Min.x, region.Min.x - kRoundingTolerance) && le(drawn.Max.x, region.Max.x + kRoundingTolerance)) << std::format("drawn from {} to {}, the region spans {} to {}", drawn.Min.x, drawn.Max.x, region.Min.x, region.Max.x);
+            };
+
+            "the version text is as wide as its preferred size and no taller"_test = [] {
+                const ImVec2 preferredSize = gState->view.calculateVersionTextPreferredSize();
+                expect(std::abs(gWidgetsDrawn.versionTextSize.x - preferredSize.x) < kRoundingTolerance && le(gWidgetsDrawn.versionTextSize.y, preferredSize.y + kRoundingTolerance)) << std::format("drawn at {}x{}, the preferred size is {}x{}", gWidgetsDrawn.versionTextSize.x, gWidgetsDrawn.versionTextSize.y, preferredSize.x, preferredSize.y);
+            };
+            logHistory().clear();
         };
     }
 };

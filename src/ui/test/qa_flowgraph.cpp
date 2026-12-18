@@ -1,13 +1,17 @@
 #include "App.hpp"
 #include "FlowgraphPage.hpp"
+#include "FlowgraphTestApp.hpp"
 #include "ImGuiTestApp.hpp"
 #include "PropertyLimitsTarget.hpp"
 #include "TestDashboardRunner.hpp"
 #include "UiControlCompatibilityTarget.hpp"
 
 #include <ToolbarView.hpp>
+#include <common/ImguiNodeEditorWrap.hpp>
 #include <common/LookAndFeel.hpp>
 #include <components/SheetPopup.hpp>
+#include <components/ThemeLayout.hpp>
+#include <layout/SvgLayout.hpp>
 
 #include <imgui_node_editor_internal.h>
 
@@ -50,80 +54,6 @@ CMRC_DECLARE(ui_test_assets);
 using namespace boost;
 using namespace boost::ut;
 
-struct TestState : public test::TestDashboardRunner {
-    FlowgraphPage flowgraphPage;
-    ToolbarView   toolbar; // need to draw the toolbar since ui control blocks only do things when drawn
-
-    ~TestState() override { TestState::onDashboardAboutToBeUnloaded(); }
-
-    void onDashboardLoaded() override { flowgraphPage.setDashboard(dashboard.get()); }
-    void onDashboardAboutToBeUnloaded() override { flowgraphPage.setDashboard(nullptr); }
-
-    void waitForScheduler(ImGuiTestContext* ctx, std::source_location location = std::source_location::current()) override {
-        test::TestDashboardRunner::waitForScheduler(ctx, location);
-
-        // the base waits for an active scheduler, not for the inspection
-        if (flowgraphPage.editorCount() == 0) {
-            std::println("\tScheduler started, sending kSchedulerInspect message");
-            dashboard->session.graphModel.send(gr::message::Command::Get, "", std::string(gr::scheduler::property::kSchedulerInspect));
-        } else {
-            std::println("\tGraph does not need inspection / it seems populated already");
-        }
-
-        waitUntil(ctx, "the scheduler inspection yields a root block", [this] { return !dashboard->session.graphModel.rootBlock.blockUniqueName.empty(); }, location);
-        std::println("\tInspection succeeded, we got a root editor");
-        flowgraphPage.pushEditor("rootBlock node editor", dashboard->session.graphModel, std::addressof(dashboard->session.graphModel.rootBlock));
-    }
-
-    void waitForGraphModelUpdate(ImGuiTestContext* ctx, std::size_t expectedBlockCount) {
-        waitUntil(ctx, std::format("the graph has {} blocks", expectedBlockCount), [this, expectedBlockCount] { return blocks().size() == expectedBlockCount; });
-    }
-
-    void deleteBlock(const std::string& blockName) { flowgraphPage.currentEditor().requestBlockDeletion(blockName); }
-
-    std::string nameOfFirstBlock() const {
-        if (blocks().empty()) {
-            return {};
-        }
-
-        return blocks()[0]->blockUniqueName;
-    }
-
-    void setFilterBlock(const UiGraphBlock* block) { flowgraphPage.currentEditor().setFilterBlock(block); }
-
-    void drawGraph() {
-        // draw it here since we can't make FlowgraphPage a friend of the GuiFunc lambda
-        if (hasBlocks() && flowgraphPage.editorCount() > 0) {
-            auto& editor = flowgraphPage.currentEditor();
-            if (auto graphOverlay = editor.drawGraph(ImGui::GetContentRegionAvail())) {
-                graphOverlay->draw();
-            }
-        }
-    }
-
-    void enterSubgraphEditor() {
-        auto& graphChildren = blocks();
-        for (auto& block : graphChildren) {
-            if (!block->isScheduler()) {
-                continue;
-            }
-            expect(!block->childBlocks.empty());
-            std::println("Entering subgraph editor for {} (children: {})", block->blockUniqueName, block->childBlocks.size());
-            flowgraphPage.pushEditor(block->blockUniqueName, dashboard->session.graphModel, block.get());
-            return;
-        }
-        assert(false && "No subgraph block found in graph children");
-    }
-
-    UiGraphBlock& currentRootBlock() {
-        if (auto* ptr = flowgraphPage.currentEditor().rootBlock()) {
-            return *ptr;
-        }
-        expect(false) << "flowgraph page should have an editor and some contents";
-        std::unreachable();
-    }
-};
-
 constexpr const char* kSimpleGraph = "connections: []\n"
                                      "blocks:\n"
                                      "  - parameters:\n"
@@ -133,15 +63,16 @@ constexpr const char* kSimpleGraph = "connections: []\n"
                                      "      name: \"connectDataSink\"\n"
                                      "    id: \"gr::basic::DataSink<float32>\"";
 
-TestState* gState = nullptr;
-
 using namespace test;
 
-struct TestApp : public test::ImGuiTestApp { // NOSONAR (more methods than authorized)
-    using test::ImGuiTestApp::ImGuiTestApp;
+constexpr ImVec2 kUiControlWindowSize{1024.f, 800.f};
+ImVec2           gUiControlWindowSize = kUiControlWindowSize; // of the test window of the UI control tests
+
+struct TestApp : public FlowgraphTestApp { // NOSONAR (more methods than authorized)
+    using FlowgraphTestApp::FlowgraphTestApp;
 
     static constexpr std::array  kEditingButtons{"Add block...", "Add sub graph...", "Add remote signal...", "Rearrange blocks"};
-    static constexpr const char* kLocalTabRef = "//Fit Window/maintabbar/Local";
+    static constexpr const char* kLocalTabRef = "//Fit Window/Local";
 
     static constexpr auto fitGuiFunc = [](ImGuiTestContext*) {
         imw::Window window("Fit Window", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoSavedSettings);
@@ -162,7 +93,7 @@ struct TestApp : public test::ImGuiTestApp { // NOSONAR (more methods than autho
         ax::NodeEditor::NavigateToContent(0.0f);
         ctx->Yield();
 
-        auto* editorContext = reinterpret_cast<ax::NodeEditor::Detail::EditorContext*>(editor._editorPtr);
+        auto* editorContext = imw::node_editor::toEditorContextInternal(editor._editorPtr);
         auto* fromPin       = editorContext->FindPin(ax::NodeEditor::PinId(fromPort));
         auto* toPin         = editorContext->FindPin(ax::NodeEditor::PinId(toPort));
         expect(fromPin != nullptr) << fatal;
@@ -228,16 +159,6 @@ struct TestApp : public test::ImGuiTestApp { // NOSONAR (more methods than autho
         ctx->Yield();
     }
 
-    [[nodiscard]] static ImGuiID frontmostPopupId() {
-        const ImGuiContext& g = *GImGui;
-        return g.OpenPopupStack.Size > 0 && g.OpenPopupStack.back().Window ? g.OpenPopupStack.back().Window->ID : 0;
-    }
-
-    [[nodiscard]] static ImGuiWindow* frontmostPopupWindow() {
-        const ImGuiContext& g = *GImGui;
-        return g.OpenPopupStack.Size > 0 ? g.OpenPopupStack.back().Window : nullptr;
-    }
-
     static void clickInBlockContextMenu(ImGuiTestContext* ctx, FlowgraphEditor& editor, const UiGraphBlock* block, const char* menuItem) {
         clickNode(ctx, editor, block, ImGuiMouseButton_Right);
         ctx->Yield();
@@ -270,12 +191,6 @@ struct TestApp : public test::ImGuiTestApp { // NOSONAR (more methods than autho
         ctx->ItemClick("Ok");
         ctx->Yield();
         ctx->SetRef("Test Window");
-    }
-
-    static UiGraphBlock* findRootChildByName(std::string_view blockName) {
-        auto& children = gState->currentRootBlock().childBlocks;
-        auto  it       = std::ranges::find(children, blockName, [](const auto& child) { return std::string_view(child->blockName); });
-        return it == children.end() ? nullptr : it->get();
     }
 
     static UiGraphBlock* findRootChildByUniqueName(std::string_view uniqueName) {
@@ -312,7 +227,7 @@ struct TestApp : public test::ImGuiTestApp { // NOSONAR (more methods than autho
     }
 
     static bool allNodesAboveButtonBar(FlowgraphEditor& editor, float barPixels) {
-        const auto* context      = reinterpret_cast<ax::NodeEditor::Detail::EditorContext*>(editor._editorPtr);
+        const auto* context      = imw::node_editor::toEditorContextInternal(editor._editorPtr);
         const float barTopCanvas = context->GetViewRect().Max.y - barPixels * context->GetViewRect().GetHeight() / context->GetRect().GetHeight();
         return contentBounds(editor).Max.y <= barTopCanvas;
     }
@@ -337,27 +252,9 @@ struct TestApp : public test::ImGuiTestApp { // NOSONAR (more methods than autho
         return positions;
     }
 
-    static float viewZoom(FlowgraphEditor& editor) {
-        const auto* context = reinterpret_cast<ax::NodeEditor::Detail::EditorContext*>(editor._editorPtr);
-        return context->GetRect().GetWidth() / context->GetViewRect().GetWidth();
-    }
-
     static bool allNodesInView(FlowgraphEditor& editor) {
-        const auto* context = reinterpret_cast<ax::NodeEditor::Detail::EditorContext*>(editor._editorPtr);
+        const auto* context = imw::node_editor::toEditorContextInternal(editor._editorPtr);
         return context->GetViewRect().Contains(contentBounds(editor));
-    }
-
-    static void waitForSettledView(ImGuiTestContext* ctx, FlowgraphEditor& editor) {
-        const auto* context      = reinterpret_cast<ax::NodeEditor::Detail::EditorContext*>(editor._editorPtr);
-        ImRect      previous     = context->GetViewRect();
-        std::size_t stableFrames = 0UZ;
-        while (stableFrames < 5UZ) {
-            ctx->Yield();
-            const ImRect current = context->GetViewRect();
-            const bool   pending = editor._firstDraw || editor._rearrangeRequested || editor._fitRequested || editor._fitJustApplied || editor.graphModel()->requestedFullUpdate;
-            stableFrames         = (!pending && current.Min == previous.Min && current.Max == previous.Max) ? stableFrames + 1UZ : 0UZ;
-            previous             = current;
-        }
     }
 
     // the page's editor would find blocks already arranged by the root editor's: keep only the page's
@@ -393,26 +290,6 @@ struct TestApp : public test::ImGuiTestApp { // NOSONAR (more methods than autho
         return ax::NodeEditor::CanvasToScreen(info.RectFull.GetCenter());
     }
 
-    /// items drawn inside the node editor report their rectangle in canvas coordinates
-    static ImRect canvasItemRect(ImGuiTestContext* ctx, const char* itemRef) {
-        const ImGuiTestItemInfo info = ctx->ItemInfo(itemRef);
-        expect(info.ID != 0u) << fatal << "no item found for " << itemRef;
-        return info.RectFull;
-    }
-
-    static void moveMouseToCanvasItem(ImGuiTestContext* ctx, FlowgraphEditor& editor, const char* itemRef) {
-        const ImRect rect = canvasItemRect(ctx, itemRef);
-        editor.makeCurrent();
-        ctx->MouseMoveToPos(ax::NodeEditor::CanvasToScreen(rect.GetCenter()));
-        ctx->Yield();
-    }
-
-    static void clickCanvasItem(ImGuiTestContext* ctx, FlowgraphEditor& editor, const char* itemRef) {
-        moveMouseToCanvasItem(ctx, editor, itemRef);
-        ctx->MouseClick(ImGuiMouseButton_Left);
-        ctx->Yield();
-    }
-
     static void pressAndHoldUiControlDragHandle(ImGuiTestContext* ctx, FlowgraphEditor& editor, const UiGraphBlock* control) {
         ctx->MouseTeleportToPos(centerUiControlDragHandleInView(ctx, editor, control));
         ctx->Yield();
@@ -436,7 +313,7 @@ struct TestApp : public test::ImGuiTestApp { // NOSONAR (more methods than autho
 
     static ImVec2 findEmptySpotInFlowgraph(FlowgraphEditor& editor) {
         editor.makeCurrent();
-        const auto*  context = reinterpret_cast<ax::NodeEditor::Detail::EditorContext*>(editor._editorPtr);
+        const auto*  context = imw::node_editor::toEditorContextInternal(editor._editorPtr);
         const ImRect view    = context->GetRect();
         for (const float fractionX : {0.9f, 0.1f, 0.5f}) {
             for (const float fractionY : {0.5f, 0.1f, 0.9f}) {
@@ -462,18 +339,11 @@ struct TestApp : public test::ImGuiTestApp { // NOSONAR (more methods than autho
         return contextMenuId;
     }
 
-    static ImGuiID getFrontmostPopupID(ImGuiTestContext* ctx, std::source_location location = std::source_location::current()) {
-        ctx->Yield();
-        const ImGuiID popupId = frontmostPopupId();
-        expect(popupId != 0u) << fatal << std::format("a popup should be open (requested at line {})", location.line());
-        return popupId;
-    }
-
     static std::string getTargetMapForBlock(const char* controlName) { return gState->setting(controlName, "target_map").value_or(std::string{}); }
 
     /// drags a selection from the top-left to the bottom-right corner; after NavigateToContent, where both are empty space and therefore clickable
     static void selectAllVisibleNodes(ImGuiTestContext* ctx, FlowgraphEditor& editor) {
-        const auto*  context = reinterpret_cast<ax::NodeEditor::Detail::EditorContext*>(editor._editorPtr);
+        const auto*  context = imw::node_editor::toEditorContextInternal(editor._editorPtr);
         const ImRect view    = context->GetRect();
         const ImVec2 inset{4.f, 4.f};
         ctx->MouseTeleportToPos(view.Min + inset);
@@ -501,8 +371,6 @@ struct TestApp : public test::ImGuiTestApp { // NOSONAR (more methods than autho
         }
         expect(condition()) << what << fatal;
     }
-
-    static void setBlockPanelAlwaysOpen(FlowgraphEditor& editor) { editor._editPaneContext.closeTime = std::chrono::system_clock::now() + std::chrono::hours(1); }
 
     static void openBlockPanel(ImGuiTestContext* ctx, FlowgraphEditor& editor, UiGraphBlock* block) {
         const auto owners = editor.ownersForRoot();
@@ -575,19 +443,6 @@ struct TestApp : public test::ImGuiTestApp { // NOSONAR (more methods than autho
         });
     }
 
-    static void expectBlockCenteredAtDefaultZoom(FlowgraphEditor& editor, const char* blockName, std::source_location location = std::source_location::current()) {
-        const UiGraphBlock* block = findRootChildByName(blockName);
-        expect(block != nullptr) << fatal;
-        expect(approx(viewZoom(editor), 1.f, 1e-3f)) << std::format("jumping shows {} at 1:1 zoom (line {})", blockName, location.line());
-        editor.makeCurrent();
-        const auto*  context                       = reinterpret_cast<ax::NodeEditor::Detail::EditorContext*>(editor._editorPtr);
-        const auto   nodeId                        = ax::NodeEditor::NodeId(block);
-        const ImVec2 blockCenter                   = ax::NodeEditor::GetNodePosition(nodeId) + ax::NodeEditor::GetNodeSize(nodeId) * 0.5f;
-        const ImVec2 offsetOfCameraFromBlockCenter = blockCenter - context->GetViewRect().GetCenter();
-        expect(std::abs(offsetOfCameraFromBlockCenter.x) < 2.f && std::abs(offsetOfCameraFromBlockCenter.y) < 2.f) //
-            << std::format("{} centered in the view, offset ({}, {}) (line {})", blockName, offsetOfCameraFromBlockCenter.x, offsetOfCameraFromBlockCenter.y, location.line());
-    }
-
     void registerTests() override { // NOSONAR (cognitive complexity)
         constexpr auto basicGuiFunc = [](ImGuiTestContext*) {
             imw::Window window("Test Window", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoSavedSettings);
@@ -595,16 +450,6 @@ struct TestApp : public test::ImGuiTestApp { // NOSONAR (more methods than autho
             ImGui::SetWindowSize(ImVec2(800, 800));
             gState->drawGraph();
             gState->dashboard->session.receiveMessages();
-        };
-
-        constexpr auto pageGuiFunc = [](ImGuiTestContext*) {
-            imw::Window window("Test Window", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoSavedSettings);
-            ImGui::SetWindowPos({0, 0});
-            ImGui::SetWindowSize(ImVec2(1024, 800));
-            if (gState->dashboard) {
-                gState->flowgraphPage.draw();
-                gState->dashboard->session.receiveMessages();
-            }
         };
 
         {
@@ -684,7 +529,7 @@ struct TestApp : public test::ImGuiTestApp { // NOSONAR (more methods than autho
                 ctx->Yield();
 
                 auto  pinId         = ax::NodeEditor::PinId(targetPort);
-                auto* editorContext = reinterpret_cast<ax::NodeEditor::Detail::EditorContext*>(editor._editorPtr);
+                auto* editorContext = imw::node_editor::toEditorContextInternal(editor._editorPtr);
                 auto* pin           = editorContext->FindPin(pinId);
                 expect(pin) << fatal;
                 ImVec2 pinCanvasPosition = pin->m_Bounds.GetCenter();
@@ -1343,17 +1188,18 @@ connections:
                         return std::abs(seen.x - colour.x) < .1f && std::abs(seen.y - colour.y) < .1f && std::abs(seen.z - colour.z) < .1f;
                     };
                     const auto pixelsOf = [ctx, &matches](const ImRect& screenRect, const ImVec4& colour) { return std::ranges::count_if(captureSettledPixels(*ctx, screenRect).rgba, [&](unsigned int pixel) { return matches(pixel, colour); }); };
-                    // the chip's strokes are under 1 px wide: ink is any pixel at least 40 % of the way from the block's background to `colour`
-                    const auto inkOf = [&colourOf, &palette](unsigned int pixel, const ImVec4& colour) {
-                        const ImVec4& background = palette.flowgraphNodeBg;
-                        const ImVec4  seen       = colourOf(pixel);
-                        const ImVec4  d(colour.x - background.x, colour.y - background.y, colour.z - background.z, 0.f);
-                        const ImVec4  p(seen.x - background.x, seen.y - background.y, seen.z - background.z, 0.f);
-                        const float   share = (p.x * d.x + p.y * d.y + p.z * d.z) / (d.x * d.x + d.y * d.y + d.z * d.z);
+                    // the chip's strokes and the links are at most 1 px wide: ink is any pixel at least 40 % of the way from the background to `colour`
+                    const auto inkOf = [&colourOf](unsigned int pixel, const ImVec4& background, const ImVec4& colour) {
+                        const ImVec4 seen = colourOf(pixel);
+                        const ImVec4 d(colour.x - background.x, colour.y - background.y, colour.z - background.z, 0.f);
+                        const ImVec4 p(seen.x - background.x, seen.y - background.y, seen.z - background.z, 0.f);
+                        const float  share = (p.x * d.x + p.y * d.y + p.z * d.z) / (d.x * d.x + d.y * d.y + d.z * d.z);
                         return share > .4f && std::hypot(p.x - share * d.x, p.y - share * d.y, p.z - share * d.z) < .15f;
                     };
-                    const auto inkPixels    = [ctx, &inkOf](const ImRect& screenRect, const ImVec4& colour) { return std::ranges::count_if(captureSettledPixels(*ctx, screenRect).rgba, [&](unsigned int pixel) { return inkOf(pixel, colour); }); };
-                    const auto float32Style = ImGui::ColorConvertU32ToFloat4(styleForDataType("float32").color());
+                    const auto inkPixelsOver = [ctx, &inkOf](const ImRect& screenRect, const ImVec4& background, const ImVec4& colour) { return std::ranges::count_if(captureSettledPixels(*ctx, screenRect).rgba, [&](unsigned int pixel) { return inkOf(pixel, background, colour); }); };
+                    const auto inkPixels     = [&inkPixelsOver, &palette](const ImRect& screenRect, const ImVec4& colour) { return inkPixelsOver(screenRect, palette.flowgraphNodeBg, colour); };
+                    const auto linkPixels    = [&inkPixelsOver](const ImRect& screenRect, const ImVec4& colour) { return inkPixelsOver(screenRect, FlowgraphEditor::canvasBackgroundColor().value_or(ImGui::GetStyleColorVec4(ImGuiCol_WindowBg)), colour); };
+                    const auto float32Style  = ImGui::ColorConvertU32ToFloat4(styleForDataType("float32").color());
 
                     for (char32_t codepoint = glyphs::kFirstCodepoint; codepoint <= glyphs::kLastCodepoint; ++codepoint) {
                         expect(LookAndFeel::instance().fontGlyphs->IsGlyphInFont(static_cast<ImWchar>(codepoint))) << std::format("od-glyphs has U+{:04X}", static_cast<unsigned>(codepoint));
@@ -1365,10 +1211,10 @@ connections:
                         expect(border > 40) << std::format("the {} block's border: {} pixels", name, border);
                         expect(glyph > 6) << std::format("the {} block's glyph: {} pixels", name, glyph);
                     }
-                    const auto gpuLink  = pixelsOf(linkArea(source, gpu), palette.flowgraphGpu); // each counts its own colour only: the three links fan out of one port
-                    const auto tpuLink  = pixelsOf(linkArea(source, tpu), palette.flowgraphTpu);
-                    const auto hostLink = pixelsOf(linkArea(source, stuck), palette.flowgraphHostLink);
-                    // a 1 px link keeps its full colour in at least every other column of the gap it crosses, anti-aliasing blends the rest
+                    const auto gpuLink  = linkPixels(linkArea(source, gpu), palette.flowgraphGpu); // each counts its own colour only: the three links fan out of one port
+                    const auto tpuLink  = linkPixels(linkArea(source, tpu), palette.flowgraphTpu);
+                    const auto hostLink = linkPixels(linkArea(source, stuck), palette.flowgraphHostLink);
+                    // a 1 px link inks at least one pixel of every column of the gap it crosses, wherever it lies on the pixel grid
                     const auto halfGap = [&](const UiGraphBlock* to) { return static_cast<std::ptrdiff_t>(linkArea(source, to).GetWidth() / 2.f); };
                     expect(gpuLink > halfGap(gpu) && tpuLink > halfGap(tpu)) << std::format("the links into the device blocks: {} GPU, {} TPU pixels", gpuLink, tpuLink);
                     expect(hostLink > halfGap(stuck)) << std::format("the host link: {} pixels", hostLink);
@@ -1386,7 +1232,7 @@ connections:
                         ImRect       ink(ImVec2(FLT_MAX, FLT_MAX), ImVec2(-FLT_MAX, -FLT_MAX));
                         for (int y = 0; y < image.height; ++y) {
                             for (int x = 0; x < image.width; ++x) {
-                                if (inkOf(image.rgba[static_cast<std::size_t>(y * image.width + x)], palette.flowgraphGpu)) {
+                                if (inkOf(image.rgba[static_cast<std::size_t>(y * image.width + x)], palette.flowgraphNodeBg, palette.flowgraphGpu)) {
                                     ink.Add(below.Min + ImVec2(static_cast<float>(x), static_cast<float>(y)));
                                 }
                             }
@@ -1399,7 +1245,7 @@ connections:
 
                     // zoomed out, the glyph shrinks with its block: its ink shrinks with the area, under half of it below a zoom of 0.6
                     const auto   glyphAtOne = inkPixels(glyphArea(gpu), palette.flowgraphGpu);
-                    auto*        context    = reinterpret_cast<ax::NodeEditor::Detail::EditorContext*>(editor._editorPtr);
+                    auto*        context    = imw::node_editor::toEditorContextInternal(editor._editorPtr);
                     const ImRect view       = context->GetViewRect();
                     context->NavigateTo(ImRect(view.GetCenter() - view.GetSize(), view.GetCenter() + view.GetSize()), true, 0.f);
                     waitForSettledView(ctx, editor);
@@ -1424,8 +1270,11 @@ connections:
                 auto& editor = loadGraph(ctx, 2UZ);
                 waitForSettledView(ctx, editor);
 
+                const ImGuiWindow* buttonOverlay = ctx->GetWindowByRef("//Button Overlay");
                 for (const char* label : kEditingButtons) {
                     expect(ctx->ItemExists(std::format("//Button Overlay/{}", label).c_str())) << std::format("'{}' shown by default", label);
+                    const ImRect button = ctx->ItemInfo(std::format("//Button Overlay/{}", label).c_str()).RectFull;
+                    expect(buttonOverlay != nullptr && buttonOverlay->InnerClipRect.Contains(button)) << std::format("'{}' is not cut off by the bar", label);
                 }
                 expect(ctx->ItemExists(kLocalTabRef)) << "tab bar shown by default";
 
@@ -1471,7 +1320,7 @@ connections:
                 auto& smallEditor = loadGraph(ctx, 1UZ);
                 waitForSettledView(ctx, smallEditor);
 
-                auto* context = reinterpret_cast<ax::NodeEditor::Detail::EditorContext*>(smallEditor._editorPtr);
+                auto* context = imw::node_editor::toEditorContextInternal(smallEditor._editorPtr);
                 smallEditor.makeCurrent();
                 context->NavigateTo(ImRect(ImVec2(-3000.f, -3000.f), ImVec2(3000.f, 3000.f)), true, 0.f);
                 waitForSettledView(ctx, smallEditor);
@@ -1494,10 +1343,10 @@ connections:
         constexpr auto uiControlGuiFunc = [](ImGuiTestContext*) {
             imw::Window window("Test Window", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoSavedSettings);
             ImGui::SetWindowPos({0, 0});
-            ImGui::SetWindowSize(ImVec2(1024, 800));
+            ImGui::SetWindowSize(gUiControlWindowSize);
             if (gState->dashboard) {
                 if (gState->dashboard->isInitialised) {
-                    gState->toolbar.draw(gState->dashboard->session, false);
+                    test::drawToolbarAtCursor(gState->toolbar, gState->dashboard->session, false);
                 }
                 gState->flowgraphPage.draw();
                 gState->dashboard->session.receiveMessages();
@@ -2368,6 +2217,64 @@ connections:
         }
 
         {
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "flowgraph", "the block panel places its widgets by the theme's layout, beside and below the graph");
+            t->GuiFunc   = uiControlGuiFunc;
+
+            t->TestFunc = [](ImGuiTestContext* ctx) {
+                const auto windowNamed = [](std::string_view part) -> const ImGuiWindow* {
+                    for (const ImGuiWindow* window : ImGui::GetCurrentContext()->Windows) {
+                        if (window->WasActive && std::string_view(window->Name).starts_with("BlockControlsPanel/") && std::string_view(window->Name).contains(part)) {
+                            return window;
+                        }
+                    }
+                    return nullptr;
+                };
+                const auto rectOfWindow = [](const ImGuiWindow* window) { return window != nullptr ? ImRect(window->Pos, window->Pos + window->Size) : ImRect{}; };
+                auto&      editor       = loadUiControlGraph(ctx, "examples/qa_property_limits.grc");
+                openBlockPropertyPanelWaitMetainfo(ctx, editor, "doubleToNumericLimit");
+
+                "a panel beside the graph has the neighbors preview above the tabs, and the tabs above the editor"_test = [&] {
+                    const ImRect preview     = rectOfWindow(windowNamed("scroll_area"));
+                    const ImRect editorChild = rectOfWindow(windowNamed("Settings"));
+                    const ImRect settingsTab = ctx->ItemInfo("**/settings_tabs/Settings").RectFull;
+                    const ImRect moreTab     = ctx->ItemInfo("**/settings_tabs/more...").RectFull;
+                    expect(preview.GetArea() > 0.f && editorChild.GetArea() > 0.f) << fatal << "the preview and the editor are drawn";
+                    expect(le(preview.Max.y, settingsTab.Min.y) && le(settingsTab.Max.y, editorChild.Min.y)) << "preview, tabs, editor from top to bottom";
+                    expect(le(settingsTab.Max.x, moreTab.Min.x) && eq(settingsTab.Min.y, moreTab.Min.y)) << "the tabs side by side";
+                };
+
+                "the more... tab shows the settings that are not visible"_test = [&] {
+                    expect(ctx->ItemExists("**/##parameter_value")) << "the visible setting on the Settings tab";
+                    ctx->ItemClick("**/settings_tabs/more...");
+                    gState->waitUntil(ctx, "the visible setting is gone", [ctx] { return !ctx->ItemExists("**/##parameter_value"); });
+                    ctx->ItemClick("**/settings_tabs/Settings");
+                    gState->waitUntil(ctx, "the visible setting is back", [ctx] { return ctx->ItemExists("**/##parameter_value"); });
+                };
+
+                "a panel below the graph has the neighbors preview beside the tabs and the editor"_test = [&] {
+                    gUiControlWindowSize = ImVec2{700.f, 900.f};
+                    gState->waitUntil(ctx, "the panel below the graph has the preview left of the editor", [&] {
+                        const ImRect preview     = rectOfWindow(windowNamed("scroll_area"));
+                        const ImRect editorChild = rectOfWindow(windowNamed("Settings"));
+                        return preview.GetArea() > 0.f && editorChild.GetArea() > 0.f && preview.Max.x <= editorChild.Min.x;
+                    });
+                    gUiControlWindowSize = kUiControlWindowSize;
+                };
+
+                "a block without visible settings has no tabs"_test = [] {
+                    const layout::SvgLayout            panelLayout = components::readAndParseLayout("assets/layouts/BlockPanel.svg");
+                    const layout::NodeIsDisplayedBools displayed   = layout::resolveDisplayedNodes(panelLayout, {{"hasVisibleSettings", false}, {"isLandscape", false}});
+                    for (std::size_t node = 0UZ; node < panelLayout.nodes.size(); ++node) {
+                        const std::string& widget = panelLayout.nodes[node].widget;
+                        expect(!displayed.isDisplayed[node] || (widget != "blockSettingsTab" && widget != "blockMoreTab")) << widget;
+                    }
+                };
+
+                finishUiControlTest();
+            };
+        }
+
+        {
             ImGuiTest* t = IM_REGISTER_TEST(engine(), "flowgraph", "valid number editor for int64 with extremely large min and max values");
             t->GuiFunc   = uiControlGuiFunc;
 
@@ -2510,17 +2417,5 @@ int main(int argc, char* argv[]) {
     schedulerRegistry.insert<gr::scheduler::Simple<gr::scheduler::ExecutionPolicy::singleThreaded>>();
 
     TestApp app(options);
-
-    // before the dashboard, which sets ImGui styles
-    app.initImGui();
-    TestState state;
-    gState = std::addressof(state);
-
-    // let the flowgraph editors draw the block properties panel, as the application does
-    state.flowgraphPage.requestBlockControlsPanel = [](components::BlockControlsPanelContext& panelContext, const ImVec2& pos, const ImVec2& size, bool verticalLayout) { components::blockControlsPanel(panelContext, pos, size, verticalLayout); };
-
-    state.reload(cmrc::ui_test_assets::get_filesystem(), "examples/qa_chart.grc");
-
-    auto result = app.runTests();
-    return result ? 0 : 1;
+    return runTestsWithFlowgraphTestState(app);
 }

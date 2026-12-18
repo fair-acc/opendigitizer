@@ -89,7 +89,7 @@ struct TestApp : public test::ImGuiTestApp {
             imw::Window window("Host", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
             gState->dashboard->session.receiveMessages();
             if (gState->dashboard->isInitialised) {
-                gState->view.draw(gState->dashboard->session, false);
+                test::drawToolbarAtCursor(gState->view, gState->dashboard->session, false);
             }
             ImGui::SetNextWindowPos(kStandalonePos);
             ImGui::SetNextWindowSize(kHostSize);

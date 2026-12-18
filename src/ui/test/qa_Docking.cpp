@@ -112,8 +112,8 @@ struct TestApp : public test::ImGuiTestApp {
                 ut::expect(dockedWindow != nullptr) << ut::fatal;
                 ctx->MouseMoveToPos(dockedWindow->Rect().GetCenter());
                 ctx->MouseClick(ImGuiMouseButton_Right);
-                test::waitUntil(ctx, "a popup appears to be open", [] { return GImGui->OpenPopupStack.Size > 0 && GImGui->OpenPopupStack.back().Window != nullptr; });
-                ctx->SetRef(GImGui->OpenPopupStack.back().Window);
+                test::waitUntil(ctx, "a popup appears to be open", [] { return frontmostPopupWindow() != nullptr; });
+                ctx->SetRef(frontmostPopupWindow());
                 ctx->ItemClick("context action");
                 ut::expect(ut::eq(gState->contextMenuActionCount, 1));
                 ctx->PopupCloseAll();

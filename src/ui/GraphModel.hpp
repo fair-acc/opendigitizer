@@ -37,6 +37,12 @@ template<typename TBlock>
 [[nodiscard]] bool isPlotSinkTypeName(std::string_view typeName);
 [[nodiscard]] bool isDataSetPlotSinkTypeName(std::string_view typeName);
 
+/// blocks whose ui_constraints map this key to true are ignored by the UI
+inline constexpr std::string_view kHiddenBlockUiConstraintsKey = "hidden";
+
+/// sanitize the result of gr::detail::saveGraphToMap to remove hidden blocks
+void removeHiddenBlocksAndConnections(gr::property_map& serializedGraph);
+
 struct UiGraphModel;
 struct UiGraphBlock;
 
@@ -211,6 +217,7 @@ struct UiGraphBlock {
 
     [[nodiscard]] bool           isPlotSink() const { return isPlotSinkTypeName(blockTypeName); }
     [[nodiscard]] bool           isChart() const { return isChartTypeName(blockTypeName); }
+    [[nodiscard]] bool           isHidden() const;
     [[nodiscard]] bool           isUiControl() const;
     [[nodiscard]] bool           isViewOnlyUiControl() const;
     [[nodiscard]] bool           usesTargetMap() const { return blockSettings.contains("target_map"); }
@@ -261,6 +268,23 @@ struct UiGraphBlock {
 }
 
 [[nodiscard]] inline gr::Message subscriptionMessageForAllBlocksSettings() { return makeMessage(gr::message::Command::Subscribe, "", gr::block::property::kSetting, {}, "UI"); }
+
+struct SchedulerGraphPair {
+    std::string scheduler;
+    std::string graph;
+};
+
+[[nodiscard]] inline gr::Message toScheduler(const SchedulerGraphPair& owner, std::string endpoint, gr::property_map data) {
+    data.insert_or_assign(std::pmr::string("_targetGraph"), owner.graph);
+    return makeMessage(gr::message::Command::Set, owner.scheduler, std::move(endpoint), std::move(data));
+}
+
+[[nodiscard]] inline std::optional<SchedulerGraphPair> ownersFor(const UiGraphBlock& block) {
+    if (!block.parentBlock) {
+        return {};
+    }
+    return SchedulerGraphPair{block.parentBlock->ownerSchedulerUniqueName(), block.parentBlock->blockUniqueName};
+}
 
 /// the kEmplaceEdge payload the UI sends: minimum buffer 4096, weight 1, name "edge"
 [[nodiscard]] gr::property_map emplaceEdgeData(std::string sourceBlock, std::string sourcePort, std::string destinationBlock, std::string destinationPort);
