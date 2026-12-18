@@ -101,6 +101,32 @@ int main(int argc, char* argv[]) {
     outEdge.edgeDestinationPort = &dstBlock->_inputPorts.back();
     graphModel.rootBlock.childEdges.push_back(outEdge);
 
+    {
+        auto hiddenBlockOwner       = std::make_unique<UiGraphBlock>(&graphModel, nullptr);
+        hiddenBlockOwner->blockName = "Hidden";
+        hiddenBlockOwner->blockSettings.insert_or_assign(std::pmr::string("ui_constraints"), gr::property_map{{std::pmr::string(kHiddenBlockUiConstraintsKey), true}});
+        auto* hiddenBlock = hiddenBlockOwner.get();
+        blocks.push_back(std::move(hiddenBlockOwner));
+        UiGraphPort hiddenIn(hiddenBlock);
+        hiddenIn.portName      = "hiddenIn";
+        hiddenIn.portDirection = gr::PortDirection::INPUT;
+        hiddenBlock->_inputPorts.push_back(hiddenIn);
+        UiGraphEdge hiddenEdge;
+        hiddenEdge.edgeSourcePort      = &mainBlock->_outputPorts.back();
+        hiddenEdge.edgeDestinationPort = &hiddenBlock->_inputPorts.back();
+        graphModel.rootBlock.childEdges.push_back(hiddenEdge);
+
+        ut::test("hidden blocks are not shown in block neighbor preview") = [&] {
+            ut::expect(hiddenBlock->isHidden());
+            const auto downstream = components::neighbourBlocks(graphModel, *mainBlock, gr::PortDirection::OUTPUT);
+            ut::expect(downstream.contains(dstBlock));
+            ut::expect(!downstream.contains(hiddenBlock));
+            const auto upstream = components::neighbourBlocks(graphModel, *mainBlock, gr::PortDirection::INPUT);
+            ut::expect(upstream.contains(srcBlock));
+            ut::expect(ut::eq(upstream.size(), 1UZ));
+        };
+    }
+
     gContext.setSelectedBlock(mainBlock, &graphModel);
 
     TestApp app(options);

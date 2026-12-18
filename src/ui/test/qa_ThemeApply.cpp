@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdint>
 #include <memory>
+#include <set>
 #include <string>
 #include <tuple>
 #include <vector>
@@ -62,12 +63,17 @@ const boost::ut::suite<"LookAndFeelThemes"> lookAndFeelThemeTests = [] {
     using namespace boost::ut;
     const auto& look = LookAndFeel::instance();
 
-    "the default theme is bundled for both modes"_test = [] {
+    "Default is bundled for both modes, LCARS for the dark mode"_test = [] {
         const auto names = LookAndFeel::bundledThemeNames();
-        expect(names == std::vector<std::string>{"Default"});
-        const auto entries = LookAndFeel::bundledThemeEntries();
-        expect(entries.size() == 1UZ && entries.front().name == "Default" && entries.front().light != nullptr && entries.front().dark != nullptr);
-        expect(entries.front().light->mode == theme::Mode::Light && entries.front().dark->mode == theme::Mode::Dark);
+        expect(std::set<std::string>(names.begin(), names.end()) == std::set<std::string>{"Default", "LCARS"});
+        const auto entries      = LookAndFeel::bundledThemeEntries();
+        const auto defaultEntry = std::ranges::find(entries, "Default", &theme::ThemeEntry::name);
+        expect(defaultEntry != entries.end() && defaultEntry->light != nullptr && defaultEntry->dark != nullptr);
+        if (defaultEntry != entries.end() && defaultEntry->light != nullptr && defaultEntry->dark != nullptr) {
+            expect(defaultEntry->light->mode == theme::Mode::Light && defaultEntry->dark->mode == theme::Mode::Dark);
+        }
+        const auto lcarsEntry = std::ranges::find(entries, "LCARS", &theme::ThemeEntry::name);
+        expect(lcarsEntry != entries.end() && lcarsEntry->light == nullptr && lcarsEntry->dark != nullptr);
         for (const char* name : {"Default", "default", "DEFAULT"}) {
             expect(LookAndFeel::findBundledTheme(name, theme::Mode::Light) != nullptr) << name;
             expect(LookAndFeel::findBundledTheme(name, theme::Mode::Dark) != nullptr) << name;
@@ -115,11 +121,46 @@ const boost::ut::suite<"LookAndFeelThemes"> lookAndFeelThemeTests = [] {
         expect(look.keypadRounding == 0.f);
     };
 
+    "the look of the title and of the tabs' labels comes from the theme"_test = [&] {
+        UserThemes users;
+        users.add(R"(schema: 1
+name: Bands
+mode: dark
+style:
+  header:
+    titleTypeface: condensed
+    titleCapitalsFillHeight: true
+    uppercase: true
+  tab:
+    labelTypeface: condensed
+    labelFontScale: 1.5
+    labelAlign:
+      x: 1
+      y: 0.5
+)");
+        users.install();
+        apply("Bands", kDark);
+        expect(look.titleStyle.typeface == Typeface::Condensed && look.titleStyle.capitalsFillHeight && look.titleStyle.uppercase);
+        expect(look.tabLabelStyle.typeface == Typeface::Condensed && look.tabLabelStyle.fontScale == 1.5f);
+        expect(look.tabLabelStyle.align.x == 1.f && look.tabLabelStyle.align.y == .5f);
+        apply("Default", kDark);
+        expect(look.titleStyle.typeface == Typeface::Regular && !look.titleStyle.capitalsFillHeight && !look.titleStyle.uppercase) << "Default sets them back";
+        expect(look.tabLabelStyle.typeface == Typeface::Regular && look.tabLabelStyle.fontScale == 1.f);
+    };
+
     "the signal palette follows the theme and mode"_test = [&] {
         apply("Default", kLight);
         expect(look.signalPalette == "tuneviewer");
         apply("Default", kDark);
         expect(look.signalPalette == "matlab-dark");
+    };
+
+    "LCARS lays the application out in its own layout, in the dark mode only"_test = [&] {
+        apply("LCARS", kLight);
+        expect(look.themeMode == kDark) << "the theme has only the dark mode";
+        expect(look.appLayoutUri.contains("LCARS"));
+        apply("Default", kDark);
+        expect(!look.appLayoutUri.contains("LCARS"));
     };
 
     "every key of the schema reaches the look"_test = [] {
@@ -189,6 +230,39 @@ style:
         expect(rgb(look.palette().clearColor) == 0xABCDEFU);
     };
 
+    "a theme sets the graph preview mode only where it gives one"_test = [&] {
+        UserThemes users;
+        users.add("schema: 1\nname: Docked\nmode: dark\nstyle:\n  flowgraph:\n    graphPreviewStyle: bottomDock\n");
+        users.install();
+        GraphPreviewStyle& graphPreviewStyle = LookAndFeel::mutableInstance().flowgraph.graphPreviewStyle;
+
+        graphPreviewStyle = GraphPreviewStyle::Inline;
+        apply("Default", kDark);
+        expect(graphPreviewStyle == GraphPreviewStyle::Inline) << "Default keeps the style chosen at runtime";
+        apply("Docked", kDark);
+        expect(graphPreviewStyle == GraphPreviewStyle::BottomDock);
+
+        graphPreviewStyle = GraphPreviewStyle::Disabled;
+        apply("Default", kDark);
+    };
+
+    "a theme sets the maximum number of graph previews only where it gives one"_test = [&] {
+        UserThemes users;
+        users.add("schema: 1\nname: Many Previews\nmode: dark\nstyle:\n  flowgraph:\n    graphPreviewMaxCount: 7\n");
+        users.install();
+        std::size_t&      graphPreviewMaxCount = LookAndFeel::mutableInstance().flowgraph.graphPreviewMaxCount;
+        const std::size_t initialMaxCount      = graphPreviewMaxCount;
+
+        graphPreviewMaxCount = 5UZ;
+        apply("Default", kDark);
+        expect(graphPreviewMaxCount == 5UZ) << "Default keeps the maximum chosen at runtime";
+        apply("Many Previews", kDark);
+        expect(graphPreviewMaxCount == 7UZ);
+
+        graphPreviewMaxCount = initialMaxCount;
+        apply("Default", kDark);
+    };
+
     "a theme that is not found keeps the requested mode"_test = [&] {
         apply("No Such Theme", kDark);
         expect(look.themeMode == kDark);
@@ -222,7 +296,7 @@ style:
         users.install();
         apply("Buttons", kLight);
         expect(look.palette().buttonContents.has_value() && rgb(*look.palette().buttonContents) == 0xFF0000U);
-        expect(!look.palette().devMenuIcon.has_value());
+        expect(!look.palette().headerIconButtonIcon.has_value());
         apply("Default", kLight);
         expect(!look.palette().buttonContents.has_value());
     };
@@ -266,6 +340,16 @@ const boost::ut::suite<"LookAndFeelImGui"> lookAndFeelImGuiTests = [] {
         expect(rgb(ImGui::GetStyle().Colors[ImGuiCol_WindowBg]) == LookAndFeel::instance().spectrumColours().gray100);
         expect(rgb(ImPlot::GetStyle().Colors[ImPlotCol_FrameBg]) == LookAndFeel::instance().spectrumColours().gray100);
         expect(rgb(ImPlot::GetStyle().Colors[ImPlotCol_AxisGrid]) == LookAndFeel::instance().spectrumColours().gray400);
+
+        UserThemes users;
+        users.add("schema: 1\nname: Pills\nmode: dark\nstyle:\n  widget:\n    pillShapedFrames: true\n");
+        users.install();
+        apply("Pills", kDark);
+        const ImGuiStyle& style = ImGui::GetStyle();
+        expect(eq(style.FrameRounding, .5f * (style.FontSizeBase + 2.f * style.FramePadding.y))) << "pill shaped frames: rounded by half their height";
+        expect(eq(style.GrabRounding, style.FrameRounding));
+        apply("Default", kDark);
+        expect(eq(style.FrameRounding, 4.f));
 
         ImPlot::DestroyContext();
         ImGui::DestroyContext();

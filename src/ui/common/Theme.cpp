@@ -225,6 +225,15 @@ struct Collector {
             out.values.insert_or_assign(path, std::move(text));
             return;
         }
+        case ValueKind::boolean: {
+            const auto* flag = value.get_if<bool>();
+            if (flag == nullptr) {
+                warn(path, "expected true or false (ignored)");
+                return;
+            }
+            out.values.insert_or_assign(path, *flag);
+            return;
+        }
         }
     }
 
@@ -393,6 +402,8 @@ ResolvedTheme resolveTheme(const ParsedTheme& theme, const ParsedTheme* fallback
             result.vectors.insert_or_assign(path, *pair);
         } else if (const auto* text = std::get_if<std::string>(&value)) {
             result.texts.insert_or_assign(path, *text);
+        } else if (const auto* flag = std::get_if<bool>(&value)) {
+            result.booleans.insert_or_assign(path, *flag);
         }
     }
     return result;
@@ -410,5 +421,6 @@ std::optional<ResolvedColour>         ResolvedTheme::colour(std::string_view pat
 std::optional<float>                  ResolvedTheme::number(std::string_view path) const { return lookup(numbers, path); }
 std::optional<std::array<float, 2UZ>> ResolvedTheme::vector(std::string_view path) const { return lookup(vectors, path); }
 std::optional<std::string>            ResolvedTheme::text(std::string_view path) const { return lookup(texts, path); }
+std::optional<bool>                   ResolvedTheme::boolean(std::string_view path) const { return lookup(booleans, path); }
 
 } // namespace gr::od::theme

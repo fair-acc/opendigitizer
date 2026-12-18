@@ -281,7 +281,7 @@ std::optional<DrawnCircleButton> drawCircleButton(RadialMenuInProgress& menu, co
         const float hoverStep = ImGui::GetIO().DeltaTime / lookAndFeel.radialMenuHoverAnimationSeconds;
         storage.SetFloat(hoverProgressKey, ImGui::IsItemHovered() ? std::min(1.f, hoverProgress + hoverStep) : std::max(0.f, hoverProgress - hoverStep));
         if (const char* labelEnd = ImGui::FindRenderedTextEnd(label); labelEnd != label) {
-            ImGui::SetItemTooltip("%.*s", static_cast<int>(labelEnd - label), label);
+            setItemTooltip("%.*s", static_cast<int>(labelEnd - label), label);
         }
         menu.isAnyItemHovered = menu.isAnyItemHovered || ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled);
     }

@@ -24,6 +24,11 @@ struct SignalColours {
     }};
     std::vector<std::uint32_t>                _used;
 
+    enum class Brightness { Any, Bright, Dark };
+
+    /// the key in the ui_constraints of a sink which says what Brightness its automatically assigned color should have
+    static constexpr std::string_view kBrightnessUiConstraintsKey = "color_brightness";
+
     static SignalColours& instance() {
         static SignalColours colours;
         return colours;
@@ -61,13 +66,32 @@ struct SignalColours {
         }
     }
 
-    [[nodiscard]] std::size_t acquire() {
+    [[nodiscard]] static bool isDark(std::uint32_t colour) {
+        const ImVec4 rgb{static_cast<float>((colour >> 16U) & 0xFFU) / 255.f, static_cast<float>((colour >> 8U) & 0xFFU) / 255.f, static_cast<float>(colour & 0xFFU) / 255.f, 1.f};
+        return luminance(rgb) < .3f;
+    }
+    [[nodiscard]] static bool isBright(std::uint32_t colour) {
+        const ImVec4 rgb{static_cast<float>((colour >> 16U) & 0xFFU) / 255.f, static_cast<float>((colour >> 8U) & 0xFFU) / 255.f, static_cast<float>(colour & 0xFFU) / 255.f, 1.f};
+        return luminance(rgb) > .7f;
+    }
+
+    [[nodiscard]] static bool hasBrightness(std::uint32_t colour, Brightness brightness) {
+        using enum Brightness;
+        switch (brightness) {
+        case Any: return true;
+        case Bright: return isBright(colour);
+        case Dark: return isDark(colour);
+        }
+        std::unreachable();
+    }
+
+    [[nodiscard]] std::size_t acquire(Brightness brightness = Brightness::Any) {
         auto& slots = palette();
-        if (const auto free = std::ranges::find_if(slots, [this](std::uint32_t colour) { return !isUsed(colour); }); free != slots.end()) {
+        if (const auto free = std::ranges::find_if(slots, [this, brightness](std::uint32_t colour) { return !isUsed(colour) && hasBrightness(colour, brightness); }); free != slots.end()) {
             markUsed(*free);
             return static_cast<std::size_t>(free - slots.begin());
         }
-        return append(overflowColour(slots.size()));
+        return append(overflowColour(slots.size(), brightness));
     }
 
     [[nodiscard]] std::size_t acquire(std::uint32_t colour) {
@@ -97,9 +121,9 @@ struct SignalColours {
         return slots.size() - 1UZ;
     }
 
-    [[nodiscard]] std::uint32_t overflowColour(std::size_t slot) const {
+    [[nodiscard]] std::uint32_t overflowColour(std::size_t slot, Brightness brightness = Brightness::Any) const {
         std::uint32_t colour = 0U;
-        for (auto seed = static_cast<std::uint32_t>(slot) + 1U; colour == 0U || std::ranges::contains(palette(), colour) || isUsed(colour); ++seed) {
+        for (auto seed = static_cast<std::uint32_t>(slot) + 1U; colour == 0U || std::ranges::contains(palette(), colour) || isUsed(colour) || !hasBrightness(colour, brightness); ++seed) {
             colour = (seed * 0x9E3779B9U) >> 8U;
         }
         return colour;
@@ -116,9 +140,9 @@ struct ManagedColour {
     ManagedColour& operator=(const ManagedColour&) = delete;
     ~ManagedColour() { SignalColours::instance().release(_localSlot); }
 
-    void updateColour() {
+    void updateColour(SignalColours::Brightness brightness = SignalColours::Brightness::Any) {
         SignalColours::instance().release(_localSlot);
-        _localSlot = SignalColours::instance().acquire();
+        _localSlot = SignalColours::instance().acquire(brightness);
     }
 
     void setColour(std::uint32_t newColour) {

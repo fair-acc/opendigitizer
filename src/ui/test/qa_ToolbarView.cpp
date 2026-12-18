@@ -113,7 +113,7 @@ struct TestApp : public test::ImGuiTestApp {
             auto&       state = *gState;
             state.dashboard->session.receiveMessages();
             if (state.dashboard->isInitialised) {
-                state.view.draw(state.dashboard->session, state.dashboard->schedulerUi);
+                test::drawToolbarAtCursor(state.view, state.dashboard->session, state.dashboard->schedulerUi);
             }
         };
 

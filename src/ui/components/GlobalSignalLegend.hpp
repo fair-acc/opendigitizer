@@ -204,7 +204,7 @@ struct GlobalSignalLegend {
         auto clickResult = drawLegendItem(color, label, visible, maxLabelWidth, scale);
         if (ImGui::IsItemHovered() && !ImGui::GetDragDropPayload()) {
             imw::Font tooltipFont(LookAndFeel::instance().fontNormal());
-            ImGui::SetTooltip("%s", _dragDropEnabled ? "Drag/Toggle Signal" : "Toggle Signal");
+            setTooltip("%s", _dragDropEnabled ? "Drag/Toggle Signal" : "Toggle Signal");
         }
 
         if (clickResult == ClickResult::RightColor) {
@@ -387,7 +387,7 @@ struct GlobalSignalLegend {
         const bool        isPressed = ImGui::Button("\u{F067}##addSignal", size);
         if (ImGui::IsItemHovered()) {
             imw::Font tooltipFont(LookAndFeel::instance().fontNormal());
-            ImGui::SetTooltip("add signal");
+            setTooltip("add signal");
         }
         return isPressed;
     }

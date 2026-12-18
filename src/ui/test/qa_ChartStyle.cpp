@@ -181,7 +181,7 @@ struct TestApp : public test::ImGuiTestApp {
             if (!gState->drawn) {
                 return;
             }
-            std::ignore = gState->drawn->draw(charts::chartDrawConfig(gState->mode));
+            std::ignore = gState->drawn->draw(charts::makeChartDrawConfig(gState->mode));
         };
 
         t->TestFunc = [](ImGuiTestContext* ctx) {
@@ -289,16 +289,12 @@ struct TestApp : public test::ImGuiTestApp {
                 gState->drawn        = state.twoAxes.get();
                 gState->mode         = Mode::Interaction;
                 auto& chart          = *state.twoAxes;
-                while (chart.legendVisibility() > 0.f) {
-                    ctx->Yield();
-                }
+                test::waitUntil(ctx, "the legend has faded out", [&chart] { return chart.legendVisibility() <= 0.f; });
                 ctx->MouseMoveToPos(ImVec2(6.f, 6.f));
                 ctx->Yield();
                 expect(eq(chart.legendVisibility(), 0.f)) << "movement outside the plot does not reveal it";
                 ctx->MouseMoveToPos(ImVec2(kChartPos.x + 0.5f * kChartSize.x, kChartPos.y + 0.5f * kChartSize.y));
-                while (chart.legendVisibility() < 1.f) {
-                    ctx->Yield();
-                }
+                test::waitUntil(ctx, "the legend has faded in", [&chart] { return chart.legendVisibility() >= 1.f; });
                 expect(eq(chart.legendVisibility(), 1.f)) << "movement in the plot shows it";
                 ctx->MouseMoveToPos(ImVec2(5.f, 5.f));
                 look.autoHideLegends = false;

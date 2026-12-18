@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600" data-display-mode="vbox">
+  <g data-display-mode="hbox" data-h-size="auto">
+    <rect data-fill-color="window.toolbarLine" data-h-size="10px" data-v-size="auto" x="0" y="0" width="10" height="10"/>
+    <g data-widget="menuButton"/>
+    <g data-widget="logo" data-v-size="auto"/>
+    <g data-h-size="auto"/>
+    <g data-widget="developerMenu"/>
+  </g>
+  <g data-widget="page" data-h-size="auto" data-v-size="auto"/>
+  <g data-statusbar="" data-display-mode="hbox" data-h-size="auto">
+    <g data-widget="trafficLights"/>
+  </g>
+  <rect data-fill-color="window.toolbarLine" data-h-size="auto" data-v-size="4px" x="0" y="0" width="10" height="4"/>
+</svg>

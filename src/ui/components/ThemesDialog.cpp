@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <format>
 #include <memory>
 #include <tuple>
@@ -22,6 +23,8 @@ namespace {
 constexpr const char* kPopupId          = "Themes##themesDialog";
 constexpr const char* kDeletePopupId    = "Delete theme##themesDelete";
 constexpr const char* kOverwritePopupId = "Replace theme##themesOverwrite";
+
+constexpr const char* kGlyphSelectedWithPadding = "\u{2713} ";
 
 constexpr const char* kGlyphDelete = "\u{f2ed}###themeDelete"; // trash-can
 #ifdef __EMSCRIPTEN__
@@ -37,6 +40,36 @@ constexpr const char* kGlyphExport = "\u{f0c7}###themeExport"; // floppy-disk
 }
 
 [[nodiscard]] bool isActive(std::string_view name) { return theme::themeKey(name) == theme::themeKey(LookAndFeel::instance().themeName); }
+
+void drawGraphPreviewStyleButtons() {
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("Graph previews:");
+    using enum GraphPreviewStyle;
+    for (const auto& [style, label, toolTip] : {std::tuple{Disabled, "Disabled", "disable graph previews"}, std::tuple{Inline, "Inline", "show graph previews inline"}, std::tuple{BottomDock, "Dock", "show graph previews in a dock"}}) {
+        ImGui::SameLine();
+        GraphPreviewStyle& configuredStyle = LookAndFeel::mutableInstance().flowgraph.graphPreviewStyle;
+        const bool         selected        = style == configuredStyle;
+        const ImVec4       background      = ImGui::GetStyleColorVec4(selected ? ImGuiCol_ButtonActive : ImGuiCol_Button);
+        imw::StyleColor    buttonBackground(ImGuiCol_Button, background);
+        const std::string  buttonLabel = std::format("{}{}###graphPreviewStyle{}", selected ? kGlyphSelectedWithPadding : "", label, label);
+        if (textButton(buttonLabel.c_str())) {
+            configuredStyle = style;
+        }
+        setItemTooltip("%s", toolTip);
+    }
+}
+
+void drawGraphPreviewMaxCountInput() {
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("Maximum graph previews:");
+    ImGui::SameLine();
+    std::size_t& graphPreviewMaxCount = LookAndFeel::mutableInstance().flowgraph.graphPreviewMaxCount;
+    int          shownCount           = static_cast<int>(graphPreviewMaxCount);
+    ImGui::SetNextItemWidth(LookAndFeel::instance().chartStyle.menuSettingWidgetWidth);
+    if (ImGui::InputInt("##graphPreviewMaxCount", &shownCount)) {
+        graphPreviewMaxCount = static_cast<std::size_t>(std::max(0, shownCount));
+    }
+}
 } // namespace
 
 void ThemesDialog::setCurrentTheme(const std::string& theme, theme::Mode mode) {
@@ -209,7 +242,7 @@ void ThemesDialog::drawDetails() {
         const bool        selected   = mode == _selectedMode;
         const ImVec4      background = ImGui::GetStyleColorVec4(selected ? ImGuiCol_ButtonActive : ImGuiCol_Button);
         imw::StyleColor   buttonBackground(ImGuiCol_Button, background);
-        const std::string buttonLabel = std::format("{}{}###themeMode{}", selected ? "\u2713 " : "", label, label);
+        const std::string buttonLabel = std::format("{}{}###themeMode{}", selected ? kGlyphSelectedWithPadding : "", label, label);
         if (textButton(buttonLabel.c_str())) {
             setCurrentTheme(_selectedTheme, mode);
         }
@@ -226,7 +259,7 @@ void ThemesDialog::drawDetails() {
     if (const theme::ParsedTheme* shown = _selectedMode == theme::Mode::Light ? row->light : row->dark; glyphButton(kGlyphExport) && shown != nullptr) {
         _export.open(shown->source, std::format("{}.{}.yaml", theme::themeFileSlug(row->name), theme::modeName(_selectedMode)));
     }
-    ImGui::SetItemTooltip("Export the theme to a file");
+    setItemTooltip("Export the theme to a file");
     ImGui::SameLine();
     {
         imw::Disabled disabled(row->builtin);
@@ -236,8 +269,12 @@ void ThemesDialog::drawDetails() {
         }
     }
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-        ImGui::SetTooltip("%s", row->builtin ? "Built-in themes cannot be deleted" : "Delete the theme");
+        setTooltip("%s", row->builtin ? "Built-in themes cannot be deleted" : "Delete the theme");
     }
+
+    // TODO: these probably belong in a general settings page
+    drawGraphPreviewStyleButtons();
+    drawGraphPreviewMaxCountInput();
 
     if (const auto warnings = warningsOf(*row); !warnings.empty()) {
         if (ImGui::CollapsingHeader(std::format("Warnings ({})###themeWarnings", warnings.size()).c_str())) {

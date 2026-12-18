@@ -10,11 +10,15 @@ namespace gr::od::components {
 
 enum class DialogButton { None, Ok, Cancel };
 
+inline float dialogButtonsHeight() {
+    // note that the separator does not take up space
+    return ImGui::GetStyle().ItemSpacing.y + ImGui::GetFrameHeight();
+}
+
 inline DialogButton dialogButtons(bool okEnabled = true) {
     // sheet popups will already put the last item at the bottom
     if (!isCurrentPopupASheet()) {
-        float y = ImGui::GetContentRegionAvail().y;
-        ImGui::SetCursorPosY(ImGui::GetCursorPosY() + y - ImGui::GetFrameHeight());
+        ImGui::SetCursorPosY(ImGui::GetCursorPosY() + ImGui::GetContentRegionAvail().y - dialogButtonsHeight());
     }
     ImGui::Separator();
 

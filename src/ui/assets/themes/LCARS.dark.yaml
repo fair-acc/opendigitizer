@@ -1,0 +1,91 @@
+# LCARS: the application laid out in outlines of colored bands, with grays tinted navy between the background and the text
+schema: 1
+name: LCARS
+mode: dark
+ramps:
+  gray:
+    50: "#04080F"
+    75: "#060C18"
+    100: "#081121"
+    200: "#0F1C33"
+    300: "#182844"
+    400: "#273B60"
+    500: "#3A517A"
+    600: "#59729D"
+    700: "#819AC6"
+    800: "#BAD7FF"
+    900: "#FFFFFF"
+  blue:
+    400: "#6376FF"
+    500: "#7292DF"
+    600: "#BAD7FF"
+    700: "#BAD7FF"
+  red:
+    500: "#F0645F"
+    700: "#FF8A85"
+  orange:
+    500: "#FFD25C"
+  green:
+    500: "#5CCB8B"
+  magenta:
+    500: "#D585E0"
+layouts:
+  app: "embedded:assets/layouts/LCARS/App.svg"
+  blockPanel: "embedded:assets/layouts/LCARS/BlockPanel.svg"
+  flowgraphPage: "embedded:assets/layouts/LCARS/FlowgraphPage.svg"
+  popupFrame: "embedded:assets/layouts/LCARS/Popup.svg"
+colors:
+  flowgraph:
+    nodeBorderHover: "@blue.600"
+    nodeBorderSelected: "#D47737"
+  header:
+    devIcon: text
+    iconButtonBg: "#00000000"
+    iconButtonBgActive: "#D5AE7A"
+    iconButtonBgHover: "@blue.600"
+    iconButtonBorder: "#00000000"
+    popupMenuIcon: "@gray.100"
+  highlight01: "@blue.500"
+  highlight02: "@blue.400"
+  highlight03: "#D47737"
+  highlight04: "@blue.600"
+  imgui:
+    SliderGrab: "@blue.400/#99"
+    Tab: "@blue.500"
+    TabHovered: "@blue.600"
+    TabSelected: "#D47737"
+    TextDisabled: "@blue.500"
+  status:
+    logPreviewActive: "#D5AE7A"
+    logPreviewHover: "@blue.600"
+    trafficLightBackground: "#282FB1"
+  tooltip:
+    background: "@blue.400"
+    text: "@gray.100"
+style:
+  isLcars: true
+  imgui:
+    windowRounding: 8
+    childRounding: 8 # the inner corners of the block panel's and the flowgraph page's bands
+    tabRounding: 0
+  widget:
+    pillShapedFrames: true # like the ends of the bands
+    devMenuButtonAlpha: 1
+  header:
+    titleTypeface: condensed
+    titleCapitalsFillHeight: true
+    uppercase: true
+  tab:
+    labelTypeface: condensed
+    labelFontScale: 1.25 # Antonio's letters are smaller than Roboto's
+    labelAlign:
+      x: 1
+      y: 0.5
+  flowgraph:
+    nodeRounding: 16
+    subgraphBorderWidth: 0 # the outline is the border of a sub-graph
+    minimumPinGap: 20
+  dashboard:
+    infoTextAlpha: 1
+    statusDotUnlitAlpha: 0 # an unlit light shows only its background
+    trafficLightRingThicknessEms: 0.18

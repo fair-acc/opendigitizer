@@ -6,11 +6,13 @@
 #include <boost/ut.hpp>
 
 #include <gnuradio-4.0/BlockRegistry.hpp>
+#include <gnuradio-4.0/meta/utils.hpp>
 
 #include "../common/LookAndFeel.hpp"
 #include <Dashboard.hpp>
 #include <DashboardPage.hpp>
 #include <DashboardView.hpp>
+#include <GraphPreview.hpp>
 #include <charts/XYChart.hpp>
 #include <components/AutoHide.hpp>
 #include <components/SheetPopup.hpp>
@@ -72,12 +74,7 @@ ImRect chartsBounds() {
     return bounds;
 }
 
-[[nodiscard]] ImGuiWindow* frontmostPopupWindow() {
-    const ImGuiContext& context = *ImGui::GetCurrentContext();
-    return context.OpenPopupStack.Size > 0 ? context.OpenPopupStack.back().Window : nullptr;
-}
-
-[[nodiscard]] bool isSheetOpenAndStill() { return frontmostPopupWindow() != nullptr && !gr::od::detail::isAnyPopupSheetAnimating(); }
+[[nodiscard]] bool isSheetOpenAndStill() { return test::ImGuiTestApp::frontmostPopupWindow() != nullptr && !gr::od::detail::isAnyPopupSheetAnimating(); }
 
 /// a page of the sheet is shown on top of the root page, which has no back button
 [[nodiscard]] bool isSheetPageShown(ImGuiTestContext* ctx) { return ctx->ItemExists(gr::od::detail::kSheetBackButtonLabel); }
@@ -475,9 +472,7 @@ struct TestApp : public test::ImGuiTestApp {
         remoteTest->TestFunc  = [](ImGuiTestContext* ctx) {
             "a remote signal gets a source, a sink fed by it, and a chart showing the sink"_test = [ctx] {
                 auto& graphModel = gState->dashboard->session.graphModel;
-                while (graphModel.recursiveGatherPlotSinks().size() < 6UZ) {
-                    ctx->Yield();
-                }
+                test::waitUntil(ctx, "the dashboard's six plot sinks are known", [&graphModel] { return graphModel.recursiveGatherPlotSinks().size() >= 6UZ; });
                 SignalData signal{};
                 signal.signalName  = "qa_remote_signal";
                 signal.unit        = "V";
@@ -504,12 +499,65 @@ struct TestApp : public test::ImGuiTestApp {
                 };
                 UiGraphBlock* source = nullptr;
                 UiGraphBlock* sink   = nullptr;
-                while (!source || !sink || !chartFor(sink->blockName) || std::ranges::none_of(graphModel.rootBlock.childBlocks[0]->childEdges, [&](const UiGraphEdge& edge) { return edge.edgeSourcePort && edge.edgeDestinationPort && edge.edgeSourcePort->ownerBlock == source && edge.edgeDestinationPort->ownerBlock == sink; })) {
-                    ctx->Yield();
+                test::waitUntil(ctx, "the remote signal's source, its sink, the edge between them and the sink's chart exist", [&] {
                     source = findBlock([](const UiGraphBlock& block) { return block.blockTypeName.starts_with("opendigitizer::RemoteStreamSource"); });
                     sink   = source ? findBlock([source](const UiGraphBlock& block) { return block.isPlotSink() && block.blockName == registeredUniqueName(source->blockUniqueName) + "_sink"; }) : nullptr;
-                }
+                    return source && sink && chartFor(sink->blockName) && std::ranges::any_of(graphModel.rootBlock.childBlocks[0]->childEdges, [&](const UiGraphEdge& edge) { return edge.edgeSourcePort && edge.edgeDestinationPort && edge.edgeSourcePort->ownerBlock == source && edge.edgeDestinationPort->ownerBlock == sink; });
+                });
                 expect(sink->blockTypeName == "opendigitizer::ImPlotSink<float32>") << sink->blockTypeName;
+            };
+            gState->page.reset();
+        };
+
+        ImGuiTest* graphPreviewTest = IM_REGISTER_TEST(engine(), "dashboardview", "graph previews add no chart windows and no signals to the dashboard");
+        graphPreviewTest->GuiFunc   = pageTest->GuiFunc;
+        graphPreviewTest->TestFunc  = [](ImGuiTestContext* ctx) { // NOSONAR test lambda length
+            "the hidden sink of a graph preview is no signal, legend entry or saved source, and its chart no chart window or saved plot"_test = [ctx] {
+                auto& graphModel = gState->dashboard->session.graphModel;
+                gState->waitUntil(ctx, "the six plot sinks are known", [&graphModel] { return graphModel.recursiveGatherPlotSinks().size() >= 6UZ; });
+                test::waitForStableCharts(ctx, *gState->dashboard);
+
+                const auto originalGraphPreviewStyle                       = LookAndFeel::instance().flowgraph.graphPreviewStyle;
+                LookAndFeel::mutableInstance().flowgraph.graphPreviewStyle = GraphPreviewStyle::Inline;
+                gr::on_scope_exit restoreGraphPreviewStyle                 = [originalGraphPreviewStyle] { LookAndFeel::mutableInstance().flowgraph.graphPreviewStyle = originalGraphPreviewStyle; };
+
+                const UiGraphBlock* target = graphModel.recursiveFindBlockByName("SignalGenerator1").block;
+                expect(target != nullptr) << fatal;
+                const std::size_t windowsBefore = gState->dashboard->uiWindows.size();
+                const std::size_t sinksBefore   = graphModel.recursiveGatherPlotSinks().size();
+                const auto        savedPlots    = [] { return gState->dashboard->serialise().second.value_or<gr::property_map>("dashboard", {}).value_or<gr::Tensor<gr::pmt::Value>>("plots", {}).size(); };
+                const std::size_t plotsBefore   = savedPlots();
+
+                GraphPreviews graphPreviews;
+                graphPreviews.select(graphModel, target->blockUniqueName);
+                expect(eq(graphPreviews.previewCount(), 1UZ)) << fatal << "a signal generator has a previewable output port";
+                gState->waitUntil(ctx, "the preview's sink is emplaced and connected", [&graphPreviews, &graphModel, target] {
+                    graphPreviews.update(graphModel, gState->dashboard->blockRegistry);
+                    return graphPreviews.findPreviewOfBlock(target->blockUniqueName)->chart != nullptr;
+                });
+                const std::uint64_t previewId = graphPreviews.findPreviewOfBlock(target->blockUniqueName)->id;
+                gState->waitUntil(ctx, "the dashboard has bound its chart windows to the graph with the preview", [&graphModel] { return gState->dashboard->boundChartsTopology == graphModel.topologyGeneration; });
+
+                const std::vector<const UiGraphBlock*> hiddenSinks = findGraphPreviewBlocks(gatherAllGraphPreviewBlocks(graphModel), previewId, GraphPreviewBlockRole::Sink);
+                expect(eq(hiddenSinks.size(), 1UZ)) << fatal;
+                const std::string hiddenSinkName = hiddenSinks.front()->blockName;
+                expect(eq(gState->dashboard->uiWindows.size(), windowsBefore)) << "no chart window for the preview's chart";
+                expect(eq(graphModel.recursiveGatherPlotSinks().size(), sinksBefore)) << "the hidden sink is no signal of the dashboard";
+                expect(!ctx->ItemExists(std::format("**/{}", hiddenSinkName).c_str())) << "the legend lists no hidden sink";
+
+                const gr::property_map   savedDashboard = gState->dashboard->serialise().second.value_or<gr::property_map>("dashboard", {});
+                std::vector<std::string> savedSources;
+                for (const gr::pmt::Value& entry : savedDashboard.value_or<gr::Tensor<gr::pmt::Value>>("sources", {})) {
+                    savedSources.push_back(entry.value_or(gr::property_map{}).value_or<std::string>("name", {}));
+                }
+                expect(!std::ranges::contains(savedSources, hiddenSinkName)) << "the hidden sink is no saved source";
+                expect(eq(savedPlots(), plotsBefore)) << "the preview's chart is no saved plot";
+
+                graphPreviews.close(previewId);
+                gState->waitUntil(ctx, "the closed preview's hidden sink is removed", [&graphPreviews, &graphModel, previewId] {
+                    graphPreviews.update(graphModel, gState->dashboard->blockRegistry);
+                    return findGraphPreviewBlocks(gatherAllGraphPreviewBlocks(graphModel), previewId, GraphPreviewBlockRole::Sink).empty();
+                });
             };
             gState->page.reset();
         };

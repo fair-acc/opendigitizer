@@ -4,6 +4,7 @@
 #include "../common/LookAndFeel.hpp"
 #include "Block.hpp"
 #include "DataTypeStyle.hpp"
+#include "StyledWidgets.hpp"
 
 #include <imgui.h>
 #include <ranges>
@@ -64,76 +65,99 @@ std::set<UiGraphPort*> portsForBlock(UiGraphBlock& block, UiGraphModel& model, g
     }) | std::ranges::to<std::set>();
 }
 
+std::set<UiGraphBlock*> neighbourBlocks(const UiGraphModel& model, const UiGraphBlock& block, gr::PortDirection direction) {
+    const bool upstream                        = direction == gr::PortDirection::INPUT;
+    const auto isConnectedEdgeInGivenDirection = [&block, upstream](const UiGraphEdge& edge) { //
+        return edge.edgeSourcePort && edge.edgeDestinationPort && (upstream ? edge.edgeDestinationPort : edge.edgeSourcePort)->ownerBlock == &block;
+    };
+    const auto edgeToNeighborBlock = [upstream](const UiGraphEdge& edge) { return (upstream ? edge.edgeSourcePort : edge.edgeDestinationPort)->ownerBlock; };
+    const auto isNotHiddenBlock    = [](const UiGraphBlock* neighbour) { return !neighbour->isHidden(); };
+    return model.rootBlock.childEdges | std::views::filter(isConnectedEdgeInGivenDirection) | std::views::transform(edgeToNeighborBlock) | std::views::filter(isNotHiddenBlock) | std::ranges::to<std::set>();
+}
+
+namespace {
+
+constexpr float kPreviewFontScale = .7f;
+
+/// the width of the widest block name of `blocks` and the padding around it, in the current font
+[[nodiscard]] float widthOfWidestPreviewBlock(const std::set<UiGraphBlock*>& blocks) {
+    float maxWidth = 0.0f;
+    for (const auto& block : blocks) {
+        maxWidth = std::max(maxWidth, ImGui::CalcTextSize(block->blockName.c_str()).x);
+    }
+    return maxWidth + LookAndFeel::instance().flowgraph.previewBlockInnerPadding * 2;
+}
+
+/// the size of the graph of `leftBlocks`, the selected block and `rightBlocks`, in the current font
+[[nodiscard]] ImVec2 sizeOfNeighboursGraph(const std::set<UiGraphBlock*>& leftBlocks, const std::set<UiGraphBlock*>& rightBlocks) {
+    const auto& flowgraphLookAndFeel = LookAndFeel::instance().flowgraph;
+    const auto  maxRects             = static_cast<float>(std::max(leftBlocks.size(), rightBlocks.size()));
+    const float topMargin            = flowgraphLookAndFeel.previewMargin.y;
+    const float totalHeight          = std::max(maxRects * flowgraphLookAndFeel.previewBlockHeight + (maxRects - 1.0f) * flowgraphLookAndFeel.previewVerticalSpacing + (topMargin * 2), flowgraphLookAndFeel.previewCenterBlockSize + (topMargin * 2));
+    float       totalWidth           = flowgraphLookAndFeel.previewCenterBlockSize + flowgraphLookAndFeel.previewMargin.x * 2;
+    if (!leftBlocks.empty()) {
+        totalWidth += widthOfWidestPreviewBlock(leftBlocks) + flowgraphLookAndFeel.previewBlockSpacing;
+    }
+    if (!rightBlocks.empty()) {
+        totalWidth += widthOfWidestPreviewBlock(rightBlocks) + flowgraphLookAndFeel.previewBlockSpacing;
+    }
+    return {totalWidth, totalHeight};
+}
+
+[[nodiscard]] bool isNeighboursPreviewShown(const BlockControlsPanelContext& context) {
+    // no graph model while the chart view shows block properties
+    return context.graphModel != nullptr && context.showNeighboursPreview && context.selectedBlock() != nullptr;
+}
+
+} // namespace
+
+ImVec2 calculateBlockNeighboursPreviewPreferredSize(const BlockControlsPanelContext& context) {
+    if (!isNeighboursPreviewShown(context)) {
+        return {};
+    }
+    ScaleFont    font(kPreviewFontScale);
+    const ImVec2 graphSize = sizeOfNeighboursGraph(neighbourBlocks(*context.graphModel, *context.selectedBlock(), gr::PortDirection::INPUT), neighbourBlocks(*context.graphModel, *context.selectedBlock(), gr::PortDirection::OUTPUT));
+    return {graphSize.x, graphSize.y + ImGui::GetStyle().ScrollbarSize};
+}
+
 void blockNeighboursPreview(BlockControlsPanelContext& context, ImVec2 availableSize) {
     // drawn by hand: ax::NodeEditor would need private API to disable interaction, panning (which crashed) and zoom (which was flaky)
-
-    if (!context.graphModel) {
-        // no graph model while the chart view shows block properties
+    if (!isNeighboursPreviewShown(context)) {
         return;
     }
 
-    if (!context.showNeighboursPreview) {
-        return;
-    }
+    ScaleFont font(kPreviewFontScale);
 
-    if (!context.selectedBlock()) {
-        assert(false);
-        return;
-    }
-
-    ScaleFont font(0.7f);
-
-    auto leftEdges  = context.graphModel->rootBlock.childEdges | std::views::filter([&context](const auto& edge) { return edge.edgeSourcePort && edge.edgeDestinationPort && edge.edgeDestinationPort->ownerBlock == context.selectedBlock(); });
-    auto rightEdges = context.graphModel->rootBlock.childEdges | std::views::filter([&context](const auto& edge) { return edge.edgeSourcePort && edge.edgeDestinationPort && edge.edgeSourcePort->ownerBlock == context.selectedBlock(); });
-
-    auto leftBlocks  = leftEdges | std::views::transform([](const auto& edge) { return edge.edgeSourcePort->ownerBlock; }) | std::ranges::to<std::set>();
-    auto rightBlocks = rightEdges | std::views::transform([](const auto& edge) { return edge.edgeDestinationPort->ownerBlock; }) | std::ranges::to<std::set>();
-
-    auto maxBlockTextSize = [](auto blocks) {
-        float maxWidth = 0.0f;
-        for (const auto& block : blocks) {
-            const ImVec2 textSize = ImGui::CalcTextSize(block->blockName.c_str());
-            maxWidth              = std::max(maxWidth, textSize.x);
-        }
-        return maxWidth;
+    const auto leftBlocks  = neighbourBlocks(*context.graphModel, *context.selectedBlock(), gr::PortDirection::INPUT);
+    const auto rightBlocks = neighbourBlocks(*context.graphModel, *context.selectedBlock(), gr::PortDirection::OUTPUT);
+    const auto isLeftEdge  = [&leftBlocks, &context](const auto& edge) { //
+        return edge.edgeSourcePort && edge.edgeDestinationPort && edge.edgeDestinationPort->ownerBlock == context.selectedBlock() && leftBlocks.contains(edge.edgeSourcePort->ownerBlock);
     };
+    const auto isRightEdge = [&rightBlocks, &context](const auto& edge) { //
+        return edge.edgeSourcePort && edge.edgeDestinationPort && edge.edgeSourcePort->ownerBlock == context.selectedBlock() && rightBlocks.contains(edge.edgeDestinationPort->ownerBlock);
+    };
+    auto leftEdges  = context.graphModel->rootBlock.childEdges | std::views::filter(isLeftEdge);
+    auto rightEdges = context.graphModel->rootBlock.childEdges | std::views::filter(isRightEdge);
 
     const auto& flowgraphLookAndFeel = LookAndFeel::instance().flowgraph;
-    const float blockInnerPadding    = flowgraphLookAndFeel.previewBlockInnerPadding * 2;
-    const float leftRectsMaxWidth    = maxBlockTextSize(leftBlocks) + blockInnerPadding;
-    const float rightRectsMaxWidth   = maxBlockTextSize(rightBlocks) + blockInnerPadding;
+    const float leftRectsMaxWidth    = widthOfWidestPreviewBlock(leftBlocks);
+    const float rightRectsMaxWidth   = widthOfWidestPreviewBlock(rightBlocks);
     const float blockHeight          = flowgraphLookAndFeel.previewBlockHeight;
     const float blockSpacing         = flowgraphLookAndFeel.previewBlockSpacing;
     const float verticalSpacing      = flowgraphLookAndFeel.previewVerticalSpacing;
-    const auto  numBlocksLeft        = leftBlocks.size();
-    const auto  numBlocksRight       = rightBlocks.size();
-    const auto  maxRects             = static_cast<float>(std::max(numBlocksLeft, numBlocksRight));
-
-    const float portWidth  = flowgraphLookAndFeel.previewPortSize.x;
-    const float portHeight = flowgraphLookAndFeel.previewPortSize.y;
+    const float portWidth            = flowgraphLookAndFeel.previewPortSize.x;
+    const float portHeight           = flowgraphLookAndFeel.previewPortSize.y;
 
     const float centerBlockWidth  = flowgraphLookAndFeel.previewCenterBlockSize;
     const float centerBlockHeight = centerBlockWidth;
 
-    const bool hasLeft  = numBlocksLeft;
-    const bool hasRight = numBlocksRight;
+    const bool hasLeft = !leftBlocks.empty();
 
-    const float topMargin        = flowgraphLookAndFeel.previewMargin.y;
-    const float horizontalMargin = flowgraphLookAndFeel.previewMargin.x;
-    const float totalHeight      = std::max(maxRects * blockHeight + (maxRects - 1.0f) * verticalSpacing + (topMargin * 2), centerBlockHeight + (topMargin * 2));
-    const float totalWidth       = [&] {
-        float result = centerBlockWidth;
-
-        if (hasLeft) {
-            result += leftRectsMaxWidth + blockSpacing;
-        }
-
-        if (hasRight) {
-            result += rightRectsMaxWidth + blockSpacing;
-        }
-
-        return result + (horizontalMargin * 2);
-    }();
+    const float  topMargin        = flowgraphLookAndFeel.previewMargin.y;
+    const float  horizontalMargin = flowgraphLookAndFeel.previewMargin.x;
+    const ImVec2 graphSize        = sizeOfNeighboursGraph(leftBlocks, rightBlocks);
+    const float  totalHeight      = graphSize.y;
+    const float  totalWidth       = graphSize.x;
 
     const float scrollbarHeight = ImGui::GetStyle().ScrollbarSize;
 
@@ -166,7 +190,7 @@ void blockNeighboursPreview(BlockControlsPanelContext& context, ImVec2 available
 
     auto drawPort = [drawList, portWidth, portHeight](ImVec2 portPosition, UiGraphPort& port) { //
         if (drawPin(drawList, portPosition, ImVec2(portWidth, portHeight), port.portType)) {
-            ImGui::SetTooltip("%s (%s)", port.portName.c_str(), port.portType.c_str());
+            setTooltip("%s (%s)", port.portName.c_str(), port.portType.c_str());
         }
     };
 
@@ -198,7 +222,7 @@ void blockNeighboursPreview(BlockControlsPanelContext& context, ImVec2 available
     drawList->AddRect(centerBlockTopLeft - ImVec2(1, 1), centerBlockBottomRight + ImVec2(1, 1), outerBorderColor, lookAndFeel.flowgraph.nodeRounding, 0, borderThickness);
     drawList->AddRect(centerBlockTopLeft, centerBlockBottomRight, borderColor, lookAndFeel.flowgraph.nodeRounding, 0, borderThickness);
     if (ImGui::IsMouseHoveringRect(centerBlockTopLeft, centerBlockBottomRight)) {
-        ImGui::SetTooltip("%s", context.selectedBlock()->blockName.c_str());
+        setTooltip("%s", context.selectedBlock()->blockName.c_str());
     }
 
     auto drawNeighbourBlock = [&](UiGraphBlock& block, bool isLeft, float blockX, size_t index) {

@@ -233,7 +233,7 @@ bool doIconButton(const char* tooltip, const char* icon, ImVec2 size) {
         imw::Font iconFont(LookAndFeel::instance().fontIconsSolidLarge);
         pressed = button(std::format("{}###{}", icon, tooltip).c_str(), size);
     }
-    ImGui::SetItemTooltip("%s", tooltip);
+    setItemTooltip("%s", tooltip);
     return pressed;
 }
 
@@ -803,11 +803,11 @@ OpenDashboardPage::ViewResult OpenDashboardPage::drawDashboardTable(const Dashbo
                 ImGui::Dummy(previewSize);
                 if (preview != nullptr) {
                     preview->draw(previewTop, {previewTop.x + previewSize.x, previewTop.y + previewSize.y});
-                    if (ImGui::BeginItemTooltip()) {
+                    if (beginItemTooltip()) {
                         const ImVec2 tooltipTop = ImGui::GetCursorScreenPos();
                         ImGui::Dummy({previewSize.x * 3.f, previewSize.y * 3.f});
                         preview->draw(tooltipTop, {tooltipTop.x + previewSize.x * 3.f, tooltipTop.y + previewSize.y * 3.f});
-                        ImGui::EndTooltip();
+                        endTooltip();
                     }
                 } else {
                     // placeholder in case the preview is still loading or failed, so the rows stay the same size

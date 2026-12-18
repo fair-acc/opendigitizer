@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600" data-display-mode="vbox">
+  <g data-display-mode="hbox" data-h-size="auto" data-v-size="60px">
+    <g data-widget="title" data-v-size="auto"/>
+    <g data-h-size="auto"/>
+  </g>
+  <g data-display-mode="hbox" data-h-size="auto" data-v-size="auto">
+    <g data-display-mode="vbox" data-v-size="auto">
+      <g data-widget="dashboardPageTab" data-h-size="auto" data-v-size="40px"/>
+      <g data-widget="flowgraphPageTab" data-h-size="auto" data-v-size="40px"/>
+      <g data-widget="openDashboardPageTab" data-h-size="auto" data-v-size="40px"/>
+    </g>
+    <g data-widget="page" data-h-size="auto" data-v-size="auto"/>
+  </g>
+</svg>
