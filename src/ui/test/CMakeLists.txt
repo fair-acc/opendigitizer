@@ -172,6 +172,7 @@ if(ENABLE_IMGUI_TEST_ENGINE)
               imgui_tests_common
               gnuradio4::gnuradio-blocklib-core
               gnuradio4::GrBasicBlocksShared
+              gnuradio4::GrCoreBlocksShared
               gnuradio4::GrTestingBlocksShared
               gnuradio4::GrFourierBlocksShared)
     add_test(NAME ${NAME} COMMAND ${NAME})

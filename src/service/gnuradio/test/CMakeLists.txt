@@ -10,6 +10,7 @@ target_link_libraries(
           gnuradio4::GrFourierBlocksShared
           gnuradio4::GrTestingBlocksShared
           gnuradio4::GrBasicBlocksShared
+          gnuradio4::GrCoreBlocksShared
           gnuradio4::gnuradio-blocklib-core
           od_gnuradio_worker
           digitizer_common_utils

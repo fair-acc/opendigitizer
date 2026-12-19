@@ -202,7 +202,7 @@ struct TestApp : public test::ImGuiTestApp {
             };
 
             "a toolbar block added to the running flowgraph appears at the end of the toolbar"_test = [&] {
-                state.dashboard->session.graphModel.send(gr::message::Command::Set, state.dashboard->session.graphModel.rootBlock.ownerSchedulerUniqueName(), std::string(gr::scheduler::property::kEmplaceBlock), {{"type", std::string("opendigitizer::test::TestPropertySetterButton")}, {"properties", gr::property_map{{"name", std::string("toolbar_d_extra")}, {"label", std::string("Extra")}}}});
+                state.dashboard->session.graphModel.send(gr::message::Command::Set, state.dashboard->session.graphModel.rootBlock.ownerSchedulerUniqueName(), std::string(gr::scheduler::property::kEmplaceBlock), {{gr::message::key::kType, std::string("opendigitizer::test::TestPropertySetterButton")}, {gr::message::key::kProperties, gr::property_map{{"name", std::string("toolbar_d_extra")}, {"label", std::string("Extra")}}}});
 
                 state.waitUntil(ctx, "the new button is drawn", [ctx] { return ctx->ItemExists("**/Extra"); });
                 const ImGuiTestItemInfo extra   = ctx->ItemInfo("**/Extra");
@@ -225,7 +225,7 @@ int main(int argc, char* argv[]) {
 
     auto& registry = gr::globalBlockRegistry();
     registerAppBlocks(registry);
-    std::ignore = gr::registerBlock<ForeignToolbarBlock>(registry);
+    std::ignore = registry.insert<ForeignToolbarBlock>();
     registerWithIdPrefix<test::TestPropertySetterButton>(registry, kOpendigitizerIdPrefix);
 
     auto grcFile = cmrc::ui_test_assets::get_filesystem().open("examples/qa_toolbar.grc");

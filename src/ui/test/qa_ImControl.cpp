@@ -63,10 +63,11 @@ TestState* gState = nullptr;
 template<typename T>
 std::size_t countMatchingSettingsMessages(const std::vector<gr::Message>& messages, std::string_view target, const std::string& key, const T& expected) {
     return static_cast<std::size_t>(std::ranges::count_if(messages, [&](const gr::Message& message) {
-        if (message.cmd != gr::message::Command::Set || message.serviceName != target || message.endpoint != gr::block::property::kSetting || !message.data) {
+        const auto data = gr::message::data(message);
+        if (gr::message::cmd(message) != gr::message::Command::Set || gr::message::serviceName(message) != target || gr::message::endpoint(message) != gr::block::property::kSetting || !data) {
             return false;
         }
-        const gr::pmt::Value value = message.data->find_value(key).value_or(gr::pmt::Value{});
+        const gr::pmt::Value value = data->find_value(key).value_or(gr::pmt::Value{});
         if constexpr (std::is_same_v<T, std::string>) {
             return value.value_or(std::string{}) == expected;
         } else {
@@ -93,7 +94,10 @@ ImGuiTestItemInfo pianoKeyboardInfo(ImGuiTestContext* ctx, const PianoControl& p
 }
 
 std::size_t countMessagesSettingKey(const std::vector<gr::Message>& messages, std::string_view key) {
-    return static_cast<std::size_t>(std::ranges::count_if(messages, [key](const gr::Message& message) { return message.data && message.data->contains(key); }));
+    return static_cast<std::size_t>(std::ranges::count_if(messages, [key](const gr::Message& message) {
+        const auto data = gr::message::data(message);
+        return data && data->contains(key);
+    }));
 }
 
 void sendSetTargetMapMessage(const std::string& control, const std::string& targetMap) { gState->sendSetting(control, {{"target_map", targetMap}}); }

@@ -13,6 +13,7 @@
 
 #include <boost/ut.hpp>
 #include <gnuradio-4.0/Graph_yaml_importer.hpp>
+#include <gnuradio-4.0/YamlPmt.hpp>
 
 #include <algorithm>
 #include <chrono>
@@ -34,8 +35,7 @@ constexpr const char* kDefaultGrcPath      = "assets/sampleDashboards/DemoDashbo
 // built, not started: a .grc key that is no setting is dropped silently at load
 inline void expectGrcResolves(gr::BlockRegistry& registry, std::string_view source, std::string_view what, const std::function<void(std::string_view, const gr::property_map&)>& checkBlock = {}) {
     using namespace boost::ut;
-    gr::PluginLoader loader(registry, gr::globalSchedulerRegistry(), {});
-    const auto       graph = gr::loadGrc(loader, source);
+    const auto graph = gr::loadGrc(source, registry);
     if (!graph) {
         expect(false) << std::format("{}: {}", what, graph.error().message);
         return;
@@ -130,7 +130,7 @@ struct TestDashboardRunner {
 
     // since the last wait or clearMessages()
     bool waitForReplies(ImGuiTestContext* ctx, std::string_view endpoint, std::size_t count = 1UZ, std::source_location location = std::source_location::current()) {
-        waitUntil(ctx, std::format("{} replies on {}", count, endpoint), [this, endpoint, count] { return static_cast<std::size_t>(std::ranges::count(collectedMessages, endpoint, &gr::Message::endpoint)) >= count; }, location);
+        waitUntil(ctx, std::format("{} replies on {}", count, endpoint), [this, endpoint, count] { return static_cast<std::size_t>(std::ranges::count_if(collectedMessages, [endpoint](const gr::Message& message) { return gr::message::endpoint(message) == endpoint; })) >= count; }, location);
         clearMessages();
         return true;
     }
@@ -142,9 +142,10 @@ struct TestDashboardRunner {
         for (std::size_t round = 0UZ; round < 2UZ || !applied; ++round) {
             const std::string requestId = std::format("applied-{}-{}", blockName, ++_sentinelCount);
             dashboard->session.sendMessage(makeMessage(gr::message::Command::Get, std::string(blockName), std::string(gr::block::property::kStagedSetting), {}, requestId));
-            const auto reply = [this, &requestId] { return std::ranges::find(collectedMessages, requestId, &gr::Message::clientRequestID); };
+            const auto reply = [this, &requestId] { return std::ranges::find_if(collectedMessages, [&requestId](const gr::Message& message) { return gr::message::clientRequestID(message) == requestId; }); };
             waitUntil(ctx, std::format("{} replies with its staged settings", blockName), [&] { return reply() != collectedMessages.end(); }, location);
-            applied = reply()->data.has_value() && reply()->data->empty();
+            const auto data = gr::message::data(*reply());
+            applied         = data && data->empty();
         }
     }
 

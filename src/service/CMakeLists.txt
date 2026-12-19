@@ -81,6 +81,7 @@ target_link_libraries(
           gnuradio4::gnuradio-core
           gnuradio4::gnuradio-blocklib-core
           gnuradio4::GrBasicBlocksShared
+          gnuradio4::GrCoreBlocksShared
           gnuradio4::GrElectricalBlocksShared
           gnuradio4::GrFileIoBlocksShared
           gnuradio4::GrFilterBlocksShared

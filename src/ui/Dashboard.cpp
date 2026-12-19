@@ -11,6 +11,7 @@
 
 #include <format>
 #include <gnuradio-4.0/Logger.hpp>
+#include <gnuradio-4.0/ModuleSources.hpp>
 #include <gnuradio-4.0/PmtTypeHelpers.hpp>
 #include <gnuradio-4.0/Scheduler.hpp>
 
@@ -169,6 +170,19 @@ Dashboard::Dashboard(std::shared_ptr<opencmw::client::RestClient> client, std::s
 
 void Dashboard::setNewDescription(const std::shared_ptr<DashboardDescription>& desc) { description = desc; }
 
+gr::BlockRegistry& Dashboard::globalBlockRegistryWithPlugins() {
+#if defined(GR4_DYNAMIC_MODULES) && !defined(__EMSCRIPTEN__)
+    static const bool attached = [] {
+        for (const gr::Error& error : gr::module::attachDirectories(gr::globalBlockRegistry(), digitizer::resolvePluginSearchPaths())) {
+            gr::log::warning("plugin not attached: {}", error.message);
+        }
+        return true;
+    }();
+    std::ignore = attached;
+#endif
+    return gr::globalBlockRegistry();
+}
+
 void Dashboard::loadPlugins(std::function<void()> done) {
 #if defined(__EMSCRIPTEN__) && !defined(OD_WASM_STATIC_BLOCKLIBS)
     // bare filenames next to index.html: filesystem::path must not see full URLs (it collapses "http://" to "http:/").
@@ -179,19 +193,16 @@ void Dashboard::loadPlugins(std::function<void()> done) {
         names.emplace_back(name);
     }
     gr::log::debug("loading {} plugin side-modules sequentially", names.size());
-    pluginLoader->loadPluginsAsync(
-        names,
-        [done = std::move(done)](std::expected<void, gr::Error> result) {
-            if (!result) {
-                gr::log::error("loading a plugin side-module failed: {}", result.error().message);
-            } else {
-                gr::log::debug("all plugin side-modules loaded");
-            }
-            if (done) {
-                done();
-            }
-        },
-        /*sequential=*/true);
+    gr::module::attachFilesAsync(blockRegistry, names, [done = std::move(done)](std::expected<void, gr::Error> result) {
+        if (!result) {
+            gr::log::error("loading a plugin side-module failed: {}", result.error().message);
+        } else {
+            gr::log::debug("all plugin side-modules loaded");
+        }
+        if (done) {
+            done();
+        }
+    });
 #else
     if (done) {
         done();
@@ -247,7 +258,7 @@ void Dashboard::loadAndThen(std::string_view grcData, std::function<void(gr::Gra
         const gr::property_map& rootMap = yaml.value();
 
         gr::Graph grGraph;
-        if (const auto loaded = gr::detail::loadGraphFromMap(*pluginLoader, grGraph, rootMap); !loaded) {
+        if (const auto loaded = gr::detail::loadGraphFromMap(grGraph, rootMap, blockRegistry); !loaded) {
             fail(loaded.error().message);
             return;
         }
@@ -488,7 +499,7 @@ std::pair<gr::property_map, gr::property_map> Dashboard::serialise() {
     }
     headerYaml["keyValueTags"] = std::move(keyValueTagsMap);
 
-    auto graphYaml = gr::detail::saveGraphToMap(*pluginLoader, session.graph());
+    auto graphYaml = gr::detail::saveGraphToMap(session.graph(), blockRegistry);
     session.graphModel.saveBlockPositions(graphYaml);
     if (const auto savedBlocks = graphYaml.get_if<gr::TensorView<gr::pmt::Value>>("blocks")) {
         std::set<std::string, std::less<>> chartUniqueNames;
@@ -595,14 +606,14 @@ void Dashboard::newUIBlock(std::string_view chartType, const gr::property_map& c
     properties["name"]              = session.graphModel.nameRegistry.ensureNameIsUnique(chartTypeName);
 
     pendingCharts.try_emplace(chartName);
-    session.sendToScheduler(gr::scheduler::property::kEmplaceBlock, {{"type", chartTypeName}, {"properties", std::move(properties)}});
+    session.sendToScheduler(gr::scheduler::property::kEmplaceBlock, {{gr::message::key::kType, chartTypeName}, {gr::message::key::kProperties, std::move(properties)}});
 }
 
 void Dashboard::deleteChart(UIWindow* win) {
     if (!win || !win->block) {
         return;
     }
-    session.sendToScheduler(gr::scheduler::property::kRemoveBlock, {{"uniqueName", std::string(win->block->uniqueName())}});
+    session.sendToScheduler(gr::scheduler::property::kRemoveBlock, {{gr::message::key::kUniqueName, std::string(win->block->uniqueName())}});
     std::erase_if(uiWindows, [win](const UIWindow& w) { return &w == win; });
 }
 
@@ -625,7 +636,7 @@ void Dashboard::copyChart(std::string_view sourceChartId) {
     gr::property_map constraints = sourceBlock.uiConstraints(); // without the window position
     constraints.erase("window");
     pendingCharts.insert_or_assign(newName, std::move(constraints));
-    session.sendToScheduler(gr::scheduler::property::kEmplaceBlock, {{"type", std::string(registeredId(sourceBlock.typeName()))}, {"properties", std::move(properties)}});
+    session.sendToScheduler(gr::scheduler::property::kEmplaceBlock, {{gr::message::key::kType, std::string(registeredId(sourceBlock.typeName()))}, {gr::message::key::kProperties, std::move(properties)}});
 }
 
 bool Dashboard::transmuteUIWindow(UIWindow& win, std::string_view newChartType) {
@@ -642,7 +653,7 @@ bool Dashboard::transmuteUIWindow(UIWindow& win, std::string_view newChartType) 
         properties["data_sinks"] = grc_compat::sinkNamesTensor(sinkNames);
     }
     pendingCharts.insert_or_assign(windowName, win.block->uiConstraints());
-    session.sendToScheduler(gr::scheduler::property::kReplaceBlock, {{"uniqueName", std::string(win.block->uniqueName())}, {"type", newTypeName}, {"properties", std::move(properties)}});
+    session.sendToScheduler(gr::scheduler::property::kReplaceBlock, {{gr::message::key::kUniqueName, std::string(win.block->uniqueName())}, {gr::message::key::kType, newTypeName}, {gr::message::key::kProperties, std::move(properties)}});
     return true;
 }
 
@@ -714,12 +725,12 @@ void Dashboard::addRemoteSignal(const SignalData& signalData) {
 
     const std::string fullBlockType = std::move(blockType) + std::move(blockParams);
     gr::property_map  properties{{"remote_uri", uriStr}, {"signal_name", signalData.signalName}, {"signal_unit", signalData.unit}, {"name", session.graphModel.nameRegistry.ensureNameIsUnique(fullBlockType)}};
-    session.sendToScheduler(gr::scheduler::property::kEmplaceBlock, {{"type", fullBlockType}, {"properties", std::move(properties)}});
+    session.sendToScheduler(gr::scheduler::property::kEmplaceBlock, {{gr::message::key::kType, fullBlockType}, {gr::message::key::kProperties, std::move(properties)}});
 }
 
 std::string Dashboard::resolveChartTypeName(std::string_view chartTypeName) const {
     using namespace charts;
-    if (pluginLoader->isBlockAvailable(chartTypeName)) {
+    if (blockRegistry.contains(chartTypeName)) {
         return std::string(chartTypeName);
     }
     const auto lowerCase = [](std::string text) {
@@ -741,7 +752,7 @@ std::shared_ptr<gr::BlockModel> Dashboard::emplaceChartBlock(gr::Graph& graph, s
     if (!chartName.empty()) {
         initParams.try_emplace("chart_name", chartName);
     }
-    auto blockModel = graph.emplaceBlock(*pluginLoader, resolveChartTypeName(chartTypeName), initParams);
+    auto blockModel = graph.emplaceBlock(resolveChartTypeName(chartTypeName), initParams, blockRegistry);
     return blockModel ? std::move(*blockModel) : nullptr;
 }
 

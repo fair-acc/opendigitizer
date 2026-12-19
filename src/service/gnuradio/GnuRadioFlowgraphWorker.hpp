@@ -27,7 +27,7 @@ using namespace std::string_literals;
 
 template<typename TAcquisitionWorker, units::basic_fixed_string serviceName, typename... Meta>
 class GnuRadioFlowGraphWorker : public Worker<serviceName, flowgraph::FilterContext, flowgraph::SerialisedFlowgraphMessage, flowgraph::SerialisedFlowgraphMessage, Meta...> {
-    gr::PluginLoader*    _pluginLoader;
+    gr::BlockRegistry*   _registry;
     TAcquisitionWorker&  _acquisitionWorker;
     std::mutex           _flowgraphLock;
     flowgraph::Flowgraph _flowgraph;
@@ -35,14 +35,14 @@ class GnuRadioFlowGraphWorker : public Worker<serviceName, flowgraph::FilterCont
 public:
     using super_t = Worker<serviceName, flowgraph::FilterContext, flowgraph::SerialisedFlowgraphMessage, flowgraph::SerialisedFlowgraphMessage, Meta...>;
 
-    explicit GnuRadioFlowGraphWorker(opencmw::URI<opencmw::STRICT> brokerAddress, const opencmw::zmq::Context& context, gr::PluginLoader* pluginLoader, flowgraph::Flowgraph initialFlowGraph, TAcquisitionWorker& acquisitionWorker, Settings settings = {}) //
-        : super_t(std::move(brokerAddress), {}, context, std::move(settings)), _pluginLoader(pluginLoader), _acquisitionWorker(acquisitionWorker) {
+    explicit GnuRadioFlowGraphWorker(opencmw::URI<opencmw::STRICT> brokerAddress, const opencmw::zmq::Context& context, gr::BlockRegistry* registry, flowgraph::Flowgraph initialFlowGraph, TAcquisitionWorker& acquisitionWorker, Settings settings = {}) //
+        : super_t(std::move(brokerAddress), {}, context, std::move(settings)), _registry(registry), _acquisitionWorker(acquisitionWorker) {
         init(std::move(initialFlowGraph));
     }
 
     template<typename BrokerType>
-    explicit GnuRadioFlowGraphWorker(const BrokerType& broker, gr::PluginLoader* pluginLoader, flowgraph::Flowgraph initialFlowGraph, TAcquisitionWorker& acquisitionWorker) //
-        : super_t(broker, {}), _pluginLoader(pluginLoader), _acquisitionWorker(acquisitionWorker) {
+    explicit GnuRadioFlowGraphWorker(const BrokerType& broker, gr::BlockRegistry* registry, flowgraph::Flowgraph initialFlowGraph, TAcquisitionWorker& acquisitionWorker) //
+        : super_t(broker, {}), _registry(registry), _acquisitionWorker(acquisitionWorker) {
         init(std::move(initialFlowGraph));
     }
 
@@ -57,29 +57,25 @@ private:
                 flowgraph::Flowgraph outFlowgraph;
                 handleGetRequest(outFlowgraph);
 
-                gr::Message message;
-                message.endpoint = std::string(gr::graph::property::kGraphInspected) + "GRC";
-
+                gr::Message message = gr::message::make(gr::message::Command::Final, {.endpoint = std::string(gr::graph::property::kGraphInspected) + "GRC"});
                 storeFlowgraphToMessage(outFlowgraph, message);
 
                 out.data = serialiseMessage(message);
 
             } else if (rawCtx.request.command == opencmw::mdp::Command::Set) {
-                gr::Message message     = deserialiseMessage(in.data);
-                auto        messageType = message.endpoint;
+                gr::Message message = deserialiseMessage(in.data);
 
-                if (messageType == "ReplaceGraphGRC") {
-                    auto registerError = [&message](std::string errorMessage) { message.data = std::unexpected(gr::Error(std::move(errorMessage))); };
+                if (gr::message::endpoint(message) == "ReplaceGraphGRC") {
+                    auto registerError = [&message](std::string errorMessage) { message = gr::toErrorReply(message, gr::Error(std::move(errorMessage))); };
 
-                    message.endpoint = "UpdatedGraphGRC"s;
+                    message.insert_or_assign(std::string_view(gr::message::key::kEndpoint), "UpdatedGraphGRC"s);
 
-                    if (!message.data) {
+                    if (!gr::message::data(message)) {
                         registerError("Message data not specified"s);
                     } else {
                         flowgraph::Flowgraph outFlowgraph;
                         auto                 sourceData = flowgraph::getFlowgraphFromMessage(message);
                         if (sourceData) {
-                            message.endpoint = "UpdatedGraphGRC"s;
                             replaceGraphGRC(*sourceData, outFlowgraph);
                             storeFlowgraphToMessage(outFlowgraph, message);
                         } else {
@@ -102,7 +98,7 @@ private:
         }
 
         std::lock_guard lockGuard(_flowgraphLock);
-        auto            grGraph = gr::loadGrc(*_pluginLoader, initialFlowGraph.serialisedFlowgraph);
+        auto            grGraph = gr::loadGrc(initialFlowGraph.serialisedFlowgraph, *_registry);
         if (!grGraph.has_value()) {
             throw std::invalid_argument(std::format("Could not parse flow graph: {}", grGraph.error().message));
         }
@@ -114,7 +110,7 @@ private:
         std::lock_guard lockGuard(_flowgraphLock);
         out = _flowgraph;
 
-        auto serialisedFlowgraph = _acquisitionWorker.withGraph([this](const auto& graph) { return gr::saveGrc(*_pluginLoader, graph); });
+        auto serialisedFlowgraph = _acquisitionWorker.withGraph([this](const auto& graph) { return gr::saveGrc(graph, *_registry); });
 
         out.serialisedFlowgraph = serialisedFlowgraph.value_or("");
     }
@@ -122,7 +118,7 @@ private:
     void replaceGraphGRC(const flowgraph::Flowgraph& in, flowgraph::Flowgraph& out) {
         {
             std::lock_guard lockGuard(_flowgraphLock);
-            auto            grGraph = gr::loadGrc(*_pluginLoader, in.serialisedFlowgraph);
+            auto            grGraph = gr::loadGrc(in.serialisedFlowgraph, *_registry);
             if (!grGraph.has_value()) {
                 throw std::invalid_argument(std::format("Could not parse flow graph: {}", grGraph.error().message));
             }
@@ -145,8 +141,7 @@ private:
     }
 
     void notifyUpdate() {
-        gr::Message updateMessage;
-        updateMessage.endpoint = "UpdatedGraphGRC"s;
+        gr::Message          updateMessage = gr::message::make(gr::message::Command::Notify, {.endpoint = "UpdatedGraphGRC"});
         flowgraph::Flowgraph subscriptionReply;
         handleGetRequest(subscriptionReply);
         storeFlowgraphToMessage(subscriptionReply, updateMessage);

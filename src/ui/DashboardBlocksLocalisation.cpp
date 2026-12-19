@@ -1,4 +1,5 @@
 #include "DashboardBlocks.hpp"
+#include "charts/BlockTypes.hpp"
 
 #include <opendigitizer/localisation/DataSetToTensor.hpp>
 #include <opendigitizer/localisation/DelayLocator.hpp>
@@ -20,19 +21,19 @@
 namespace gr::od {
 
 void registerLocalisationBlocks(gr::BlockRegistry& registry) {
-    std::ignore = gr::registerBlock<opendigitizer::localisation::DelayLocator>(registry);
-    std::ignore = gr::registerBlock<opendigitizer::localisation::PointSourceArrivals>(registry);
-    std::ignore = gr::registerBlock<opendigitizer::localisation::PairDelayArrivals, float, double>(registry);
-    std::ignore = gr::registerBlock<opendigitizer::localisation::DataSetToTensor, float, double>(registry);
-    std::ignore = gr::registerBlock<gr::filter::BasicFilter<float>, "gr::filter::BasicFilter<float>">(registry); // the localisation dashboards' high-pass, under its alias
-    std::ignore = gr::registerBlock<opendigitizer::localisation::PointSourceAudio>(registry);
+    std::ignore = registry.insert<opendigitizer::localisation::DelayLocator>();
+    std::ignore = registry.insert<opendigitizer::localisation::PointSourceArrivals>();
+    insertBlocks<opendigitizer::localisation::PairDelayArrivals, float, double>(registry);
+    insertBlocks<opendigitizer::localisation::DataSetToTensor, float, double>(registry);
+    std::ignore = registry.insert<gr::filter::BasicFilter<float>, "gr::filter::BasicFilter<float>">(); // the localisation dashboards' high-pass, under its alias
+    std::ignore = registry.insert<opendigitizer::localisation::PointSourceAudio>();
 #if defined(OD_TRIGGER_BLOCKS) // float only, under GR4's names: the whole trigger blocklib adds 35 % to index.wasm
-    std::ignore = gr::registerBlock<gr::blocks::trigger::ValueTrigger<float, gr::blocks::trigger::ValueCondition::level>, "gr::blocks::trigger::LevelTrigger<float, gr::blocks::trigger::ValueCondition::level>">(registry);
-    std::ignore = gr::registerBlock<gr::blocks::trigger::SchmittTrigger<float, gr::trigger::InterpolationMethod::LINEAR_INTERPOLATION>, "gr::blocks::trigger::SchmittTrigger<float, gr::trigger::InterpolationMethod::LINEAR_INTERPOLATION>">(registry);
-    std::ignore = gr::registerBlock<gr::blocks::trigger::Coincidence>(registry);
-    std::ignore = gr::registerBlock<gr::blocks::trigger::EventToTag<float>>(registry);
-    std::ignore = gr::registerBlock<gr::blocks::trigger::MultiChannelRecorder<float>>(registry);
-    std::ignore = gr::registerBlock<gr::blocks::trigger::TagToEvent<float>>(registry);
+    std::ignore = registry.insert<gr::blocks::trigger::ValueTrigger<float, gr::blocks::trigger::ValueCondition::level>, "gr::blocks::trigger::LevelTrigger<float, gr::blocks::trigger::ValueCondition::level>">();
+    std::ignore = registry.insert<gr::blocks::trigger::SchmittTrigger<float, gr::trigger::InterpolationMethod::LINEAR_INTERPOLATION>, "gr::blocks::trigger::SchmittTrigger<float, gr::trigger::InterpolationMethod::LINEAR_INTERPOLATION>">();
+    std::ignore = registry.insert<gr::blocks::trigger::Coincidence>();
+    std::ignore = registry.insert<gr::blocks::trigger::EventToTag<float>>();
+    std::ignore = registry.insert<gr::blocks::trigger::MultiChannelRecorder<float>>();
+    std::ignore = registry.insert<gr::blocks::trigger::TagToEvent<float>>();
 #endif
 }
 

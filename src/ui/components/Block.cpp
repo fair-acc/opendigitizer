@@ -315,15 +315,12 @@ static void blockControlsPanelImpl(BlockControlsPanelContext& panelContext, bool
             if (auto combo = ComboBox("##baseTypeCombo", typeParams.parametrization.c_str(), 0)) {
                 for (const auto& availableParametrization : *typeParams.availableParametrizations) {
                     if (selectable(availableParametrization.c_str(), availableParametrization == typeParams.parametrization)) {
-                        gr::Message message;
                         assert(!panelContext.targetGraph.empty());
-                        message.cmd      = gr::message::Command::Set;
-                        message.endpoint = gr::scheduler::property::kReplaceBlock;
-                        message.data     = gr::property_map{{"uniqueName", block->blockUniqueName},  //
-                                {"type", std::move(typeParams.baseType) + availableParametrization}, //
-                                {"properties", gr::property_map{{"name", block->blockName}}},        //
-                                {"_targetGraph", panelContext.targetGraph}};
-                        block->ownerGraph->sendMessage(std::move(message));
+                        block->ownerGraph->send(gr::message::Command::Set, "", gr::scheduler::property::kReplaceBlock,
+                            gr::property_map{{gr::message::key::kUniqueName, block->blockUniqueName},                 //
+                                {gr::message::key::kType, std::move(typeParams.baseType) + availableParametrization}, //
+                                {gr::message::key::kProperties, gr::property_map{{"name", block->blockName}}},        //
+                                {gr::message::key::kTargetGraph, panelContext.targetGraph}});
                     }
                     if (availableParametrization == typeParams.parametrization) {
                         ImGui::SetItemDefaultFocus();
@@ -611,11 +608,7 @@ void blockSettingsControls(BlockControlsPanelContext& panelContext, UiGraphBlock
     }
     ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
     if (smallButton("Reset all") && block->ownerGraph) {
-        gr::Message message;
-        message.serviceName = block->blockUniqueName;
-        message.endpoint    = gr::block::property::kResetDefaults;
-        message.cmd         = gr::message::Command::Set;
-        block->ownerGraph->sendMessage(std::move(message));
+        block->ownerGraph->send(gr::message::Command::Set, block->blockUniqueName, gr::block::property::kResetDefaults);
     }
     if (ImGui::IsItemHovered()) {
         ImGui::SetTooltip("Reset all settings to defaults");

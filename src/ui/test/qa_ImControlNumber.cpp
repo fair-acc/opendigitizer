@@ -67,10 +67,11 @@ gr::property_map configWithMinMaxHints(T value, std::optional<double> min = std:
 template<typename T>
 bool sentExactly(const std::vector<gr::Message>& messages, std::string_view target, const std::string& key, T expected) {
     return std::ranges::any_of(messages, [&](const gr::Message& message) {
-        if (message.cmd != gr::message::Command::Set || message.serviceName != target || message.endpoint != gr::block::property::kSetting || !message.data) {
+        const auto data = gr::message::data(message);
+        if (gr::message::cmd(message) != gr::message::Command::Set || gr::message::serviceName(message) != target || gr::message::endpoint(message) != gr::block::property::kSetting || !data) {
             return false;
         }
-        const gr::pmt::Value value = message.data->find_value(key).value_or(gr::pmt::Value{});
+        const gr::pmt::Value value = data->find_value(key).value_or(gr::pmt::Value{});
         const T*             typed = value.get_if<T>();
         return typed != nullptr && *typed == expected;
     });

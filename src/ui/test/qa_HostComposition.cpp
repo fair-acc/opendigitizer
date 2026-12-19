@@ -6,7 +6,6 @@
 #include <gnuradio-4.0/BlockRegistry.hpp>
 #include <gnuradio-4.0/GrBasicBlocks.hpp>
 #include <gnuradio-4.0/Graph_yaml_importer.hpp>
-#include <gnuradio-4.0/PluginLoader.hpp>
 
 #include <FlowgraphPage.hpp>
 #include <GraphModel.hpp>
@@ -38,7 +37,7 @@ struct HostGraph {
 
     HostGraph() {
         const auto grc   = cmrc::ui_test_assets::get_filesystem().open("examples/qa_host_composition.grc");
-        auto       graph = gr::loadGrc(gr::globalPluginLoader(), std::string(grc.begin(), grc.end()));
+        auto       graph = gr::loadGrc(std::string(grc.begin(), grc.end()));
         expect(graph.has_value()) << fatal << "the host's .grc loads";
         session.emplaceGraph(std::move(**graph));
     }

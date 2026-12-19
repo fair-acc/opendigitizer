@@ -257,7 +257,7 @@ PinDrawInfo calculatePinDrawInfo(const std::optional<std::string>& displayName, 
 constexpr float kNavigationZoomMargin = 0.1f;
 
 [[nodiscard]] gr::Message toScheduler(const FlowgraphEditor::SchedulerGraphPair& owner, std::string endpoint, gr::property_map data) {
-    data.insert_or_assign(std::pmr::string("_targetGraph"), owner.graph);
+    data.insert_or_assign(std::string_view(gr::message::key::kTargetGraph), owner.graph);
     return makeMessage(gr::message::Command::Set, owner.scheduler, std::move(endpoint), std::move(data));
 }
 
@@ -1313,7 +1313,7 @@ void FlowgraphEditor::drawChangeBlockTypeSubmenu(const UiGraphBlock& block) {
             continue;
         }
         if (auto owner = ownersFor(block)) {
-            _graphModel->sendMessage(toScheduler(*owner, gr::scheduler::property::kReplaceBlock, {{"uniqueName", block.blockUniqueName}, {"type", typeParams.baseType + availableParametrization}, {"properties", gr::property_map{{"name", block.blockName}}}}));
+            _graphModel->sendMessage(toScheduler(*owner, gr::scheduler::property::kReplaceBlock, {{gr::message::key::kUniqueName, block.blockUniqueName}, {gr::message::key::kType, typeParams.baseType + availableParametrization}, {gr::message::key::kProperties, gr::property_map{{"name", block.blockName}}}}));
         }
     }
 }
@@ -1448,7 +1448,7 @@ void FlowgraphEditor::focusOnBlockWithDefaultZoomLevel(const UiGraphBlock& block
 void FlowgraphEditor::requestBlockDeletion(const std::string& blockName) {
     const UiGraphBlock* block = _graphModel->recursiveFindBlockByUniqueName(blockName).block;
     if (auto owner = block ? ownersFor(*block) : std::nullopt) {
-        _graphModel->sendMessage(toScheduler(*owner, gr::scheduler::property::kRemoveBlock, {{"uniqueName", blockName}}));
+        _graphModel->sendMessage(toScheduler(*owner, gr::scheduler::property::kRemoveBlock, {{gr::message::key::kUniqueName, blockName}}));
     }
 }
 
@@ -1459,14 +1459,14 @@ void FlowgraphEditor::requestBlocksGrouping(std::string graphType, const std::ve
             names[i] = uniqueNames[i];
         }
 
-        _graphModel->sendMessage(toScheduler(*owner, gr::scheduler::property::kGroupBlocks, {{"type", std::move(graphType)}, {"uniqueNames", std::move(names)}}));
+        _graphModel->sendMessage(toScheduler(*owner, gr::scheduler::property::kGroupBlocks, {{gr::message::key::kType, std::move(graphType)}, {gr::message::key::kUniqueNames, std::move(names)}}));
     }
 }
 
 void FlowgraphEditor::requestBlocksUngrouping(const std::string& uniqueName) {
     const UiGraphBlock* block = _graphModel->recursiveFindBlockByUniqueName(uniqueName).block;
     if (auto owner = block ? ownersFor(*block) : std::nullopt) {
-        _graphModel->sendMessage(toScheduler(*owner, gr::scheduler::property::kUngroupBlocks, {{"uniqueName", uniqueName}}));
+        _graphModel->sendMessage(toScheduler(*owner, gr::scheduler::property::kUngroupBlocks, {{gr::message::key::kUniqueName, uniqueName}}));
     }
 }
 
@@ -1525,7 +1525,7 @@ void FlowgraphEditor::drawGroupingChoices(std::vector<std::string> uniqueNames) 
 
 void FlowgraphEditor::requestExportPort(const ExportPortMessageData& request) {
     graphModel()->send(gr::message::Command::Set, _exportPortTargetBlockUniqueName, gr::graph::property::kSubgraphExportPort, //
-        {{"uniqueBlockName", request.uniqueBlockName}, {"portDirection", request.portDirection}, {"portName", request.portName}, {"exportedName", request.exportedName}, {"exportFlag", request.exportFlag}});
+        {{gr::message::key::kUniqueName, request.uniqueBlockName}, {gr::message::key::kPortDirection, request.portDirection}, {gr::message::key::kPortName, request.portName}, {gr::message::key::kExportedName, request.exportedName}, {gr::message::key::kExportFlag, request.exportFlag}});
 }
 
 std::vector<const UiGraphEdge*> FlowgraphEditor::externalEdgesForExportedPort(const std::string& exportedName) const {
@@ -1560,12 +1560,13 @@ const UiGraphEdge* FlowgraphEditor::internalEdgeForInputPort(const ExportPortMes
 }
 
 void FlowgraphEditor::requestEdgeRemoval(const UiGraphEdge& edge) {
-    auto* sourceBlock = edge.getBlock(UiGraphPort::Role::Source);
-    if (!sourceBlock || !sourceBlock->parentBlock) {
+    const UiGraphBlock* destinationBlock = edge.getBlock(UiGraphPort::Role::Destination);
+    if (!destinationBlock || !destinationBlock->parentBlock) {
         return;
     }
-
-    components::Notification::error("Edge removal behavior is currently unimplemented");
+    if (auto owner = ownersFor(*destinationBlock)) {
+        _graphModel->sendMessage(toScheduler(*owner, gr::scheduler::property::kRemoveEdge, {{gr::message::key::kDestinationBlock, destinationBlock->blockUniqueName}, {gr::message::key::kDestinationPort, edge.edgeDestinationPort->portName}}));
+    }
 }
 
 void FlowgraphEditor::exportAllUnusedPorts() {
@@ -1606,7 +1607,7 @@ void FlowgraphEditor::exportAllUnusedPorts() {
 
 namespace {
 void sendEmplaceBlockMessage(UiGraphModel& graphModel, const FlowgraphEditor::SchedulerGraphPair& owner, std::string type) { //
-    graphModel.sendMessage(toScheduler(owner, gr::scheduler::property::kEmplaceBlock, {{"type", type}, {"properties", gr::property_map{{"name", graphModel.nameRegistry.ensureNameIsUnique(type)}}}}));
+    graphModel.sendMessage(toScheduler(owner, gr::scheduler::property::kEmplaceBlock, {{gr::message::key::kType, type}, {gr::message::key::kProperties, gr::property_map{{"name", graphModel.nameRegistry.ensureNameIsUnique(type)}}}}));
 }
 } // namespace
 
@@ -1754,7 +1755,7 @@ void FlowgraphPage::drawLocalYamlTab() {
         if (requestApplyGraph) {
             requestApplyGraph(_graphModel->localFlowgraphGrc);
         } else if (auto owner = _editors.front().ownersForRoot()) {
-            _graphModel->send(gr::message::Command::Set, owner->scheduler, gr::scheduler::property::kGraphGRC, {{"value", _graphModel->localFlowgraphGrc}});
+            _graphModel->send(gr::message::Command::Set, owner->scheduler, gr::scheduler::property::kGraphGRC, {{gr::message::key::kYaml, _graphModel->localFlowgraphGrc}});
         }
     }
 

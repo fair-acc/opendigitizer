@@ -34,15 +34,19 @@ struct SerialisedFlowgraphMessage {
 };
 
 inline void storeFlowgraphToMessage(const flowgraph::Flowgraph& outFlowgraph, gr::Message& message) {
-    message.data = gr::property_map{
-        {"serialisedFlowgraph", outFlowgraph.serialisedFlowgraph}, //
-        {"serialisedUiLayout", outFlowgraph.serialisedUiLayout}    //
-    };
+    message = gr::toReply(message, gr::property_map{
+                                       {"serialisedFlowgraph", outFlowgraph.serialisedFlowgraph}, //
+                                       {"serialisedUiLayout", outFlowgraph.serialisedUiLayout}    //
+                                   });
 }
 
 inline std::expected<flowgraph::Flowgraph, std::string> getFlowgraphFromMessage(const gr::Message& message) {
-    const auto& dataMap = *message.data;
-    auto        it      = dataMap.find("serialisedFlowgraph"s);
+    const auto data = gr::message::data(message);
+    if (!data) {
+        return std::unexpected(data.error().message);
+    }
+    const gr::property_map dataMap(*data);
+    auto                   it = dataMap.find("serialisedFlowgraph"s);
     if (it == dataMap.end()) {
         return std::unexpected("serialisedFlowgraph field not specified"s);
     }
@@ -81,17 +85,17 @@ namespace opendigitizer::gnuradio {
 inline std::string serialiseMessage(const gr::Message& message) {
     using namespace gr;
     property_map yaml;
-    yaml["cmd"]             = std::string(magic_enum::enum_name(message.cmd));
-    yaml["protocol"]        = message.protocol;
-    yaml["serviceName"]     = message.serviceName;
-    yaml["clientRequestID"] = message.clientRequestID;
-    yaml["endpoint"]        = message.endpoint;
-    yaml["rbac"]            = message.rbac;
+    yaml["cmd"]             = std::string(magic_enum::enum_name(message::cmd(message)));
+    yaml["protocol"]        = std::string(message::protocol(message));
+    yaml["serviceName"]     = std::string(message::serviceName(message));
+    yaml["clientRequestID"] = std::string(message::clientRequestID(message));
+    yaml["endpoint"]        = std::string(message::endpoint(message));
+    yaml["rbac"]            = std::string(message::rbac(message));
 
-    if (message.data) {
-        yaml["data"] = message.data.value();
+    if (const auto data = message::data(message)) {
+        yaml["data"] = property_map(*data);
     } else {
-        yaml["dataError"] = message.data.error().message;
+        yaml["dataError"] = data.error().message;
     }
 
     return pmt::yaml::serialize(yaml);
@@ -106,30 +110,27 @@ inline gr::Message deserialiseMessage(const std::string& messageYaml) {
 
     const property_map& rootMap = yaml.value();
 
+    const auto          valueForKey     = [&rootMap](std::string_view key) { return rootMap.find_value(key).value_or(gr::pmt::Value{}); };
+    const auto          text            = [&valueForKey](std::string_view key) { return valueForKey(key).value_or(std::string()); };
+    const auto          command         = magic_enum::enum_cast<gr::message::Command>(text("cmd")).value_or(gr::message::Command::Invalid);
+    const std::string   serviceName     = text("serviceName");
+    const std::string   clientRequestID = text("clientRequestID");
+    const std::string   endpoint        = text("endpoint");
+    const MessageTarget target{.endpoint = endpoint, .serviceName = serviceName, .clientRequestID = clientRequestID};
+
     gr::Message message;
-    const auto  valueForKey = [&rootMap](std::string_view key) { return rootMap.find_value(key).value_or(gr::pmt::Value{}); };
-    if (const auto cmd = valueForKey("cmd").value_or(std::string()); !cmd.empty()) {
-        if (auto optionalCmd = magic_enum::enum_cast<gr::message::Command>(cmd)) {
-            message.cmd = *optionalCmd;
+    if (rootMap.contains("dataError")) {
+        message = message::make(command, target, gr::Error(text("dataError")));
+    } else if (const auto payload = valueForKey("data").get_if<property_map>(); payload || !rootMap.contains("data")) {
+        message = message::make(command, target, payload ? *payload : property_map{});
+    } else {
+        message = message::make(command, target, gr::Error("Invalid type for 'data': expected property_map"));
+    }
+    for (const std::string_view key : {std::string_view(message::key::kProtocol), std::string_view(message::key::kRbac)}) {
+        if (const std::string value = text(key == message::key::kProtocol ? "protocol" : "rbac"); !value.empty()) {
+            message.insert_or_assign(key, value);
         }
     }
-
-    message.protocol        = valueForKey("protocol").value_or(std::string());
-    message.serviceName     = valueForKey("serviceName").value_or(std::string());
-    message.clientRequestID = valueForKey("clientRequestID").value_or(std::string());
-    message.endpoint        = valueForKey("endpoint").value_or(std::string());
-    message.rbac            = valueForKey("rbac").value_or(std::string());
-
-    if (rootMap.contains("data")) {
-        if (auto dataOpt = valueForKey("data").get_if<property_map>(); dataOpt) {
-            message.data = *dataOpt;
-        } else {
-            message.data = std::unexpected(gr::Error("Invalid type for 'data': expected property_map"));
-        }
-    } else if (rootMap.contains("dataError")) {
-        message.data = std::unexpected(gr::Error(valueForKey("dataError").value_or(std::string())));
-    }
-
     return message;
 }
 } // namespace opendigitizer::gnuradio

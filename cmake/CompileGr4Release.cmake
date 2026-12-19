@@ -1,5 +1,5 @@
 # Compile gnuradio4 targets with Release flags to keep the resulting binaries small. 1. find all targets in all
-# subdirectories 2. select only gnuradio non-interface targets 3. set compiler options using target_compile_options
+# subdirectories 2. select only the gnuradio targets that compile 3. set compiler options using target_compile_options
 function(od_get_all_targets_impl dir)
   get_property(
     ts
@@ -37,10 +37,7 @@ function(od_set_release_flags_on_gnuradio_targets dir)
   foreach(t IN LISTS _targets)
     if(t MATCHES "^(gnuradio-|gr-|Gr)")
       get_target_property(_type ${t} TYPE)
-      if(NOT
-         _type
-         STREQUAL
-         "INTERFACE_LIBRARY")
+      if(_type MATCHES "^(STATIC_LIBRARY|SHARED_LIBRARY|MODULE_LIBRARY|OBJECT_LIBRARY|EXECUTABLE)$")
         target_compile_options(
           ${t}
           PRIVATE -O2

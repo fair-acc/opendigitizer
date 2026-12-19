@@ -1456,9 +1456,10 @@ int main() {
         view.tune(89.5e6);
         auto messages = in.streamReader().get();
         expect(fatal(eq(messages.size(), 1UZ)));
-        expect(eq(messages[0UZ].serviceName, std::string("RTLSDR")));
-        expect(fatal(messages[0UZ].data.has_value()));
-        expect(eq(messages[0UZ].data->value_or<double>("frequency", 0.0), 89.75e6));
+        expect(eq(gr::message::serviceName(messages[0UZ]), std::string_view("RTLSDR")));
+        const auto data = gr::message::data(messages[0UZ]);
+        expect(fatal(data.has_value()));
+        expect(eq(gr::property_map(*data).value_or<double>("frequency", 0.0), 89.75e6));
         expect(messages.consume(messages.size()));
     };
 

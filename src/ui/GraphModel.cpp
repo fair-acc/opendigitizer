@@ -578,10 +578,10 @@ void UiGraphBlock::requestBlockUpdate() {
     if (blockUniqueName == ownerSchedulerUniqueName()) {
         if (parentBlock) { // a nested scheduler is a scheduler *and* a block
             ownerGraph->send(gr::message::Command::Get, parentBlock->blockUniqueName, gr::scheduler::property::kSchedulerInspect);
-            ownerGraph->send(gr::message::Command::Get, parentBlock->blockUniqueName, gr::graph::property::kInspectBlock, {{"uniqueName", blockUniqueName}});
+            ownerGraph->send(gr::message::Command::Get, parentBlock->blockUniqueName, gr::graph::property::kInspectBlock, {{gr::message::key::kUniqueName, blockUniqueName}});
         }
     } else {
-        ownerGraph->send(gr::message::Command::Get, targetGraph, gr::graph::property::kInspectBlock, {{"uniqueName", blockUniqueName}});
+        ownerGraph->send(gr::message::Command::Get, targetGraph, gr::graph::property::kInspectBlock, {{gr::message::key::kUniqueName, blockUniqueName}});
     }
 }
 
@@ -819,7 +819,7 @@ std::vector<UiGraphBlock*> UiGraphModel::recursiveGatherPlotSinks() {
 namespace {
 void updateKnownTypeMap(auto& map, const auto& data) {
     map.clear();
-    const auto& knownList = gr::getProperty<gr::Tensor<gr::pmt::Value>>(data, "types"s).value_or(gr::Tensor<gr::pmt::Value>{});
+    const auto& knownList = gr::getProperty<gr::Tensor<gr::pmt::Value>>(data, std::string(std::string_view(gr::message::key::kTypes))).value_or(gr::Tensor<gr::pmt::Value>{});
     for (const auto& typeValue : knownList) {
         if (!typeValue.is_string()) {
             continue;
@@ -948,6 +948,26 @@ bool UiGraphBlock::isUiControl() const {
 
 bool UiGraphBlock::isViewOnlyUiControl() const { return blockMetaInformation.find_value(std::string("viewonly_ui_control"), std::pmr::get_default_resource()).value_or(gr::pmt::Value{}).value_or(false); }
 
+namespace {
+gr::property_map edgeDataFromEmplaceReply(const gr::property_map& reply) {
+    using namespace gr::message;
+    gr::property_map edge;
+    const auto       copy = [&reply, &edge](std::string_view from, std::string_view to) {
+        if (const auto it = reply.find(from); it != reply.end()) {
+            edge.insert_or_assign(to, it->second);
+        }
+    };
+    copy(key::kSourceBlock, gr::serialization_fields::EDGE_SOURCE_BLOCK);
+    copy(key::kSourcePort, gr::serialization_fields::EDGE_SOURCE_PORT);
+    copy(key::kDestinationBlock, gr::serialization_fields::EDGE_DESTINATION_BLOCK);
+    copy(key::kDestinationPort, gr::serialization_fields::EDGE_DESTINATION_PORT);
+    copy(key::kMinBufferSize, gr::serialization_fields::EDGE_MIN_BUFFER_SIZE);
+    copy(key::kWeight, gr::serialization_fields::EDGE_WEIGHT);
+    copy(key::kEdgeName, gr::serialization_fields::EDGE_NAME);
+    return edge;
+}
+} // namespace
+
 bool UiGraphModel::apply(const gr::Message& message) {
     namespace graph     = gr::graph::property;
     namespace scheduler = gr::scheduler::property;
@@ -957,10 +977,15 @@ bool UiGraphModel::apply(const gr::Message& message) {
         subscription(message);
     }
 
-    if (!message.data) {
-        components::Notification::error(std::format("Received an error: {}\n", message.data.error().message));
+    const auto payload = gr::message::data(message);
+    if (!payload) {
+        components::Notification::error(std::format("Received an error: {}\n", payload.error().message));
         return false;
     }
+    const gr::property_map data(*payload);
+    const std::string_view endpoint = gr::message::endpoint(message);
+    const std::string      serviceName(gr::message::serviceName(message));
+    const std::string_view clientRequestID = gr::message::clientRequestID(message);
 
     {
         static const auto debugReceivedMessages = [] -> std::optional<std::set<std::string, std::less<>>> {
@@ -980,13 +1005,11 @@ bool UiGraphModel::apply(const gr::Message& message) {
 
             return endpoints;
         }();
-        if (debugReceivedMessages && (debugReceivedMessages->empty() || debugReceivedMessages->contains(message.endpoint))) {
-            std::println("UiGraphModel::apply called with message = {} {}", message.serviceName, message.endpoint);
-            printMap(*message.data, -1UZ, 1);
+        if (debugReceivedMessages && (debugReceivedMessages->empty() || debugReceivedMessages->contains(endpoint))) {
+            std::println("UiGraphModel::apply called with message = {} {}", serviceName, endpoint);
+            printMap(data, -1UZ, 1);
         }
     }
-
-    const auto& data = *message.data;
 
     auto uniqueName = [&data](const std::string_view& key = gr::serialization_fields::BLOCK_UNIQUE_NAME) {
         auto it = data.find(key);
@@ -999,12 +1022,12 @@ bool UiGraphModel::apply(const gr::Message& message) {
 
     // no message processing before the initial graph contents
     if (rootBlock.blockUniqueName.empty()) {
-        if (message.endpoint == scheduler::kSchedulerInspected) {
+        if (endpoint == scheduler::kSchedulerInspected) {
             assert(gr::getProperty<std::string>(data, "block_category").value_or(std::string{}) == "ScheduledBlockGroup");
 
             // SchedulerInspected is special: knowing nothing of the flowgraph yet, its root scheduler is the top-level one
             rootBlock.blockCategoryInfo = UiGraphBlock::SchedulerBlockInfo{};
-            rootBlock.blockUniqueName   = message.serviceName;
+            rootBlock.blockUniqueName   = serviceName;
             const auto& children        = gr::getProperty<gr::property_map>(data, "children").value_or(gr::property_map{});
             assert(children.size() == 1);
 
@@ -1014,14 +1037,14 @@ bool UiGraphModel::apply(const gr::Message& message) {
         }
     }
 
-    auto targetGraphIt         = data.find("_targetGraph"s);
-    auto targetBlockUniqueName = targetGraphIt == data.end() ? message.serviceName : targetGraphIt->second.value_or(std::string());
+    auto targetGraphIt         = data.find(std::string_view(gr::message::key::kTargetGraph));
+    auto targetBlockUniqueName = targetGraphIt == data.end() ? serviceName : targetGraphIt->second.value_or(std::string());
 
     auto targetBlock = recursiveFindBlockByUniqueName(targetBlockUniqueName);
 
     if (!targetBlock) {
-        components::Notification::error(std::format("Got a message for an unknown block {} {}", message.serviceName, message.endpoint));
-        gr::log::debug("requestFullUpdate reason: Got a message for an unknown block {} {}", message.serviceName, message.endpoint);
+        components::Notification::error(std::format("Got a message for an unknown block {} {}", serviceName, endpoint));
+        gr::log::debug("requestFullUpdate reason: Got a message for an unknown block {} {}", serviceName, endpoint);
         requestFullUpdate();
         return false;
     }
@@ -1035,14 +1058,14 @@ bool UiGraphModel::apply(const gr::Message& message) {
         requestFullUpdate();
     };
 
-    if (message.endpoint == scheduler::kBlockEmplaced) {
+    if (endpoint == scheduler::kBlockEmplaced) {
         targetBlock.block->emplaceChild(data);
 
-    } else if (message.endpoint == scheduler::kBlockRemoved) {
-        targetBlock.block->removeChild(uniqueName("uniqueName"));
+    } else if (endpoint == scheduler::kBlockRemoved) {
+        targetBlock.block->removeChild(uniqueName(gr::message::key::kUniqueName));
 
-    } else if (message.endpoint == scheduler::kBlockReplaced) {
-        const auto  replacedName  = uniqueName("replacedBlockUniqueName");
+    } else if (endpoint == scheduler::kBlockReplaced) {
+        const auto  replacedName  = uniqueName(gr::message::key::kReplacedBlockUniqueName);
         const auto* replacedBlock = targetBlock.block->findBlockByUniqueName(replacedName);
         const auto  position      = replacedBlock ? replacedBlock->storedXY : std::nullopt;
         targetBlock.block->removeChild(replacedName);
@@ -1053,22 +1076,22 @@ bool UiGraphModel::apply(const gr::Message& message) {
             }
         }
 
-    } else if (message.endpoint == graph::kBlockInspected) {
+    } else if (endpoint == graph::kBlockInspected) {
         withBlock(uniqueName(), "requested an unknown block to be updated", [&data](UiGraphBlock& block) { block.setBlockData(data); });
 
-    } else if (message.endpoint == block::kSetting || message.endpoint == block::kStagedSetting) {
-        withBlock(message.serviceName, "requested an unknown block to be changed settings", [&data](UiGraphBlock& block) { block.applySettings(data); });
+    } else if (endpoint == block::kSetting || endpoint == block::kStagedSetting) {
+        withBlock(serviceName, "requested an unknown block to be changed settings", [&data](UiGraphBlock& block) { block.applySettings(data); });
 
-    } else if (message.endpoint == block::kComputeDomainFallback) { // once per run, at start or at a refused kernel
-        withBlock(message.serviceName, "reported a compute-domain fallback of an unknown block", [&data](UiGraphBlock& block) { block.computeDomainFallbackReason = data.value_or<std::string>("reason", std::string("ran on the host")); });
+    } else if (endpoint == block::kComputeDomainFallback) { // once per run, at start or at a refused kernel
+        withBlock(serviceName, "reported a compute-domain fallback of an unknown block", [&data](UiGraphBlock& block) { block.computeDomainFallbackReason = data.value_or<std::string>(std::string_view(gr::message::key::kWarning), std::string("ran on the host")); });
 
-    } else if (message.endpoint == scheduler::kEdgeEmplaced) {
-        targetBlock.block->emplaceEdge(data);
+    } else if (endpoint == scheduler::kEdgeEmplaced) {
+        targetBlock.block->emplaceEdge(edgeDataFromEmplaceReply(data));
 
-    } else if (message.endpoint == scheduler::kEdgeRemoved) {
+    } else if (endpoint == scheduler::kEdgeRemoved) {
         requestFullUpdate();
 
-    } else if (message.endpoint == scheduler::kSchedulerInspected) {
+    } else if (endpoint == scheduler::kSchedulerInspected) {
         // setBlockData, but force setting children data
         targetBlock.block->setBasicBlockData(data);
         targetBlock.block->setSchedulerGraph(data);
@@ -1079,37 +1102,37 @@ bool UiGraphModel::apply(const gr::Message& message) {
         targetBlock.block->blockCategoryInfo = UiGraphBlock::SchedulerBlockInfo{.childrenLoaded = true};
         requestedFullUpdate                  = false;
 
-    } else if (message.endpoint == graph::kGraphInspected) {
+    } else if (endpoint == graph::kGraphInspected) {
         targetBlock.block->setBlockData(data);
 
-    } else if (message.endpoint == graph::kRegistryBlockTypes) {
+    } else if (endpoint == graph::kRegistryBlockTypes) {
         updateKnownTypeMap(knownBlockTypes, data);
 
-    } else if (message.endpoint == graph::kRegistrySchedulerTypes) {
+    } else if (endpoint == graph::kRegistrySchedulerTypes) {
         updateKnownTypeMap(knownSchedulerTypes, data);
         knownSchedulerTypes["gr::Graph"] = {"<>"};
 
-    } else if (message.endpoint == "LifecycleState") {
-        auto valueIt = data.find("state");
+    } else if (endpoint == "LifecycleState") {
+        auto valueIt = data.find(std::string_view(gr::message::key::kState));
         if (valueIt != data.end() && valueIt->second.value_or(std::string()) == "RUNNING") {
             gr::log::debug("lifecycle state changed to RUNNING, requesting an update");
             requestFullUpdate();
             requestAvailableBlocksTypesUpdate();
         }
 
-    } else if (message.endpoint == block::kActiveContext) {
-        withBlock(message.serviceName, "requested an unknown block's context change", [&data](UiGraphBlock& block) {
+    } else if (endpoint == block::kActiveContext) {
+        withBlock(serviceName, "requested an unknown block's context change", [&data](UiGraphBlock& block) {
             block.activeContext = UiGraphBlock::ContextTime{
                 .context = data.find_value("gr:context").value_or(gr::pmt::Value{}).value_or(std::string()),
                 .time    = data.find_value("gr:ctx_time").value_or(gr::pmt::Value{}).value_or(std::uint64_t{0}),
             };
         });
 
-    } else if (message.endpoint == block::kSettingsContexts) {
-        if (message.clientRequestID == "all") {
-            withBlock(message.serviceName, "requested an unknown block's known contexts change", [&data](UiGraphBlock& block) {
-                const gr::pmt::Value contextsPmt = data.find_value("contexts").value_or(gr::pmt::Value{});
-                const gr::pmt::Value timesPmt    = data.find_value("times").value_or(gr::pmt::Value{});
+    } else if (endpoint == block::kSettingsContexts) {
+        if (clientRequestID == "all") {
+            withBlock(serviceName, "requested an unknown block's known contexts change", [&data](UiGraphBlock& block) {
+                const gr::pmt::Value contextsPmt = data.find_value(gr::message::key::kContexts).value_or(gr::pmt::Value{});
+                const gr::pmt::Value timesPmt    = data.find_value(gr::message::key::kTimes).value_or(gr::pmt::Value{});
                 const auto           contexts    = contextsPmt.value_or(gr::Tensor<gr::pmt::Value>{});
                 const auto           times       = timesPmt.value_or(gr::Tensor<gr::pmt::Value>{});
                 block.contexts.clear();
@@ -1118,16 +1141,16 @@ bool UiGraphModel::apply(const gr::Message& message) {
                 }
             });
         }
-    } else if (message.endpoint == block::kSettingsCtx) {
-        if (message.clientRequestID == "add" || message.clientRequestID == "rm") {
-            withBlock(message.serviceName, "requested an unknown block's add/remove context", [](UiGraphBlock& block) {
+    } else if (endpoint == block::kSettingsCtx) {
+        if (clientRequestID == "add" || clientRequestID == "rm") {
+            withBlock(serviceName, "requested an unknown block's add/remove context", [](UiGraphBlock& block) {
                 block.getAllContexts();
                 block.getActiveContext();
             });
         }
 
-    } else if (message.endpoint == scheduler::kGraphGRC) {
-        if (auto valueIt = data.find("value"); valueIt != data.end()) {
+    } else if (endpoint == scheduler::kGraphGRC) {
+        if (auto valueIt = data.find(std::string_view(gr::message::key::kYaml)); valueIt != data.end()) {
             gr::log::debug("retrieved the graph .grc");
             auto graphData = gr::pmt::yaml::deserialize(valueIt->second.value_or(std::string{}));
             if (!graphData) {
@@ -1139,24 +1162,21 @@ bool UiGraphModel::apply(const gr::Message& message) {
         } else {
             assert(false);
         }
-    } else if (message.endpoint == graph::kSubgraphExportedPort) {
+    } else if (endpoint == graph::kSubgraphExportedPort) {
         // exported ports read from the meta information, the source of truth, rather than tracked from these export events
         targetBlock.block->requestBlockUpdate();
 
-    } else if (message.endpoint == scheduler::kBlocksGrouped || message.endpoint == scheduler::kBlocksUngrouped) {
+    } else if (endpoint == scheduler::kBlocksGrouped || endpoint == scheduler::kBlocksUngrouped) {
         requestFullUpdate();
 
     } else {
-        if (!message.data) {
-            components::Notification::error(std::format("Not processed: {} data: {}\n", message.endpoint, message.data.error().message));
-        }
         return false;
     }
 
-    if (std::ranges::contains(std::array<std::string_view, 5UZ>{scheduler::kBlockEmplaced, scheduler::kBlockRemoved, scheduler::kBlockReplaced, scheduler::kSchedulerInspected, graph::kGraphInspected}, message.endpoint)) {
+    if (std::ranges::contains(std::array<std::string_view, 5UZ>{scheduler::kBlockEmplaced, scheduler::kBlockRemoved, scheduler::kBlockReplaced, scheduler::kSchedulerInspected, graph::kGraphInspected}, endpoint)) {
         onTopologyChanged();
     }
-    if (std::ranges::contains(std::array<std::string_view, 3UZ>{scheduler::kBlockRemoved, scheduler::kBlockReplaced, scheduler::kSchedulerInspected}, message.endpoint)) {
+    if (std::ranges::contains(std::array<std::string_view, 3UZ>{scheduler::kBlockRemoved, scheduler::kBlockReplaced, scheduler::kSchedulerInspected}, endpoint)) {
         rebuildNameRegistry();
     }
     return true;
@@ -1214,14 +1234,15 @@ void UiGraphBlock::applySettings(const gr::property_map& data) {
 }
 
 gr::property_map gr::od::emplaceEdgeData(std::string sourceBlock, std::string sourcePort, std::string destinationBlock, std::string destinationPort) {
+    using namespace gr::message;
     return gr::property_map{
-        {std::pmr::string(gr::serialization_fields::EDGE_SOURCE_BLOCK), std::move(sourceBlock)},
-        {std::pmr::string(gr::serialization_fields::EDGE_SOURCE_PORT), std::move(sourcePort)},
-        {std::pmr::string(gr::serialization_fields::EDGE_DESTINATION_BLOCK), std::move(destinationBlock)},
-        {std::pmr::string(gr::serialization_fields::EDGE_DESTINATION_PORT), std::move(destinationPort)},
-        {std::pmr::string(gr::serialization_fields::EDGE_MIN_BUFFER_SIZE), gr::Size_t(4096)},
-        {std::pmr::string(gr::serialization_fields::EDGE_WEIGHT), 1},
-        {std::pmr::string(gr::serialization_fields::EDGE_NAME), "edge"},
+        {key::kSourceBlock, std::move(sourceBlock)},
+        {key::kSourcePort, std::move(sourcePort)},
+        {key::kDestinationBlock, std::move(destinationBlock)},
+        {key::kDestinationPort, std::move(destinationPort)},
+        {key::kMinBufferSize, gr::Size_t(4096)},
+        {key::kWeight, std::int32_t{1}},
+        {key::kEdgeName, "edge"},
     };
 }
 

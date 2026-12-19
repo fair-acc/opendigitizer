@@ -18,7 +18,6 @@
 #pragma GCC diagnostic pop
 #endif
 
-#include <gnuradio-4.0/PluginLoader.hpp>
 #include <gnuradio-4.0/basic/StreamToDataSet.hpp>
 #include <gnuradio-4.0/fourier/fft.hpp>
 #include <gnuradio-4.0/meta/UnitTestHelper.hpp>
@@ -51,12 +50,12 @@ template<typename Registry>
 void registerTestBlocks(Registry& registry) {
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wunused-variable"
-    gr::registerBlock<CountSource, float>(registry);
-    gr::registerBlock<ForeverSource, float>(registry);
-    gr::registerBlock<"gr::basic::DataSetSink", gr::basic::DataSetSink, float>(registry);
-    gr::registerBlock<gr::basic::DataSink, float>(registry);
-    gr::registerBlock<gr::blocks::fft::FFT<float, gr::DataSet<float>>>(registry);
-    gr::registerBlock<"gr::basic::StreamToDataSet", gr::basic::StreamToDataSet, float>(registry);
+    std::ignore = registry.template insert<CountSource<float>>();
+    std::ignore = registry.template insert<ForeverSource<float>>();
+    std::ignore = registry.template insert<gr::basic::DataSetSink<float>, "gr::basic::DataSetSink<float32>">();
+    std::ignore = registry.template insert<gr::basic::DataSink<float>>();
+    std::ignore = registry.template insert<gr::blocks::fft::FFT<float, gr::DataSet<float>>>();
+    std::ignore = registry.template insert<gr::basic::StreamToDataSet<float>, "gr::basic::StreamToDataSet<float32>">();
 #pragma GCC diagnostic pop
 }
 
@@ -284,15 +283,11 @@ struct TestApp {
 
     TestConfig config;
 
-    gr::BlockRegistry registry = [] {
-        gr::BlockRegistry r;
-        registerTestBlocks(r);
-        return r;
-    }();
-    gr::PluginLoader        pluginLoader = gr::PluginLoader(registry, gr::globalSchedulerRegistry(), {});
-    majordomo::Broker<>     broker       = majordomo::Broker<>("/PrimaryBroker");
-    AcqWorker               acqWorker    = AcqWorker(broker, &pluginLoader, 50ms);
-    FgWorker                fgWorker     = FgWorker(broker, &pluginLoader, {}, acqWorker);
+    gr::BlockRegistry       registry;
+    bool                    testBlocksRegistered = (registerTestBlocks(registry), true);
+    majordomo::Broker<>     broker               = majordomo::Broker<>("/PrimaryBroker");
+    AcqWorker               acqWorker            = AcqWorker(broker, &registry, 50ms);
+    FgWorker                fgWorker             = FgWorker(broker, &registry, {}, acqWorker);
     std::jthread            brokerThread;
     std::jthread            acqWorkerThread;
     std::jthread            fgWorkerThread;
@@ -401,8 +396,7 @@ struct TestApp {
 
     void setGrc(std::string_view kGrc, auto callback) {
         opendigitizer::flowgraph::Flowgraph fg{std::string(kGrc), {}};
-        gr::Message                         message;
-        message.endpoint = "ReplaceGraphGRC";
+        gr::Message                         message = gr::message::make(gr::message::Command::Set, {.endpoint = "ReplaceGraphGRC"});
         opendigitizer::flowgraph::storeFlowgraphToMessage(fg, message);
 
         const auto serialisedMessage = serialiseMessage(message);

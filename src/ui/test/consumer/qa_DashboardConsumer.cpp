@@ -43,7 +43,7 @@ void registerDemoDashboardBlocks() {
     gr::blocklib::initGrBasicBlocks(registry);
     gr::blocklib::initGrFourierBlocks(registry);
     gr::blocklib::initGrTestingBlocks(registry);
-    gr::registerBlock<gr::filter::BasicFilterProto<gr::UncertainValue<float>, gr::Resampling<1UZ, 1UZ, false>>, "gr::filter::BasicFilterProto<gr::UncertainValue<float32>, gr::Resampling<1, 1, false>>">(registry);
+    std::ignore = registry.insert<gr::filter::BasicFilterProto<gr::UncertainValue<float>, gr::Resampling<1UZ, 1UZ, false>>, "gr::filter::BasicFilterProto<gr::UncertainValue<float32>, gr::Resampling<1, 1, false>>">();
     gr::od::registerWithIdPrefix<gr::od::Arithmetic, float>(registry, gr::od::kOpendigitizerIdPrefix);
     gr::od::registerWithIdPrefix<gr::od::ImPlotSink, float, gr::DataSet<float>>(registry, gr::od::kOpendigitizerIdPrefix);
 }
@@ -105,7 +105,7 @@ int main() {
         for (std::string_view chart : {"XYChart", "YYChart", "SpectrumPlot", "SpectrumView", "SpectrumDensity", "WaterfallPlot", "SurfacePlot"}) {
             expect(registry.contains(std::format("opendigitizer::charts::{}", chart))) << chart;
         }
-        expect(std::ranges::any_of(registry.keys(), [](const auto& key) { return std::string_view(key).starts_with("opendigitizer::ImPlotSink"); })) << "ImPlotSink";
+        expect(std::ranges::any_of(registry.snapshot().blocks(), [](const auto& entry) { return std::string_view(entry.name).starts_with("opendigitizer::ImPlotSink"); })) << "ImPlotSink";
     };
 
     "a dashboard's load error reaches the log history and the toast list"_test = [&] {

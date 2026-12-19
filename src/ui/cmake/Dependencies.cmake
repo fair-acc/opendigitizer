@@ -84,11 +84,11 @@ endif()
 # WASM dynload needs SIDE_MODULE *Plugin.wasm; static-blocklibs matches ci-latest-wasm-static.
 if(EMSCRIPTEN)
   if(OD_WASM_STATIC_BLOCKLIBS)
-    set(INTERNAL_ENABLE_BLOCK_PLUGINS
+    set(GR4_DYNAMIC_MODULES
         OFF
         CACHE BOOL "Build GR4 static block libraries for the OpenDigitizer WASM UI" FORCE)
   else()
-    set(INTERNAL_ENABLE_BLOCK_PLUGINS
+    set(GR4_DYNAMIC_MODULES
         ON
         CACHE BOOL "Build GR4 SIDE_MODULE plugins for the OpenDigitizer WASM UI" FORCE)
   endif()

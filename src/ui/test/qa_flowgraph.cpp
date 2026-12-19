@@ -294,7 +294,7 @@ struct TestApp : public test::ImGuiTestApp { // NOSONAR (more methods than autho
         auto owner = editor.ownersForRoot();
         expect(owner.has_value()) << fatal;
 
-        gState->dashboard->session.graphModel.send(gr::message::Command::Set, owner->scheduler, std::string(gr::scheduler::property::kEmplaceBlock), {{"type", std::move(blockType)}, {"_targetGraph", owner->graph}});
+        gState->dashboard->session.graphModel.send(gr::message::Command::Set, owner->scheduler, std::string(gr::scheduler::property::kEmplaceBlock), {{gr::message::key::kType, std::move(blockType)}, {gr::message::key::kTargetGraph, owner->graph}});
     }
 
     // scattered pairs carry deliberately tangled stored positions (ui_constraints): loading neither arranges nor fits
@@ -2466,7 +2466,7 @@ void registerTestBlocks(Registry& registry) {
     registerWithIdPrefix<test::UnlimitedDoubleTarget>(registry, kOpendigitizerIdPrefix);
     registerWithIdPrefix<test::SliderDoubleTarget>(registry, kOpendigitizerIdPrefix);
     // the explicit alias: GR4 does not register the block under its own name
-    gr::registerBlock<"gr::testing::AtomicCountingSink", gr::testing::AtomicCountingSink, float>(registry);
+    std::ignore = registry.template insert<gr::testing::AtomicCountingSink<float>, "gr::testing::AtomicCountingSink<float32>">();
 #pragma GCC diagnostic pop
 }
 } // namespace
@@ -2500,14 +2500,13 @@ int main(int argc, char* argv[]) {
     auto options             = test::TestOptions::fromArgs(argc, argv);
     options.screenshotPrefix = "flowgraph";
 
-    gr::BlockRegistry&     registry          = gr::globalBlockRegistry();
-    gr::SchedulerRegistry& schedulerRegistry = gr::globalSchedulerRegistry();
+    gr::BlockRegistry& registry = gr::globalBlockRegistry();
 
     registerAppBlocks(registry);
     registerTestBlocks(registry);
 
     // qa_subgraph.grc uses the singlethreaded simple scheduler
-    schedulerRegistry.insert<gr::scheduler::Simple<gr::scheduler::ExecutionPolicy::singleThreaded>>();
+    std::ignore = registry.insert<gr::scheduler::Simple<gr::scheduler::ExecutionPolicy::singleThreaded>>();
 
     TestApp app(options);
 
