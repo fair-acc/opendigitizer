@@ -10,6 +10,7 @@ target_link_libraries(
             majordomo
             disruptor
             gnuradio4::GrBasicBlocksShared
+            gnuradio4::GrCoreBlocksShared
             project_options)
 
 add_subdirectory(test)

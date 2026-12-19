@@ -420,19 +420,19 @@ const boost::ut::suite<"acoustic image"> acousticImageTests = [] {
         expect(rightColumn >= 47UZ && rightColumn <= 48UZ && rightRow >= 19UZ && rightRow <= 20UZ) << std::format("30 deg right at ({}, {})", rightRow, rightColumn);
         const auto [upRow, upColumn] = peakOf(0.0, 20.0);
         expect(upRow >= 8UZ && upRow <= 10UZ && upColumn >= 31UZ && upColumn <= 32UZ) << std::format("20 deg up at ({}, {})", upRow, upColumn);
-        block.flip_horizontal = true;
-        block.settingsChanged({}, {});
+        block.flip_horizontal                  = true;
+        std::ignore                            = block.settingsChanged({}, {});
         const auto [flippedRow, flippedColumn] = peakOf(30.0, 0.0);
         expect(flippedColumn >= 15UZ && flippedColumn <= 16UZ && flippedRow >= 19UZ && flippedRow <= 20UZ) << std::format("mirrored at ({}, {})", flippedRow, flippedColumn);
-        block.flip_horizontal   = false;
-        block.element_positions = uma16Rows(std::array{0UZ, 1UZ, 2UZ, 3UZ, 4UZ, 5UZ, 6UZ, 7UZ});
-        block.settingsChanged({}, {});
+        block.flip_horizontal                   = false;
+        block.element_positions                 = uma16Rows(std::array{0UZ, 1UZ, 2UZ, 3UZ, 4UZ, 5UZ, 6UZ, 7UZ});
+        std::ignore                             = block.settingsChanged({}, {});
         const auto                   firstEight = run(block, lagCurvesOf({std::sin(std::numbers::pi / 6.0), 0.0, std::cos(std::numbers::pi / 6.0)}, std::views::iota(0UZ, 8UZ) | std::ranges::to<std::vector>()));
         const std::span<const float> eight(firstEight.data(), firstEight.size());
         const auto                   eightPeak = static_cast<std::size_t>(std::ranges::max_element(eight) - eight.begin());
         expect(eightPeak % 64UZ >= 47UZ && eightPeak % 64UZ <= 48UZ) << std::format("8 of 16 channels: 30 deg right at column {}", eightPeak % 64UZ);
-        block.element_positions = uma16Rows(std::array{1UZ, 14UZ, 7UZ, 8UZ}); // the corner microphones of the browser pairs
-        block.settingsChanged({}, {});
+        block.element_positions              = uma16Rows(std::array{1UZ, 14UZ, 7UZ, 8UZ}); // the corner microphones of the browser pairs
+        std::ignore                          = block.settingsChanged({}, {});
         const auto                   corners = run(block, lagCurvesOf({std::sin(std::numbers::pi / 6.0), 0.0, std::cos(std::numbers::pi / 6.0)}, {1UZ, 14UZ, 7UZ, 8UZ}));
         const std::span<const float> four(corners.data(), corners.size());
         const auto                   cornerPeak = static_cast<std::size_t>(std::ranges::max_element(four) - four.begin());
@@ -441,16 +441,16 @@ const boost::ut::suite<"acoustic image"> acousticImageTests = [] {
         expect(std::ranges::all_of(std::span(unplaced.data(), unplaced.size()), [](float v) { return v == 0.f; })) << "16 inputs, 4 positions: no map";
         block.element_positions = gr::algorithm::geometry::uma16();
         block.threshold         = 0.9f;
-        block.settingsChanged({}, {});
-        const auto cut = run(block, lagCurvesOf({0.0, 0.0, 1.0}));
+        std::ignore             = block.settingsChanged({}, {});
+        const auto cut          = run(block, lagCurvesOf({0.0, 0.0, 1.0}));
         expect(std::ranges::all_of(std::span(cut.data(), cut.size()), [](float v) { return v == 0.f || v >= 0.9f; }) && std::ranges::contains(std::span(cut.data(), cut.size()), 1.f)) << "below the threshold 0";
         gr::Tensor<float> fivePairs(gr::extents_from, {5UZ, 65UZ});
         std::ranges::fill(std::span(fivePairs.data(), fivePairs.size()), 1.f);
         const auto unpaired = run(block, fivePairs);
         expect(std::ranges::all_of(std::span(unpaired.data(), unpaired.size()), [](float v) { return v == 0.f; })) << "5 lag curves are no pair count: no map";
-        block.width  = 1024U;
-        block.height = 1024U;
-        block.settingsChanged({}, {});
+        block.width          = 1024U;
+        block.height         = 1024U;
+        std::ignore          = block.settingsChanged({}, {});
         const auto oversized = run(block, lagCurvesOf({0.0, 0.0, 1.0}));
         expect(oversized.empty() || std::ranges::all_of(std::span(oversized.data(), oversized.size()), [](float v) { return v == 0.f; })) << "1024x1024 pixels x 120 pairs exceed the lag budget: no map";
         expect(block._lags.empty());

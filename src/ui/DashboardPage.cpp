@@ -202,7 +202,7 @@ void DashboardPage::addSinkForRemoteSource(const SignalData& selectedRemoteSigna
         sinkProperties.emplace("signal_unit", selectedRemoteSignal.unit);
     }
 
-    _dashboard->session.sendToScheduler(gr::scheduler::property::kEmplaceBlock, {{"type", std::string(sinkBlockType)}, {"properties", std::move(sinkProperties)}});
+    _dashboard->session.sendToScheduler(gr::scheduler::property::kEmplaceBlock, {{gr::message::key::kType, std::string(sinkBlockType)}, {gr::message::key::kProperties, std::move(sinkProperties)}});
 }
 
 void DashboardPage::drawBarLeading(LegendItemClickResult& clickResult) noexcept {

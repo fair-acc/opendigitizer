@@ -34,10 +34,10 @@ class GraphSession::Run {
     std::shared_ptr<JobControl>         _pacerControl = std::make_shared<JobControl>();
 
 public:
-    Run(gr::Graph&& graph, gr::PluginLoader& loader) {
+    Run(gr::Graph&& graph, const gr::BlockRegistry& registry) {
         using TScheduler = gr::scheduler::Simple<gr::scheduler::ExecutionPolicy::multiThreadedBlocking>;
         auto scheduler   = std::make_unique<gr::SchedulerWrapper<TScheduler>>();
-        scheduler->blockRef().attachBlockLoader(loader);
+        scheduler->blockRef().attachBlockRegistry(registry);
         _scheduler = std::move(scheduler);
         _scheduler->setGraph(std::move(graph));
         connectAndStart();
@@ -70,7 +70,7 @@ public:
     [[nodiscard]] bool                 isExchangingGraph() const { return _graphExchanging; }
 
     void sendMessage(gr::Message message) {
-        if (message.cmd == gr::message::Command::Set && message.endpoint == gr::scheduler::property::kGraphGRC) {
+        if (gr::message::cmd(message) == gr::message::Command::Set && gr::message::endpoint(message) == gr::scheduler::property::kGraphGRC) {
             _graphExchanging = true;
             wakeProgressWaiters();
             // the pacer must leave before the swap, else it waits on the old graph's progress forever
@@ -97,27 +97,26 @@ public:
                 sendMessage(message);
                 continue;
             }
-            if (message.endpoint != gr::scheduler::property::kGraphGRC) {
+            if (gr::message::endpoint(message) != gr::scheduler::property::kGraphGRC) {
                 std::ignore = model.apply(message);
                 continue;
             }
-            if (!message.data) {
+            const auto data = gr::message::data(message);
+            if (!data) {
                 _graphExchanging = false;
-                components::Notification::error(std::format("Not processed: {} data: {}\n", message.endpoint, message.data.error().message));
+                components::Notification::error(std::format("Not processed: {} data: {}\n", gr::message::endpoint(message), data.error().message));
                 continue;
             }
-            const auto& data = *message.data;
-            const auto  it   = data.find("originalSchedulerState");
-            if (it == data.end()) {
+            if (!data->contains(gr::message::key::kOriginalSchedulerState)) {
                 std::ignore = model.apply(message);
                 continue;
             }
             _graphExchanging = false;
-            if (const auto* originalState = it->second.get_if<int>()) {
+            if (const std::int32_t* originalState = data->get_if(gr::message::key::kOriginalSchedulerState)) {
                 requestStart(static_cast<gr::lifecycle::State>(*originalState));
                 model.requestFullUpdate();
             } else {
-                components::Notification::error(std::format("Invalid originalSchedulerState type in {}", message.endpoint));
+                components::Notification::error(std::format("Invalid originalSchedulerState type in {}", gr::message::endpoint(message)));
             }
         }
         std::ignore = messages.consume(available);
@@ -141,9 +140,12 @@ public:
     void pause() { requestState(gr::lifecycle::State::REQUESTED_PAUSE); }
 
 private:
-    void requestState(gr::lifecycle::State target) { gr::emit<gr::message::Command::Set>(_toScheduler, {{"state", std::string(gr::meta::enumName(target).value_or(""))}}, {.endpoint = gr::block::property::kLifeCycleState, .serviceName = block().uniqueName(), .clientRequestID = "UI"}); }
+    void requestState(gr::lifecycle::State target) { gr::emit<gr::message::Command::Set>(_toScheduler, {{gr::message::key::kState, std::string(gr::meta::enumName(target).value_or(""))}}, {.endpoint = gr::block::property::kLifeCycleState, .serviceName = block().uniqueName(), .clientRequestID = "UI"}); }
 
-    [[nodiscard]] bool isRequestBetweenBlocks(const gr::Message& message) const { return message.cmd == gr::message::Command::Set && !message.serviceName.empty() && message.serviceName != block().uniqueName() && message.serviceName != block().name(); }
+    [[nodiscard]] bool isRequestBetweenBlocks(const gr::Message& message) const {
+        const std::string_view serviceName = gr::message::serviceName(message);
+        return gr::message::cmd(message) == gr::message::Command::Set && !serviceName.empty() && serviceName != block().uniqueName() && serviceName != block().name();
+    }
 
     void connectAndStart() {
         if (!_toScheduler.connect(*block().msgIn) || !block().msgOut->connect(_fromScheduler)) {
@@ -273,7 +275,7 @@ private:
     }
 };
 
-GraphSession::GraphSession(gr::PluginLoader& loader) : _loader(loader) {
+GraphSession::GraphSession(const gr::BlockRegistry& registry) : _registry(registry) {
     graphModel.sendMessage = [this](gr::Message message) { sendMessage(std::move(message)); };
 }
 
@@ -281,7 +283,7 @@ GraphSession::~GraphSession() = default;
 
 void GraphSession::emplaceGraph(gr::Graph&& graph) {
     _run.reset();
-    _run = std::make_unique<Run>(std::move(graph), _loader);
+    _run = std::make_unique<Run>(std::move(graph), _registry);
     graphModel.onTopologyChanged();
 }
 

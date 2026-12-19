@@ -102,11 +102,7 @@ struct UiSide {
     UiSide() { session.emplaceGraph(makeRunningGraph()); }
 
     void setGrc(std::string_view grc) {
-        gr::Message message;
-        message.cmd         = gr::message::Command::Set;
-        message.serviceName = std::string(session.schedulerUniqueName());
-        message.endpoint    = gr::scheduler::property::kGraphGRC;
-        message.data        = gr::property_map{{"value", std::string(grc)}};
+        gr::Message message = gr::message::make(gr::message::Command::Set, {.endpoint = gr::scheduler::property::kGraphGRC, .serviceName = session.schedulerUniqueName()}, gr::property_map{{gr::message::key::kYaml, std::string(grc)}});
         session.sendMessage(std::move(message));
     }
 
@@ -124,15 +120,11 @@ struct UiSide {
 
     void emplaceBlock(std::string_view blockType, std::string_view blockName) {
         session.sendToScheduler(gr::scheduler::property::kEmplaceBlock, //
-            gr::property_map{{"type", std::string(blockType)}, {"properties", gr::property_map{{"name", std::string(blockName)}}}});
+            gr::property_map{{gr::message::key::kType, std::string(blockType)}, {gr::message::key::kProperties, gr::property_map{{"name", std::string(blockName)}}}});
     }
 
     void setSetting(std::string_view blockUniqueName, std::string_view key, gr::pmt::Value value) {
-        gr::Message message;
-        message.cmd         = gr::message::Command::Set;
-        message.serviceName = std::string(blockUniqueName);
-        message.endpoint    = gr::block::property::kSetting;
-        message.data        = gr::property_map{{std::pmr::string(key), std::move(value)}};
+        gr::Message message = gr::message::make(gr::message::Command::Set, {.endpoint = gr::block::property::kSetting, .serviceName = blockUniqueName}, gr::property_map{{std::pmr::string(key), std::move(value)}});
         session.sendMessage(std::move(message));
     }
 
@@ -326,7 +318,7 @@ const suite<"GraphSession settings subscription"> subscriptionTests = [] {
 } // namespace
 
 int main() {
-    std::ignore = gr::registerBlock<gr::testing::NullSource, float>(gr::globalBlockRegistry());
-    std::ignore = gr::registerBlock<gr::testing::NullSink, float>(gr::globalBlockRegistry());
+    std::ignore = gr::globalBlockRegistry().insert<gr::testing::NullSource<float>>();
+    std::ignore = gr::globalBlockRegistry().insert<gr::testing::NullSink<float>>();
     return boost::ut::cfg<boost::ut::override>.run();
 }

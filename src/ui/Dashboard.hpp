@@ -13,7 +13,6 @@
 
 #include <gnuradio-4.0/BlockRegistry.hpp>
 #include <gnuradio-4.0/Graph.hpp>
-#include <gnuradio-4.0/PluginLoader.hpp>
 
 #include "PluginPaths.hpp"
 
@@ -103,10 +102,7 @@ struct Dashboard {
         std::string                        label;
     };
 
-    std::shared_ptr<gr::PluginLoader> pluginLoader = [] {
-        auto pluginPaths = digitizer::resolvePluginSearchPaths();
-        return std::make_shared<gr::PluginLoader>(gr::globalBlockRegistry(), gr::globalSchedulerRegistry(), std::span<const std::string>(pluginPaths));
-    }();
+    gr::BlockRegistry& blockRegistry = globalBlockRegistryWithPlugins();
 
     std::atomic<bool>               isInUse = false;
     std::function<void(Dashboard*)> requestClose;
@@ -120,9 +116,11 @@ struct Dashboard {
     bool                                                   editable    = true;  // .grc dashboard.editable: false starts locked
     gr::property_map                                       windowLayout;
     std::atomic<bool>                                      isInitialised = false;
-    GraphSession                                           session{*pluginLoader};
+    GraphSession                                           session{blockRegistry};
     std::unordered_map<std::string, gr::property_map>      pendingCharts; // by chart_name, until in the graph
     std::uint64_t                                          boundChartsTopology = 0;
+
+    [[nodiscard]] static gr::BlockRegistry& globalBlockRegistryWithPlugins();
 
     Dashboard(std::shared_ptr<opencmw::client::RestClient> client, std::shared_ptr<DashboardDescription> desc);
 

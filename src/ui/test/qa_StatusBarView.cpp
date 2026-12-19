@@ -366,8 +366,8 @@ int main(int argc, char* argv[]) {
 
     auto& registry = gr::globalBlockRegistry();
     registerAppBlocks(registry);
-    std::ignore = gr::registerBlock<ForeignStatusBlock>(registry);
-    std::ignore = gr::registerBlock<TestStatusText>(registry);
+    std::ignore = registry.insert<ForeignStatusBlock>();
+    std::ignore = registry.insert<TestStatusText>();
 
     state.reload(cmrc::ui_test_assets::get_filesystem(), "examples/qa_statusbar.grc", "status bar");
 

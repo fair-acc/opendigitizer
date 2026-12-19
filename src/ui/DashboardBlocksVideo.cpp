@@ -1,4 +1,5 @@
 #include "DashboardBlocks.hpp"
+#include "charts/BlockTypes.hpp"
 
 #include <opendigitizer/video/AcousticImage.hpp>
 #include <opendigitizer/video/BrowserMicrophonePairs.hpp>
@@ -8,14 +9,14 @@
 namespace gr::od {
 
 void registerVideoBlocks(gr::BlockRegistry& registry) {
-    std::ignore = gr::registerBlock<opendigitizer::video::CameraSource>(registry);
-    std::ignore = gr::registerBlock<opendigitizer::video::GreyScale, float, double, std::uint32_t>(registry);
-    std::ignore = gr::registerBlock<opendigitizer::video::ImageCrop, float, double, std::uint32_t>(registry);
-    std::ignore = gr::registerBlock<opendigitizer::video::ImageResize, float, double, std::uint32_t>(registry);
-    std::ignore = gr::registerBlock<opendigitizer::video::ImageDistortion, float, double, std::uint32_t>(registry);
-    std::ignore = gr::registerBlock<opendigitizer::video::AcousticImage>(registry);
+    std::ignore = registry.insert<opendigitizer::video::CameraSource>();
+    insertBlocks<opendigitizer::video::GreyScale, float, double, std::uint32_t>(registry);
+    insertBlocks<opendigitizer::video::ImageCrop, float, double, std::uint32_t>(registry);
+    insertBlocks<opendigitizer::video::ImageResize, float, double, std::uint32_t>(registry);
+    insertBlocks<opendigitizer::video::ImageDistortion, float, double, std::uint32_t>(registry);
+    std::ignore = registry.insert<opendigitizer::video::AcousticImage>();
 #if defined(__EMSCRIPTEN__)
-    std::ignore = gr::registerBlock<opendigitizer::video::BrowserMicrophonePairs>(registry);
+    std::ignore = registry.insert<opendigitizer::video::BrowserMicrophonePairs>();
 #endif
 }
 

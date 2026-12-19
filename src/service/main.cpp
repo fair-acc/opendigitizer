@@ -29,9 +29,10 @@
 #include <thread>
 
 #include <gnuradio-4.0/Export.hpp>
-#include <gnuradio-4.0/PluginLoader.hpp>
+#include <gnuradio-4.0/ModuleSources.hpp>
 
 #include <gnuradio-4.0/GrBasicBlocks.hpp>
+#include <gnuradio-4.0/GrCoreBlocks.hpp>
 #include <gnuradio-4.0/GrElectricalBlocks.hpp>
 #include <gnuradio-4.0/GrFileIoBlocks.hpp>
 #include <gnuradio-4.0/GrFilterBlocks.hpp>
@@ -63,6 +64,7 @@
 namespace {
 template<typename Registry>
 void registerTestBlocks(Registry& registry) {
+    gr::blocklib::initGrCoreBlocks(registry);
     gr::blocklib::initGrBasicBlocks(registry);
     gr::blocklib::initGrElectricalBlocks(registry);
     gr::blocklib::initGrFileIoBlocks(registry);
@@ -72,16 +74,16 @@ void registerTestBlocks(Registry& registry) {
     gr::blocklib::initGrMathBlocks(registry);
     gr::blocklib::initGrTestingBlocks(registry);
     // TODO: make gr-digitizers a proper OOT module
-    gr::registerBlock<fair::picoscope::Picoscope<float, fair::picoscope::Picoscope3000a>, "">(registry);
-    gr::registerBlock<fair::picoscope::Picoscope<float, fair::picoscope::Picoscope4000a>, "">(registry);
-    gr::registerBlock<fair::picoscope::Picoscope<float, fair::picoscope::Picoscope5000a>, "">(registry);
-    gr::registerBlock<fair::picoscope::Picoscope<float, fair::picoscope::Picoscope6000>, "">(registry);
-    gr::registerBlock<fair::picoscope::Picoscope<gr::DataSet<float>, fair::picoscope::Picoscope3000a>, "">(registry);
-    gr::registerBlock<fair::picoscope::Picoscope<gr::DataSet<float>, fair::picoscope::Picoscope4000a>, "">(registry);
-    gr::registerBlock<fair::picoscope::Picoscope<gr::DataSet<float>, fair::picoscope::Picoscope5000a>, "">(registry);
-    gr::registerBlock<fair::picoscope::Picoscope<gr::DataSet<float>, fair::picoscope::Picoscope6000>, "">(registry);
+    std::ignore = registry.template insert<fair::picoscope::Picoscope<float, fair::picoscope::Picoscope3000a>>();
+    std::ignore = registry.template insert<fair::picoscope::Picoscope<float, fair::picoscope::Picoscope4000a>>();
+    std::ignore = registry.template insert<fair::picoscope::Picoscope<float, fair::picoscope::Picoscope5000a>>();
+    std::ignore = registry.template insert<fair::picoscope::Picoscope<float, fair::picoscope::Picoscope6000>>();
+    std::ignore = registry.template insert<fair::picoscope::Picoscope<gr::DataSet<float>, fair::picoscope::Picoscope3000a>>();
+    std::ignore = registry.template insert<fair::picoscope::Picoscope<gr::DataSet<float>, fair::picoscope::Picoscope4000a>>();
+    std::ignore = registry.template insert<fair::picoscope::Picoscope<gr::DataSet<float>, fair::picoscope::Picoscope5000a>>();
+    std::ignore = registry.template insert<fair::picoscope::Picoscope<gr::DataSet<float>, fair::picoscope::Picoscope6000>>();
 #ifdef OPENDIGITIZER_TIMING
-    gr::registerBlock<gr::timing::TimingSource, "">(registry);
+    std::ignore = registry.template insert<gr::timing::TimingSource>();
 #endif
 }
 } // namespace
@@ -187,8 +189,12 @@ int main(int argc, char** argv) {
     if (argc > 1 && strcmp(argv[1], "--list-registered-blocks") == 0) {
         gr::BlockRegistry registry;
         registerTestBlocks(registry);
-        const auto       pluginPaths = digitizer::resolvePluginSearchPaths();
-        gr::PluginLoader pluginLoader(registry, gr::globalSchedulerRegistry(), std::span<const std::string>(pluginPaths));
+        const auto pluginPaths = digitizer::resolvePluginSearchPaths();
+#if defined(GR4_DYNAMIC_MODULES)
+        for (const gr::Error& error : gr::module::attachDirectories(registry, pluginPaths)) {
+            gr::log::warning("plugin not attached: {}", error.message);
+        }
+#endif
 
         std::print("Plugin search paths:\n");
         for (const auto& pluginPath : pluginPaths) {
@@ -196,7 +202,8 @@ int main(int argc, char** argv) {
         }
 
         std::print("Available blocks:\n");
-        for (const auto& blockName : pluginLoader.availableBlocks()) {
+        for (const auto& entry : registry.snapshot().blocks()) {
+            const std::string_view blockName = entry.name;
             std::print("  - {}\n", blockName);
         }
         return 0;
@@ -280,10 +287,16 @@ connections:
     gr::BlockRegistry registry;
     registerTestBlocks(registry);
 
-    auto             pluginPaths = digitizer::resolvePluginSearchPaths();
-    gr::PluginLoader pluginLoader(registry, gr::globalSchedulerRegistry(), pluginPaths);
-    GrAcqWorker      grAcqWorker(*broker, &pluginLoader, 50ms);
-    GrFgWorker       grFgWorker(*broker, &pluginLoader, opendigitizer::flowgraph::Flowgraph{grc, {}}, grAcqWorker);
+#if defined(GR4_DYNAMIC_MODULES)
+    {
+        const auto pluginPaths = digitizer::resolvePluginSearchPaths();
+        for (const gr::Error& error : gr::module::attachDirectories(registry, pluginPaths)) {
+            gr::log::warning("plugin not attached: {}", error.message);
+        }
+    }
+#endif
+    GrAcqWorker grAcqWorker(*broker, &registry, 50ms);
+    GrFgWorker  grFgWorker(*broker, &registry, opendigitizer::flowgraph::Flowgraph{grc, {}}, grAcqWorker);
 
     std::optional<opencmw::majordomo::load_test::Worker<>> loadTestWorker{};
     if (loadTest) {

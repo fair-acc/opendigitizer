@@ -288,7 +288,7 @@ int main(int argc, char* argv[]) {
     auto& registry = gr::globalBlockRegistry();
     registerAppBlocks(registry);
 #if defined(OD_ACOUSTIC_CAMERA)
-    std::ignore = gr::registerBlock<opendigitizer::video::BrowserMicrophonePairs>(registry); // the browser variant's, built not started
+    std::ignore = registry.insert<opendigitizer::video::BrowserMicrophonePairs>(); // the browser variant's, built not started
 #endif
 
     TestApp app(options);

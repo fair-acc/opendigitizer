@@ -13,8 +13,8 @@
 #include <unordered_map>
 
 #include <gnuradio-4.0/Block.hpp>
+#include <gnuradio-4.0/BlockRegistry.hpp>
 #include <gnuradio-4.0/Graph.hpp>
-#include <gnuradio-4.0/PluginLoader.hpp>
 
 #include "UniqueNameRegistry.hpp"
 #include "blocks/DrawableBlockConfig.hpp"
@@ -257,7 +257,7 @@ struct UiGraphBlock {
 };
 
 [[nodiscard]] inline gr::Message makeMessage(gr::message::Command cmd, std::string serviceName, std::string endpoint, gr::property_map data = {}, std::string clientRequestID = {}) { //
-    return gr::Message{.cmd = cmd, .serviceName = std::move(serviceName), .clientRequestID = std::move(clientRequestID), .endpoint = std::move(endpoint), .data = std::move(data)};
+    return gr::message::make(cmd, {.endpoint = endpoint, .serviceName = serviceName, .clientRequestID = clientRequestID}, std::move(data));
 }
 
 [[nodiscard]] inline gr::Message subscriptionMessageForAllBlocksSettings() { return makeMessage(gr::message::Command::Subscribe, "", gr::block::property::kSetting, {}, "UI"); }

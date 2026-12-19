@@ -100,26 +100,19 @@ struct TestApp : public test::ImGuiTestApp {
         for (std::size_t i = 0; i < uniqueNames.size(); ++i) {
             names[i] = uniqueNames[i];
         }
-        gState->dashboard->session.graphModel.send(gr::message::Command::Set, owners.scheduler, std::string(gr::scheduler::property::kGroupBlocks), {{"type", graphType}, {"uniqueNames", std::move(names)}, {"_targetGraph", owners.graph}});
+        gState->dashboard->session.graphModel.send(gr::message::Command::Set, owners.scheduler, std::string(gr::scheduler::property::kGroupBlocks), {{gr::message::key::kType, graphType}, {gr::message::key::kUniqueNames, std::move(names)}, {gr::message::key::kTargetGraph, owners.graph}});
     }
 
-    static void sendUngroupBlocks(const std::string& subgraphUniqueName, const Owners& owners) { gState->dashboard->session.graphModel.send(gr::message::Command::Set, owners.scheduler, std::string(gr::scheduler::property::kUngroupBlocks), {{"uniqueName", subgraphUniqueName}, {"_targetGraph", owners.graph}}); }
+    static void sendUngroupBlocks(const std::string& subgraphUniqueName, const Owners& owners) { gState->dashboard->session.graphModel.send(gr::message::Command::Set, owners.scheduler, std::string(gr::scheduler::property::kUngroupBlocks), {{gr::message::key::kUniqueName, subgraphUniqueName}, {gr::message::key::kTargetGraph, owners.graph}}); }
 
-    static void sendRemoveBlock(const std::string& uniqueName, const Owners& owners) { gState->dashboard->session.graphModel.send(gr::message::Command::Set, owners.scheduler, std::string(gr::scheduler::property::kRemoveBlock), {{"uniqueName", uniqueName}, {"_targetGraph", owners.graph}}); }
+    static void sendRemoveBlock(const std::string& uniqueName, const Owners& owners) { gState->dashboard->session.graphModel.send(gr::message::Command::Set, owners.scheduler, std::string(gr::scheduler::property::kRemoveBlock), {{gr::message::key::kUniqueName, uniqueName}, {gr::message::key::kTargetGraph, owners.graph}}); }
 
-    static void sendEmplaceBlock(const std::string& type, const Owners& owners) { gState->dashboard->session.graphModel.send(gr::message::Command::Set, owners.scheduler, std::string(gr::scheduler::property::kEmplaceBlock), {{"type", type}, {"_targetGraph", owners.graph}}); }
+    static void sendEmplaceBlock(const std::string& type, const Owners& owners) { gState->dashboard->session.graphModel.send(gr::message::Command::Set, owners.scheduler, std::string(gr::scheduler::property::kEmplaceBlock), {{gr::message::key::kType, type}, {gr::message::key::kTargetGraph, owners.graph}}); }
 
     static void sendEmplaceEdge(const std::string& sourceUniqueName, const std::string& sourcePort, const std::string& destinationUniqueName, const std::string& destinationPort, const Owners& owners) {
-        gState->dashboard->session.graphModel.send(gr::message::Command::Set, owners.scheduler, std::string(gr::scheduler::property::kEmplaceEdge),
-            {                                                                                                //
-                {"_targetGraph", owners.graph},                                                              //
-                {std::pmr::string(gr::serialization_fields::EDGE_SOURCE_BLOCK), sourceUniqueName},           //
-                {std::pmr::string(gr::serialization_fields::EDGE_SOURCE_PORT), sourcePort},                  //
-                {std::pmr::string(gr::serialization_fields::EDGE_DESTINATION_BLOCK), destinationUniqueName}, //
-                {std::pmr::string(gr::serialization_fields::EDGE_DESTINATION_PORT), destinationPort},        //
-                {std::pmr::string(gr::serialization_fields::EDGE_MIN_BUFFER_SIZE), gr::Size_t(4096)},        //
-                {std::pmr::string(gr::serialization_fields::EDGE_WEIGHT), 1},                                //
-                {std::pmr::string(gr::serialization_fields::EDGE_NAME), "edge"s}});
+        gr::property_map edgeData = emplaceEdgeData(sourceUniqueName, sourcePort, destinationUniqueName, destinationPort);
+        edgeData.insert_or_assign(std::string_view(gr::message::key::kTargetGraph), owners.graph);
+        gState->dashboard->session.graphModel.send(gr::message::Command::Set, owners.scheduler, std::string(gr::scheduler::property::kEmplaceEdge), std::move(edgeData));
     }
 
     static const UiGraphEdge* findEdge(const UiGraphBlock* graph, std::string_view sourceBlockUniqueName, std::string_view destinationBlockUniqueName) {
@@ -203,7 +196,7 @@ struct TestApp : public test::ImGuiTestApp {
                     UiGraphModel model;
                     model.sendMessage               = [](gr::Message) {};
                     model.rootBlock.blockUniqueName = "root";
-                    const gr::property_map data{{"types", gr::Tensor<gr::pmt::Value>(gr::data_from, {gr::pmt::Value("gr::basic::SignalGenerator<float32>")})}};
+                    const gr::property_map data{{gr::message::key::kTypes, gr::Tensor<gr::pmt::Value>(gr::data_from, {gr::pmt::Value("gr::basic::SignalGenerator<float32>")})}};
                     expect(model.apply(makeMessage(gr::message::Command::Notify, "root", gr::graph::property::kRegistryBlockTypes, data)));
                     expect(eq(model.knownBlockTypes.size(), 1UZ));
                     const auto type = model.knownBlockTypes.find("gr::basic::SignalGenerator");
@@ -211,7 +204,7 @@ struct TestApp : public test::ImGuiTestApp {
                     expect(eq(type->second.size(), 1UZ));
                     expect(type->second.contains("<float32>"));
 
-                    const gr::property_map schedulerData{{"types", gr::Tensor<gr::pmt::Value>(gr::data_from, {gr::pmt::Value("gr::scheduler::Simple<gr::scheduler::ExecutionPolicy::singleThreaded>")})}};
+                    const gr::property_map schedulerData{{gr::message::key::kTypes, gr::Tensor<gr::pmt::Value>(gr::data_from, {gr::pmt::Value("gr::scheduler::Simple<gr::scheduler::ExecutionPolicy::singleThreaded>")})}};
                     expect(model.apply(makeMessage(gr::message::Command::Notify, "root", gr::graph::property::kRegistrySchedulerTypes, schedulerData)));
                     const std::map<std::string, std::set<std::string>> expectedSchedulers{{"gr::Graph", {"<>"}}, {"gr::scheduler::Simple", {"<gr::scheduler::ExecutionPolicy::singleThreaded>"}}};
                     expect(model.knownSchedulerTypes == expectedSchedulers);
@@ -220,7 +213,7 @@ struct TestApp : public test::ImGuiTestApp {
                     UiGraphModel model;
                     model.sendMessage               = [](gr::Message) {};
                     model.rootBlock.blockUniqueName = "root";
-                    const gr::property_map fallback{{"compute_domain", "gpu"}, {"reason", "kernel not translated: f64"}};
+                    const gr::property_map fallback{{"compute_domain", "gpu"}, {gr::message::key::kWarning, "kernel not translated: f64"}};
                     expect(model.apply(makeMessage(gr::message::Command::Notify, "root", gr::block::property::kComputeDomainFallback, fallback)));
                     expect(eq(model.rootBlock.computeDomainFallbackReason, std::string("kernel not translated: f64")));
 
@@ -568,6 +561,11 @@ struct TestApp : public test::ImGuiTestApp {
             expect(eq(subgraph->outputPorts().size(), 1UZ)) << fatal;
             expect(findEdge(rootGraph(), uniqueNameOf("source"), subgraphUniqueName) != nullptr) << fatal;
 
+            const UiGraphEdge* externalEdge = findEdge(rootGraph(), uniqueNameOf("source"), subgraphUniqueName);
+            gState->dashboard->session.graphModel.send(gr::message::Command::Set, rootOwners().scheduler, std::string(gr::scheduler::property::kRemoveEdge), //
+                {{gr::message::key::kTargetGraph, rootOwners().graph}, {gr::message::key::kDestinationBlock, subgraphUniqueName}, {gr::message::key::kDestinationPort, externalEdge->edgeDestinationPort->portName}});
+            expect(gState->waitForReplies(ctx, gr::scheduler::property::kEdgeRemoved)) << "scheduler did not confirm removing the edge into the exported port";
+
             // unexporting takes the internal port name, see FlowgraphEditor::drawPortsMenu
             sendExportPort(subgraphUniqueName, uniqueNameOf("middleA"), "input", "in", "", /*exportFlag*/ false);
             expect(gState->waitForReplies(ctx, gr::graph::property::kSubgraphExportedPort)) << "scheduler did not confirm unexporting";
@@ -672,7 +670,7 @@ struct TestApp : public test::ImGuiTestApp {
         gState->waitUntil(ctx, "the graph has blocks", [] { return gState->hasBlocks(); });
     }
 
-    static void sendExportPort(const std::string& subgraphUniqueName, const std::string& innerBlockUniqueName, const std::string& direction, const std::string& portName, const std::string& exportedName, bool exportFlag = true) { gState->dashboard->session.graphModel.send(gr::message::Command::Set, subgraphUniqueName, std::string(gr::graph::property::kSubgraphExportPort), {{"uniqueBlockName", innerBlockUniqueName}, {"portDirection", direction}, {"portName", portName}, {"exportedName", exportedName}, {"exportFlag", exportFlag}}); }
+    static void sendExportPort(const std::string& subgraphUniqueName, const std::string& innerBlockUniqueName, const std::string& direction, const std::string& portName, const std::string& exportedName, bool exportFlag = true) { gState->dashboard->session.graphModel.send(gr::message::Command::Set, subgraphUniqueName, std::string(gr::graph::property::kSubgraphExportPort), {{gr::message::key::kUniqueName, innerBlockUniqueName}, {gr::message::key::kPortDirection, direction}, {gr::message::key::kPortName, portName}, {gr::message::key::kExportedName, exportedName}, {gr::message::key::kExportFlag, exportFlag}}); }
 
     static std::string graphTypeFor(ImGuiTestContext* ctx) { return std::string(kSubgraphBlockTypenameAndDescriptions[static_cast<std::size_t>(ctx->Test->ArgVariant)].typeName); }
 
@@ -746,7 +744,7 @@ void registerTestBlocks(Registry& registry) {
     registerWithIdPrefix<Arithmetic, float>(registry, kOpendigitizerIdPrefix);
     registerWithIdPrefix<ImPlotSink, float, gr::DataSet<float>>(registry, kOpendigitizerIdPrefix);
     // the explicit alias: GR4 does not register the block under its own name
-    gr::registerBlock<"gr::testing::AtomicCountingSink", gr::testing::AtomicCountingSink, float>(registry);
+    std::ignore = registry.template insert<gr::testing::AtomicCountingSink<float>, "gr::testing::AtomicCountingSink<float32>">();
 #pragma GCC diagnostic pop
 }
 } // namespace
@@ -755,14 +753,13 @@ int main(int argc, char* argv[]) {
     auto options             = test::TestOptions::fromArgs(argc, argv);
     options.screenshotPrefix = "GraphModel";
 
-    gr::BlockRegistry&     registry          = gr::globalBlockRegistry();
-    gr::SchedulerRegistry& schedulerRegistry = gr::globalSchedulerRegistry();
+    gr::BlockRegistry& registry = gr::globalBlockRegistry();
 
     registerAppBlocks(registry);
     registerTestBlocks(registry);
 
     // qa_subgraph.grc uses the singlethreaded simple scheduler
-    schedulerRegistry.insert<gr::scheduler::Simple<gr::scheduler::ExecutionPolicy::singleThreaded>>();
+    std::ignore = registry.insert<gr::scheduler::Simple<gr::scheduler::ExecutionPolicy::singleThreaded>>();
 
     TestApp app(options);
 

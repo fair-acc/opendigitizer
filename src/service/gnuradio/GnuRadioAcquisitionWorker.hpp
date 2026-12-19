@@ -397,7 +397,7 @@ struct DataSetPollerEntry {
 
 template<units::basic_fixed_string serviceName, typename... Meta>
 class GnuRadioAcquisitionWorker : public Worker<serviceName, TimeDomainContext, Empty, Acquisition, Meta...> {
-    gr::PluginLoader*                             _pluginLoader;
+    gr::BlockRegistry*                            _registry;
     std::jthread                                  _notifyThread;
     std::function<void(std::vector<SignalEntry>)> _updateSignalEntriesCallback;
     std::unique_ptr<MsgPortOut>                   _messagesToScheduler;
@@ -410,13 +410,13 @@ class GnuRadioAcquisitionWorker : public Worker<serviceName, TimeDomainContext, 
 public:
     using super_t = Worker<serviceName, TimeDomainContext, Empty, Acquisition, Meta...>;
 
-    explicit GnuRadioAcquisitionWorker(opencmw::URI<opencmw::STRICT> brokerAddress, const opencmw::zmq::Context& context, gr::PluginLoader* pluginLoader, std::chrono::milliseconds rate, Settings settings = {}) : super_t(std::move(brokerAddress), {}, context, std::move(settings)), _pluginLoader(pluginLoader) {
+    explicit GnuRadioAcquisitionWorker(opencmw::URI<opencmw::STRICT> brokerAddress, const opencmw::zmq::Context& context, gr::BlockRegistry* registry, std::chrono::milliseconds rate, Settings settings = {}) : super_t(std::move(brokerAddress), {}, context, std::move(settings)), _registry(registry) {
         // TODO: throw if the external broker does not know TimeDomainContext
         init(rate);
     }
 
     template<typename BrokerType>
-    explicit GnuRadioAcquisitionWorker(BrokerType& broker, gr::PluginLoader* pluginLoader, std::chrono::milliseconds rate) : super_t(broker, {}), _pluginLoader(pluginLoader) {
+    explicit GnuRadioAcquisitionWorker(BrokerType& broker, gr::BlockRegistry* registry, std::chrono::milliseconds rate) : super_t(broker, {}), _registry(registry) {
         // lets the broker filter subscriptions by TimeDomainContext
         opencmw::query::registerTypes(TimeDomainContext(), broker);
         init(rate);
@@ -473,18 +473,20 @@ private:
                 bool       schedulerFinished = false;
 
                 if (stopScheduler) {
-                    emit<Set>(*_messagesToScheduler, {{"state", std::string(magic_enum::enum_name(lifecycle::State::REQUESTED_STOP))}}, {.endpoint = block::property::kLifeCycleState, .serviceName = schedulerUniqueName});
+                    emit<Set>(*_messagesToScheduler, {{gr::message::key::kState, std::string(magic_enum::enum_name(lifecycle::State::REQUESTED_STOP))}}, {.endpoint = block::property::kLifeCycleState, .serviceName = schedulerUniqueName});
                 }
 
                 if (hasScheduler) {
                     bool signalInfoChanged = false;
                     auto messages          = _messagesFromScheduler->streamReader().get(_messagesFromScheduler->streamReader().available());
                     for (const auto& message : messages) {
-                        if (message.endpoint == block::property::kLifeCycleState) {
-                            if (!message.data) {
-                                continue;
-                            }
-                            const auto state = detail::get<std::string>(*message.data, "state");
+                        const auto payload = gr::message::data(message);
+                        if (!payload) {
+                            continue;
+                        }
+                        const gr::property_map settings(*payload);
+                        if (gr::message::endpoint(message) == block::property::kLifeCycleState) {
+                            const auto state = detail::get<std::string>(settings, gr::message::key::kState);
                             if (state) {
                                 if (state.value() == magic_enum::enum_name(lifecycle::State::STOPPED)) {
                                     schedulerFinished = true;
@@ -493,19 +495,15 @@ private:
                             } else {
                                 // TODO
                             }
-                        } else if (message.endpoint == block::property::kSetting) {
-                            auto sinkIt = signalEntryBySink.find(message.serviceName);
+                        } else if (gr::message::endpoint(message) == block::property::kSetting) {
+                            auto sinkIt = signalEntryBySink.find(std::string(gr::message::serviceName(message)));
                             if (sinkIt == signalEntryBySink.end()) {
-                                continue;
-                            }
-                            const auto& settings = message.data;
-                            if (!settings) {
                                 continue;
                             }
                             SignalEntry& entry = sinkIt->second;
 
-                            const auto signalName = detail::get<std::string>(*settings, "signal_name");
-                            const auto sampleRate = detail::get<float>(*settings, "sample_rate");
+                            const auto signalName = detail::get<std::string>(settings, "signal_name");
+                            const auto sampleRate = detail::get<float>(settings, "sample_rate");
                             if (signalName && signalName.value() != entry.name) {
                                 entry.name        = *signalName;
                                 signalInfoChanged = true;
@@ -515,22 +513,22 @@ private:
                                 signalInfoChanged = true;
                             }
                             if (entry.type != SignalType::DataSet) {
-                                const auto signalUnit = detail::get<std::string>(*settings, "signal_unit");
+                                const auto signalUnit = detail::get<std::string>(settings, "signal_unit");
                                 if (signalUnit && signalUnit.value() != entry.unit) {
                                     entry.unit        = *signalUnit;
                                     signalInfoChanged = true;
                                 }
-                                const auto signalQuantity = detail::get<std::string>(*settings, "signal_quantity");
+                                const auto signalQuantity = detail::get<std::string>(settings, "signal_quantity");
                                 if (signalQuantity && signalQuantity.value() != entry.quantity) {
                                     entry.quantity    = *signalQuantity;
                                     signalInfoChanged = true;
                                 }
-                                const auto signalMin = detail::get<float>(*settings, "signal_min");
+                                const auto signalMin = detail::get<float>(settings, "signal_min");
                                 if (signalMin && entry.signalMin != std::optional<float>{*signalMin}) {
                                     entry.signalMin   = *signalMin;
                                     signalInfoChanged = true;
                                 }
-                                const auto signalMax = detail::get<float>(*settings, "signal_max");
+                                const auto signalMax = detail::get<float>(settings, "signal_max");
                                 if (signalMax && entry.signalMax != std::optional<float>{*signalMax}) {
                                     entry.signalMax   = *signalMax;
                                     signalInfoChanged = true;
@@ -595,7 +593,7 @@ private:
                     }
 
                     _scheduler = std::make_unique<scheduler::Simple<scheduler::ExecutionPolicy::singleThreadedBlocking>>();
-                    _scheduler->attachBlockLoader(*_pluginLoader);
+                    _scheduler->attachBlockRegistry(*_registry);
 
                     std::ignore            = _scheduler->exchange(std::move(*pendingFlowGraph.value()));
                     _messagesToScheduler   = std::make_unique<MsgPortOut>();

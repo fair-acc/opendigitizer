@@ -1,15 +1,20 @@
 #ifndef OPENDIGITIZER_CHARTS_BLOCKTYPES_HPP
 #define OPENDIGITIZER_CHARTS_BLOCKTYPES_HPP
 
+#include <array>
 #include <cstdint>
+#include <expected>
 #include <format>
 #include <functional>
 #include <map>
+#include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <tuple>
 #include <utility>
 
+#include <gnuradio-4.0/BlockRegistry.hpp>
 #include <gnuradio-4.0/meta/utils.hpp>
 
 namespace gr::od {
@@ -56,19 +61,42 @@ template<typename TBlock>
     return hash == std::string_view::npos ? std::string(uniqueName) : std::format("{}{}", registeredId(uniqueName.substr(0UZ, hash)), uniqueName.substr(hash));
 }
 
+template<typename TBlock>
+[[nodiscard]] std::expected<void, gr::Error> insertUnderRuntimeName(gr::BlockRegistry& registry, std::string name) {
+    struct NamedModule {
+        std::string                                               name;
+        std::array<gr::module::InstanceEntry, 1>                  entries{};
+        std::array<std::span<const gr::module::InstanceEntry>, 1> units{};
+        gr::module::Tables                                        tables{};
+        gr::module::Descriptor                                    descriptor{};
+    };
+    auto module        = std::make_shared<NamedModule>();
+    module->name       = std::move(name);
+    module->entries[0] = gr::module::InstanceEntry{module->name, gr::meta::type_name<TBlock>(), &gr::module::createBlock<TBlock>};
+    module->units[0]   = std::span<const gr::module::InstanceEntry>{module->entries};
+    module->tables     = gr::module::Tables{module->units, {}, {}};
+    module->descriptor = gr::module::makeDescriptor("", "0", "", module->tables);
+    return registry.attach(gr::ModuleRef(module, &module->descriptor), gr::ModuleOrigin::builtin);
+}
+
+template<template<typename...> typename TBlock, typename... TParameters>
+void insertBlocks(gr::BlockRegistry& registry) {
+    ((std::ignore = registry.insert<TBlock<TParameters>>()), ...);
+}
+
 /// registers TBlock under `<idPrefix><its name below gr::od>`, besides the C++ type name GR4 always registers, and returns that id
 template<typename TBlock>
-const std::string& registerWithIdPrefix(auto& registry, std::string_view idPrefix) {
+const std::string& registerWithIdPrefix(gr::BlockRegistry& registry, std::string_view idPrefix) {
     constexpr std::string_view kTypeName  = gr::meta::type_name<TBlock>();
     constexpr std::string_view kNamespace = "gr::od::";
     static_assert(kTypeName.starts_with(kNamespace));
     std::string id = std::format("{}{}", idPrefix, kTypeName.substr(kNamespace.size()));
-    std::ignore    = registry.template insert<TBlock>(std::format("={}", id));
+    std::ignore    = insertUnderRuntimeName<TBlock>(registry, id);
     return registeredIds().try_emplace(std::string(kTypeName), std::move(id)).first->second;
 }
 
 template<template<typename...> typename TBlock, typename... TParameters>
-void registerWithIdPrefix(auto& registry, std::string_view idPrefix) {
+void registerWithIdPrefix(gr::BlockRegistry& registry, std::string_view idPrefix) {
     (registerWithIdPrefix<TBlock<TParameters>>(registry, idPrefix), ...);
 }
 

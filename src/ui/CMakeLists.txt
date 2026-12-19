@@ -459,6 +459,7 @@ if(NOT EMSCRIPTEN OR OD_WASM_STATIC_BLOCKLIBS)
   target_link_libraries(
     opendigitizer-charts
     INTERFACE gnuradio4::GrBasicBlocksShared
+              gnuradio4::GrCoreBlocksShared
               gnuradio4::GrElectricalBlocksShared
               gnuradio4::GrFileIoBlocksShared
               gnuradio4::GrFilterBlocksShared
@@ -658,7 +659,7 @@ if(EMSCRIPTEN)
       message(
         FATAL_ERROR
           "GNURADIO4_WASM_PLUGIN_FILES is empty. Install GR4 with ci-latest-wasm "
-          "(/opt/gnuradio4-emscripten), build GR4 from source with INTERNAL_ENABLE_BLOCK_PLUGINS=ON, "
+          "(/opt/gnuradio4-emscripten), build GR4 from source with GR4_DYNAMIC_MODULES=ON, "
           "or use the wasm-static-blocklibs preset with ci-latest-wasm-static "
           "(/opt/gnuradio4-emscripten-static).")
     endif()
