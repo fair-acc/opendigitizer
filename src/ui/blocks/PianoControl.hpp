@@ -3,6 +3,7 @@
 
 #include "ImControl.hpp"
 #include "common/LookAndFeel.hpp"
+#include <gnuradio-4.0/BlockGlyphs.hpp>
 
 #include <imgui.h>
 
@@ -23,6 +24,7 @@ namespace gr::od {
 
 struct PianoControl : ImControl<PianoControl> {
     using Description = gr::Doc<"UI control that draws a piano keyboard">;
+    using Icon        = gr::BlockIcon<gr::glyph::kSynthesizer, gr::BlockShape::source>;
 
     using midi_note_t = int;
     struct Key {

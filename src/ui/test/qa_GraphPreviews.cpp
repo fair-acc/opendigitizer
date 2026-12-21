@@ -5,7 +5,6 @@
 #include <common/LookAndFeel.hpp>
 #include <deque>
 
-#include "blocks/Arithmetic.hpp"
 #include "blocks/ImPlotSink.hpp"
 #include "charts/XYChart.hpp"
 
@@ -849,7 +848,6 @@ template<typename Registry>
 void registerTestBlocks(Registry& registry) {
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wunused-variable"
-    registerWithIdPrefix<Arithmetic, float, double>(registry, kOpendigitizerIdPrefix);
     registerWithIdPrefix<ImPlotSink, float, gr::DataSet<float>>(registry, kOpendigitizerIdPrefix);
     registerWithIdPrefix<test::TwoInputSink>(registry, kOpendigitizerIdPrefix);
 #pragma GCC diagnostic pop

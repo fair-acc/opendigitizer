@@ -1,11 +1,9 @@
 #include "DashboardBlocks.hpp"
 #include "TestSinks.hpp"
-#include "blocks/Arithmetic.hpp"
 #include "blocks/ImPlotSink.hpp"
 #include "blocks/RemoteSource.hpp"
 
 #include "blocks/TagSink.hpp"
-#include "blocks/ToUncertainValue.hpp"
 #include "charts/ImageChart.hpp"
 #include "charts/RDSView.hpp"
 #include "charts/SpectrumHelper.hpp"
@@ -14,6 +12,7 @@
 #include <boost/ut.hpp>
 #include <gnuradio-4.0/Graph.hpp>
 #include <gnuradio-4.0/Scheduler.hpp>
+#include <gnuradio-4.0/basic/ConverterBlocks.hpp>
 #include <gnuradio-4.0/fourier/fft.hpp>
 #include <gnuradio-4.0/testing/TagMonitors.hpp>
 #include <gnuradio-4.0/testing/TensorSource.hpp>
@@ -318,13 +317,13 @@ int main() {
     };
 
     // ground truth by construction: means 1 and 2 with standard deviations 0.1 and 0.2, paired in order
-    "ToUncertainValue pairs each value with its standard deviation, which a sink keeps for the charts"_test = [] {
+    "ValueUncertaintyToUncertainValue pairs each value with its standard deviation, which a sink keeps for the charts"_test = [] {
         gr::testing::GraphFixture<> graph;
         auto&                       means = graph.emplace<gr::testing::TagSource<float>>({{"n_samples_max", gr::Size_t{2U}}, {"mark_tag", false}});
         means.values                      = gr::Tensor<float>(gr::data_from, std::vector{1.f, 2.f});
         auto& deviations                  = graph.emplace<gr::testing::TagSource<float>>({{"n_samples_max", gr::Size_t{2U}}, {"mark_tag", false}});
         deviations.values                 = gr::Tensor<float>(gr::data_from, std::vector{0.1f, 0.2f});
-        auto& pair                        = graph.emplace<ToUncertainValue<float>>();
+        auto& pair                        = graph.emplace<gr::blocks::type::converter::ValueUncertaintyToUncertainValue<float>>();
         auto& sink                        = graph.emplace<ImPlotSink<gr::UncertainValue<float>>>({{"name", "pairedSink"}});
         expect(graph.connect<"out", "value">(means, pair).has_value());
         expect(graph.connect<"out", "uncertainty">(deviations, pair).has_value());
@@ -1294,35 +1293,12 @@ int main() {
         expect(eq(skippedBetween(3U, 4U), 0U) && eq(skippedBetween(3U, 9U), 5U) && eq(skippedBetween(9U, 9U), 0U));
     };
 
-    "Arithmetic applies each operation and keeps the previous one for an unknown symbol"_test = [] {
-        const auto apply = [](auto& block, std::string symbol) {
-            std::ignore = block.settings().set({{"operation", std::move(symbol)}});
-            std::ignore = block.settings().activateContext();
-            std::ignore = block.settings().applyStagedParameters();
-        };
-        Arithmetic<double> block;
-        block.init(std::make_shared<gr::Sequence>());
-        expect(eq(block.processOne(6.0, 3.0), 9.0)) << "the default +";
-        for (const auto& [symbol, expected] : {std::pair{"-", 3.0}, std::pair{"*", 18.0}, std::pair{"/", 2.0}, std::pair{"+", 9.0}}) {
-            apply(block, symbol);
-            expect(eq(block.processOne(6.0, 3.0), expected)) << symbol;
-        }
-        apply(block, "*");
-        apply(block, "%");
-        expect(eq(block.processOne(6.0, 3.0), 18.0) && block.operation.value == "*") << "an unknown symbol keeps the previous operation";
-        Arithmetic<float> single;
-        single.init(std::make_shared<gr::Sequence>());
-        apply(single, "-");
-        expect(eq(single.processOne(1.f, 3.f), -2.f));
-    };
-
-    "the dashboard registry provides ImPlotSink for float64, DataSet<float64> and events, Arithmetic for both float types, and the localisation blocks"_test = [] {
+    "the dashboard registry provides ImPlotSink for float64, DataSet<float64> and events, and the localisation blocks"_test = [] {
         gr::BlockRegistry registry;
         registerDashboardBlocks(registry);
         for (const std::string_view name : {"opendigitizer::ImPlotSink<float32>", "opendigitizer::ImPlotSink<float64>", "opendigitizer::ImPlotSink<gr::DataSet<float32>>", "opendigitizer::ImPlotSink<gr::DataSet<float64>>"}) {
             expect(registry.contains(name)) << name;
         }
-        expect(registry.contains("opendigitizer::Arithmetic<float32>") && registry.contains("opendigitizer::Arithmetic<float64>"));
         for (const std::string_view name : {"opendigitizer::ImPlotSink<int16>", "opendigitizer::ImPlotSink<gr::UncertainValue<uint64>>", "opendigitizer::ImPlotSink<gr::DataSet<int8>>", "opendigitizer::ImPlotSink<gr::Tensor<uint16>>", "opendigitizer::ImPlotSink<gr::DataSet<gr::UncertainValue<float32>>>", "opendigitizer::ImPlotSink<gr::DataSet<complex<float32>>>", "opendigitizer::ImPlotSink<complex<float32>>", "opendigitizer::ImPlotSink<gr::UncertainValue<complex<float64>>>"}) {
             expect(registry.contains(name)) << name << "(every sample type in every form, spelt as GR4 spells it)";
         }

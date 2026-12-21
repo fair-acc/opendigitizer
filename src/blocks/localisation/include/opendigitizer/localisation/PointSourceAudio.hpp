@@ -2,6 +2,7 @@
 #define OPENDIGITIZER_LOCALISATION_POINTSOURCEAUDIO_HPP
 
 #include "DelayAssociation.hpp"
+#include <gnuradio-4.0/BlockGlyphs.hpp>
 
 #include <gnuradio-4.0/Block.hpp>
 #include <gnuradio-4.0/BlockRegistry.hpp>
@@ -25,6 +26,7 @@ struct PointSourceAudio : gr::Block<PointSourceAudio> {
     using Description = gr::Doc<R""(@brief What the microphones at `element_positions` record of a point source that clicks every `period` s, paced by `clk`.
 Each click is a raised-cosine pulse, the same amplitude at every microphone (so a threshold trigger dates every channel alike), delayed by |p - r| / c to the sample's fraction.
 Outputs without a microphone are silent, so `element_positions` may change while connected.)"">;
+    using Icon        = gr::BlockIcon<gr::glyph::kPulse, gr::BlockShape::source>;
 
     template<typename U, gr::meta::fixed_string description = "", typename... Arguments>
     using A = gr::Annotated<U, description, Arguments...>;

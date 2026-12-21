@@ -3,6 +3,7 @@
 
 #include "../common/LookAndFeel.hpp"
 #include "ImControl.hpp"
+#include <gnuradio-4.0/BlockGlyphs.hpp>
 
 #include <gnuradio-4.0/Block.hpp>
 
@@ -23,6 +24,7 @@ namespace control {
 
 struct ImControlColor : ImControl<ImControlColor> {
     using Description = gr::Doc<"UI control that picks a color and sends it to connected color properties">;
+    using Icon        = gr::BlockIcon<gr::glyph::kVariable, gr::BlockShape::source>;
 
     gr::Annotated<std::uint32_t, "value", gr::Unit<"Color">> value               = 0U;
     const std::string                                        compatible_type_map = control::colorTypeMap();

@@ -2,6 +2,7 @@
 #define OPENDIGITIZER_UI_BLOCKS_IMCONTROLTOGGLE_HPP
 
 #include "ImControl.hpp"
+#include <gnuradio-4.0/BlockGlyphs.hpp>
 
 #include "../components/StyledWidgets.hpp"
 
@@ -14,6 +15,7 @@ namespace gr::od {
 
 struct ImControlToggle : ImControl<ImControlToggle> {
     using Description = gr::Doc<"UI control that edits a boolean and sets it on the block and property determined by target_map">;
+    using Icon        = gr::BlockIcon<gr::glyph::kSwitch, gr::BlockShape::source>;
 
     bool              value               = false;
     const std::string compatible_type_map = "bool";

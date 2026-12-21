@@ -2,6 +2,7 @@
 #define OPENDIGITIZER_UI_BLOCKS_VALUESOURCE_HPP
 
 #include <gnuradio-4.0/Block.hpp>
+#include <gnuradio-4.0/BlockGlyphs.hpp>
 #include <gnuradio-4.0/BlockRegistry.hpp>
 #include <gnuradio-4.0/Tag.hpp>
 
@@ -14,6 +15,7 @@ namespace gr::od {
 template<typename T>
 struct ValueSource : gr::Block<ValueSource<T>> {
     using Description = gr::Doc<"Publishes its `value` setting as one asynchronous sample each time it is set, dated by the wall clock at publication, e.g. a chart's dragged range sent by message">;
+    using Icon        = gr::BlockIcon<gr::glyph::kConstant, gr::BlockShape::source>;
 
     gr::PortOut<T, gr::Async> out;
 

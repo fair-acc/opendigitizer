@@ -33,7 +33,6 @@
 #include <Dashboard.hpp>
 #include <DashboardPage.hpp>
 
-#include "blocks/Arithmetic.hpp"
 #include "blocks/ImControlChoice.hpp"
 #include "blocks/ImControlNumber.hpp"
 #include "blocks/ImControlText.hpp"
@@ -958,18 +957,18 @@ struct TestApp : public FlowgraphTestApp { // NOSONAR (more methods than authori
 
                 auto& graphModel = gState->dashboard->session.graphModel;
                 graphModel.requestAvailableBlocksTypesUpdate();
-                expect(gState->waitUntil(ctx, "the graph model follows", [&graphModel] { return graphModel.knownBlockTypes.contains("opendigitizer::Arithmetic"); })) << fatal << "the block registry should have reached the UI before the selector is opened\n";
+                expect(gState->waitUntil(ctx, "the graph model follows", [&graphModel] { return graphModel.knownBlockTypes.contains("gr::blocks::math::AddPair"); })) << fatal << "the block registry should have reached the UI before the selector is opened\n";
 
-                const auto arithmeticBlockCount = [] { return std::ranges::count_if(gState->currentRootBlock().childBlocks, [](const auto& child) { return child->blockTypeName == "opendigitizer::Arithmetic<float64>"; }); };
-                expect(arithmeticBlockCount() == 0) << fatal << "initial number of blocks should be 0, verifying that it increases to 1";
+                const auto addPairBlockCount = [] { return std::ranges::count_if(gState->currentRootBlock().childBlocks, [](const auto& child) { return child->blockTypeName == "gr::blocks::math::AddPair<float64, std::plus<float64>>"; }); };
+                expect(addPairBlockCount() == 0) << fatal << "initial number of blocks should be 0, verifying that it increases to 1";
 
                 ctx->SetRef("Test Window");
                 ctx->ItemClick(toolbarButton("Add block..."));
                 ctx->Yield();
 
-                chooseInBlockSelector(ctx, "opendigitizer::Arithmetic", "<float64>");
+                chooseInBlockSelector(ctx, "gr::blocks::math::AddPair", "<float64, std::plus<float64>>");
 
-                expect(gState->waitUntil(ctx, "the graph model follows", [&] { return arithmeticBlockCount() == 1; })) << "the type chosen in the dialog should be emplaced into the graph\n";
+                expect(gState->waitUntil(ctx, "the graph model follows", [&] { return addPairBlockCount() == 1; })) << "the type chosen in the dialog should be emplaced into the graph\n";
 
                 gState->stopScheduler();
             };
@@ -2555,7 +2554,6 @@ template<typename Registry>
 void registerTestBlocks(Registry& registry) {
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wunused-variable"
-    registerWithIdPrefix<Arithmetic, float, double>(registry, kOpendigitizerIdPrefix);
     registerWithIdPrefix<ImPlotSink, float, gr::DataSet<float>>(registry, kOpendigitizerIdPrefix);
     registerWithIdPrefix<ImControlNumber>(registry, kDigitizerUiIdPrefix);
     registerWithIdPrefix<ImControlToggle>(registry, kDigitizerUiIdPrefix);

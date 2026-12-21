@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <charconv>
 #include <format>
+#include <gnuradio-4.0/BlockGlyphs.hpp>
 #include <mutex>
 #include <shared_mutex>
 #include <string_view>
@@ -373,6 +374,7 @@ struct RemoteStreamSourceData {
 template<typename T>
 requires std::is_floating_point_v<T> || gr::UncertainValueLike<T>
 struct RemoteStreamSource : RemoteSourceBase, RemoteSourceCommon<RemoteStreamSource<T>, RemoteStreamSourceData>, gr::Block<RemoteStreamSource<T>> {
+    using Icon   = gr::BlockIcon<gr::glyph::kHttp, gr::BlockShape::source>;
     using Parent = gr::Block<RemoteStreamSource<T>>;
     using Queue  = RemoteSourceCommon<RemoteStreamSource, RemoteStreamSourceData>::Queue;
 
@@ -563,6 +565,7 @@ struct RemoteStreamSource : RemoteSourceBase, RemoteSourceCommon<RemoteStreamSou
 template<typename T>
 requires std::is_floating_point_v<T> || gr::UncertainValueLike<T>
 struct RemoteDataSetSource : RemoteSourceBase, RemoteSourceCommon<RemoteDataSetSource<T>, gr::DataSet<T>>, gr::Block<RemoteDataSetSource<T>> {
+    using Icon   = gr::BlockIcon<gr::glyph::kHttp, gr::BlockShape::source>;
     using Parent = gr::Block<RemoteDataSetSource<T>>;
     using Queue  = RemoteSourceCommon<RemoteDataSetSource, gr::DataSet<T>>::Queue;
 

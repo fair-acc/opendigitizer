@@ -1,7 +1,6 @@
 #include "Dashboard.hpp"
 #include "DashboardBlocks.hpp"
 #include "LogHistory.hpp"
-#include "blocks/Arithmetic.hpp"
 #include "blocks/ImPlotSink.hpp"
 #include "components/ImGuiNotify.hpp"
 
@@ -11,6 +10,7 @@
 #include <gnuradio-4.0/BlockRegistry.hpp>
 #include <gnuradio-4.0/GrBasicBlocks.hpp>
 #include <gnuradio-4.0/GrFourierBlocks.hpp>
+#include <gnuradio-4.0/GrMathBlocks.hpp>
 #include <gnuradio-4.0/GrTestingBlocks.hpp>
 #include <gnuradio-4.0/YamlPmt.hpp>
 #include <gnuradio-4.0/filter/time_domain_filter.hpp>
@@ -44,7 +44,7 @@ void registerDemoDashboardBlocks() {
     gr::blocklib::initGrFourierBlocks(registry);
     gr::blocklib::initGrTestingBlocks(registry);
     std::ignore = registry.insert<gr::filter::BasicFilterProto<gr::UncertainValue<float>, gr::Resampling<1UZ, 1UZ, false>>, "gr::filter::BasicFilterProto<gr::UncertainValue<float32>, gr::Resampling<1, 1, false>>">();
-    gr::od::registerWithIdPrefix<gr::od::Arithmetic, float>(registry, gr::od::kOpendigitizerIdPrefix);
+    gr::blocklib::initGrMathBlocks(registry);
     gr::od::registerWithIdPrefix<gr::od::ImPlotSink, float, gr::DataSet<float>>(registry, gr::od::kOpendigitizerIdPrefix);
 }
 

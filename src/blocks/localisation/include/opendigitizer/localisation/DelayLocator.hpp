@@ -3,6 +3,7 @@
 
 #include "DelayAssociation.hpp"
 #include "DelayConstraints.hpp"
+#include <gnuradio-4.0/BlockGlyphs.hpp>
 
 #include <gnuradio-4.0/Block.hpp>
 #include <gnuradio-4.0/BlockRegistry.hpp>
@@ -32,6 +33,7 @@ struct DelayLocator : gr::Block<DelayLocator> {
     using Description = gr::Doc<R""(@brief Locates a source from dated arrival events: the mean of the consistent intersections of its TDOA hyperbolas or bistatic ellipses, one result event per event.
 A result is published once every receiver of `pairs` has arrived, or a later event shows `coincidence_window` has passed;
 its `trigger_meta_info` = {status, x, y, z, view_z, rms_range_residual, candidate_spread, n_supporting, n_candidates, diagnostics}.)"">;
+    using Icon        = gr::BlockIcon<gr::glyph::kDelayEstimate>;
 
     template<typename U, gr::meta::fixed_string description = "", typename... Arguments>
     using A = gr::Annotated<U, description, Arguments...>;

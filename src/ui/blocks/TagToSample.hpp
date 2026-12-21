@@ -2,6 +2,7 @@
 #define OPENDIGITIZER_TAGTOSAMPLE_HPP
 
 #include <gnuradio-4.0/Block.hpp>
+#include <gnuradio-4.0/BlockGlyphs.hpp>
 #include <gnuradio-4.0/PmtTypeHelpers.hpp>
 
 namespace gr::od {
@@ -9,6 +10,7 @@ namespace gr::od {
 template<typename T>
 struct TagToSample : public gr::Block<TagToSample<T>> {
     using Description = gr::Doc<"Outputs the value of the latest input tag entry named by key_filter, a number or numeric string, on every sample until the next such tag.">;
+    using Icon        = gr::BlockIcon<gr::glyph::kTag>;
 
     gr::PortIn<T>  in;
     gr::PortOut<T> out;

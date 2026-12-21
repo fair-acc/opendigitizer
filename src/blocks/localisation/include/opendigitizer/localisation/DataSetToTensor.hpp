@@ -2,6 +2,7 @@
 #define OPENDIGITIZER_LOCALISATION_DATASETTOTENSOR_HPP
 
 #include <gnuradio-4.0/Block.hpp>
+#include <gnuradio-4.0/BlockGlyphs.hpp>
 #include <gnuradio-4.0/BlockRegistry.hpp>
 #include <gnuradio-4.0/DataSet.hpp>
 #include <gnuradio-4.0/Port.hpp>
@@ -20,6 +21,7 @@ template<typename T>
 struct DataSetToTensor : gr::Block<DataSetToTensor<T>, gr::NoTagPropagation> {
     using Description = gr::Doc<R""(@brief one tensor [S,N] per DataSet of S signals of N samples, signal s in row s (e.g. a MultiChannelRecorder window for PairCrossCorrelation),
 each frame tagged gr:trigger_time (the DataSet's timestamp) and gr:sample_rate (its axis spacing).)"">;
+    using Icon        = gr::BlockIcon<gr::glyph::kTensorMerge>;
 
     template<typename U, gr::meta::fixed_string description = "", typename... Arguments>
     using A = gr::Annotated<U, description, Arguments...>;

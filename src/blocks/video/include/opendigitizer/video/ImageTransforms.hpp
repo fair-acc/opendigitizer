@@ -1,7 +1,9 @@
 #ifndef OPENDIGITIZER_VIDEO_IMAGETRANSFORMS_HPP
 #define OPENDIGITIZER_VIDEO_IMAGETRANSFORMS_HPP
 
+#include "VideoGlyphs.hpp"
 #include <gnuradio-4.0/Block.hpp>
+#include <gnuradio-4.0/BlockGlyphs.hpp>
 #include <gnuradio-4.0/Port.hpp>
 #include <gnuradio-4.0/Tensor.hpp>
 
@@ -114,6 +116,7 @@ template<ImageSample T>
 template<ImageSample T>
 struct GreyScale : gr::Block<GreyScale<T>> {
     using Description = gr::Doc<"@brief Converts packed 0xAARRGGBB frames to ITU-R BT.601 luma: [0, 1] for float/double, [0, 255] for uint32.">;
+    using Icon        = gr::BlockIcon<gr::glyph::kConvert>;
     gr::TensorPortIn<std::uint32_t> in;
     gr::TensorPortOut<T>            out;
 
@@ -138,6 +141,7 @@ struct GreyScale : gr::Block<GreyScale<T>> {
 template<ImageSample T>
 struct ImageCrop : gr::Block<ImageCrop<T>> {
     using Description = gr::Doc<"@brief Crops the region [x, x+width) x [y, y+height) of a frame, clipped to it; width/height 0 extend to the frame edge.">;
+    using Icon        = gr::BlockIcon<opendigitizer::video::glyph::kCrop>;
     template<typename U, gr::meta::fixed_string description = "", typename... Arguments>
     using A = gr::Annotated<U, description, Arguments...>;
 
@@ -178,6 +182,7 @@ struct ImageCrop : gr::Block<ImageCrop<T>> {
 template<ImageSample T>
 struct ImageResize : gr::Block<ImageResize<T>> {
     using Description = gr::Doc<"@brief Resamples frames to width x height, or by `scale` when positive; nearest, bilinear or bicubic (Catmull-Rom) interpolation.">;
+    using Icon        = gr::BlockIcon<gr::glyph::kResample>;
     template<typename U, gr::meta::fixed_string description = "", typename... Arguments>
     using A = gr::Annotated<U, description, Arguments...>;
 
@@ -224,6 +229,7 @@ struct ImageResize : gr::Block<ImageResize<T>> {
 template<ImageSample T>
 struct ImageDistortion : gr::Block<ImageDistortion<T>> {
     using Description = gr::Doc<"@brief Remaps frames, output(x) = input(model(x)); samples outside the input, or from a NaN in the model, take `fill`.">;
+    using Icon        = gr::BlockIcon<gr::glyph::kFunction>;
     template<typename U, gr::meta::fixed_string description = "", typename... Arguments>
     using A = gr::Annotated<U, description, Arguments...>;
 

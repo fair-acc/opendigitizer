@@ -543,12 +543,10 @@ add_library(
   ToolbarView.cpp
   ToolbarView.hpp
   UniqueNameRegistry.hpp
-  blocks/Arithmetic.hpp
   blocks/RemoteSource.hpp
   blocks/SchedulerStateIndicator.hpp
   blocks/StridedWindow.hpp
   blocks/TagToSample.hpp
-  blocks/ToUncertainValue.hpp
   blocks/ImControl.hpp
   blocks/ImControlCamera.hpp
   blocks/ImControlDevice.hpp

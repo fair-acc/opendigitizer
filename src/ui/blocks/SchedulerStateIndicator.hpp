@@ -2,6 +2,7 @@
 #define OPENDIGITIZER_UI_BLOCKS_SCHEDULERSTATEINDICATOR_HPP
 
 #include <format>
+#include <gnuradio-4.0/BlockGlyphs.hpp>
 #include <string>
 
 #include <gnuradio-4.0/Block.hpp>
@@ -14,6 +15,7 @@ namespace gr::od {
 
 struct SchedulerStateIndicator : gr::Block<SchedulerStateIndicator, gr::Drawable<gr::UICategory::StatusBar, "ImGui">> {
     using Description = gr::Doc<"status-bar label with the lifecycle state of its scheduler (a block's state follows its scheduler's)">;
+    using Icon        = gr::BlockIcon<gr::glyph::kVariable>;
 
     GR_MAKE_REFLECTABLE(SchedulerStateIndicator);
 

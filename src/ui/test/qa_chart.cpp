@@ -14,7 +14,6 @@
 #include <DashboardPage.hpp>
 #include <ToolbarView.hpp>
 
-#include "blocks/Arithmetic.hpp"
 #include "blocks/ImControlValue.hpp"
 #include "blocks/ImPlotSink.hpp"
 #include "blocks/ValueSource.hpp"
@@ -448,7 +447,6 @@ template<typename Registry>
 void registerTestBlocks(Registry& registry) {
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wunused-variable"
-    registerWithIdPrefix<Arithmetic, float>(registry, kOpendigitizerIdPrefix);
     registerWithIdPrefix<ImPlotSink, float, gr::DataSet<float>>(registry, kOpendigitizerIdPrefix);
 #pragma GCC diagnostic pop
 }

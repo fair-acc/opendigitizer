@@ -1,5 +1,5 @@
 blocks:
-  - id: opendigitizer::Arithmetic<float32>
+  - id: gr::blocks::math::AddPair<float32, std::plus<float32>>
     parameters:
       name: sum sigs
       ui_constraints:

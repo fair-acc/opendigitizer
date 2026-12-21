@@ -15,10 +15,9 @@ blocks:
       amplitude: 1
       sample_rate: 1000
       chunk_size: 40
-  - id: opendigitizer::Arithmetic<float32>
+  - id: gr::blocks::math::AddPair<float32, std::plus<float32>>
     parameters:
       name: sineSum
-      operation: "+"
   - id: opendigitizer::ImPlotSink<float32>
     parameters:
       name: sineSink1

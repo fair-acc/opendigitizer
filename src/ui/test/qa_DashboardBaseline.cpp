@@ -11,7 +11,6 @@
 #include <Dashboard.hpp>
 #include <DashboardPage.hpp>
 
-#include "blocks/Arithmetic.hpp"
 #include "blocks/ImPlotSink.hpp"
 
 #include <cmrc/cmrc.hpp>

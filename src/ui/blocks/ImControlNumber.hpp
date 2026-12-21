@@ -5,6 +5,7 @@
 #include "../components/SliderAndSpinner.hpp"
 #include "../components/StyledWidgets.hpp"
 #include "ImControl.hpp"
+#include <gnuradio-4.0/BlockGlyphs.hpp>
 
 #include <imgui_internal.h>
 
@@ -40,6 +41,7 @@ template<typename T>
 
 struct ImControlNumber : ImControl<ImControlNumber> {
     using Description = gr::Doc<"UI control that edits a number and sets it on the block settings named by target_map">;
+    using Icon        = gr::BlockIcon<gr::glyph::kConstant, gr::BlockShape::source>;
 
     double            value               = 0.;
     const std::string compatible_type_map = control::numberTypeNames();

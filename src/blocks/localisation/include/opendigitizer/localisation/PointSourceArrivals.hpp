@@ -2,6 +2,7 @@
 #define OPENDIGITIZER_LOCALISATION_POINTSOURCEARRIVALS_HPP
 
 #include "DelayAssociation.hpp"
+#include <gnuradio-4.0/BlockGlyphs.hpp>
 
 #include <gnuradio-4.0/Block.hpp>
 #include <gnuradio-4.0/BlockRegistry.hpp>
@@ -23,6 +24,7 @@ GR_REGISTER_BLOCK(opendigitizer::localisation::PointSourceArrivals)
 struct PointSourceArrivals : gr::Block<PointSourceArrivals> {
     using Description = gr::Doc<R""(@brief Arrival events of a point source at the receivers (and, bistatic, its emission), dated by the travel times, every `period` s of the `clk` stream.
 TDOA: one event per receiver at emission + |p - r| / c; bistatic: the transmitter's emission event, then each receiver's echo at emission + (|s - p| + |p - r|) / c.)"">;
+    using Icon        = gr::BlockIcon<gr::glyph::kSinglePulse, gr::BlockShape::source>;
 
     template<typename U, gr::meta::fixed_string description = "", typename... Arguments>
     using A = gr::Annotated<U, description, Arguments...>;

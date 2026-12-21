@@ -2,6 +2,7 @@
 #define OPENDIGITIZER_VIDEO_ACOUSTICIMAGE_HPP
 
 #include "ImageTransforms.hpp"
+#include <gnuradio-4.0/BlockGlyphs.hpp>
 
 #include <gnuradio-4.0/Block.hpp>
 #include <gnuradio-4.0/Port.hpp>
@@ -27,6 +28,7 @@ struct AcousticImage : gr::Block<AcousticImage> {
 Input: pair lag curves [M(M-1)/2, lags] of gr::localisation::PairCrossCorrelation, zero lag at lags/2; output: [height, width] power, normalised to [0, 1] per frame.
 The camera sits at the array centre looking along its normal (+z), image right +x, image up +y.
 Row m of `element_positions` is the microphone behind input channel m; the default is the UMA-16 v2.)"">;
+    using Icon        = gr::BlockIcon<gr::glyph::kMatrix>;
     template<typename U, gr::meta::fixed_string description = "", typename... Arguments>
     using A = gr::Annotated<U, description, Arguments...>;
 

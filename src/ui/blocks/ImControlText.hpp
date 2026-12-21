@@ -2,6 +2,7 @@
 #define OPENDIGITIZER_UI_BLOCKS_IMCONTROLTEXT_HPP
 
 #include "ImControl.hpp"
+#include <gnuradio-4.0/BlockGlyphs.hpp>
 
 #include <gnuradio-4.0/Block.hpp>
 
@@ -14,6 +15,7 @@ namespace gr::od {
 
 struct ImControlText : ImControl<ImControlText> {
     using Description = gr::Doc<"UI control that edits a string and sets it on the block settings determined by target_map">;
+    using Icon        = gr::BlockIcon<gr::glyph::kVariable, gr::BlockShape::source>;
 
     std::string       value;
     const std::string compatible_type_map = "string";

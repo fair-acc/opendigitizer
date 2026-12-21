@@ -3,6 +3,7 @@
 
 #include "CameraTypes.hpp"
 #include "TestCard.hpp"
+#include "VideoGlyphs.hpp"
 #if defined(__EMSCRIPTEN__)
 #include "WasmCamera.hpp"
 #elif defined(__linux__)
@@ -66,6 +67,7 @@ struct CameraSource : gr::Block<CameraSource> {
 A failing, absent or lost camera is replaced by a test card (flagged in `gr:acquisition_flags`) until a device appears.
 Every frame tag carries timing; device, mode and controls follow in `gr:user_data` on the first frame and after a change.
 Tags on the optional `clk` input go unmerged onto the next frame; its end-of-stream ends this stream once they are out.)"">;
+    using Icon        = gr::BlockIcon<opendigitizer::video::glyph::kCamera, gr::BlockShape::source>;
     template<typename T, gr::meta::fixed_string description = "", typename... Arguments>
     using A = gr::Annotated<T, description, Arguments...>;
 
