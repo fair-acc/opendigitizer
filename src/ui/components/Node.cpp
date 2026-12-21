@@ -1,7 +1,6 @@
 #include "Node.hpp"
 
 #include "../common/LookAndFeel.hpp"
-#include "../layout/SvgLayoutDecorations.hpp"
 #include "LcarsOutline.hpp"
 
 #include <imgui_internal.h>
@@ -91,6 +90,29 @@ components::OverlayButtonState drawNodeMenuButton(const char* buttonId, const Im
     return components::drawMenuButton(buttonId, ImRect{ImVec2{topRight.x - side, topRight.y}, ImVec2{topRight.x, topRight.y + side}});
 }
 
+void drawNodeHighlightFrame(ax::NodeEditor::NodeId nodeId, const ImRect& node) {
+    if (LookAndFeel::instance().flowgraph.bandOutlines) {
+        return;
+    }
+    const bool selected = ax::NodeEditor::IsNodeSelected(nodeId);
+    if (!selected && ax::NodeEditor::GetHoveredNode() != nodeId) {
+        return;
+    }
+    const Palette&              palette = LookAndFeel::instance().palette();
+    const ax::NodeEditor::Style nodeEditorDefaults;
+    const float                 width  = selected ? nodeEditorDefaults.SelectedNodeBorderWidth : nodeEditorDefaults.HoveredNodeBorderWidth;
+    const float                 offset = selected ? nodeEditorDefaults.SelectedNodeBorderOffset : nodeEditorDefaults.HoverNodeBorderOffset;
+    ax::NodeEditor::GetNodeBackgroundDrawList(nodeId)->AddRect(node.Min - ImVec2{offset, offset}, node.Max + ImVec2{offset, offset}, ImGui::GetColorU32(selected ? palette.flowgraph.nodeBorderSelected : palette.flowgraph.nodeBorderHovered), std::max(0.f, LookAndFeel::instance().flowgraph.nodeRounding + offset), ImDrawFlags_None, width);
+}
+
+float highlightedBorderWidth(ax::NodeEditor::NodeId nodeId, float borderWidth) {
+    const ax::NodeEditor::Style nodeEditorDefaults;
+    if (ax::NodeEditor::IsNodeSelected(nodeId)) {
+        return std::max(borderWidth, nodeEditorDefaults.SelectedNodeBorderWidth);
+    }
+    return ax::NodeEditor::GetHoveredNode() == nodeId ? std::max(borderWidth, nodeEditorDefaults.HoveredNodeBorderWidth) : borderWidth;
+}
+
 void drawNodeOutline(ax::NodeEditor::NodeId nodeId, const NodeOutline& outline) {
     if (!LookAndFeel::instance().flowgraph.bandOutlines) {
         return;
@@ -128,17 +150,6 @@ void drawNodeOutline(ax::NodeEditor::NodeId nodeId, const NodeOutline& outline) 
     const ImRect inside   = outlinedNode.inner();
     drawList->AddRectFilled(inside.Min, inside.Max, ImGui::GetColorU32(LookAndFeel::instance().palette().flowgraph.nodeBackground)); // its corners lie under the rounded inner corners of the bands
     lcars::drawOutline(drawList, outlinedNode, segments);
-}
-
-void drawBlockGlyph(ImDrawList& drawList, std::string_view glyph, const ImRect& box, ImU32 colour) {
-    if (!glyph.empty()) {
-        layout::drawSvgMask(drawList, glyph, box, colour);
-        return;
-    }
-    const LookAndFeel::Flowgraph& flowgraph = LookAndFeel::instance().flowgraph;
-    const float                   side      = std::min(box.GetWidth(), box.GetHeight());
-    const float                   line      = std::max(1.f, side * flowgraph.placeholderGlyphLinePerSide);
-    drawList.AddRect(box.Min + ImVec2{line, line}, box.Max - ImVec2{line, line}, colour, side * flowgraph.placeholderGlyphRoundingPerSide, ImDrawFlags_None, line);
 }
 
 } // namespace gr::od

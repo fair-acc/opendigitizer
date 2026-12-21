@@ -225,12 +225,14 @@ struct UiGraphBlock {
     /// subgraph blocks change their ports with their exported and imported ports
     void graphResolveEdgePortPointersAndRemoveIfInvalid();
 
-    [[nodiscard]] bool           isPlotSink() const { return isPlotSinkTypeName(blockTypeName); }
-    [[nodiscard]] bool           isChart() const { return isChartTypeName(blockTypeName); }
-    [[nodiscard]] bool           isHidden() const;
-    [[nodiscard]] bool           isUiControl() const;
-    [[nodiscard]] bool           isViewOnlyUiControl() const;
-    [[nodiscard]] bool           usesTargetMap() const { return blockSettings.contains("target_map"); }
+    [[nodiscard]] bool isPlotSink() const { return isPlotSinkTypeName(blockTypeName); }
+    [[nodiscard]] bool isChart() const { return isChartTypeName(blockTypeName); }
+    [[nodiscard]] bool isHidden() const;
+    [[nodiscard]] bool isUiControl() const;
+    [[nodiscard]] bool isViewOnlyUiControl() const;
+    [[nodiscard]] bool usesTargetMap() const { return blockSettings.contains("target_map"); }
+    /// a setting other than those every gr::Block has
+    [[nodiscard]] bool           hasOwnSettings() const;
     [[nodiscard]] constexpr bool isScheduler() const { return std::holds_alternative<SchedulerBlockInfo>(blockCategoryInfo); }
     [[nodiscard]] constexpr bool isGraph() const { return std::holds_alternative<GraphBlockInfo>(blockCategoryInfo); } // unmanaged/unscheduled
 

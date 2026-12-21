@@ -5,6 +5,7 @@
 #include "GraphPreview.hpp"
 
 #include "components/Block.hpp"
+#include "components/BlockOutline.hpp"
 #include "components/ComputeDomainTag.hpp"
 #include "components/LegibleText.hpp"
 #include "components/NewBlockSelector.hpp"
@@ -75,6 +76,8 @@ struct FlowgraphEditor {
         std::vector<ImRect>                   inputPortRects;
         std::vector<ImRect>                   outputPortRects;
         std::optional<ImRect>                 incomingConnectionIndicatorsRect;
+        ImVec2                                nodeTopLeft;
+        std::optional<PortAnchors>            portAnchors; // relative to nodeTopLeft; nullopt: at the pitch of the pin area
     };
 
     struct Buttons {
@@ -365,6 +368,8 @@ struct FlowgraphEditor {
     void                                                drawEdges(std::span<const UiGraphEdge> edges);
     void                                                updateBoundingBoxExteriorHoverTime();
 
+    NodeDrawResult drawGlyphOnlyNode(UiGraphBlock& block, std::span<const UiGraphPort* const> inputPorts, std::span<const UiGraphPort* const> outputPorts, float maxHeight);
+    void           registerPins(std::span<const UiGraphPort* const> inputPorts, std::span<const UiGraphPort* const> outputPorts, ImVec2 nodeSize, NodeDrawResult& result);
     NodeDrawResult drawNode(                                                         //
         UiGraphBlock&                                          block,                //
         const UiGraphModel::ControlledPropertyMap&             controlledProperties, //

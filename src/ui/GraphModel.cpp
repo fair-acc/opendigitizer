@@ -634,6 +634,25 @@ void UiGraphBlock::requestBlockUpdate() {
     }
 }
 
+namespace settings_probe { // not anonymous: Clang flags the unused reflection data of a type with internal linkage
+struct BlockBaseSettingsProbe : gr::Block<BlockBaseSettingsProbe> {
+    gr::PortIn<float> in;
+    GR_MAKE_REFLECTABLE(BlockBaseSettingsProbe, in);
+};
+} // namespace settings_probe
+
+namespace {
+using settings_probe::BlockBaseSettingsProbe;
+
+constexpr auto kBlockBaseSettingNames = []<std::size_t... I>(std::index_sequence<I...>) { //
+    return std::array<std::string_view, sizeof...(I)>{std::string_view{gr::refl::data_member_name<gr::Block<BlockBaseSettingsProbe>, I>}...};
+}(std::make_index_sequence<gr::refl::data_member_count<gr::Block<BlockBaseSettingsProbe>>>{});
+} // namespace
+
+bool UiGraphBlock::hasOwnSettings() const {
+    return std::ranges::any_of(blockSettings, [](const auto& setting) { return !std::ranges::contains(kBlockBaseSettingNames, std::string_view{setting.first}); });
+}
+
 void UiGraphBlock::updateBlockSettingsMetaInformation() {
     const auto findMeta = [this](std::string_view key, std::string_view attr) -> std::optional<gr::pmt::Value> {
         const auto it = blockMetaInformation.find(std::format("{}::{}", key, attr));

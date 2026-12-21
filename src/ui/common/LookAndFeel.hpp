@@ -172,8 +172,10 @@ struct Palette {
         ImVec4 linkHighlighted;
         ImVec4 pinRect;
         ImVec4 pinRectBorder;
+        ImVec4 glyphAccent;       // for #1a73e8 in a block glyph
+        ImVec4 glyphSecondAccent; // for #d9480f in a block glyph
 
-        GR_MAKE_REFLECTABLE(Flowgraph, background, nodeBackground, nodeBorder, gpu, tpu, hostLink, uiControlHighlight, uiControlConnectionIndicator, uiControlPendingConnection, gpuError, uiControlUnlink, uiControlUnlinkPressed, nodeMenuButtonHovered, nodeMenuButtonActive, graphPreviewTarget, graphPreviewBackground, graphPreviewCloseButton, graphPreviewCloseButtonHovered, graphPreviewCloseButtonActive, graphPreviewCloseButtonIcon, boundingBoxExteriorSelection, boundingBoxExteriorSelectionOutline, boundingBoxExteriorSelectionHovered, boundingBoxExteriorSelectionOutlineHovered, grid, nodeBorderHovered, nodeBorderSelected, selectionRect, selectionRectBorder, linkHovered, linkSelected, linkHighlighted, pinRect, pinRectBorder);
+        GR_MAKE_REFLECTABLE(Flowgraph, background, nodeBackground, nodeBorder, gpu, tpu, hostLink, uiControlHighlight, uiControlConnectionIndicator, uiControlPendingConnection, gpuError, uiControlUnlink, uiControlUnlinkPressed, nodeMenuButtonHovered, nodeMenuButtonActive, graphPreviewTarget, graphPreviewBackground, graphPreviewCloseButton, graphPreviewCloseButtonHovered, graphPreviewCloseButtonActive, graphPreviewCloseButtonIcon, boundingBoxExteriorSelection, boundingBoxExteriorSelectionOutline, boundingBoxExteriorSelectionHovered, boundingBoxExteriorSelectionOutlineHovered, grid, nodeBorderHovered, nodeBorderSelected, selectionRect, selectionRectBorder, linkHovered, linkSelected, linkHighlighted, pinRect, pinRectBorder, glyphAccent, glyphSecondAccent);
     } flowgraph;
 
     struct Status {

@@ -29,9 +29,10 @@ void                           applyNodeStyle(ax::NodeEditor::Style& style);
 void                           drawNodeTitle(std::string_view title);
 components::OverlayButtonState drawNodeMenuButton(const char* buttonId, const ImRect& node);
 void                           drawNodeOutline(ax::NodeEditor::NodeId nodeId, const NodeOutline& outline);
-
-/// a rounded square where the block has no glyph
-void drawBlockGlyph(ImDrawList& drawList, std::string_view glyph, const ImRect& box, ImU32 colour);
+/// the node editor's hover and selection frame of a rectangular node, which the flow graph draws itself so shaped nodes can have their own
+void drawNodeHighlightFrame(ax::NodeEditor::NodeId nodeId, const ImRect& node);
+/// the node editor's hover and selection frame width, or the resting `borderWidth`
+[[nodiscard]] float highlightedBorderWidth(ax::NodeEditor::NodeId nodeId, float borderWidth);
 
 } // namespace gr::od
 
