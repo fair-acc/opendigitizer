@@ -6,10 +6,31 @@
 #include <cstddef>
 #include <format>
 #include <memory>
+#include <string>
+#include <utility>
 
 namespace gr::od::layout {
 
 namespace {
+[[nodiscard]] std::string hexOf(ImU32 colour) { return std::format("#{:02x}{:02x}{:02x}", colour >> IM_COL32_R_SHIFT & 0xFFU, colour >> IM_COL32_G_SHIFT & 0xFFU, colour >> IM_COL32_B_SHIFT & 0xFFU); }
+
+[[nodiscard]] std::string replacedAll(std::string text, std::string_view from, std::string_view to) {
+    for (std::size_t at = text.find(from); at != std::string::npos; at = text.find(from, at + to.size())) {
+        text.replace(at, from.size(), to);
+    }
+    return text;
+}
+
+[[nodiscard]] std::vector<std::uint8_t> straightRgbaOf(lunasvg::Bitmap& bitmap, int width, int height) {
+    bitmap.convertToRGBA();
+    const auto                rowBytes = static_cast<std::size_t>(width) * 4UZ;
+    std::vector<std::uint8_t> rgba(rowBytes * static_cast<std::size_t>(height));
+    for (std::size_t row = 0UZ; row < static_cast<std::size_t>(height); ++row) {
+        std::copy_n(bitmap.data() + row * static_cast<std::size_t>(bitmap.stride()), rowBytes, rgba.data() + row * rowBytes);
+    }
+    return rgba;
+}
+
 [[nodiscard]] std::vector<std::uint8_t> alphaOf(const lunasvg::Bitmap& bitmap, int width, int height) {
     const auto                columns = static_cast<std::size_t>(width);
     std::vector<std::uint8_t> coverage(columns * static_cast<std::size_t>(height));
@@ -54,6 +75,24 @@ std::vector<std::uint8_t> rasterizeSvgToAlphaMask(std::string_view source, int w
     return alphaOf(bitmap, width, height);
 }
 
+std::vector<std::uint8_t> rasterizeSvgInTones(std::string_view source, const IconTones& tones, int width, int height) {
+    if (width <= 0 || height <= 0 || detail::unsafeContentOfSvgElements(detail::parseSvgElements(source))) {
+        return {};
+    }
+    std::string toned                                 = replacedAll(std::string(source), "currentColor", hexOf(tones.ink));
+    toned                                             = replacedAll(std::move(toned), "#1a73e8", hexOf(tones.accent));
+    toned                                             = replacedAll(std::move(toned), "#d9480f", hexOf(tones.secondAccent));
+    const std::unique_ptr<lunasvg::Document> document = lunasvg::Document::loadFromData(toned);
+    if (document == nullptr) {
+        return {};
+    }
+    lunasvg::Bitmap bitmap = document->renderToBitmap(width, height);
+    if (bitmap.isNull()) {
+        return {};
+    }
+    return straightRgbaOf(bitmap, width, height);
+}
+
 std::vector<std::uint8_t> rasterizeDrawing(const Drawing& drawing, std::span<const DrawingFill> fills, std::span<const std::string> hiddenIds, int width, int height) {
     const std::unique_ptr<lunasvg::Document> document = lunasvg::Document::loadFromData(drawing.source);
     if (document == nullptr || width <= 0 || height <= 0) {
@@ -68,20 +107,14 @@ std::vector<std::uint8_t> rasterizeDrawing(const Drawing& drawing, std::span<con
         // an attribute set after parsing replaces also what a style declares
         lunasvg::Element element = document->getElementById(fill.id);
         const ImU32      color   = fill.color;
-        element.setAttribute("fill", std::format("#{:02x}{:02x}{:02x}", color >> IM_COL32_R_SHIFT & 0xFFU, color >> IM_COL32_G_SHIFT & 0xFFU, color >> IM_COL32_B_SHIFT & 0xFFU));
+        element.setAttribute("fill", hexOf(color));
         element.setAttribute("fill-opacity", std::format("{}", static_cast<float>(color >> IM_COL32_A_SHIFT & 0xFFU) / 255.f));
     }
     lunasvg::Bitmap bitmap = document->renderToBitmap(width, height);
     if (bitmap.isNull()) {
         return {};
     }
-    bitmap.convertToRGBA();
-    const auto                rowBytes = static_cast<std::size_t>(width) * 4UZ;
-    std::vector<std::uint8_t> rgba(rowBytes * static_cast<std::size_t>(height));
-    for (std::size_t row = 0UZ; row < static_cast<std::size_t>(height); ++row) {
-        std::copy_n(bitmap.data() + row * static_cast<std::size_t>(bitmap.stride()), rowBytes, rgba.data() + row * rowBytes);
-    }
-    return rgba;
+    return straightRgbaOf(bitmap, width, height);
 }
 
 } // namespace gr::od::layout

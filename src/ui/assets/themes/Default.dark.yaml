@@ -75,6 +75,8 @@ palette:
     linkSelected: "@blue.500"
     nodeBackground: "@gray.200"
     nodeBorder: "@gray.900"
+    glyphAccent: "#60A5FA"
+    glyphSecondAccent: "#FB923C"
     gpu: "#F84000"
     tpu: "#26C6DA"
     hostLink: "@gray.700"

@@ -572,6 +572,8 @@ add_library(
   components/Block.hpp
   components/BlockNeighboursPreview.cpp
   components/BlockNeighboursPreview.hpp
+  components/BlockOutline.cpp
+  components/BlockOutline.hpp
   components/BlockShape.hpp
   components/ComputeDomainTag.hpp
   components/DashboardPreview.cpp

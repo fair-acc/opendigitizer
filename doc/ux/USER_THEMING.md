@@ -58,7 +58,7 @@ flowgraph:
 `palette.*` keys), `auto` (`colors.implot.*`). Ramps (`gray`, `blue`, `red`, `orange`, `green`, `magenta`) hold literal
 colours; changing a step changes every key that refers to it, inherited keys included. Lists replace as a whole.
 
-**Keys** (310; all listed in the Themes dialog's Form tab and in `Default.dark.yaml`):
+**Keys** (312; all listed in the Themes dialog's Form tab and in `Default.dark.yaml`):
 
 | Group                      | Holds                                                                                            |
 | -------------------------- | ------------------------------------------------------------------------------------------------ |
@@ -75,6 +75,9 @@ colours; changing a step changes every key that refers to it, inherited keys inc
 | `dashboardStyle.*`         | panes, legend swatches, status dots                                                              |
 | `openDashboardPageStyle.*` | dashboard previews                                                                               |
 | `layouts.file`             | the SVG layout file                                                                              |
+
+Block glyphs use three tones: `currentColor` takes the text colour, GR4's placeholders `#1a73e8` and `#d9480f` take
+`palette.flowgraph.glyphAccent` and `glyphSecondAccent`.
 
 Font files and sizes are not themeable. Numbers are clamped to their range; unknown keys and bad values are dropped with
 a warning.

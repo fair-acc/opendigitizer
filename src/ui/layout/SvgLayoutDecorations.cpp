@@ -217,16 +217,18 @@ void drawLayoutDecorationOfNode(ImDrawList& drawList, const SvgLayout& layout, c
     }
 }
 
-void drawSvgMask(ImDrawList& drawList, std::string_view source, const ImRect& target, ImU32 tint) {
+void drawSvgInTones(ImDrawList& drawList, std::string_view source, const ImRect& target, const IconTones& tones) {
     const ImVec2 pixels = target.GetSize() * ImGui::GetIO().DisplayFramebufferScale;
     const int    width  = static_cast<int>(std::lround(std::clamp(pixels.x, 0.f, kMaxMaskPixels)));
     const int    height = static_cast<int>(std::lround(std::clamp(pixels.y, 0.f, kMaxMaskPixels)));
     if (source.empty() || width <= 0 || height <= 0) {
         return;
     }
-    const std::string key = std::format("svg {:016x} {} {}x{}", std::hash<std::string_view>{}(source), source.size(), width, height);
-    if (ImTextureData* texture = cachedTexture(key, nullptr, width, height, [&] { return createTexture(width, height, whiteOfCoverage(rasterizeSvgToAlphaMask(source, width, height))); })) {
-        drawList.AddImage(texture->GetTexRef(), target.Min, target.Max, ImVec2{0.f, 0.f}, ImVec2{1.f, 1.f}, tint);
+    const auto        opaque = [](ImU32 colour) { return colour | IM_COL32_A_MASK; };
+    const IconTones   drawn{.ink = opaque(tones.ink), .accent = opaque(tones.accent), .secondAccent = opaque(tones.secondAccent)};
+    const std::string key = std::format("svg {:016x} {} {}x{} {:08x} {:08x} {:08x}", std::hash<std::string_view>{}(source), source.size(), width, height, drawn.ink, drawn.accent, drawn.secondAccent);
+    if (ImTextureData* texture = cachedTexture(key, nullptr, width, height, [&] { return createTexture(width, height, rasterizeSvgInTones(source, drawn, width, height)); })) {
+        drawList.AddImage(texture->GetTexRef(), target.Min, target.Max, ImVec2{0.f, 0.f}, ImVec2{1.f, 1.f}, IM_COL32(0xFF, 0xFF, 0xFF, tones.ink >> IM_COL32_A_SHIFT & 0xFFU));
     }
 }
 

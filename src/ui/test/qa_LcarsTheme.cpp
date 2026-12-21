@@ -334,14 +334,14 @@ void registerFramedPopupTest(ImGuiTestEngine* engine) {
 
 namespace {
 
-[[nodiscard]] UiGraphBlock* findDrawnBlockWithPlainName(FlowgraphEditor& editor) {
+[[nodiscard]] UiGraphBlock* findVisibleRectangleWithPlainName(ImGuiTestContext* ctx, FlowgraphEditor& editor) {
     UiGraphBlock* root = editor.rootBlock();
     if (root == nullptr) {
         return nullptr;
     }
-    editor.makeCurrent();
     for (auto& child : root->childBlocks) {
-        if (!child->isHidden() && !child->blockName.contains("::") && ax::NodeEditor::GetNodeSize(ax::NodeEditor::NodeId(child.get())).x > 0.f) {
+        const bool showsItsName = child->iconShape == gr::BlockShape::rectangle && child->iconOutlineSvg.empty() && child->hasOwnSettings();
+        if (showsItsName && !child->isHidden() && !child->blockName.contains("::") && ctx->ItemInfo(std::format("**/{}.menuButton", child->blockName).c_str(), ImGuiTestOpFlags_NoError).ID != 0) {
             return child.get();
         }
     }
@@ -375,11 +375,11 @@ void registerOutlinedNodeTest(ImGuiTestEngine* engine) {
             test::waitUntil(ctx, "the flowgraph editor exists", [&app] { return app.flowgraphPage.editorCount() > 0UZ; });
             FlowgraphEditor& editor = app.flowgraphPage.currentEditor();
             UiGraphBlock*    block  = nullptr;
-            test::waitUntil(ctx, "a node is drawn", [&editor, &block] {
-                block = findDrawnBlockWithPlainName(editor);
+            test::waitUntil(ctx, "the nodes are arranged", [&editor] { return !editor._firstDraw && editor._relayout == FlowgraphEditor::Relayout::Idle; });
+            test::waitUntil(ctx, "a node is drawn", [ctx, &editor, &block] {
+                block = findVisibleRectangleWithPlainName(ctx, editor);
                 return block != nullptr;
             });
-            test::waitUntil(ctx, "the nodes are arranged", [&editor] { return !editor._firstDraw && editor._relayout == FlowgraphEditor::Relayout::Idle; });
             const auto&       flowgraph = LookAndFeel::instance().flowgraph;
             const ImRect      button    = ctx->ItemInfo(std::format("**/{}.menuButton", block->blockName).c_str()).RectFull;
             const ImRect      node      = editor.nodeRectInCanvas(*block);

@@ -20,7 +20,8 @@ void drawLayoutDecorationOfNode(ImDrawList& drawList, const SvgLayout& layout, c
 /// without the elements of `hiddenIds`
 void drawStretched(ImDrawList& drawList, const std::shared_ptr<const Drawing>& drawing, const ImRect& target, std::span<const DrawingFill> fills, std::span<const std::string> hiddenIds);
 
-void drawSvgMask(ImDrawList& drawList, std::string_view source, const ImRect& target, ImU32 tint);
+/// `source` in `tones`, its alpha scaled by the one of `tones.ink`
+void drawSvgInTones(ImDrawList& drawList, std::string_view source, const ImRect& target, const IconTones& tones);
 
 } // namespace gr::od::layout
 

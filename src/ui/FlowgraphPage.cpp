@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <format>
 #include <iterator>
+#include <map>
 #include <optional>
 #include <ranges>
 #include <string_view>
@@ -96,7 +97,54 @@ constexpr const char* kFilterIcon                  = "\u{f0b0}";
 constexpr const char* kRemoveFilterIcon            = "\u{f12d}";
 constexpr const char* kUnknownTypeQuestionMarkIcon = "\u{f059}";
 
-[[nodiscard]] bool hasShapedOutline(const UiGraphBlock& block) { return block.iconShape != gr::BlockShape::rectangle && !block.isGraph() && !block.isScheduler(); }
+[[nodiscard]] const OwnOutline* ownOutlineOf(const UiGraphBlock& block) {
+    if (block.iconOutlineSvg.empty() || block.isGraph() || block.isScheduler()) {
+        return nullptr;
+    }
+    static std::map<std::string, std::optional<OwnOutline>, std::less<>> parsedOutlines;
+    auto                                                                 parsed = parsedOutlines.find(block.iconOutlineSvg);
+    if (parsed == parsedOutlines.end()) {
+        parsed = parsedOutlines.emplace(block.iconOutlineSvg, parseOwnOutline(block.iconOutlineSvg)).first;
+    }
+    return parsed->second ? std::addressof(*parsed->second) : nullptr;
+}
+
+[[nodiscard]] bool hasShapedOutline(const UiGraphBlock& block) { return !block.isGraph() && !block.isScheduler() && (block.iconShape != gr::BlockShape::rectangle || ownOutlineOf(block) != nullptr); }
+
+[[nodiscard]] bool isGlyphOnly(const UiGraphBlock& block) {
+    if (block.isGraph() || block.isScheduler()) {
+        return false;
+    }
+    return !showsName(block.iconShape, ownOutlineOf(block) != nullptr) || (!block.iconGlyphSvg.empty() && !block.hasOwnSettings());
+}
+
+/// of a rectangle with no settings and one port per side, from the node padding of rectangles
+[[nodiscard]] float smallestRectangleHeight(const ImVec4& rectanglePadding) {
+    const auto& flowgraph   = LookAndFeel::instance().flowgraph;
+    const float headerRow   = std::max(flowgraph.glyphSideEms * ImGui::GetFontSize(), flowgraph.minimumBlockSize.y);
+    const float portSpacing = 2.f * (flowgraph.pinHeight + flowgraph.minimumPinGap);
+    return std::max(rectanglePadding.y + headerRow + rectanglePadding.w, portSpacing);
+}
+
+[[nodiscard]] ImVec2 glyphOnlyNodeSize(const UiGraphBlock& block, std::size_t nInputs, std::size_t nOutputs, float maxHeight) {
+    const auto& flowgraph = LookAndFeel::instance().flowgraph;
+    const float glyphSide = flowgraph.glyphSideEms * ImGui::GetFontSize();
+    if (const OwnOutline* own = ownOutlineOf(block)) {
+        return ownOutlineSize(*own, glyphSide, maxHeight);
+    }
+    return glyphOnlyOutlineSize(block.iconShape, nInputs, nOutputs, glyphSide, maxHeight, flowgraph.pinHeight + flowgraph.minimumPinGap);
+}
+
+/// nullopt: a rectangle, whose ports keep the pitch of the pin area
+[[nodiscard]] std::optional<PortAnchors> portAnchorsOfBlock(const UiGraphBlock& block, ImVec2 nodeSize, std::size_t nInputs, std::size_t nOutputs) {
+    if (!hasShapedOutline(block)) {
+        return std::nullopt;
+    }
+    if (const OwnOutline* own = ownOutlineOf(block)) {
+        return portAnchorsOfOutline(*own, nodeSize, nInputs, nOutputs);
+    }
+    return portAnchorsOfOutline(block.iconShape, nodeSize, nInputs, nOutputs);
+}
 
 /// @returns a string view like "int8", "float32", etc. if the given parametrization contains a single type
 [[nodiscard]] std::optional<std::string_view> parametrizationScalarType(std::string_view parametrization) {
@@ -175,41 +223,39 @@ void drawDashedLink(ImDrawList* drawList, ImVec2 start, ImVec2 end, ImU32 color)
     drawList->AddTriangleFilled(end, arrowBase + halfArrowWidth, arrowBase - halfArrowWidth, color);
 }
 
-/// `style` nullptr: drawn client side, which the node editor supports for rectangular port shapes
-ImVec2 addPin(ax::NodeEditor::PinId id, ax::NodeEditor::PinKind kind, const ImVec2& p, ImVec2 size, const DataTypeStyle* style) {
-    const bool   input = kind == ax::NodeEditor::PinKind::Input;
-    const ImVec2 min   = input ? p - ImVec2(size.x, 0) : p;
-    const ImVec2 max   = input ? p + ImVec2(0, size.y) : p + size;
-    const ImVec2 pivot = ImVec2(input ? min.x : max.x, (min.y + max.y) / 2.f);
+struct PinDrawInfo {
+    ImVec2                topLeft;
+    ImVec2                size;
+    ImVec2                pivot; // where links attach
+    std::optional<ImVec2> direction;
+    ImFont*               font     = nullptr;
+    float                 fontSize = 0;
+};
 
+/// `style` nullptr: drawn client side, which the node editor supports for rectangular port shapes
+void addPin(ax::NodeEditor::PinId id, ax::NodeEditor::PinKind kind, const PinDrawInfo& info, const DataTypeStyle* style) {
+    const bool input = kind == ax::NodeEditor::PinKind::Input;
     if (input) {
         ax::NodeEditor::PushStyleVar(ax::NodeEditor::StyleVar_PinArrowSize, LookAndFeel::instance().flowgraph.pinArrowSize);
         ax::NodeEditor::PushStyleVar(ax::NodeEditor::StyleVar_PinArrowWidth, LookAndFeel::instance().flowgraph.pinArrowWidth);
         ax::NodeEditor::PushStyleVar(ax::NodeEditor::StyleVar_SnapLinkToPinDir, 1);
     }
+    if (info.direction) {
+        ax::NodeEditor::PushStyleVar(input ? ax::NodeEditor::StyleVar_TargetDirection : ax::NodeEditor::StyleVar_SourceDirection, *info.direction);
+    }
 
     ax::NodeEditor::BeginPin(id, kind);
-    ax::NodeEditor::PinPivotRect(pivot, pivot);
-    ax::NodeEditor::PinRect(min, max);
+    ax::NodeEditor::PinPivotRect(info.pivot, info.pivot);
+    ax::NodeEditor::PinRect(info.topLeft, info.topLeft + info.size);
     if (style) {
         ax::NodeEditor::PinDrawCallbacks(&drawPinForNodeEditor, &drawHoveredPinForNodeEditor, const_cast<DataTypeStyle*>(style));
     }
     ax::NodeEditor::EndPin();
 
-    if (input) {
-        ax::NodeEditor::PopStyleVar(3);
-    }
-    return pivot;
+    ax::NodeEditor::PopStyleVar((input ? 3 : 0) + (info.direction ? 1 : 0));
 };
 
 std::string getDefaultExportedName(const UiGraphPort* port) { return std::format("{}.{}", port->ownerBlock ? port->ownerBlock->blockName : "UNKNOWN", port->portName); }
-
-struct PinDrawInfo {
-    ImVec2  topLeft;
-    ImVec2  size;
-    ImFont* font     = nullptr;
-    float   fontSize = 0;
-};
 
 std::optional<std::string> exportedPortShortenedDisplayName(const UiGraphPort* port, const UiGraphBlock* exportedTo) {
     auto exportedName = port->getExportedName(exportedTo);
@@ -236,13 +282,19 @@ float minimumPinAreaHeight(std::size_t numPins) {
     return numPins == 0 ? 0.f : static_cast<float>(numPins + 1) * (fg.pinHeight + fg.minimumPinGap);
 }
 
-PinDrawInfo calculatePinDrawInfo(const std::optional<std::string>& displayName, std::size_t index, std::size_t numPins, float anchorX, float blockTopY, float blockHeight, bool isInput) {
-    const auto& fg = LookAndFeel::instance().flowgraph;
+/// `anchor` absolute, nullopt: on the edge at `anchorX`, at the pitch of the pin area
+PinDrawInfo calculatePinDrawInfo(const std::optional<std::string>& displayName, std::size_t index, std::size_t numPins, float anchorX, float blockTopY, float blockHeight, bool isInput, std::optional<PortAnchor> anchor = std::nullopt) {
+    const auto& fg      = LookAndFeel::instance().flowgraph;
+    const float outward = isInput ? -1.f : 1.f;
 
     if (!displayName) {
+        if (anchor) {
+            const ImVec2 size{fg.pinWidth, fg.pinHeight};
+            return {.topLeft = anchor->position - size / 2.f, .size = size, .pivot = anchor->position + anchor->direction * (fg.pinWidth / 2.f), .direction = anchor->direction};
+        }
         const float y = blockTopY + pinLocalPositionY(index, numPins, blockHeight, fg.pinHeight);
         const float x = anchorX - fg.pinWidth / 2;
-        return {.topLeft = {x, y}, .size = {fg.pinWidth, fg.pinHeight}};
+        return {.topLeft = {x, y}, .size = {fg.pinWidth, fg.pinHeight}, .pivot = {anchorX + outward * fg.pinWidth / 2.f, y + fg.pinHeight / 2.f}};
     }
 
     auto* font = LookAndFeel::instance().fontSmall();
@@ -253,10 +305,11 @@ PinDrawInfo calculatePinDrawInfo(const std::optional<std::string>& displayName, 
     const auto  textSize = font->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, displayName->c_str());
     const float tabW     = textSize.x + fg.exportedTabPaddingH * 2;
     const float tabH     = textSize.y + fg.exportedTabPaddingV * 2;
-    const float tabY     = blockTopY + pinLocalPositionY(index, numPins, blockHeight, tabH);
-    const float tabX     = isInput ? (anchorX + fg.exportedTabOverlap - tabW) : (anchorX - fg.exportedTabOverlap);
+    const float edgeX    = anchor ? anchor->position.x : anchorX;
+    const float tabY     = anchor ? anchor->position.y - tabH / 2.f : blockTopY + pinLocalPositionY(index, numPins, blockHeight, tabH);
+    const float tabX     = isInput ? (edgeX + fg.exportedTabOverlap - tabW) : (edgeX - fg.exportedTabOverlap);
 
-    return {.topLeft = {tabX, tabY}, .size = {tabW, tabH}, .font = font, .fontSize = fontSize};
+    return {.topLeft = {tabX, tabY}, .size = {tabW, tabH}, .pivot = {isInput ? tabX : tabX + tabW, tabY + tabH / 2.f}, .font = font, .fontSize = fontSize};
 }
 
 // NavigateTo widens the rect by half of this fraction of its larger dimension per side
@@ -520,15 +573,21 @@ FlowgraphEditor::NodeDrawResult FlowgraphEditor::drawNode(                      
     const bool             isShaped       = hasShapedOutline(block); // drawn after the node, which the node editor leaves unpainted
     const auto             borderWidthVar = imw::node_editor::StyleFloatVar(ax::NodeEditor::StyleVar_NodeBorderWidth, isGroup ? LookAndFeel::instance().flowgraph.subgraphBorderWidth : ax::NodeEditor::GetStyle().NodeBorderWidth);
     const auto             borderColorVar = imw::node_editor::StyleColor(ax::NodeEditor::StyleColor_NodeBorder, isShaped ? ImVec4{} : borderColor);
-    const auto             hoveredVar     = imw::node_editor::StyleColor(ax::NodeEditor::StyleColor_HovNodeBorder, isShaped ? ImVec4{} : ax::NodeEditor::GetStyle().Colors[ax::NodeEditor::StyleColor_HovNodeBorder]);
-    const auto             selectedVar    = imw::node_editor::StyleColor(ax::NodeEditor::StyleColor_SelNodeBorder, isShaped ? ImVec4{} : ax::NodeEditor::GetStyle().Colors[ax::NodeEditor::StyleColor_SelNodeBorder]);
     const auto             backgroundVar  = imw::node_editor::StyleColor(ax::NodeEditor::StyleColor_NodeBg, isShaped ? ImVec4{} : ax::NodeEditor::GetStyle().Colors[ax::NodeEditor::StyleColor_NodeBg]);
+    const bool             glyphOnly      = isGlyphOnly(block);
+    const float            maxGlyphOnlyH  = smallestRectangleHeight(ax::NodeEditor::GetStyle().NodePadding);
+    const ImVec4           pillEnds       = block.iconShape == gr::BlockShape::pill ? ImVec4{ImGui::GetFontSize(), 0.f, ImGui::GetFontSize(), 0.f} : ImVec4{}; // keeps the title inside the round ends
+    const auto             paddingVar     = imw::node_editor::StyleVec4Var(ax::NodeEditor::StyleVar_NodePadding, glyphOnly ? ImVec4{} : ax::NodeEditor::GetStyle().NodePadding + pillEnds);
     imw::node_editor::Node node(blockId);
     if (deviceColour) {
         _deviceColours.insert_or_assign(std::addressof(block), *deviceColour);
     }
 
     this->drawComputeDomainTag(block, computeDomain);
+
+    if (glyphOnly) {
+        return drawGlyphOnlyNode(block, inputPorts, outputPorts, maxGlyphOnlyH);
+    }
 
     const auto  minimumBlockSize    = LookAndFeel::instance().flowgraph.minimumBlockSize;
     const auto  blockScreenPosition = ImGui::GetCursorScreenPos();
@@ -553,7 +612,7 @@ FlowgraphEditor::NodeDrawResult FlowgraphEditor::drawNode(                      
         _blockContextMenuRequest = std::addressof(block);
     }
 
-    {
+    if (showsSettings(block.iconShape, ownOutlineOf(block) != nullptr)) {
         imw::Font font(LookAndFeel::instance().fontSmall());
         ImGui::PushStyleColor(ImGuiCol_Text, withScaledAlpha(ImGui::GetStyleColorVec4(ImGuiCol_Text), _settingsTextAlpha));
         gr::on_scope_exit popTextColour = [] { ImGui::PopStyleColor(); };
@@ -628,37 +687,66 @@ FlowgraphEditor::NodeDrawResult FlowgraphEditor::drawNode(                      
     imw::StyleVar noSpacing(ImGuiStyleVar_ItemSpacing, ImVec2{});
     ImGui::Dummy(ImVec2{});
 
-    // ports registered with the node editor, drawn later
-    auto* exportTarget = exportPortTargetBlock();
-    auto  registerPins = [this, exportTarget, &blockSize, pinAreaHeight](auto& ports, auto position, auto pinType) {
-        if (pinType == ax::NodeEditor::PinKind::Output) {
-            position.x += blockSize.x - ax::NodeEditor::GetStyle().NodePadding.x;
-        }
+    const ImVec2   nodeTopLeftScreen{blockScreenPosition.x - nodeEditorStyle.NodePadding.x, nodeTopScreenY};
+    NodeDrawResult result{
+        .topLeft                          = ImVec2{nodeTopLeftScreen.x, blockScreenPosition.y},
+        .pinAreaHeight                    = pinAreaHeight,
+        .graphPreviewDrawResult           = graphPreviewDrawResult,
+        .incomingConnectionIndicatorsRect = incomingConnectionIndicatorsRect,
+        .nodeTopLeft                      = nodeTopLeftScreen,
+        .portAnchors                      = portAnchorsOfBlock(block, blockSize, inputPorts.size(), outputPorts.size()),
+    };
+    registerPins(inputPorts, outputPorts, blockSize, result);
+    return result;
+}
 
-        const float blockY  = position.y - ax::NodeEditor::GetStyle().NodePadding.y;
-        const bool  isInput = pinType == ax::NodeEditor::PinKind::Input;
+FlowgraphEditor::NodeDrawResult FlowgraphEditor::drawGlyphOnlyNode(UiGraphBlock& block, std::span<const UiGraphPort* const> inputPorts, std::span<const UiGraphPort* const> outputPorts, float maxHeight) {
+    const ImVec2 nodeTopLeft = ImGui::GetCursorScreenPos();
+    const ImVec2 size        = glyphOnlyNodeSize(block, inputPorts.size(), outputPorts.size(), maxHeight);
+    const float  glyphSide   = LookAndFeel::instance().flowgraph.glyphSideEms * ImGui::GetFontSize();
+    ImGui::Dummy(size);
+    if (!block.iconGlyphSvg.empty()) {
+        const OwnOutline* own      = ownOutlineOf(block);
+        const ImRect      glyphBox = own ? glyphBoxOfOutline(*own, size, glyphSide) : glyphBoxOfOutline(block.iconShape, size, glyphSide);
+        drawBlockGlyph(*ImGui::GetWindowDrawList(), block.iconGlyphSvg, ImRect{nodeTopLeft + glyphBox.Min, nodeTopLeft + glyphBox.Max}, ImGui::GetColorU32(ImGuiCol_Text));
+    }
+    if (components::drawMenuButton(std::format("{}.menuButton", block.blockName).c_str(), components::nodeMenuButtonRect(ImVec2{nodeTopLeft.x + size.x, nodeTopLeft.y})).clicked) {
+        _blockContextMenuRequest = std::addressof(block);
+    }
 
+    ImGui::SetCursorScreenPos(nodeTopLeft);
+    imw::StyleVar noSpacing(ImGuiStyleVar_ItemSpacing, ImVec2{});
+    ImGui::Dummy(ImVec2{});
+
+    NodeDrawResult result{
+        .topLeft       = nodeTopLeft,
+        .pinAreaHeight = size.y,
+        .nodeTopLeft   = nodeTopLeft,
+        .portAnchors   = portAnchorsOfBlock(block, size, inputPorts.size(), outputPorts.size()),
+    };
+    registerPins(inputPorts, outputPorts, size, result);
+    return result;
+}
+
+void FlowgraphEditor::registerPins(std::span<const UiGraphPort* const> inputPorts, std::span<const UiGraphPort* const> outputPorts, ImVec2 nodeSize, NodeDrawResult& result) {
+    const UiGraphBlock* exportTarget = exportPortTargetBlock();
+    const auto          registerSide = [&](std::span<const UiGraphPort* const> ports, bool isInput) {
+        const auto*         anchors = result.portAnchors ? std::addressof(isInput ? result.portAnchors->inputs : result.portAnchors->outputs) : nullptr;
+        const float         edgeX   = result.nodeTopLeft.x + (isInput ? 0.f : nodeSize.x);
         std::vector<ImRect> pinRects;
         pinRects.reserve(ports.size());
         for (std::size_t i = 0; i < ports.size(); ++i) {
-            auto portDisplayName = exportedPortShortenedDisplayName(ports[i], exportTarget);
-            auto info            = calculatePinDrawInfo(portDisplayName, i, ports.size(), position.x, blockY, pinAreaHeight, isInput);
-            auto pinPos          = isInput ? ImVec2{info.topLeft.x + info.size.x, info.topLeft.y} : info.topLeft;
-            _pinPivots[ports[i]] = addPin(ax::NodeEditor::PinId(ports[i]), pinType, pinPos, info.size, portDisplayName ? nullptr : &styleForDataType(ports[i]->portType));
+            const auto                      portDisplayName = exportedPortShortenedDisplayName(ports[i], exportTarget);
+            const std::optional<PortAnchor> anchor          = anchors ? std::optional{PortAnchor{result.nodeTopLeft + (*anchors)[i].position, (*anchors)[i].direction}} : std::nullopt;
+            const PinDrawInfo               info            = calculatePinDrawInfo(portDisplayName, i, ports.size(), edgeX, result.nodeTopLeft.y, result.pinAreaHeight, isInput, anchor);
+            addPin(ax::NodeEditor::PinId(ports[i]), isInput ? ax::NodeEditor::PinKind::Input : ax::NodeEditor::PinKind::Output, info, portDisplayName ? nullptr : &styleForDataType(ports[i]->portType));
+            _pinPivots[ports[i]] = info.pivot;
             pinRects.emplace_back(info.topLeft, info.topLeft + info.size);
         }
         return pinRects;
     };
-
-    ImVec2 position = {blockScreenPosition.x - ax::NodeEditor::GetStyle().NodePadding.x, blockScreenPosition.y};
-    return NodeDrawResult{
-        .topLeft                          = position,
-        .pinAreaHeight                    = pinAreaHeight,
-        .graphPreviewDrawResult           = graphPreviewDrawResult,
-        .inputPortRects                   = registerPins(inputPorts, position, ax::NodeEditor::PinKind::Input),
-        .outputPortRects                  = registerPins(outputPorts, blockScreenPosition, ax::NodeEditor::PinKind::Output),
-        .incomingConnectionIndicatorsRect = incomingConnectionIndicatorsRect,
-    };
+    result.inputPortRects  = registerSide(inputPorts, true);
+    result.outputPortRects = registerSide(outputPorts, false);
 }
 
 std::optional<components::BlockDragConnectOverlay> FlowgraphEditor::updateUiControlDragConnect(std::span<UiGraphBlock* const> drawnBlocks) {
@@ -931,12 +1019,12 @@ void placeBlocksWithoutStoredPosition(std::span<UiGraphBlock* const> graphBlocks
 
 void drawPortDecorations(ImDrawList* drawList, std::span<const UiGraphPort* const> ports, const UiGraphBlock* exportTarget, const FlowgraphEditor::NodeDrawResult& blockDrawResult, float anchorX, bool isInput) {
     const auto& flowgraphLookAndFeel = LookAndFeel::instance().flowgraph;
-    const float blockTopY            = blockDrawResult.topLeft.y - ax::NodeEditor::GetStyle().NodePadding.y;
+    const auto* anchors              = blockDrawResult.portAnchors ? std::addressof(isInput ? blockDrawResult.portAnchors->inputs : blockDrawResult.portAnchors->outputs) : nullptr;
 
     for (std::size_t i = 0; i < ports.size(); ++i) {
-        auto portExportedDisplayName = exportedPortShortenedDisplayName(ports[i], exportTarget);
-        auto info                    = calculatePinDrawInfo(portExportedDisplayName, i, ports.size(), anchorX, blockTopY, blockDrawResult.pinAreaHeight, isInput);
-
+        auto                            portExportedDisplayName = exportedPortShortenedDisplayName(ports[i], exportTarget);
+        const std::optional<PortAnchor> anchor                  = anchors ? std::optional{PortAnchor{blockDrawResult.nodeTopLeft + (*anchors)[i].position, (*anchors)[i].direction}} : std::nullopt;
+        auto                            info                    = calculatePinDrawInfo(portExportedDisplayName, i, ports.size(), anchorX, blockDrawResult.nodeTopLeft.y, blockDrawResult.pinAreaHeight, isInput, anchor);
         if (!portExportedDisplayName) {
             // the node editor draws these pins, see addPin()
             if (ImGui::IsMouseHoveringRect(info.topLeft, info.topLeft + info.size)) {
@@ -1060,7 +1148,11 @@ std::optional<FlowgraphEditor::GraphPreviewDrawResult> FlowgraphEditor::drawGrap
         const Palette& palette = LookAndFeel::instance().palette();
         const ImVec4   resting = runningDeviceColour(block, blockComputeDomain(block)).value_or(ax::NodeEditor::GetStyle().Colors[ax::NodeEditor::StyleColor_NodeBorder]);
         const ImVec4   border  = ax::NodeEditor::IsNodeSelected(blockId) ? palette.flowgraph.nodeBorderSelected : (ax::NodeEditor::GetHoveredNode() == blockId ? palette.flowgraph.nodeBorderHovered : resting);
-        drawBlockShape(*ax::NodeEditor::GetNodeBackgroundDrawList(blockId), nodeRect, block.iconShape, ImGui::GetColorU32(LookAndFeel::instance().palette().flowgraph.nodeBackground), ImGui::ColorConvertFloat4ToU32(border), ax::NodeEditor::GetStyle().NodeBorderWidth, LookAndFeel::instance().flowgraph.nodeRounding);
+        if (ownOutlineOf(block) != nullptr) {
+            drawOwnBlockOutline(*ax::NodeEditor::GetNodeBackgroundDrawList(blockId), block.iconOutlineSvg, nodeRect, ImGui::ColorConvertFloat4ToU32(border));
+        } else {
+            drawBlockShape(*ax::NodeEditor::GetNodeBackgroundDrawList(blockId), nodeRect, block.iconShape, ImGui::GetColorU32(palette.flowgraph.nodeBackground), ImGui::ColorConvertFloat4ToU32(border), highlightedBorderWidth(blockId, ax::NodeEditor::GetStyle().NodeBorderWidth), LookAndFeel::instance().flowgraph.nodeRounding);
+        }
     } else {
         drawNodeOutline(blockId, NodeOutline{
                                      .deviceColor                      = runningDeviceColour(block, blockComputeDomain(block)),
@@ -1069,6 +1161,12 @@ std::optional<FlowgraphEditor::GraphPreviewDrawResult> FlowgraphEditor::drawGrap
                                      .outputPortRects                  = blockDrawResult.outputPortRects,
                                      .incomingConnectionIndicatorsRect = blockDrawResult.incomingConnectionIndicatorsRect,
                                  });
+        drawNodeHighlightFrame(blockId, nodeRect);
+    }
+    if (isGlyphOnly(block) && ax::NodeEditor::GetHoveredNode() == blockId) {
+        ax::NodeEditor::Suspend();
+        setTooltip("%s", withoutNamespaceQualifiers(block.blockName).c_str());
+        ax::NodeEditor::Resume();
     }
 
     const std::optional<GraphPreviewDrawResult>& inlineGraphPreview        = blockDrawResult.graphPreviewDrawResult;
@@ -1210,9 +1308,17 @@ FlowgraphEditor::DrawGraphResult FlowgraphEditor::drawGraph(const ImVec2& size, 
             block->storedXY     = UiGraphBlock::StoredXY{position.x, position.y};
         }
     };
-    const int                nHiddenBorderColours = LookAndFeel::instance().flowgraph.canvasBorder ? 0 : 2;
-    gr::on_scope_exit        showBorderAgain      = [nHiddenBorderColours] { ImGui::PopStyleColor(nHiddenBorderColours); };
+    const int                              nHiddenBorderColours = LookAndFeel::instance().flowgraph.canvasBorder ? 0 : 2;
+    gr::on_scope_exit                      showBorderAgain      = [nHiddenBorderColours] { ImGui::PopStyleColor(nHiddenBorderColours); };
+    std::optional<std::pair<float, float>> editorFrameWidths; // hovered, selected: zero while the editor's scope ends, which would frame every node as a rectangle
+    gr::on_scope_exit                      restoreFrameWidths = [&editorFrameWidths] {
+        if (editorFrameWidths) {
+            ax::NodeEditor::GetStyle().HoveredNodeBorderWidth  = editorFrameWidths->first;
+            ax::NodeEditor::GetStyle().SelectedNodeBorderWidth = editorFrameWidths->second;
+        }
+    };
     imw::node_editor::Editor nodeEditor(_editorName.c_str(), size);
+    editorFrameWidths.emplace(std::exchange(ax::NodeEditor::GetStyle().HoveredNodeBorderWidth, 0.f), std::exchange(ax::NodeEditor::GetStyle().SelectedNodeBorderWidth, 0.f));
     applyPinchZoom();
     applyOneFingerPan();
     {
@@ -1682,14 +1788,16 @@ void FlowgraphEditor::sortNodes(UiGraphBlock* rootBlock) const {
         auto&      block     = *blocks[i];
         const auto blockSize = measuredNodeSize(block);
         nodeSizes.push_back({.width = components::uiControlConnectionLabelsWidth(*_graphModel, block) + blockSize.x, .height = blockSize.y});
-        const auto addPortLocations = [&](const auto& ports) {
+        const auto addPortLocations = [&](const auto& ports, bool isInput) {
             const auto orderedPorts = displayedPorts(block, ports);
+            const auto anchors      = portAnchorsOfBlock(block, blockSize, isInput ? orderedPorts.size() : 0UZ, isInput ? 0UZ : orderedPorts.size());
             for (std::size_t port = 0UZ; port < orderedPorts.size(); ++port) {
-                portLocations.emplace(orderedPorts[port], PortLocation{i, pinLocalPositionY(port, orderedPorts.size(), blockSize.y, 0.f)});
+                const float y = anchors ? (isInput ? anchors->inputs : anchors->outputs)[port].position.y : pinLocalPositionY(port, orderedPorts.size(), blockSize.y, 0.f);
+                portLocations.emplace(orderedPorts[port], PortLocation{i, y});
             }
         };
-        addPortLocations(block.inputPorts());
-        addPortLocations(block.outputPorts());
+        addPortLocations(block.inputPorts(), true);
+        addPortLocations(block.outputPorts(), false);
     }
 
     std::vector<flowgraph_layout::Edge> layoutEdges;

@@ -13,6 +13,7 @@
 #include "../GraphModel.hpp"
 #include "../blocks/TargetMap.hpp"
 #include "../common/LookAndFeel.hpp"
+#include "BlockOutline.hpp"
 #include "Dialog.hpp"
 #include "Keypad.hpp"
 #include "SliderAndSpinner.hpp"
@@ -299,6 +300,14 @@ void drawBlockPropertiesEditor(BlockControlsPanelContext& panelContext, UiGraphB
     imw::Child settings("Settings", rect.GetSize(), true, ImGuiWindowFlags_HorizontalScrollbar);
     scrollCurrentWindowWithOneFinger();
     if (!titledByLayout) {
+        if (!block->iconGlyphSvg.empty()) {
+            const float  side = LookAndFeel::instance().flowgraph.glyphSideEms * ImGui::GetFontSize();
+            const ImVec2 at   = ImGui::GetCursorScreenPos();
+            drawBlockGlyph(*ImGui::GetWindowDrawList(), block->iconGlyphSvg, ImRect{at, at + ImVec2{side, side}}, ImGui::GetColorU32(ImGuiCol_Text));
+            ImGui::Dummy(ImVec2{side, side});
+            ImGui::SameLine();
+            ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (side - ImGui::GetTextLineHeight()) / 2.f);
+        }
         ImGui::TextUnformatted(block->blockName.c_str());
     }
 
@@ -343,7 +352,14 @@ void drawBlockTitle(const UiGraphBlock& block, const ImRect& rect) {
     const char*     begin    = block.blockName.c_str();
     const char*     end      = begin + block.blockName.size();
     const ImVec2    textSize = ImGui::CalcTextSize(begin, end);
-    const ImVec2    textMin{rect.Min.x, rect.GetCenter().y - textSize.y / 2.f};
+    float           textX    = rect.Min.x;
+    if (!block.iconGlyphSvg.empty()) {
+        const float  side = std::min(rect.GetHeight(), LookAndFeel::instance().flowgraph.glyphSideEms * ImGui::GetFontSize());
+        const ImVec2 at{rect.Min.x, rect.GetCenter().y - side / 2.f};
+        drawBlockGlyph(*ImGui::GetWindowDrawList(), block.iconGlyphSvg, ImRect{at, at + ImVec2{side, side}}, ImGui::GetColorU32(ImGuiCol_Text));
+        textX += side + ImGui::GetStyle().ItemInnerSpacing.x;
+    }
+    const ImVec2 textMin{textX, rect.GetCenter().y - textSize.y / 2.f};
     ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(), textMin, ImVec2{rect.Max.x, textMin.y + textSize.y}, rect.Max.x, begin, end, &textSize);
 }
 

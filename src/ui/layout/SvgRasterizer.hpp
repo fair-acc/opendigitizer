@@ -3,6 +3,7 @@
 
 #include "SvgLayout.hpp"
 
+#include <compare>
 #include <cstdint>
 #include <span>
 #include <string>
@@ -29,6 +30,18 @@ struct PixelRegion {
 
 /// 8-bit coverage of the SVG document `source` scaled to `width` x `height` pixels; empty if it cannot be rendered
 [[nodiscard]] std::vector<std::uint8_t> rasterizeSvgToAlphaMask(std::string_view source, int width, int height);
+
+/// the three colours of a block icon, which replace `currentColor`, `#1a73e8` and `#d9480f` (gr::isInertSvg)
+struct IconTones {
+    ImU32 ink          = 0U;
+    ImU32 accent       = 0U;
+    ImU32 secondAccent = 0U;
+
+    auto operator<=>(const IconTones&) const = default;
+};
+
+/// straight RGBA of the SVG document `source` drawn in `tones` and scaled to `width` x `height` pixels; empty if it cannot be rendered
+[[nodiscard]] std::vector<std::uint8_t> rasterizeSvgInTones(std::string_view source, const IconTones& tones, int width, int height);
 
 struct DrawingFill {
     std::string id;

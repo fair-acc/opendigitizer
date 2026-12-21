@@ -3,6 +3,7 @@
 #include "../common/Imw.hpp"
 #include "../common/LookAndFeel.hpp"
 #include "Block.hpp"
+#include "BlockOutline.hpp"
 #include "BlockShape.hpp"
 #include "DataTypeStyle.hpp"
 #include "StyledWidgets.hpp"
@@ -80,10 +81,17 @@ namespace {
 
 constexpr float kPreviewFontScale = .7f;
 
+[[nodiscard]] float previewGlyphSide() {
+    const auto& flowgraph = LookAndFeel::instance().flowgraph;
+    return flowgraph.previewBlockHeight - 2.f * flowgraph.previewBlockInnerPadding;
+}
+
+[[nodiscard]] float previewGlyphWidth(const UiGraphBlock& block) { return block.iconGlyphSvg.empty() ? 0.f : previewGlyphSide() + LookAndFeel::instance().flowgraph.previewBlockInnerPadding; }
+
 [[nodiscard]] float widthOfWidestPreviewBlock(const std::set<UiGraphBlock*>& blocks) {
     float maxWidth = 0.0f;
     for (const auto& block : blocks) {
-        maxWidth = std::max(maxWidth, ImGui::CalcTextSize(block->blockName.c_str()).x);
+        maxWidth = std::max(maxWidth, previewGlyphWidth(*block) + ImGui::CalcTextSize(block->blockName.c_str()).x);
     }
     return maxWidth + LookAndFeel::instance().flowgraph.previewBlockInnerPadding * 2;
 }
@@ -284,9 +292,14 @@ void blockNeighboursPreview(BlockControlsPanelContext& context, ImVec2 available
             context.blockClicked(&block);
         }
 
-        const std::string_view text     = shortBlockTitle(block.blockName);
-        const ImVec2           textSize = ImGui::CalcTextSize(text.data(), text.data() + text.size());
-        const ImVec2           textPos  = rectMin + ImVec2((blockWidth - textSize.x) * 0.5f, (blockHeight - textSize.y) * 0.5f);
+        const std::string_view text       = shortBlockTitle(block.blockName);
+        const ImVec2           textSize   = ImGui::CalcTextSize(text.data(), text.data() + text.size());
+        const float            glyphWidth = previewGlyphWidth(block);
+        const ImVec2           glyphPos   = rectMin + ImVec2((blockWidth - glyphWidth - textSize.x) * 0.5f, (blockHeight - previewGlyphSide()) * 0.5f);
+        if (glyphWidth > 0.f) {
+            drawBlockGlyph(*drawList, block.iconGlyphSvg, ImRect{glyphPos, glyphPos + ImVec2{previewGlyphSide(), previewGlyphSide()}}, textColor);
+        }
+        const ImVec2 textPos = ImVec2{glyphPos.x + glyphWidth, rectMin.y + (blockHeight - textSize.y) * 0.5f};
         drawList->AddText(textPos, textColor, text.data(), text.data() + text.size());
     };
 
