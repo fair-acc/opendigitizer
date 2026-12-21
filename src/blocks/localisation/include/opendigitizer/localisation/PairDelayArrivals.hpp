@@ -2,6 +2,7 @@
 #define OPENDIGITIZER_LOCALISATION_PAIRDELAYARRIVALS_HPP
 
 #include "DelayAssociation.hpp"
+#include <gnuradio-4.0/BlockGlyphs.hpp>
 
 #include <gnuradio-4.0/Block.hpp>
 #include <gnuradio-4.0/BlockRegistry.hpp>
@@ -27,6 +28,7 @@ struct PairDelayArrivals : gr::Block<PairDelayArrivals<T>> {
     using Description = gr::Doc<R""(@brief Turns gr::localisation::PairDelay frames [P,C] (all pairs of M receivers in pairOf order, column 0 the delay t_i - t_j in s, column 2 the confidence) into M dated arrival events named by `receiver_names`.
 Receiver 0 arrives at the frame's time, receiver j at that time minus the delay of pair (0, j); only these pairs gate.
 Receivers beyond `receiver_names` (when not empty) are unused inputs: they get no event and do not gate.)"">;
+    using Icon        = gr::BlockIcon<gr::glyph::kTimeDelay>;
 
     template<typename U, gr::meta::fixed_string description = "", typename... Arguments>
     using A = gr::Annotated<U, description, Arguments...>;

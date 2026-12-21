@@ -2,6 +2,7 @@
 #define OPENDIGITIZER_UI_BLOCKS_IMCONTROLDEVICE_HPP
 
 #include "ImControl.hpp"
+#include <gnuradio-4.0/BlockGlyphs.hpp>
 
 #include "../components/StyledWidgets.hpp"
 #include "../utils/Browser.hpp"
@@ -91,6 +92,7 @@ struct ImControlDevice : ImControl<ImControlDevice> {
 Entries of `choices` are listed above the devices: picking one sends its `choice_values` entry, which maps "BlockA,BlockB:setting" keys to values;
 picking a device also sends `device_values` so, e.g., one list switches a Selector between a simulation and the soundcard. `value` is applied at start.
 `fallback`, one of `choices`, is applied and shown while the picked device's target reports a `device_state` other than "open"; the device's `device_values` return with "open".)"">;
+    using Icon        = gr::BlockIcon<gr::glyph::kAntennaRx, gr::BlockShape::source>;
 
     std::string                    value; // entry or device selector last sent
     std::vector<std::string>       choices;

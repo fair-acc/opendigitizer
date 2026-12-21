@@ -1,11 +1,11 @@
 blocks:
-  - id: opendigitizer::Arithmetic<float32>
+  - id: gr::blocks::math::AddPair<float32, std::plus<float32>>
     parameters:
       name: sineSum1
-  - id: opendigitizer::Arithmetic<float32>
+  - id: gr::blocks::math::AddPair<float32, std::plus<float32>>
     parameters:
       name: sineSum2
-  - id: opendigitizer::Arithmetic<float32>
+  - id: gr::blocks::math::AddPair<float32, std::plus<float32>>
     parameters:
       name: sineSum3
   - id: gr::blocks::math::Add<float32, std::plus<float32>>

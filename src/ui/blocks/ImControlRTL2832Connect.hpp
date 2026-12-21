@@ -3,6 +3,7 @@
 
 #include <cstdint>
 #include <format>
+#include <gnuradio-4.0/BlockGlyphs.hpp>
 #include <string>
 #include <utility>
 
@@ -20,6 +21,7 @@ A browser opens a USB device only after the user picks it in its USB chooser, ri
 Pressing the button opens the chooser; the RTL2832Source then sets up the picked dongle by itself and starts streaming.
 `target_map` only shows in the flowgraph editor which source the button belongs to.
 Browsers without WebUSB, cannot open the dongle; the native build opens it by itself, so in both the button stays disabled.)"">;
+    using Icon        = gr::BlockIcon<gr::glyph::kAntennaRx, gr::BlockShape::source>;
 
     enum class Connection : std::uint8_t { Native, NoWebUSB, Idle, Connecting, Connected };
 

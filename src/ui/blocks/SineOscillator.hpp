@@ -2,6 +2,7 @@
 #define OPENDIGITIZER_BLOCKS_SINE_OSCILLATOR_HPP
 
 #include <gnuradio-4.0/Block.hpp>
+#include <gnuradio-4.0/BlockGlyphs.hpp>
 #include <gnuradio-4.0/BlockRegistry.hpp>
 #include <gnuradio-4.0/BlockingSync.hpp>
 #include <gnuradio-4.0/annotated.hpp>
@@ -17,6 +18,7 @@ namespace gr::od {
 template<typename T>
 struct SineOscillator : gr::Block<SineOscillator<T>>, gr::BlockingSync<SineOscillator<T>> {
     using Description = gr::Doc<"Sine wave generator with portamento, for musical synthesisers (hence oscillator rather than generator).">;
+    using Icon        = gr::BlockIcon<gr::glyph::kSine, gr::BlockShape::source>;
 
     using NonNegativeFloat         = gr::Limits<0.f, std::numeric_limits<float>::max()>;
     using PositiveFloat            = gr::Limits<std::numeric_limits<float>::min(), std::numeric_limits<float>::max()>;

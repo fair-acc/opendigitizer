@@ -2,6 +2,7 @@
 #define OPENDIGITIZER_UI_BLOCKS_IMCONTROLVALUE_HPP
 
 #include <gnuradio-4.0/Block.hpp>
+#include <gnuradio-4.0/BlockGlyphs.hpp>
 #include <gnuradio-4.0/BlockRegistry.hpp>
 
 #include <imgui.h>
@@ -17,6 +18,7 @@ namespace gr::od {
 template<typename T>
 struct ImControlValue : gr::Block<ImControlValue<T>, gr::Drawable<gr::UICategory::Toolbar, "ImGui">> {
     using Description = gr::Doc<"UI display of the last value its asynchronous input received: 'label: value unit', the number right-aligned in `width` digits">;
+    using Icon        = gr::BlockIcon<gr::glyph::kVariable, gr::BlockShape::sink>;
 
     struct Shown { // the settings as draw() uses them: set on the scheduler thread, read on the UI thread
         std::string label = "value";

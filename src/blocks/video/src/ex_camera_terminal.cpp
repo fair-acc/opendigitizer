@@ -17,6 +17,7 @@ constexpr std::size_t kChartRows    = 40UZ;
 
 struct TerminalViewer : gr::Block<TerminalViewer> {
     using Description = gr::Doc<"Draws the latest luma frame as a UTF-8 heatmap in the terminal.">;
+    using Icon        = gr::BlockIcon<"", gr::BlockShape::sink>;
     gr::TensorPortIn<double> in;
     float                    source_width  = 640.f;
     float                    source_height = 480.f;

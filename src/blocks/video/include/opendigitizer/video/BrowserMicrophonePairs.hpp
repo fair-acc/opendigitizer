@@ -2,6 +2,7 @@
 #define OPENDIGITIZER_VIDEO_BROWSERMICROPHONEPAIRS_HPP
 
 #include <gnuradio-4.0/Block.hpp>
+#include <gnuradio-4.0/BlockGlyphs.hpp>
 #include <gnuradio-4.0/Logger.hpp>
 #include <gnuradio-4.0/Tag.hpp>
 
@@ -312,6 +313,7 @@ Chrome captures at most two channels per source; pair B is shifted by whole rend
 At most one second is held: older frames are dropped and counted in `gr:n_dropped_samples`.
 Missing sources are waited for (`device_state: waiting`) and opened when they appear; an unplugged one is waited for again.
 Browser (WASM) only; elsewhere the outputs stay empty.)"">;
+    using Icon        = gr::BlockIcon<gr::glyph::kMicrophone, gr::BlockShape::source>;
     template<typename U, gr::meta::fixed_string description = "", typename... Arguments>
     using A = gr::Annotated<U, description, Arguments...>;
 

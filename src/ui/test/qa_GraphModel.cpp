@@ -8,7 +8,6 @@
 #include <common/Imw.hpp>
 #include <components/ImGuiNotify.hpp>
 
-#include <blocks/Arithmetic.hpp>
 #include <blocks/ImPlotSink.hpp>
 
 #include <gnuradio-4.0/AtomicRef.hpp>
@@ -1006,7 +1005,6 @@ template<typename Registry>
 void registerTestBlocks(Registry& registry) {
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wunused-variable"
-    registerWithIdPrefix<Arithmetic, float>(registry, kOpendigitizerIdPrefix);
     registerWithIdPrefix<ImPlotSink, float, gr::DataSet<float>>(registry, kOpendigitizerIdPrefix);
     // the explicit alias: GR4 does not register the block under its own name
     std::ignore = registry.template insert<gr::testing::AtomicCountingSink<float>, "gr::testing::AtomicCountingSink<float32>">();

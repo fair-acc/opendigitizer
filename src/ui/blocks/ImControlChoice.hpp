@@ -2,6 +2,7 @@
 #define OPENDIGITIZER_UI_BLOCKS_IMCONTROLCHOICE_HPP
 
 #include "ImControl.hpp"
+#include <gnuradio-4.0/BlockGlyphs.hpp>
 
 #include "../components/StyledWidgets.hpp"
 
@@ -23,6 +24,7 @@ struct ImControlChoice : ImControl<ImControlChoice> {
     using Description = gr::Doc<R""(UI control that picks one of `choices`, or of the controlled property's enum values, and sets it on the settings target_map determines.
 A choice's `choice_values` entry is sent instead: to target_map, or without target_map as "BlockA,BlockB:setting" keys to values, one message per block, every entry setting the same keys.
 `value` is applied at start.)"">;
+    using Icon        = gr::BlockIcon<gr::glyph::kSwitch, gr::BlockShape::source>;
 
     std::string              value;
     std::vector<std::string> choices;

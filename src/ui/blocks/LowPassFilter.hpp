@@ -2,6 +2,7 @@
 #define OPENDIGITIZER_BLOCKS_LOW_PASS_FILTER_HPP
 
 #include <gnuradio-4.0/Block.hpp>
+#include <gnuradio-4.0/BlockGlyphs.hpp>
 #include <gnuradio-4.0/BlockRegistry.hpp>
 #include <gnuradio-4.0/annotated.hpp>
 
@@ -16,6 +17,7 @@ namespace gr::od {
 template<typename T>
 struct LowPassFilter : gr::Block<LowPassFilter<T>> {
     using Description = gr::Doc<"4th-order Butterworth lowpass filter whose cutoff glides to a new setting without reconfiguring, unlike gr::filter::BasicFilter, for live cutoff changes; float only, without decimation.">;
+    using Icon        = gr::BlockIcon<gr::glyph::kLowPass>;
 
     using NonNegative   = gr::Limits<0.f, std::numeric_limits<float>::max()>;
     using PositiveFloat = gr::Limits<std::numeric_limits<float>::min(), std::numeric_limits<float>::max()>;

@@ -1,6 +1,7 @@
 #ifndef OPENDIGITIZER_UI_BLOCKS_IMCONTROLTRIGGER_HPP
 #define OPENDIGITIZER_UI_BLOCKS_IMCONTROLTRIGGER_HPP
 
+#include <gnuradio-4.0/BlockGlyphs.hpp>
 #include <string>
 #include <utility>
 
@@ -13,6 +14,7 @@ namespace gr::od {
 
 struct ImControlTrigger : ImControl<ImControlTrigger> {
     using Description = gr::Doc<"UI control that sends a boolean true settings set message when pressed, to a block and property determined by target_map">;
+    using Icon        = gr::BlockIcon<gr::glyph::kSinglePulse, gr::BlockShape::source>;
 
     const std::string compatible_type_map = "bool";
 

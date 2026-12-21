@@ -2,6 +2,7 @@
 #define OPENDIGITIZER_UI_BLOCKS_IMCONTROLCAMERA_HPP
 
 #include "ImControlDevice.hpp"
+#include <opendigitizer/video/VideoGlyphs.hpp>
 
 #include "../components/StyledWidgets.hpp"
 #include "../utils/Browser.hpp"
@@ -21,6 +22,7 @@ namespace gr::od {
 struct ImControlCamera : ImControl<ImControlCamera> {
     using Description = gr::Doc<R""(@brief UI control for a CameraSource (target_map '<camera>:device'): selects the camera; its popup sets the mode
 priority and the camera controls that both the V4L2 and the browser backend offer, and shows mode, rate, drops and fallback.)"">;
+    using Icon        = gr::BlockIcon<opendigitizer::video::glyph::kCamera, gr::BlockShape::source>;
 
     std::string                    value; // device selector last sent
     const std::string              compatible_type_map = "string";

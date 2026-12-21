@@ -3,6 +3,7 @@
 
 #include "../charts/SignalSink.hpp"
 #include "../charts/SinkRegistry.hpp"
+#include <gnuradio-4.0/BlockGlyphs.hpp>
 
 #include <gnuradio-4.0/Block.hpp>
 
@@ -23,6 +24,7 @@ struct TagSink : gr::Block<TagSink<T>> {
 
 A tag is kept when it contains at least one of the `tag_keys`; an empty list keeps every tag.
 Only the newest `n_tag_history` tags are kept.)"">;
+    using Icon        = gr::BlockIcon<gr::glyph::kTag, gr::BlockShape::pill>;
 
     template<typename U, gr::meta::fixed_string description = "", typename... Arguments>
     using A = gr::Annotated<U, description, Arguments...>;

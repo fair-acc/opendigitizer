@@ -24,7 +24,7 @@ blocks:
       name: sineSource2
       signal_type: Sin
       frequency: 5
-  - id: opendigitizer::Arithmetic<float32>
+  - id: gr::blocks::math::AddPair<float32, std::plus<float32>>
     parameters:
       name: sineSum
   - id: gr::blocks::fft::FFT<float32, gr::DataSet<float32>>

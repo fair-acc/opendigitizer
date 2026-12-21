@@ -70,12 +70,13 @@ template<typename TBlock>
         gr::module::Tables                                        tables{};
         gr::module::Descriptor                                    descriptor{};
     };
-    auto module        = std::make_shared<NamedModule>();
-    module->name       = std::move(name);
-    module->entries[0] = gr::module::InstanceEntry{module->name, gr::meta::type_name<TBlock>(), &gr::module::createBlock<TBlock>};
-    module->units[0]   = std::span<const gr::module::InstanceEntry>{module->entries};
-    module->tables     = gr::module::Tables{module->units, {}, {}};
-    module->descriptor = gr::module::makeDescriptor("", "0", "", module->tables);
+    auto module                               = std::make_shared<NamedModule>();
+    module->name                              = std::move(name);
+    constexpr gr::module::InstanceEntry kIcon = gr::module::iconEntry<TBlock>();
+    module->entries[0]                        = gr::module::InstanceEntry{.name = module->name, .typeName = gr::meta::type_name<TBlock>(), .create = &gr::module::createBlock<TBlock>, .glyph = kIcon.glyph, .shape = kIcon.shape, .outline = kIcon.outline};
+    module->units[0]                          = std::span<const gr::module::InstanceEntry>{module->entries};
+    module->tables                            = gr::module::Tables{module->units, {}, {}};
+    module->descriptor                        = gr::module::makeDescriptor("", "0", "", module->tables);
     return registry.attach(gr::ModuleRef(module, &module->descriptor), gr::ModuleOrigin::builtin);
 }
 

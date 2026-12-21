@@ -1,6 +1,7 @@
 #ifndef OPENDIGITIZER_IMPLOTSINK_HPP
 #define OPENDIGITIZER_IMPLOTSINK_HPP
 
+#include "ChartGlyph.hpp"
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -56,6 +57,7 @@ struct ImPlotSink : gr::Block<ImPlotSink<T>, gr::Drawable<gr::UICategory::Conten
     using A = gr::Annotated<U, description, Arguments...>;
 
     using Description = gr::Doc<"Buffers the samples, DataSets, Tensor frames or events of its input as a chart signal with a name, colour, line style, quantity and unit; streaming samples are dated in UTC from the trigger tags.">;
+    using Icon        = gr::BlockIcon<gr::od::glyph::kChart, gr::BlockShape::pill>;
 
     static constexpr bool kIsStreaming     = std::is_arithmetic_v<T> || gr::UncertainValueLike<T> || gr::meta::complex_like<T>;
     static constexpr bool kIsComplexStream = gr::meta::complex_like<gr::UncertainValueType_t<T>>;

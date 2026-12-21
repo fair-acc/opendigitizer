@@ -18,6 +18,7 @@ concept AudioSample = std::same_as<T, float> || std::same_as<T, std::int16_t>;
 template<AudioSample T>
 struct GainEnvelope : gr::Block<GainEnvelope<T>> {
     using Description = gr::Doc<"Scales input values by an attack/decay/sustain/release envelope, according to the \"pressed\" trigger setting">;
+    using Icon        = gr::BlockIcon<"", gr::BlockShape::triangle>;
 
     using Fraction       = gr::Limits<0., 1.>;
     using PositiveDouble = gr::Limits<0., std::numeric_limits<double>::max()>;
