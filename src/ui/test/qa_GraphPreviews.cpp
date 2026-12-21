@@ -945,11 +945,11 @@ int main(int argc, char* argv[]) {
     "a block whose only output is a port collection previews its first member"_test = [] {
         UiGraphModel     model;
         gr::property_map data{
-            {std::pmr::string(gr::serialization_fields::BLOCK_UNIQUE_NAME), "split#1"},
-            {std::pmr::string(gr::serialization_fields::BLOCK_CATEGORY), "NormalBlock"},
+            {std::pmr::string(gr::serialization_fields::kBlockUniqueName), "split#1"},
+            {std::pmr::string(gr::serialization_fields::kBlockCategory), "NormalBlock"},
             {"name", "split"},
             {"type_name", "test::Block"},
-            {std::pmr::string(gr::serialization_fields::BLOCK_OUTPUT_PORTS), gr::property_map{{"out", gr::property_map{{"name", "out"}, {"size", gr::Size_t{2U}}, {"type", "float32"}}}}},
+            {std::pmr::string(gr::serialization_fields::kBlockOutputPorts), gr::property_map{{"out", gr::property_map{{"name", "out"}, {"size", gr::Size_t{2U}}, {"type", "float32"}}}}},
         };
         auto                                  block = model.makeGraphBlock(&model.rootBlock, data, "scheduler#1", "parentGraph#1");
         const std::vector<const UiGraphPort*> ports = findPortsForGraphPreview(*block);

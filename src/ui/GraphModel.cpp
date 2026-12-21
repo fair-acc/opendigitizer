@@ -44,7 +44,6 @@ bool gr::od::isDataSetPlotSinkTypeName(std::string_view typeName) {
 
 namespace {
 constexpr std::size_t kMaxPortCollectionSize = 1024UZ;
-constexpr std::size_t kMaxIconGlyphBytes     = 64UZ * 1024UZ;
 
 [[nodiscard]] bool isHiddenByIssuedGraphPreview(const gr::property_map& parameters, const std::set<std::uint64_t>& issuedGraphPreviewIds) {
     const auto previewId = gr::getProperty<std::uint64_t>(parameters, "ui_constraints", kGraphPreviewIdUiConstraintsKey);
@@ -129,7 +128,7 @@ void UiGraphBlock::emplaceChild(const gr::property_map& blockData) {
     auto* thisGraphInfo = std::get_if<GraphBlockInfo>(&blockCategoryInfo);
     assert(thisGraphInfo);
 
-    const auto newBlockUniqueName = gr::getProperty<std::string>(blockData, gr::serialization_fields::BLOCK_UNIQUE_NAME).value_or(std::string{});
+    const auto newBlockUniqueName = gr::getProperty<std::string>(blockData, gr::serialization_fields::kBlockUniqueName).value_or(std::string{});
     const auto [it, found]        = findBlockIteratorBy({SearchProperty::UniqueName}, newBlockUniqueName);
     if (found) {
         UiGraphBlock& block = *it->get();
@@ -267,13 +266,13 @@ void UiGraphBlock::setGraphChildren(const gr::property_map& data) {
 
             // edge format: [sourceBlockName, sourcePort, destinationBlockName, destinationPort, ?minBufferSize]
             gr::property_map map{
-                {std::pmr::string(gr::serialization_fields::EDGE_SOURCE_BLOCK), edgeProperties[0]},      //
-                {std::pmr::string(gr::serialization_fields::EDGE_SOURCE_PORT), edgeProperties[1]},       //
-                {std::pmr::string(gr::serialization_fields::EDGE_DESTINATION_BLOCK), edgeProperties[2]}, //
-                {std::pmr::string(gr::serialization_fields::EDGE_DESTINATION_PORT), edgeProperties[3]}   //
+                {std::pmr::string(gr::serialization_fields::kEdgeSourceBlock), edgeProperties[0]},      //
+                {std::pmr::string(gr::serialization_fields::kEdgeSourcePort), edgeProperties[1]},       //
+                {std::pmr::string(gr::serialization_fields::kEdgeDestinationBlock), edgeProperties[2]}, //
+                {std::pmr::string(gr::serialization_fields::kEdgeDestinationPort), edgeProperties[3]}   //
             };
             if (edgeProperties.size() > 4) {
-                map[std::pmr::string(gr::serialization_fields::EDGE_MIN_BUFFER_SIZE)] = edgeProperties[4];
+                map[std::pmr::string(gr::serialization_fields::kEdgeMinBufferSize)] = edgeProperties[4];
             }
 
             auto edge = parseEdgeData(map);
@@ -328,7 +327,7 @@ void UiGraphBlock::setBlockName(std::string newBlockName) {
 
 void UiGraphBlock::setBasicBlockData(const gr::property_map& blockData) {
     if (blockUniqueName.empty()) {
-        updateFieldFrom(blockUniqueName, blockData, blockUniqueName, gr::serialization_fields::BLOCK_UNIQUE_NAME);
+        updateFieldFrom(blockUniqueName, blockData, blockUniqueName, gr::serialization_fields::kBlockUniqueName);
     }
 
     std::string newBlockName;
@@ -340,7 +339,7 @@ void UiGraphBlock::setBasicBlockData(const gr::property_map& blockData) {
 
     std::optional<gr::property_map> parameters;
     const auto                      tryGetParameters = [&parameters](const gr::property_map& map) {
-        auto parametersIterator = map.find(gr::serialization_fields::BLOCK_PARAMETERS);
+        auto parametersIterator = map.find(gr::serialization_fields::kBlockParameters);
         if (parametersIterator != std::end(map)) {
             parameters = parametersIterator->second.get_if<gr::property_map>();
         }
@@ -360,14 +359,14 @@ void UiGraphBlock::setBasicBlockData(const gr::property_map& blockData) {
 
     updateFieldFrom(blockTypeName, blockData, blockTypeName, "type_name"s);
     if (blockTypeName.empty() && scheduler) {
-        updateFieldFrom(blockTypeName, *scheduler, {}, gr::serialization_fields::BLOCK_ID);
+        updateFieldFrom(blockTypeName, *scheduler, {}, gr::serialization_fields::kBlockId);
     }
     if (blockTypeName.empty()) {
-        updateFieldFrom(blockTypeName, blockData, {}, gr::serialization_fields::BLOCK_ID);
+        updateFieldFrom(blockTypeName, blockData, {}, gr::serialization_fields::kBlockId);
     }
 
     // the meta information holds the exported ports
-    if (auto metaInformation = gr::getProperty<gr::property_map>(blockData, gr::serialization_fields::BLOCK_META_INFORMATION); metaInformation.has_value()) {
+    if (auto metaInformation = gr::getProperty<gr::property_map>(blockData, gr::serialization_fields::kBlockMetaInformation); metaInformation.has_value()) {
 
         blockMetaInformation   = *metaInformation;
         auto readExportedPorts = [this](auto& destination, const std::string& key) {
@@ -403,19 +402,23 @@ void UiGraphBlock::setBasicBlockData(const gr::property_map& blockData) {
         readExportedPorts(exportedOutputPorts, "exportedOutputPorts"s);
     }
 
-    blockSettings.erase(std::pmr::string(gr::serialization_fields::BLOCK_UNIQUE_NAME));
+    blockSettings.erase(std::pmr::string(gr::serialization_fields::kBlockUniqueName));
     updateBlockSettingsMetaInformation();
 
     updateFieldFrom(blockCategory, blockData, blockCategory, "block_category"s);
 
     if (const auto icon = gr::getProperty<gr::property_map>(blockData, "icon"s)) {
-        const auto glyph   = gr::getProperty<std::string>(*icon, "glyph"s).value_or(std::string{});
-        const bool isShown = glyph.size() <= kMaxIconGlyphBytes && gr::isInertSvg(glyph);
-        if (!isShown) {
-            gr::log::warning("the glyph of block {} is not an inert SVG of at most {} bytes: not shown", blockUniqueName, kMaxIconGlyphBytes);
-        }
-        iconGlyphSvg = isShown ? glyph : std::string{};
-        iconShape    = gr::meta::parseEnum<gr::BlockShape>(gr::getProperty<std::string>(*icon, "shape"s).value_or(std::string{})).value_or(gr::BlockShape::rectangle);
+        const auto inertSvgOf = [this, &icon](const std::string& key) {
+            std::string svg = gr::getProperty<std::string>(*icon, key).value_or(std::string{});
+            if (!gr::isInertSvg(svg)) {
+                gr::log::warning("the icon {} of block {} is not an inert SVG of at most {} bytes: not shown", key, blockUniqueName, gr::kMaxIconSvgBytes);
+                return std::string{};
+            }
+            return svg;
+        };
+        iconGlyphSvg   = inertSvgOf("glyph"s);
+        iconOutlineSvg = inertSvgOf("outline"s);
+        iconShape      = gr::meta::parseEnum<gr::BlockShape>(gr::getProperty<std::string>(*icon, "shape"s).value_or(std::string{})).value_or(gr::BlockShape::rectangle);
     }
 
     if (!storedXY) {
@@ -499,8 +502,8 @@ bool UiGraphBlock::updatePorts(const gr::property_map& blockData) {
         }
     };
 
-    readPorts(_inputPorts, gr::serialization_fields::BLOCK_INPUT_PORTS, gr::PortDirection::INPUT);
-    readPorts(_outputPorts, gr::serialization_fields::BLOCK_OUTPUT_PORTS, gr::PortDirection::OUTPUT);
+    readPorts(_inputPorts, gr::serialization_fields::kBlockInputPorts, gr::PortDirection::INPUT);
+    readPorts(_outputPorts, gr::serialization_fields::kBlockOutputPorts, gr::PortDirection::OUTPUT);
 
     return isGraph() || isScheduler();
 }
@@ -508,8 +511,8 @@ bool UiGraphBlock::updatePorts(const gr::property_map& blockData) {
 std::optional<UiGraphEdge> UiGraphBlock::parseEdgeData(const gr::property_map& edgeData) {
     UiGraphEdge edge;
     // this may be unique name (edge message, gr::serializeEdge) or regular name (from saveGraphToMap)
-    updateFieldFrom(edge.edgeSourceBlockUniqueName, edgeData, {}, gr::serialization_fields::EDGE_SOURCE_BLOCK);
-    updateFieldFrom(edge.edgeDestinationBlockUniqueName, edgeData, {}, gr::serialization_fields::EDGE_DESTINATION_BLOCK);
+    updateFieldFrom(edge.edgeSourceBlockUniqueName, edgeData, {}, gr::serialization_fields::kEdgeSourceBlock);
+    updateFieldFrom(edge.edgeDestinationBlockUniqueName, edgeData, {}, gr::serialization_fields::kEdgeDestinationBlock);
 
     auto portDefinitionFor = [&edgeData](std::string key) -> gr::PortDefinition {
         const auto portField = edgeData.find_value(key).value_or(gr::pmt::Value{});
@@ -529,8 +532,8 @@ std::optional<UiGraphEdge> UiGraphBlock::parseEdgeData(const gr::property_map& e
         return gr::PortDefinition(gr::getProperty<gr::Size_t>(edgeData, key + ".top_level").value_or(0U), gr::getProperty<gr::Size_t>(edgeData, key + ".sub_index").value_or(0U));
     };
 
-    edge.edgeSourcePortDefinition      = portDefinitionFor(std::string(gr::serialization_fields::EDGE_SOURCE_PORT));
-    edge.edgeDestinationPortDefinition = portDefinitionFor(std::string(gr::serialization_fields::EDGE_DESTINATION_PORT));
+    edge.edgeSourcePortDefinition      = portDefinitionFor(std::string(gr::serialization_fields::kEdgeSourcePort));
+    edge.edgeDestinationPortDefinition = portDefinitionFor(std::string(gr::serialization_fields::kEdgeDestinationPort));
 
     edge.edgeSourcePort      = resolveChildPort(edge.edgeSourceBlockUniqueName, gr::PortDirection::OUTPUT, edge.edgeSourcePortDefinition);
     edge.edgeDestinationPort = resolveChildPort(edge.edgeDestinationBlockUniqueName, gr::PortDirection::INPUT, edge.edgeDestinationPortDefinition);
@@ -547,14 +550,14 @@ std::optional<UiGraphEdge> UiGraphBlock::parseEdgeData(const gr::property_map& e
     edge.edgeSourceBlockUniqueName      = edge.edgeSourcePort->ownerBlock->blockUniqueName;
     edge.edgeDestinationBlockUniqueName = edge.edgeDestinationPort->ownerBlock->blockUniqueName;
 
-    updateFieldFrom(edge.edgeWeight, edgeData, {}, gr::serialization_fields::EDGE_WEIGHT);
-    updateFieldFrom(edge.edgeName, edgeData, {}, gr::serialization_fields::EDGE_NAME);
-    updateFieldFrom(edge.edgeType, edgeData, {}, gr::serialization_fields::EDGE_TYPE);
-    updateFieldFrom(edge.edgeMinBufferSize, edgeData, {}, gr::serialization_fields::EDGE_MIN_BUFFER_SIZE);
-    updateFieldFrom(edge.edgeBufferSize, edgeData, {}, gr::serialization_fields::EDGE_BUFFER_SIZE);
-    updateFieldFrom(edge.edgeState, edgeData, {}, gr::serialization_fields::EDGE_EDGE_STATE);
-    updateFieldFrom(edge.edgeNReaders, edgeData, {}, gr::serialization_fields::EDGE_N_READERS);
-    updateFieldFrom(edge.edgeNWriters, edgeData, {}, gr::serialization_fields::EDGE_N_WRITERS);
+    updateFieldFrom(edge.edgeWeight, edgeData, {}, gr::serialization_fields::kEdgeWeight);
+    updateFieldFrom(edge.edgeName, edgeData, {}, gr::serialization_fields::kEdgeName);
+    updateFieldFrom(edge.edgeType, edgeData, {}, "type"s);
+    updateFieldFrom(edge.edgeMinBufferSize, edgeData, {}, gr::serialization_fields::kEdgeMinBufferSize);
+    updateFieldFrom(edge.edgeBufferSize, edgeData, {}, "buffer_size"s);
+    updateFieldFrom(edge.edgeState, edgeData, {}, "edge_state"s);
+    updateFieldFrom(edge.edgeNReaders, edgeData, {}, "n_readers"s);
+    updateFieldFrom(edge.edgeNWriters, edgeData, {}, "n_writers"s);
     return edge;
 }
 
@@ -911,8 +914,8 @@ void gr::od::removeHiddenBlocksAndConnections(gr::property_map& serializedGraph,
     gr::Tensor<gr::pmt::Value>         visibleBlocks;
     for (const gr::pmt::Value& blockValue : blocksView->owned()) {
         auto block = blockValue.value_or(gr::property_map{});
-        if (isHiddenByIssuedGraphPreview(gr::getProperty<gr::property_map>(block, gr::serialization_fields::BLOCK_PARAMETERS).value_or(gr::property_map{}), issuedGraphPreviewIds)) {
-            hiddenBlockNames.emplace(block.value_or<std::string>(gr::serialization_fields::BLOCK_NAME, {}));
+        if (isHiddenByIssuedGraphPreview(gr::getProperty<gr::property_map>(block, gr::serialization_fields::kBlockParameters).value_or(gr::property_map{}), issuedGraphPreviewIds)) {
+            hiddenBlockNames.emplace(block.value_or<std::string>(gr::serialization_fields::kBlockName, {}));
             continue;
         }
         if (const auto nestedGraphView = block.get_if<gr::ValueMapView>("graph")) {
@@ -1046,13 +1049,13 @@ gr::property_map edgeDataFromEmplaceReply(const gr::property_map& reply) {
             edge.insert_or_assign(to, it->second);
         }
     };
-    copy(key::kSourceBlock, gr::serialization_fields::EDGE_SOURCE_BLOCK);
-    copy(key::kSourcePort, gr::serialization_fields::EDGE_SOURCE_PORT);
-    copy(key::kDestinationBlock, gr::serialization_fields::EDGE_DESTINATION_BLOCK);
-    copy(key::kDestinationPort, gr::serialization_fields::EDGE_DESTINATION_PORT);
-    copy(key::kMinBufferSize, gr::serialization_fields::EDGE_MIN_BUFFER_SIZE);
-    copy(key::kWeight, gr::serialization_fields::EDGE_WEIGHT);
-    copy(key::kEdgeName, gr::serialization_fields::EDGE_NAME);
+    copy(key::kSourceBlock, gr::serialization_fields::kEdgeSourceBlock);
+    copy(key::kSourcePort, gr::serialization_fields::kEdgeSourcePort);
+    copy(key::kDestinationBlock, gr::serialization_fields::kEdgeDestinationBlock);
+    copy(key::kDestinationPort, gr::serialization_fields::kEdgeDestinationPort);
+    copy(key::kMinBufferSize, gr::serialization_fields::kEdgeMinBufferSize);
+    copy(key::kWeight, gr::serialization_fields::kEdgeWeight);
+    copy(key::kEdgeName, gr::serialization_fields::kEdgeName);
     return edge;
 }
 } // namespace
@@ -1100,7 +1103,7 @@ bool UiGraphModel::apply(const gr::Message& message) {
         }
     }
 
-    auto uniqueName = [&data](const std::string_view& key = gr::serialization_fields::BLOCK_UNIQUE_NAME) {
+    auto uniqueName = [&data](const std::string_view& key = gr::serialization_fields::kBlockUniqueName) {
         auto it = data.find(key);
         if (it == data.end()) {
             return std::string();
@@ -1310,7 +1313,7 @@ void UiGraphBlock::applySettings(const gr::property_map& data) {
     }
     bool keysChanged = false;
     for (const auto& [key, value] : data) {
-        if (std::string_view(key) != gr::serialization_fields::BLOCK_UNIQUE_NAME) {
+        if (std::string_view(key) != gr::serialization_fields::kBlockUniqueName) {
             keysChanged = keysChanged || !blockSettings.contains(key);
             blockSettings.insert_or_assign(key, value);
         }
@@ -1338,8 +1341,8 @@ gr::property_map gr::od::emplaceEdgeData(std::string sourceBlock, std::string so
 
 std::unique_ptr<UiGraphBlock> UiGraphModel::makeGraphBlock(UiGraphBlock* parent, const gr::property_map& blockData, const std::string& ownerSchedulerUniqueName, const std::string& ownerGraphUniqueName) {
     auto newBlock = std::make_unique<UiGraphBlock>(/*owner*/ this, /*parentBlock*/ parent);
-    updateFieldFrom(newBlock->blockUniqueName, blockData, {}, gr::serialization_fields::BLOCK_UNIQUE_NAME);
-    updateFieldFrom(newBlock->blockCategory, blockData, {}, gr::serialization_fields::BLOCK_CATEGORY);
+    updateFieldFrom(newBlock->blockUniqueName, blockData, {}, gr::serialization_fields::kBlockUniqueName);
+    updateFieldFrom(newBlock->blockCategory, blockData, {}, gr::serialization_fields::kBlockCategory);
 
     if (newBlock->blockCategory == "TransparentBlockGroup") {
         newBlock->blockCategoryInfo = UiGraphBlock::GraphBlockInfo{//
