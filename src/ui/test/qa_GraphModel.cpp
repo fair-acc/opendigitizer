@@ -269,18 +269,24 @@ struct TestApp : public test::ImGuiTestApp {
                 "a block's icon is read from its data, and kept until its glyph changes"_test = [] {
                     UiGraphModel     model;
                     gr::property_map data{
-                        {std::pmr::string(gr::serialization_fields::BLOCK_UNIQUE_NAME), "sum#1"},
-                        {std::pmr::string(gr::serialization_fields::BLOCK_CATEGORY), "NormalBlock"},
+                        {std::pmr::string(gr::serialization_fields::kBlockUniqueName), "sum#1"},
+                        {std::pmr::string(gr::serialization_fields::kBlockCategory), "NormalBlock"},
                         {"name", "sum"},
                         {"type_name", "test::Block"},
                     };
                     auto block = model.makeGraphBlock(&model.rootBlock, data, "scheduler#1", "parentGraph#1");
                     expect(block->iconGlyphSvg.empty() && block->iconShape == gr::BlockShape::rectangle) << "without an icon: no glyph, the rectangle";
 
-                    data["icon"] = gr::property_map{{"glyph", "<svg viewBox='0 0 48 48'></svg>"}, {"shape", "circle"}};
+                    data["icon"] = gr::property_map{{"glyph", R"(<svg viewBox="6 6 36 36"></svg>)"}, {"shape", "circle"}};
                     block->setBasicBlockData(data);
-                    expect(block->iconGlyphSvg == "<svg viewBox='0 0 48 48'></svg>");
+                    expect(block->iconGlyphSvg == R"(<svg viewBox="6 6 36 36"></svg>)");
                     expect(block->iconShape == gr::BlockShape::circle);
+                    expect(block->iconOutlineSvg.empty());
+
+                    data["icon"] = gr::property_map{{"outline", R"(<svg viewBox="0 0 48 48"><path d="M8 8H40V40H8Z" stroke="currentColor"/></svg>)"}};
+                    block->setBasicBlockData(data);
+                    expect(block->iconGlyphSvg.empty());
+                    expect(block->iconOutlineSvg == R"(<svg viewBox="0 0 48 48"><path d="M8 8H40V40H8Z" stroke="currentColor"/></svg>)");
                 };
 
                 "transparent subgraph exposes exported ports after emplace data"_test = [] {
@@ -289,12 +295,12 @@ struct TestApp : public test::ImGuiTestApp {
                     const auto makePortData        = [](std::string_view portType) { return gr::property_map{{"type", std::string(portType)}}; };
                     const auto makeNormalBlockData = [&](const std::string& uniqueName, gr::property_map inputPorts, gr::property_map outputPorts) {
                         return gr::property_map{
-                            {std::pmr::string(gr::serialization_fields::BLOCK_UNIQUE_NAME), uniqueName},
-                            {std::pmr::string(gr::serialization_fields::BLOCK_CATEGORY), "NormalBlock"},
+                            {std::pmr::string(gr::serialization_fields::kBlockUniqueName), uniqueName},
+                            {std::pmr::string(gr::serialization_fields::kBlockCategory), "NormalBlock"},
                             {"name", uniqueName},
                             {"type_name", "test::Block"},
-                            {std::pmr::string(gr::serialization_fields::BLOCK_INPUT_PORTS), std::move(inputPorts)},
-                            {std::pmr::string(gr::serialization_fields::BLOCK_OUTPUT_PORTS), std::move(outputPorts)},
+                            {std::pmr::string(gr::serialization_fields::kBlockInputPorts), std::move(inputPorts)},
+                            {std::pmr::string(gr::serialization_fields::kBlockOutputPorts), std::move(outputPorts)},
                         };
                     };
 
@@ -302,11 +308,11 @@ struct TestApp : public test::ImGuiTestApp {
                     const std::string sinkUniqueName   = "sink#1";
 
                     const auto subgraphData = gr::property_map{
-                        {std::pmr::string(gr::serialization_fields::BLOCK_UNIQUE_NAME), "subgraph#1"},
-                        {std::pmr::string(gr::serialization_fields::BLOCK_CATEGORY), "TransparentBlockGroup"},
+                        {std::pmr::string(gr::serialization_fields::kBlockUniqueName), "subgraph#1"},
+                        {std::pmr::string(gr::serialization_fields::kBlockCategory), "TransparentBlockGroup"},
                         {"name", "subgraph"},
                         {"type_name", "SUBGRAPH"},
-                        {std::pmr::string(gr::serialization_fields::BLOCK_META_INFORMATION),
+                        {std::pmr::string(gr::serialization_fields::kBlockMetaInformation),
                             gr::property_map{
                                 {"exportedInputPorts", gr::property_map{{sinkUniqueName, gr::property_map{{"in", gr::property_map{{"exportedName", "exposedIn"}}}}}}},
                                 {"exportedOutputPorts", gr::property_map{{sourceUniqueName, gr::property_map{{"out", gr::property_map{{"exportedName", "exposedOut"}}}}}}},
@@ -341,23 +347,23 @@ struct TestApp : public test::ImGuiTestApp {
 
                     const auto blockData = [](const std::string& uniqueName, gr::property_map inputPorts, gr::property_map outputPorts) {
                         return gr::property_map{
-                            {std::pmr::string(gr::serialization_fields::BLOCK_UNIQUE_NAME), uniqueName},
-                            {std::pmr::string(gr::serialization_fields::BLOCK_CATEGORY), "NormalBlock"},
+                            {std::pmr::string(gr::serialization_fields::kBlockUniqueName), uniqueName},
+                            {std::pmr::string(gr::serialization_fields::kBlockCategory), "NormalBlock"},
                             {"name", uniqueName},
                             {"type_name", "test::Block"},
-                            {std::pmr::string(gr::serialization_fields::BLOCK_INPUT_PORTS), std::move(inputPorts)},
-                            {std::pmr::string(gr::serialization_fields::BLOCK_OUTPUT_PORTS), std::move(outputPorts)},
+                            {std::pmr::string(gr::serialization_fields::kBlockInputPorts), std::move(inputPorts)},
+                            {std::pmr::string(gr::serialization_fields::kBlockOutputPorts), std::move(outputPorts)},
                         };
                     };
                     const auto floatPort  = gr::property_map{{"type", "float32"}};
                     const auto exportedAs = [](std::string_view name) { return gr::property_map{{"out", gr::property_map{{"exportedName", std::string(name)}}}}; };
 
                     const auto subgraphData = gr::property_map{
-                        {std::pmr::string(gr::serialization_fields::BLOCK_UNIQUE_NAME), "subgraph#1"},
-                        {std::pmr::string(gr::serialization_fields::BLOCK_CATEGORY), "TransparentBlockGroup"},
+                        {std::pmr::string(gr::serialization_fields::kBlockUniqueName), "subgraph#1"},
+                        {std::pmr::string(gr::serialization_fields::kBlockCategory), "TransparentBlockGroup"},
                         {"name", "subgraph"},
                         {"type_name", "SUBGRAPH"},
-                        {std::pmr::string(gr::serialization_fields::BLOCK_META_INFORMATION), gr::property_map{{"exportedOutputPorts", gr::property_map{{"source#1", exportedAs("first")}, {"source#2", exportedAs("second")}}}}},
+                        {std::pmr::string(gr::serialization_fields::kBlockMetaInformation), gr::property_map{{"exportedOutputPorts", gr::property_map{{"source#1", exportedAs("first")}, {"source#2", exportedAs("second")}}}}},
                         {"children",
                             gr::property_map{
                                 {"source#1", blockData("source#1", {}, gr::property_map{{"out", floatPort}})},
@@ -365,8 +371,8 @@ struct TestApp : public test::ImGuiTestApp {
                             }},
                     };
                     const auto outerData = gr::property_map{
-                        {std::pmr::string(gr::serialization_fields::BLOCK_UNIQUE_NAME), "outer#1"},
-                        {std::pmr::string(gr::serialization_fields::BLOCK_CATEGORY), "TransparentBlockGroup"},
+                        {std::pmr::string(gr::serialization_fields::kBlockUniqueName), "outer#1"},
+                        {std::pmr::string(gr::serialization_fields::kBlockCategory), "TransparentBlockGroup"},
                         {"name", "outer"},
                         {"type_name", "SUBGRAPH"},
                         {"children", gr::property_map{{"subgraph#1", subgraphData}}},
@@ -385,20 +391,20 @@ struct TestApp : public test::ImGuiTestApp {
 
                     const auto blockData = [](const std::string& uniqueName, gr::property_map inputPorts, gr::property_map outputPorts) {
                         return gr::property_map{
-                            {std::pmr::string(gr::serialization_fields::BLOCK_UNIQUE_NAME), uniqueName},
-                            {std::pmr::string(gr::serialization_fields::BLOCK_CATEGORY), "NormalBlock"},
+                            {std::pmr::string(gr::serialization_fields::kBlockUniqueName), uniqueName},
+                            {std::pmr::string(gr::serialization_fields::kBlockCategory), "NormalBlock"},
                             {"name", uniqueName},
                             {"type_name", "test::Block"},
-                            {std::pmr::string(gr::serialization_fields::BLOCK_INPUT_PORTS), std::move(inputPorts)},
-                            {std::pmr::string(gr::serialization_fields::BLOCK_OUTPUT_PORTS), std::move(outputPorts)},
+                            {std::pmr::string(gr::serialization_fields::kBlockInputPorts), std::move(inputPorts)},
+                            {std::pmr::string(gr::serialization_fields::kBlockOutputPorts), std::move(outputPorts)},
                         };
                     };
                     const auto port       = [](std::string_view name) { return gr::property_map{{"name", std::string(name)}, {"type", "float32"}}; };
                     const auto collection = [](std::string_view name, gr::Size_t size) { return gr::property_map{{"name", std::string(name)}, {"size", size}, {"type", "float32"}}; };
 
                     const auto graphData = gr::property_map{
-                        {std::pmr::string(gr::serialization_fields::BLOCK_UNIQUE_NAME), "graph#1"},
-                        {std::pmr::string(gr::serialization_fields::BLOCK_CATEGORY), "TransparentBlockGroup"},
+                        {std::pmr::string(gr::serialization_fields::kBlockUniqueName), "graph#1"},
+                        {std::pmr::string(gr::serialization_fields::kBlockCategory), "TransparentBlockGroup"},
                         {"name", "graph"},
                         {"type_name", "SUBGRAPH"},
                         {"children",
@@ -430,11 +436,11 @@ struct TestApp : public test::ImGuiTestApp {
                     UiGraphModel     model;
                     const auto       collection = gr::property_map{{"name", "in"}, {"size", std::numeric_limits<gr::Size_t>::max()}, {"type", "float32"}};
                     gr::property_map data{
-                        {std::pmr::string(gr::serialization_fields::BLOCK_UNIQUE_NAME), "merge#1"},
-                        {std::pmr::string(gr::serialization_fields::BLOCK_CATEGORY), "NormalBlock"},
+                        {std::pmr::string(gr::serialization_fields::kBlockUniqueName), "merge#1"},
+                        {std::pmr::string(gr::serialization_fields::kBlockCategory), "NormalBlock"},
                         {"name", "merge"},
                         {"type_name", "test::Block"},
-                        {std::pmr::string(gr::serialization_fields::BLOCK_INPUT_PORTS), gr::property_map{{"in", collection}}},
+                        {std::pmr::string(gr::serialization_fields::kBlockInputPorts), gr::property_map{{"in", collection}}},
                     };
                     auto block = model.makeGraphBlock(&model.rootBlock, data, "scheduler#1", "parentGraph#1");
                     expect(eq(block->inputPorts().size(), 1024UZ));
@@ -443,8 +449,8 @@ struct TestApp : public test::ImGuiTestApp {
                 "the icon shape is parsed by its gr::BlockShape name, an unknown one falls back to the rectangle"_test = [] {
                     UiGraphModel     model;
                     gr::property_map data{
-                        {std::pmr::string(gr::serialization_fields::BLOCK_UNIQUE_NAME), "sum#1"},
-                        {std::pmr::string(gr::serialization_fields::BLOCK_CATEGORY), "NormalBlock"},
+                        {std::pmr::string(gr::serialization_fields::kBlockUniqueName), "sum#1"},
+                        {std::pmr::string(gr::serialization_fields::kBlockCategory), "NormalBlock"},
                         {"name", "sum"},
                         {"type_name", "test::Block"},
                     };
@@ -459,11 +465,11 @@ struct TestApp : public test::ImGuiTestApp {
                     expect(block->iconShape == gr::BlockShape::rectangle);
                 };
 
-                "an icon glyph which is not inert SVG or too large is dropped"_test = [] {
+                "an icon glyph or outline which is not inert SVG or too large is dropped"_test = [] {
                     UiGraphModel     model;
                     gr::property_map data{
-                        {std::pmr::string(gr::serialization_fields::BLOCK_UNIQUE_NAME), "sum#1"},
-                        {std::pmr::string(gr::serialization_fields::BLOCK_CATEGORY), "NormalBlock"},
+                        {std::pmr::string(gr::serialization_fields::kBlockUniqueName), "sum#1"},
+                        {std::pmr::string(gr::serialization_fields::kBlockCategory), "NormalBlock"},
                         {"name", "sum"},
                         {"type_name", "test::Block"},
                         {"icon", gr::property_map{{"glyph", "<svg><script>alert(1)</script></svg>"}}},
@@ -471,9 +477,14 @@ struct TestApp : public test::ImGuiTestApp {
                     auto block = model.makeGraphBlock(&model.rootBlock, data, "scheduler#1", "parentGraph#1");
                     expect(block->iconGlyphSvg.empty()) << "a script";
 
-                    data["icon"] = gr::property_map{{"glyph", std::format("<svg>{}</svg>", std::string(64UZ * 1024UZ, ' '))}};
+                    data["icon"] = gr::property_map{{"glyph", std::format("<svg>{}</svg>", std::string(gr::kMaxIconSvgBytes, ' '))}};
                     block->setBasicBlockData(data);
-                    expect(block->iconGlyphSvg.empty()) << "beyond 64 KiB";
+                    expect(block->iconGlyphSvg.empty()) << "beyond gr::kMaxIconSvgBytes";
+
+                    data["icon"] = gr::property_map{{"glyph", R"(<svg viewBox="6 6 36 36"><path d="M8 8H40" stroke="#ff0000"/></svg>)"}, {"outline", R"(<svg><text>x</text></svg>)"}};
+                    block->setBasicBlockData(data);
+                    expect(block->iconGlyphSvg.empty()) << "a colour outside the theme's three";
+                    expect(block->iconOutlineSvg.empty()) << "text";
                 };
 
                 "saving strips the blocks hidden by an issued preview id and their connections, and keeps the others"_test = [] {

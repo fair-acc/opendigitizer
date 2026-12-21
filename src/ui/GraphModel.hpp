@@ -159,7 +159,8 @@ struct UiGraphBlock {
     std::string blockTypeName;
     std::string blockCategory;
 
-    std::string    iconGlyphSvg; // empty: none
+    std::string    iconGlyphSvg;   // empty: none
+    std::string    iconOutlineSvg; // the block's own outline, in place of iconShape; empty: none
     gr::BlockShape iconShape = gr::BlockShape::rectangle;
 
     // searched by name: linear search suffices for graphs of few blocks

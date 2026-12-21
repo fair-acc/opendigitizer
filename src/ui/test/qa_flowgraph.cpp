@@ -492,7 +492,7 @@ struct TestApp : public FlowgraphTestApp { // NOSONAR (more methods than authori
                     if (shape == gr::BlockShape::rectangle) {
                         expect(std::ranges::all_of(coverage, std::identity{})) << "the rectangle fills it all";
                     } else {
-                        expect(!coverage[kProbesPerSide - 1]) << shapeName << " leaves the top-right corner free";
+                        expect(!std::ranges::all_of(coverage, std::identity{})) << shapeName << " leaves part of its rectangle free";
                     }
                     coverages.push_back(std::move(coverage));
                 }

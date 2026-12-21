@@ -20,13 +20,19 @@ inline void drawBlockShape(ImDrawList& drawList, const ImRect& rect, gr::BlockSh
     const ImVec2                  max       = rect.Max;
     const ImVec2                  mid       = rect.GetCenter();
     const auto                    polygon   = [&](std::initializer_list<ImVec2> points) {
-        drawList.AddConvexPolyFilled(points.begin(), static_cast<int>(points.size()), fill);
+        drawList.AddConcavePolyFilled(points.begin(), static_cast<int>(points.size()), fill);
         drawList.AddPolyline(points.begin(), static_cast<int>(points.size()), border, ImDrawFlags_Closed, borderWidth);
     };
     const auto roundedRect = [&](float corner) {
         drawList.AddRectFilled(min, max, fill, corner);
         drawList.AddRect(min, max, border, corner, ImDrawFlags_None, borderWidth);
     };
+    const auto closingBar = [&](float x) {
+        const float half = flowgraph.sourceBarWidth / 2.f;
+        drawList.AddRectFilled(ImVec2{x - half, min.y}, ImVec2{x + half, max.y}, border);
+    };
+    const float inset = rect.GetHeight() * flowgraph.routingInsetPerHeight;
+    const float point = std::min(flowgraph.sourcePointDepth, rect.GetWidth() / 2.f);
     using enum gr::BlockShape;
     switch (shape) {
     case rectangle: roundedRect(rounding); return;
@@ -36,11 +42,16 @@ inline void drawBlockShape(ImDrawList& drawList, const ImRect& rect, gr::BlockSh
         drawList.AddEllipse(mid, rect.GetSize() / 2.f, border, 0.f, 0, borderWidth);
         return;
     case triangle: polygon({min, ImVec2{max.x, mid.y}, ImVec2{min.x, max.y}}); return;
-    case trapezoid: {
-        const float inset = rect.GetHeight() * flowgraph.trapezoidInsetPerHeight;
-        polygon({min, ImVec2{max.x, min.y + inset}, ImVec2{max.x, max.y - inset}, ImVec2{min.x, max.y}});
+    case merging: polygon({min, ImVec2{max.x, min.y + inset}, ImVec2{max.x, max.y - inset}, ImVec2{min.x, max.y}}); return;
+    case splitting: polygon({ImVec2{min.x, min.y + inset}, ImVec2{max.x, min.y}, max, ImVec2{min.x, max.y - inset}}); return;
+    case source:
+        polygon({min, ImVec2{max.x - point, min.y}, ImVec2{max.x, mid.y}, ImVec2{max.x - point, max.y}, ImVec2{min.x, max.y}});
+        closingBar(min.x + flowgraph.sourceBarWidth / 2.f);
         return;
-    }
+    case sink:
+        polygon({min, ImVec2{max.x, min.y}, max, ImVec2{min.x, max.y}, ImVec2{min.x + point, mid.y}});
+        closingBar(max.x - flowgraph.sourceBarWidth / 2.f);
+        return;
     case diamond: polygon({ImVec2{mid.x, min.y}, ImVec2{max.x, mid.y}, ImVec2{mid.x, max.y}, ImVec2{min.x, mid.y}}); return;
     case cylinder: {
         const ImVec2 cap{rect.GetWidth() / 2.f, std::min(rect.GetHeight() * flowgraph.cylinderCapPerHeight, rect.GetWidth() * flowgraph.cylinderMaxCapPerWidth)};

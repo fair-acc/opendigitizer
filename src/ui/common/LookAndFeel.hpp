@@ -502,7 +502,9 @@ struct LookAndFeel {
         float glyphSideEms                    = 2.f;
         float placeholderGlyphLinePerSide     = 1.f / 20.f;
         float placeholderGlyphRoundingPerSide = 1.f / 5.f;
-        float trapezoidInsetPerHeight         = 1.f / 4.f;
+        float routingInsetPerHeight           = 11.f / 48.f; // the narrow side of a merging or splitting outline
+        float sourcePointDepth                = 12.f;        // of the point of a source and the notch of a sink
+        float sourceBarWidth                  = 4.f;         // closing the far side of a source or a sink
         float cylinderCapPerHeight            = 1.f / 6.f;
         float cylinderMaxCapPerWidth          = 1.f / 4.f;
         float legibleFontPixels               = 6.f * 96.f / 72.f; // 6 pt
