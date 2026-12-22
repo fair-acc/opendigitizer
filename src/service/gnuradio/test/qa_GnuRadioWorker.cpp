@@ -549,6 +549,86 @@ connections:
         waitUntil([&] { return receivedCount != 0; });
     } | kTestConfigs;
 
+    "Streaming at a decimated sample rate"_test = [] {
+        constexpr std::string_view kGrc = R"(
+blocks:
+  - id: CountSource<float32>
+    parameters:
+      name: count
+      n_samples: 1000
+      sample_rate: 1000
+      signal_name: "Source_Name"
+  - id: opendigitizer::DataSink<float32>
+    parameters:
+      name: test_sink
+      signal_name: "Signal_A"
+connections:
+  - [count, 0, test_sink, 0]
+)";
+        TestApp                    test;
+
+        std::vector<float>       receivedData;
+        std::vector<float>       receivedErrors;
+        std::atomic<std::size_t> receivedCount = 0;
+        test.subscribeClient("/GnuRadio/Acquisition?channelNameFilter=Signal_A%40100Hz", [&receivedData, &receivedErrors, &receivedCount](const auto& acq) {
+            const auto samples = samplesForSignalIndex(acq.channelValues, 0);
+            const auto errors  = samplesForSignalIndex(acq.channelErrors, 0);
+            checkAcquisitionMeta(acq, 1UZ, samples.size(), {"Signal_A@100Hz"}, {}, {}, {}, {}, "");
+            checkTimeAxis(acq, 100.f, "");
+            receivedData.insert(receivedData.end(), samples.begin(), samples.end());
+            receivedErrors.insert(receivedErrors.end(), errors.begin(), errors.end());
+            receivedCount = receivedData.size();
+        });
+
+        test.waitForNumSubscriptions(1UZ);
+        test.setGrc(kGrc);
+        waitUntil([&receivedCount] { return receivedCount >= 100UZ; });
+
+        expect(eq(receivedData.size(), 100UZ)) << fatal;
+        for (std::size_t i = 0UZ; i < receivedData.size(); i++) { // mean and spread of the input samples 10 i, …, 10 i + 9
+            expect(eq(receivedData[i], 10.f * static_cast<float>(i) + 4.5f));
+            expect(approx(receivedErrors[i], std::sqrt(8.25f), 1e-3f));
+        }
+    };
+
+    "Streaming - clients of different channel lists each get all samples"_test = [] {
+        constexpr std::string_view kGrc = R"(
+blocks:
+  - id: CountSource<float32>
+    parameters:
+      name: count
+      n_samples: 100
+  - id: opendigitizer::DataSink<float32>
+    parameters:
+      name: test_sink_a
+      signal_name: "Signal_A"
+  - id: opendigitizer::DataSink<float32>
+    parameters:
+      name: test_sink_b
+      signal_name: "Signal_B"
+connections:
+  - [count, 0, test_sink_a, 0]
+  - [count, 0, test_sink_b, 0]
+)";
+        TestApp                    test;
+
+        std::atomic<std::size_t> receivedByA  = 0;
+        std::atomic<std::size_t> receivedByAB = 0;
+        test.subscribeClient("/GnuRadio/Acquisition?channelNameFilter=Signal_A", [&receivedByA](const auto& acq) { //
+            receivedByA += samplesForSignalIndex(acq.channelValues, 0).size();
+        });
+        test.subscribeClient("/GnuRadio/Acquisition?channelNameFilter=Signal_A%2CSignal_B", [&receivedByAB](const auto& acq) { //
+            receivedByAB += samplesForSignalIndex(acq.channelValues, 0).size();
+        });
+
+        test.waitForNumSubscriptions(2UZ);
+        test.setGrc(kGrc);
+        waitUntil([&receivedByA, &receivedByAB] { return receivedByA >= 100UZ && receivedByAB >= 200UZ; });
+
+        expect(eq(receivedByA.load(), 100UZ));
+        expect(eq(receivedByAB.load(), 200UZ)) << "100 samples of each signal";
+    };
+
     "Flow graph management"_test = [] {
         constexpr std::string_view kGrc1 = R"(
 blocks:
@@ -807,6 +887,56 @@ connections:
         expect(eq(receivedData, getIota(20, 799995)));
     };
 
+    "Trigger - an invalid subscription gets an error and does not disturb the others"_test = [](std::string_view invalidParameters) {
+        constexpr std::string_view kGrc       = R"(
+blocks:
+  - id: CountSource<float32>
+    parameters:
+      name: count
+      n_samples: 100
+      timing_tags: !!str
+        - 20,hello
+        - 60,hello
+  - id: opendigitizer::DataSink<float32>
+    parameters:
+      name: test_sink
+      signal_name: "Signal_A"
+connections:
+  - [count, 0, test_sink, 0]
+)";
+        constexpr std::string_view kTriggered = "/GnuRadio/Acquisition?channelNameFilter=Signal_A&acquisitionModeFilter=triggered&postSamples=15";
+
+        TestApp test;
+
+        std::atomic<bool>        receivedError = false;
+        std::vector<std::string> errors;
+        std::size_t              nSamples = 0UZ;
+        test.subscribeClient(std::format("{}&{}", kTriggered, invalidParameters), [&receivedError, &errors, &nSamples](const auto& acq) {
+            if (!receivedError) {
+                errors        = acq.acqErrors.value();
+                nSamples      = acq.channelValues.elements().size();
+                receivedError = true;
+            }
+        });
+        std::vector<float>       receivedData;
+        std::atomic<std::size_t> receivedCount = 0;
+        test.subscribeClient(std::format("{}&triggerNameFilter=hello&preSamples=5", kTriggered), [&receivedData, &receivedCount](const auto& acq) {
+            const auto samples = samplesForSignalIndex(acq.channelValues, 0);
+            receivedData.insert(receivedData.end(), samples.begin(), samples.end());
+            receivedCount = receivedData.size();
+        });
+
+        test.waitForNumSubscriptions(2UZ);
+        test.setGrc(kGrc);
+        waitUntil([&receivedError, &receivedCount] { return receivedError && receivedCount >= 40UZ; });
+
+        expect(eq(errors.size(), 1UZ));
+        expect(eq(nSamples, 0UZ)) << "an error instead of a capture";
+        std::vector<float> expectedData = getIota(20UZ, 15.f);
+        expectedData.append_range(getIota(20UZ, 55.f));
+        expect(eq(receivedData, expectedData)) << "the other client gets the captures of both triggers";
+    } | std::vector{"triggerNameFilter=hello&preSamples=-1"sv, "triggerNameFilter=%5Bhello&preSamples=5"sv};
+
     "Multiplexed"_test = [] {
         constexpr std::string_view kGrc = R"(
 blocks:
@@ -849,6 +979,101 @@ connections:
         expect(eq(receivedData, getIota(20, 50)));
 
         test.expectDnsEntries({SignalType::Plain}, {"Signal_A"}, {"Unit_A"}, {"Quantity_A"}, {10.f}, "");
+    };
+
+    "Full cycle - every start event begins a cycle"_test = [] {
+        using enum gr::trigger::MatchResult;
+        using opendigitizer::gnuradio::detail::Matcher;
+        const auto compile = [](std::string_view triggerNameFilter) { //
+            return Matcher{.filter = gr::trigger::BasicTriggerNameCtxMatcher::compile(triggerNameFilter).value(), .matchesRepeatedStart = true};
+        };
+        // the context of the stop event P=10 also contains the P=1 of the start event
+        Matcher          untilStop    = compile("[CMD_BP_START/P=1, CMD_BP_START/P=10]");
+        Matcher          untilStopEnd = compile("[CMD_BP_START/P=1, CMD_BP_START/^P=10]");
+        gr::property_map matcherState;
+
+        struct Event {
+            int                      beamProcess;
+            gr::trigger::MatchResult untilStop;
+            gr::trigger::MatchResult untilStopEnd;
+        };
+        constexpr std::array kEvents{
+            Event{1, Matching, Matching},
+            Event{2, Ignore, Ignore},
+            Event{10, NotMatching, Ignore},
+            Event{1, Matching, Matching}, // directly after the stop event
+            Event{1, Matching, Matching}, // without a stop event
+            Event{10, NotMatching, Ignore},
+            Event{3, Ignore, NotMatching},
+        };
+        for (const Event& event : kEvents) {
+            const std::string      context = std::format("FAIR.SELECTOR.C=1:S=1:P={}", event.beamProcess);
+            const gr::property_map tagMap{{gr::tag::kTriggerName, "CMD_BP_START"}, {gr::tag::kContext, context}};
+            expect(untilStop("", gr::Tag{0UZ, tagMap}, matcherState) == event.untilStop) << context;
+            expect(untilStopEnd("", gr::Tag{0UZ, tagMap}, matcherState) == event.untilStopEnd) << context;
+        }
+    };
+
+    "Full cycle"_test = [] {
+        constexpr std::string_view kGrc       = R"(
+blocks:
+  - id: CountSource<float32>
+    parameters:
+      name: count
+      n_samples: 2400
+      sample_rate: 10.0
+      timing_tags: !!str
+        - 100,INJ1
+        - 150,INJ2
+        - 200,INJ1
+        - 300,CMD_GAP_START
+        - 400,INJ1
+        - 1100,INJ1
+        - 1200,CMD_GAP_START
+        - 1300,INJ1
+        - 2000,CMD_GAP_START
+        - 2100,INJ1
+        - 2200,CMD_GAP_START
+        - 2300,INJ1
+  - id: opendigitizer::DataSink<float32>
+    parameters:
+      name: test_sink
+      signal_name: "Signal_A"
+connections:
+  - [count, 0, test_sink, 0]
+)";
+        constexpr std::string_view kFullCycle = "/GnuRadio/Acquisition?channelNameFilter=Signal_A&acquisitionModeFilter=full_cycle" //
+                                                "&triggerNameFilter=%5BINJ1%2CCMD_GAP_START%5D";                                    // [INJ1,CMD_GAP_START]
+
+        TestApp test;
+
+        std::vector<float>       firstValues;
+        std::vector<std::size_t> sizes;
+        std::vector<std::string> errors;
+        std::vector<int64_t>     eventsOfFirstCycle;
+        std::atomic<bool>        receivedLastCycle = false;
+        test.subscribeClient(kFullCycle, [&](const auto& acq) {
+            const auto samples = samplesForSignalIndex(acq.channelValues, 0);
+            if (firstValues.empty()) {
+                eventsOfFirstCycle = acq.triggerIndices.value();
+            }
+            firstValues.push_back(samples.front());
+            sizes.push_back(samples.size());
+            errors.append_range(acq.acqErrors.value());
+            receivedLastCycle = samples.front() == 2300.f;
+        });
+
+        test.waitForNumSubscriptions(1UZ);
+        test.setGrc(kGrc);
+        waitUntil([&receivedLastCycle] { return receivedLastCycle.load(); });
+
+        // the time limit of 60 s is 600 samples
+        expect(eq(firstValues, std::vector{100.f, 200.f, 400.f, 1100.f, 1300.f, 2100.f, 2300.f})) << "every INJ1 starts a cycle";
+        expect(eq(sizes, std::vector{100UZ, 100UZ, 600UZ, 100UZ, 600UZ, 100UZ, 100UZ})) << "the late stop at 2000 closes nothing";
+        expect(eq(eventsOfFirstCycle, std::vector<int64_t>{0, 50, 100})) << "INJ1, INJ2 and the INJ1 of the next cycle";
+        const std::string timeout = "capture of 'Signal_A' is incomplete: timeout";
+        const std::string stopped = "capture of 'Signal_A' is incomplete: stopped";
+        expect(eq(errors, std::vector{timeout, timeout, stopped}));
     };
 
     "Snapshot"_test = [] {

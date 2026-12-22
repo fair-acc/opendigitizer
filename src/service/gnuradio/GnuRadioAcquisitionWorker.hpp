@@ -130,6 +130,7 @@ enum class AcquisitionMode { Continuous, Triggered, Multiplexed, Snapshot, DataS
 
 struct PollerKey {
     AcquisitionMode          mode;
+    std::string              channelNameFilter;       // the broker sends updates of `A` only to clients of `A`, not to those of `A,B`
     std::string              signalName;              // `signal@1kHz` selects a decimated sample rate
     std::string              triggerNameFilter;       // capture modes
     std::size_t              preSamples        = 0;   // Trigger, PostMortem
@@ -382,8 +383,25 @@ struct StreamingPollerEntry {
 namespace detail {
 
 struct Matcher {
-    std::string          filterDefinition;
-    trigger::MatchResult operator()(std::string_view, const Tag& tag, property_map& filterState) { return trigger::BasicTriggerNameCtxMatcher::filter(filterDefinition, tag, filterState); }
+    trigger::BasicTriggerNameCtxMatcher::MatchState filter;
+    bool                                            matchesRepeatedStart = false; // GR4 ignores a start event until the stop event
+
+    trigger::MatchResult operator()(std::string_view, const Tag& tag, property_map&) {
+        const bool                 wasInStopRun = filter.waitingForStopNonMatch;
+        const trigger::MatchResult result       = trigger::BasicTriggerNameCtxMatcher::match(filter, tag.map);
+        const bool                 isStopEvent  = filter.waitingForStopNonMatch || (result == trigger::MatchResult::NotMatching && !wasInStopRun);
+        if (!matchesRepeatedStart || isStopEvent || result == trigger::MatchResult::Matching) {
+            return result;
+        }
+
+        auto restartedFilter = filter;
+        restartedFilter.reset();
+        const trigger::MatchResult restartResult = trigger::BasicTriggerNameCtxMatcher::match(restartedFilter, tag.map);
+        if (restartedFilter.triggerActive) {
+            filter = restartedFilter;
+        }
+        return restartResult == trigger::MatchResult::Matching ? restartResult : result;
+    }
 };
 
 inline const SignalEntry* findSignalEntryByName(const std::map<std::string, SignalEntry>& signalEntryBySink, std::string_view signalName, SignalType type) {
@@ -395,8 +413,8 @@ inline const SignalEntry* findSignalEntryByName(const std::map<std::string, Sign
 
 struct DataSetPollerEntry {
     using SampleType = float;
-    std::shared_ptr<opendigitizer::Poller<gr::DataSet<PollerSample<SampleType>>>> capturePoller; // capture modes
-    std::shared_ptr<opendigitizer::Poller<gr::DataSet<SampleType>>>               dataSetPoller; // AcquisitionMode::DataSet
+    std::shared_ptr<opendigitizer::Poller<gr::DataSet<PollerSample<SampleType>>>> capturePoller;
+    std::shared_ptr<opendigitizer::Poller<gr::DataSet<SampleType>>>               dataSetPoller;
     bool                                                                          inUse = false;
 };
 
@@ -659,7 +677,7 @@ private:
                             pollersFinished = false;
                         }
                     }
-                } catch (const std::exception& e) { // the poller of this signal stays not in use and is released, so it does not make the sink wait
+                } catch (const std::exception& e) { // the poller of this signal is then released, so the sink does not wait for it
                     std::println(std::cerr, "Could not handle signal '{}' of subscription {}: {}", signalName, subscription.toZmqTopic(), e.what());
                 }
             }
@@ -669,8 +687,8 @@ private:
         return pollersFinished;
     }
 
-    auto getStreamingPoller(std::map<PollerKey, StreamingPollerEntry>& pollers, std::string_view signalName) {
-        const auto key = PollerKey{.mode = AcquisitionMode::Continuous, .signalName = std::string(signalName)};
+    auto getStreamingPoller(std::map<PollerKey, StreamingPollerEntry>& pollers, const TimeDomainContext& context, std::string_view signalName) {
+        const auto key = PollerKey{.mode = AcquisitionMode::Continuous, .channelNameFilter = context.channelNameFilter, .signalName = std::string(signalName)};
 
         auto pollerIt = pollers.find(key);
         if (pollerIt == pollers.end()) {
@@ -681,7 +699,7 @@ private:
     }
 
     bool handleStreamingSubscription(std::map<PollerKey, StreamingPollerEntry>& pollers, const std::map<std::string, SignalEntry>& signalEntryBySink, const TimeDomainContext& context, std::string_view signalName) {
-        auto pollerIt = getStreamingPoller(pollers, signalName);
+        auto pollerIt = getStreamingPoller(pollers, context, signalName);
         if (pollerIt == pollers.end()) { // flushing, do not create new pollers
             return true;
         }
@@ -758,13 +776,43 @@ private:
     }
 
     auto getDataSetPoller(std::map<PollerKey, DataSetPollerEntry>& pollers, const TimeDomainContext& context, AcquisitionMode mode, std::string_view signalName) {
-        const auto key      = PollerKey{.mode = mode, .signalName = std::string(signalName), .triggerNameFilter = context.triggerNameFilter, .preSamples = static_cast<std::size_t>(context.preSamples), .postSamples = static_cast<std::size_t>(context.postSamples), .maximumWindowSize = static_cast<std::size_t>(context.maximumWindowSize), .snapshotDelay = std::chrono::nanoseconds(context.snapshotDelay)};
-        auto       pollerIt = pollers.find(key);
+        const PollerKey key{
+            .mode              = mode,
+            .channelNameFilter = context.channelNameFilter,
+            .signalName        = std::string(signalName),
+            .triggerNameFilter = context.triggerNameFilter,
+            .preSamples        = static_cast<std::size_t>(context.preSamples),
+            .postSamples       = static_cast<std::size_t>(context.postSamples),
+            .maximumWindowSize = static_cast<std::size_t>(context.maximumWindowSize),
+            .snapshotDelay     = std::chrono::nanoseconds(context.snapshotDelay),
+        };
+        auto pollerIt = pollers.find(key);
         if (pollerIt == pollers.end()) {
+            std::vector<std::string> errors;
+            const auto               triggerFilter = trigger::BasicTriggerNameCtxMatcher::compile(context.triggerNameFilter);
+            if (!triggerFilter) {
+                errors.push_back(std::format("triggerNameFilter of '{}': {}", signalName, triggerFilter.error().message));
+            }
+            const auto isValidCaptureSize = [](std::int32_t size) { return size >= 0 && std::cmp_less_equal(size, opendigitizer::kMaximumCaptureSamples); };
+            if (!isValidCaptureSize(context.preSamples) || !isValidCaptureSize(context.postSamples) || !isValidCaptureSize(context.maximumWindowSize)) {
+                errors.push_back(std::format("preSamples {}, postSamples {} and maximumWindowSize {} of '{}' must be in [0, {}]", //
+                    context.preSamples, context.postSamples, context.maximumWindowSize, signalName, opendigitizer::kMaximumCaptureSamples));
+            }
+            if (!errors.empty()) [[unlikely]] {
+                Acquisition reply;
+                reply.acqErrors = std::move(errors);
+                super_t::notify(context, reply);
+                return pollers.emplace(key, DataSetPollerEntry{}).first; // the entry has no poller, so the client gets the errors once
+            }
+
             using SampleType    = DataSetPollerEntry::SampleType;
             auto&      registry = opendigitizer::globalDataSinkRegistry();
             const auto query    = opendigitizer::DataSinkQuery::signalName(signalName);
-            const auto capture  = [&registry, &query, &context](opendigitizer::CaptureMode captureMode, opendigitizer::PollerConfig config) { return DataSetPollerEntry{.capturePoller = registry.getPoller<SampleType>(query, captureMode, detail::Matcher{.filterDefinition = context.triggerNameFilter}, config)}; };
+            const auto capture  = [&registry, &query, &triggerFilter](opendigitizer::CaptureMode captureMode, opendigitizer::PollerConfig config) {
+                detail::Matcher matcher{.filter = *triggerFilter, .matchesRepeatedStart = captureMode == opendigitizer::CaptureMode::FullCycle};
+                return DataSetPollerEntry{.capturePoller = registry.getPoller<SampleType>(query, captureMode, std::move(matcher), config)};
+            };
+
             // TODO: one poller for the encompassing pre/post/window range of triggered/multiplexed subscriptions, sending each subscriber its snippet
             DataSetPollerEntry entry;
             switch (mode) {
@@ -814,8 +862,7 @@ private:
             return true;
         }
         Acquisition reply;
-        // TValue: gr::UncertainValue<float> from capturePoller, float from dataSetPoller
-        auto processData = [&reply, &signalName]<typename TValue>(std::span<const gr::DataSet<TValue>> dataSets) {
+        auto        processData = [&reply, &signalName, mode]<typename TValue>(std::span<const gr::DataSet<TValue>> dataSets) {
             const auto& dataSet = dataSets[0];
 
             if (!dataSet.timing_events.empty()) {
@@ -867,8 +914,11 @@ private:
 
             reply.channelTimeSinceRefTrigger = dataSet.axis_values[0] | std::views::transform([](const TValue& time) { return static_cast<float>(gr::value(time)); }) | std::ranges::to<std::vector>();
 
-            if (!dataSet.meta_information.empty() && dataSet.meta_information[0].template value_or<std::string_view>(opendigitizer::detail::kEndReason, std::string_view{}) == "timeout") {
-                reply.acqErrors = std::vector<std::string>{std::format("capture of '{}' ended by timeout before its stop event", signalName)};
+            const std::string_view endReason            = opendigitizer::detail::endReason(dataSet);
+            const bool             endedByEvent         = endReason == "stop" || endReason == "restart";
+            const bool             endedAtRequestedSize = endReason == "maximum_window_size" && mode == AcquisitionMode::Multiplexed;
+            if (!endReason.empty() && !endedByEvent && !endedAtRequestedSize) {
+                reply.acqErrors = std::vector{std::format("capture of '{}' is incomplete: {}", signalName, endReason)};
             }
 
             // TODO: only timing_events[0] is copied

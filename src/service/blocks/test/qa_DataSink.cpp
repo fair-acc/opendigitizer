@@ -30,13 +30,14 @@ using namespace boost::ut;
 using namespace opendigitizer;
 using namespace std::chrono_literals;
 using gr::test::eq_collections;
+using opendigitizer::detail::endReason;
 using Sample  = gr::UncertainValue<float>;
 using Fixture = gr::testing::GraphFixture<gr::scheduler::Simple<gr::scheduler::ExecutionPolicy::multiThreaded>>;
 using Source  = gr::testing::TagSource<float, gr::testing::ProcessFunction::USE_PROCESS_BULK>;
 
 constexpr float kInputSampleRate = 1000.f;
 
-/// source of 0, 1, 2, … at kInputSampleRate -> DataSink<float> `test_sink` of `test signal`
+/// source of 0, 1, 2, … at kInputSampleRate -> DataSink<float> `test_sink` of `test signal`, which follows the sample rate tags
 struct SinkGraph {
     Fixture          fixture;
     Source&          source;
@@ -44,7 +45,7 @@ struct SinkGraph {
 
     explicit SinkGraph(gr::Size_t nSamples = 1U, std::vector<gr::testing::OwningTag> tags = {})
         : source(fixture.emplace<Source>({{"n_samples_max", nSamples}, {"sample_rate", kInputSampleRate}, {"signal_name", "test signal"}, {"signal_unit", "test unit"}, {"mark_tag", false}})), //
-          sink(fixture.emplace<DataSink<float>>({{"name", "test_sink"}, {"signal_name", "test signal"}, {"sample_rate", kInputSampleRate}})) {
+          sink(fixture.emplace<DataSink<float>>({{"name", "test_sink"}, {"signal_name", "test signal"}})) {
         source._tags = std::move(tags);
         expect(fixture.connect<"out", "in">(source, sink).has_value()) << fatal;
     }
@@ -111,8 +112,6 @@ gr::trigger::MatchResult startStop(std::string_view, const gr::Tag& tag, gr::pro
     }
     return gr::trigger::MatchResult::Ignore;
 }
-
-std::string_view endReason(const gr::DataSet<Sample>& dataset) { return dataset.meta_information[0UZ].value_or<std::string_view>(opendigitizer::detail::kEndReason, std::string_view{}); }
 
 std::vector<float> valuesOf(const std::ranges::range auto& samples) {
     return samples | std::views::transform([](const auto& sample) { return gr::value(sample); }) | std::ranges::to<std::vector<float>>();
@@ -247,9 +246,11 @@ const boost::ut::suite<"DataSink pollers"> pollerTests = [] {
         for (std::size_t k = 0UZ; k < samples100Hz.size(); k++) {
             expectSample(samples100Hz[k], aggregateOfIota(static_cast<double>(10UZ * k), 10UZ));
         }
-        expect(!tags.empty()) << fatal;
-        expect(eq(tags[0UZ].value_or<float>(std::string_view(gr::tag::kSampleRate), 0.f), 100.f)) << "the metadata has the decimated sample rate";
-        expect(eq(tags[0UZ].value_or<std::string_view>(std::string_view(gr::tag::kSignalName), std::string_view{}), std::string_view("test signal@100Hz")));
+        expect(eq(tags.size(), 2UZ)) << "the metadata of the sink and the tag of the source" << fatal;
+        for (const gr::property_map& tagMap : tags) {
+            expect(eq(tagMap.value_or<float>(std::string_view(gr::tag::kSampleRate), 0.f), 100.f)) << "the decimated sample rate";
+            expect(eq(tagMap.value_or<std::string_view>(std::string_view(gr::tag::kSignalName), std::string_view{}), std::string_view("test signal@100Hz")));
+        }
 
         const std::vector<Sample> samples10Hz = drain(*at10Hz);
         expect(eq(samples10Hz.size(), 100UZ)) << fatal;
@@ -295,11 +296,11 @@ const boost::ut::suite<"DataSink pollers"> pollerTests = [] {
         std::size_t nTags     = 0UZ;
         const auto  receive   = [&nReceived, &nTags](std::span<const Sample> data, std::span<const gr::Tag> newTags) {
             expect(eq_collections(valuesOf(data), iotaValues(data.size(), static_cast<float>(nReceived))));
-            for (const gr::Tag& tag : newTags) {
-                if (tag.map.contains("index")) {
+            for (const gr::Tag& newTag : newTags) {
+                if (newTag.map.contains("index")) {
                     nTags++;
-                    expect(eq(nReceived + tag.index, kTagSpacing * nTags));
-                    expect(eq(tag.map.value_or<std::uint64_t>("index", 0U), static_cast<std::uint64_t>(nTags)));
+                    expect(eq(nReceived + newTag.index, kTagSpacing * nTags));
+                    expect(eq(newTag.map.value_or<std::uint64_t>("index", 0U), static_cast<std::uint64_t>(nTags)));
                 }
             }
             nReceived += data.size();
@@ -532,6 +533,42 @@ const boost::ut::suite<"DataSink pollers"> pollerTests = [] {
         }
     };
 
+    "a new sample rate ends the open captures"_test = [] {
+        constexpr float              kNewSampleRate = kInputSampleRate / 2.f;
+        const gr::testing::OwningTag newSampleRate{150UZ, {{gr::tag::kSampleRate, kNewSampleRate}}};
+        SinkGraph                    graph(gr::Size_t{1'000}, {event(100UZ, "START"), newSampleRate, event(200UZ, "START"), event(220UZ, "STOP")});
+        const PollerConfig           shortCycle{.maximumDuration = 60ms}; // 60 samples, then 30
+        const auto                   triggerPoller     = graph.sink.getPoller(CaptureMode::Trigger, startStop, {.preSamples = 5UZ, .postSamples = 80UZ});
+        const auto                   multiplexedPoller = graph.sink.getPoller(CaptureMode::Multiplexed, startStop, {.maximumWindowSize = 0UZ});
+        const auto                   fullCyclePoller   = graph.sink.getPoller(CaptureMode::FullCycle, startStop, shortCycle);
+        const auto                   decimatedPoller   = graph.sink.getPoller(CaptureMode::FullCycle, startStop, {.sampleRate = 100.f});
+
+        graph.run();
+
+        const auto expectCapture = [](const gr::DataSet<Sample>& capture, float sampleRate, const std::vector<float>& values, std::string_view reason) {
+            expect(eq_collections(valuesOf(capture.signal_values), values));
+            expect(eq(endReason(capture), reason));
+            expect(eq(capture.meta_information[0UZ].value_or<float>(std::string_view(gr::tag::kSampleRate), 0.f), sampleRate));
+            const float duration = capture.axis_values[0UZ].back().value - capture.axis_values[0UZ].front().value;
+            expect(approx(duration, static_cast<float>(values.size() - 1UZ) / sampleRate, 1e-6f)) << "one sample rate on the whole time axis";
+        };
+
+        const std::vector<gr::DataSet<Sample>> captures = drain(*triggerPoller);
+        expect(eq(captures.size(), 2UZ)) << fatal;
+        expectCapture(captures[0UZ], kInputSampleRate, iotaValues(55UZ, 95.f), "sample_rate_changed");
+        expectCapture(captures[1UZ], kNewSampleRate, iotaValues(85UZ, 195.f), "");
+        for (const auto& poller : {multiplexedPoller, fullCyclePoller}) {
+            const std::vector<gr::DataSet<Sample>> windows = drain(*poller);
+            expect(eq(windows.size(), 2UZ)) << fatal;
+            expectCapture(windows[0UZ], kInputSampleRate, iotaValues(50UZ, 100.f), "sample_rate_changed");
+            expectCapture(windows[1UZ], kNewSampleRate, iotaValues(20UZ, 200.f), "stop");
+        }
+        const std::vector<gr::DataSet<Sample>> decimated = drain(*decimatedPoller);
+        expect(eq(decimated.size(), 2UZ)) << fatal;
+        expectCapture(decimated[0UZ], 100.f, {104.5f, 114.5f, 124.5f, 134.5f, 144.5f}, "sample_rate_changed");
+        expectCapture(decimated[1UZ], 100.f, {202.f, 207.f, 212.f, 217.f}, "stop");
+    };
+
     "post mortem: the history before each event"_test = [] {
         SinkGraph graph(gr::Size_t{1'000}, {event(100UZ, "START"), event(200UZ, "START")});
         auto      poller = graph.sink.getPoller(CaptureMode::PostMortem, startStop, {.preSamples = 5UZ});
@@ -608,6 +645,34 @@ const boost::ut::suite<"DataSink pollers"> pollerTests = [] {
         const std::vector<gr::DataSet<Sample>> received = drain(*poller);
         expect(eq(received.size(), 1UZ)) << fatal;
         expect(eq_collections(valuesOf(received[0UZ].signal_values), std::vector{42.f})) << "the trigger sample";
+    };
+
+    "capture sizes above kMaximumCaptureSamples are limited"_test = [] {
+        constexpr std::size_t kTooLarge = std::numeric_limits<std::size_t>::max();
+        DataSink<float>       sink;
+        gr::MsgPortIn         errors;
+        expect(sink.msgOut.connect(errors).has_value()) << fatal;
+
+        const PollerConfig tooLarge{.preSamples = kTooLarge, .postSamples = kTooLarge, .maximumWindowSize = kTooLarge};
+        const PollerConfig config = sink.checkedCaptureConfig("getPoller()", CaptureMode::Trigger, tooLarge);
+        expect(eq(config.preSamples, kMaximumCaptureSamples));
+        expect(eq(config.postSamples, kMaximumCaptureSamples));
+        expect(eq(config.maximumWindowSize, kMaximumCaptureSamples));
+        expect(eq(errors.streamReader().available(), 3UZ)) << "one error per limited size";
+    };
+
+    "windows hold at most kMaximumCaptureSamples samples"_test = [] {
+        using Listener = DataSink<float>::CaptureListener<decltype(&startStop)>;
+        Listener fullCycle(CaptureMode::FullCycle, {.maximumDuration = 60s}, &startStop, nullptr);
+        fullCycle.setMetadata({.sampleRate = 1e3f});
+        expect(eq(fullCycle.windowLimit().nSamples, 60'000UZ));
+        expect(eq(fullCycle.windowLimit().endReason, std::string_view("timeout")));
+        fullCycle.setMetadata({.sampleRate = 1e6f}); // 60 s at 1 MHz are more than kMaximumCaptureSamples
+        expect(eq(fullCycle.windowLimit().nSamples, kMaximumCaptureSamples));
+        expect(eq(fullCycle.windowLimit().endReason, std::string_view("maximum_window_size"))) << "the cycle is cut before its timeout";
+
+        Listener multiplexed(CaptureMode::Multiplexed, {.maximumWindowSize = 0UZ}, &startStop, nullptr);
+        expect(eq(multiplexed.windowLimit().nSamples, kMaximumCaptureSamples)) << "0: the largest window";
     };
 
     "snapshot: more pending snapshots than the poller holds"_test = [] {

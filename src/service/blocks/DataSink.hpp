@@ -35,18 +35,29 @@
 
 namespace opendigitizer {
 
-enum class CaptureMode : std::uint8_t { Trigger, Multiplexed, Snapshot, FullCycle, PostMortem };
+enum class CaptureMode : std::uint8_t {
+    Trigger,     // the samples before and after a trigger
+    Multiplexed, // from a start to a stop event
+    Snapshot,    // one sample, some time after a trigger
+    FullCycle,   // from a start to a stop event, with the events in between and a time limit
+    PostMortem   // the samples before an event
+};
 
-enum class OverflowPolicy : std::uint8_t { Backpressure, Drop };
+enum class OverflowPolicy : std::uint8_t {
+    Backpressure, // the sink waits for the reader, without blocking the scheduler
+    Drop          // the sink drops what does not fit
+};
+
+inline constexpr std::size_t kMaximumCaptureSamples = 1UZ << 24; // for preSamples, postSamples and a window each: 256 MB of float samples
 
 struct PollerConfig {
     OverflowPolicy           overflowPolicy    = OverflowPolicy::Backpressure;
     float                    sampleRate        = 0.f;                           // 0: input sample rate, otherwise one of kDecimatedSampleRates
     std::size_t              preSamples        = 100;                           // Trigger, PostMortem
     std::size_t              postSamples       = 100;                           // Trigger
-    std::size_t              maximumWindowSize = 1000;                          // Multiplexed, 0: no limit
+    std::size_t              maximumWindowSize = 1000;                          // Multiplexed, 0: kMaximumCaptureSamples
     std::chrono::nanoseconds delay             = std::chrono::milliseconds{10}; // Snapshot: time from the trigger to the captured sample
-    std::chrono::nanoseconds maximumDuration   = std::chrono::seconds{60};      // FullCycle: a cycle without a stop event is published after this time
+    std::chrono::nanoseconds maximumDuration   = std::chrono::seconds{60};      // FullCycle: ends a cycle that has no stop event
 };
 
 struct DecimatedSampleRate {
@@ -284,7 +295,8 @@ struct Metadata {
     }
 };
 
-constexpr std::string_view kEndReason = "end_reason"; // meta_information key, values: "stop", "restart", "timeout", "maximum_window_size", "stopped"
+/// meta_information key, values: "stop", "restart", "timeout", "maximum_window_size", "sample_rate_changed", "stopped"
+constexpr std::string_view kEndReason = "end_reason";
 
 template<typename T>
 [[nodiscard]] inline gr::DataSet<T> createDataset(const Metadata& metadata, std::size_t reserveSize = 0UZ) {
@@ -334,13 +346,19 @@ void setEndReason(gr::DataSet<T>& dataset, std::string_view reason) {
     std::ignore = dataset.meta_information[0UZ].insert_or_assign(kEndReason, reason);
 }
 
-/// One step of the decimation chain: each output sample is the mean of `decimationRatio` input samples.
-/// Its error combines the spread of the values with their input errors, so decimating in steps gives
-/// the same result as decimating at once. All tags of an interval are kept, in order, on its output sample.
+/// empty for a trigger capture, snapshot or post mortem with all its samples
+template<typename T>
+[[nodiscard]] std::string_view endReason(const gr::DataSet<T>& dataset) {
+    const bool hasMetaInformation = !dataset.meta_information.empty();
+    return hasMetaInformation ? dataset.meta_information[0UZ].template value_or<std::string_view>(kEndReason, std::string_view{}) : std::string_view{};
+}
+
+/// Each output sample is the mean of `decimationRatio` input samples and keeps all their tags, in order.
+/// Its error combines their spread with their own errors, so with whole-number ratios, two steps give the same result as one large step.
 template<typename T>
 struct DecimationStage {
     float                                                 outSampleRate      = 0.f;
-    double                                                decimationRatio    = 1.; // input samples per output sample, may be fractional, e.g. 4.096
+    double                                                decimationRatio    = 1.; // may be fractional, e.g. 4.096
     std::uint64_t                                         nInputSamples      = 0U;
     std::uint64_t                                         nOutputSamples     = 0U;
     double                                                intervalSum        = 0.;
@@ -393,26 +411,7 @@ struct DecimationStage {
 
 template<typename T>
 struct DataSink : gr::Block<DataSink<T>> {
-    using Description = gr::Doc<R""(@brief OpenDigitizer data sink: makes a stream or data sets available to the acquisition worker.
-
-Like gr::basic::DataSink, the sink registers under its signal name in a global registry, and a caller reads
-its data from another thread through a Poller.
-
-Streams are delivered as mean and error per sample, at the input sample rate or at a decimated sample rate
-below it (kDecimatedSampleRates, e.g. `signal@1kHz`). All decimated sample rates of a sink share one chain
-of stages: each stage averages an interval of samples and keeps its tags.
-
-Capture modes: Trigger (samples before and after a trigger), Multiplexed (from start to stop), Snapshot (one sample
-after a delay), FullCycle (from start to stop with a time limit, keeps the events in between), PostMortem (the samples
-before an event).
-
-When a poller is full, the sink waits for the reader (OverflowPolicy::Backpressure) or drops what does not fit
-(OverflowPolicy::Drop). Waiting does not block the scheduler, and reading the poller wakes the sink up.
-
-DataSet<U> inputs only have streaming pollers: they get each data set as it arrives, without tags.
-
-@tparam T input sample type, or DataSet<U>
-)"">;
+    using Description = gr::Doc<"Lets other threads read a stream (mean and error per sample) or data sets, at the input and at lower sample rates.">;
 
     using sample_type = PollerSample<T>;
 
@@ -602,6 +601,9 @@ DataSet<U> inputs only have streaming pollers: they get each data set as it arri
             if (_stagesBuiltForSampleRate == sample_rate.value) {
                 return;
             }
+            for (auto& listener : _listeners) { // a data set has one sample rate and no gaps
+                listener->publishOpenCaptures("sample_rate_changed");
+            }
             _stages.clear();
             float stageInputSampleRate = sample_rate.value;
             for (const float outSampleRate : decimatedSampleRatesBelow(sample_rate.value)) {
@@ -648,6 +650,15 @@ DataSet<U> inputs only have streaming pollers: they get each data set as it arri
             this->emitErrorMessage(endpoint, std::format("snapshot delay {} is negative, 0 s is used", config.delay));
             config.delay = std::chrono::nanoseconds::zero();
         }
+        const auto limitCaptureSize = [this, endpoint](std::size_t& size, std::string_view name) {
+            if (size > kMaximumCaptureSamples) [[unlikely]] {
+                this->emitErrorMessage(endpoint, std::format("{} {} is above the limit, {} is used", name, size, kMaximumCaptureSamples));
+                size = kMaximumCaptureSamples;
+            }
+        };
+        limitCaptureSize(config.preSamples, "preSamples");
+        limitCaptureSize(config.postSamples, "postSamples");
+        limitCaptureSize(config.maximumWindowSize, "maximumWindowSize");
         return config;
     }
 
@@ -671,16 +682,16 @@ DataSet<U> inputs only have streaming pollers: they get each data set as it arri
         }
     }
 
-    /// how many input samples fit into `nFree` output samples; kSlack covers one unfinished interval per stage
+    /// how many input samples fit into `nFree` output samples; each stage can have one unfinished interval
     [[nodiscard]] static std::size_t nInputSamplesFor(std::size_t nFree, double decimationRatio) {
-        constexpr std::size_t kSlack = kDecimatedSampleRates.size() + 1UZ;
+        constexpr std::size_t kUnfinishedIntervals = kDecimatedSampleRates.size() + 1UZ;
         if (decimationRatio <= 1.) {
             return nFree;
         }
-        if (nFree <= kSlack) {
+        if (nFree <= kUnfinishedIntervals) {
             return 0UZ;
         }
-        const double nInput = static_cast<double>(nFree - kSlack) * decimationRatio;
+        const double nInput = static_cast<double>(nFree - kUnfinishedIntervals) * decimationRatio;
         return nInput >= static_cast<double>(std::numeric_limits<std::size_t>::max()) ? std::numeric_limits<std::size_t>::max() : static_cast<std::size_t>(nInput);
     }
 
@@ -697,14 +708,16 @@ DataSet<U> inputs only have streaming pollers: they get each data set as it arri
         virtual void setMetadata(detail::Metadata) = 0;
 
         virtual void process(std::span<const sample_type> history, std::span<const sample_type> data, std::span<const gr::Tag> tags) = 0;
-        virtual void stop()                                                                                                          = 0;
+        virtual void publishOpenCaptures(std::string_view /*endReason*/) {}
+        virtual void stop() = 0;
     };
 
     struct StreamingListener : AbstractListener {
         std::weak_ptr<Poller<sample_type>> _poller;
         OverflowPolicy                     _overflowPolicy    = OverflowPolicy::Backpressure;
         std::size_t                        _nPublishedSamples = 0;
-        std::optional<detail::Metadata>    _pendingMetadata;
+        gr::property_map                   _metadataTag;
+        bool                               _isMetadataPending = false;
 
         StreamingListener(std::shared_ptr<Poller<sample_type>> poller, const PollerConfig& config) : AbstractListener(config.sampleRate), _poller(std::move(poller)), _overflowPolicy(config.overflowPolicy) {}
 
@@ -716,12 +729,26 @@ DataSet<U> inputs only have streaming pollers: they get each data set as it arri
                 return nAvailable;
             }
             const std::size_t nFreeTagSlots   = poller->tagWriter.available();
-            const bool        hasFreeTagSlots = nFreeTagSlots >= nTags + (_pendingMetadata ? 1UZ : 0UZ);
+            const bool        hasFreeTagSlots = nFreeTagSlots >= nTags + (_isMetadataPending ? 1UZ : 0UZ);
             const bool        isTagRingEmpty  = nFreeTagSlots == poller->tagBuffer.size(); // the reader has read all tags, so waiting does not help
             return hasFreeTagSlots || isTagRingEmpty ? std::min(nAvailable, nInputSamplesFor(poller->writer.available(), decimationRatio)) : 0UZ;
         }
 
-        void setMetadata(detail::Metadata metadata) override { _pendingMetadata = std::move(metadata); }
+        void setMetadata(detail::Metadata metadata) override {
+            _metadataTag       = metadata.toTagMap();
+            _isMetadataPending = true;
+        }
+
+        /// a source tag can hold the input sample rate and the signal name of the source: the sink's values replace them
+        [[nodiscard]] gr::property_map withSinkMetadata(const gr::property_map_view& sourceTag) const {
+            gr::property_map tagMap(sourceTag);
+            for (const auto& [key, value] : _metadataTag) {
+                if (tagMap.contains(key)) {
+                    tagMap.insert_or_assign(key, value);
+                }
+            }
+            return tagMap;
+        }
 
         void process(std::span<const sample_type>, std::span<const sample_type> data, std::span<const gr::Tag> tags) override {
             const auto poller = _poller.lock();
@@ -731,7 +758,7 @@ DataSet<U> inputs only have streaming pollers: they get each data set as it arri
 
             const std::size_t nSamplesToPublish = std::min(data.size(), poller->writer.available());
             const std::size_t nTagSlots         = nSamplesToPublish > 0UZ ? poller->tagWriter.available() : 0UZ;
-            const bool        publishMetadata   = _pendingMetadata.has_value() && nTagSlots > 0UZ;
+            const bool        publishMetadata   = _isMetadataPending && nTagSlots > 0UZ;
             const std::size_t nTagsToPublish    = std::min(tags.size(), publishMetadata ? nTagSlots - 1UZ : nTagSlots);
 
             if (nSamplesToPublish > 0UZ) {
@@ -740,11 +767,11 @@ DataSet<U> inputs only have streaming pollers: they get each data set as it arri
                     gr::WriterSpanLike auto outTags = poller->tagWriter.reserve(nTagEntries);
                     std::size_t             counter = 0UZ;
                     if (publishMetadata) {
-                        outTags[counter++] = {_nPublishedSamples, _pendingMetadata->toTagMap()};
-                        _pendingMetadata.reset();
+                        outTags[counter++] = {_nPublishedSamples, _metadataTag};
+                        _isMetadataPending = false;
                     }
                     for (const gr::Tag& tag : tags | std::views::take(nTagsToPublish)) {
-                        outTags[counter++] = {_nPublishedSamples + tag.index, gr::property_map(tag.map)};
+                        outTags[counter++] = {_nPublishedSamples + tag.index, withSinkMetadata(tag.map)};
                     }
                     outTags.publish(nTagEntries);
                 }
@@ -776,6 +803,11 @@ DataSet<U> inputs only have streaming pollers: they get each data set as it arri
         std::size_t      nRemainingSamples = 0;
     };
 
+    struct WindowLimit {
+        std::size_t      nSamples;
+        std::string_view endReason; // of a window that reaches it
+    };
+
     template<gr::trigger::Matcher TMatcher>
     struct CaptureListener : AbstractListener {
         CaptureMode                                     _mode;
@@ -802,11 +834,13 @@ DataSet<U> inputs only have streaming pollers: they get each data set as it arri
             return nSamples > 0. ? static_cast<std::size_t>(nSamples) : 0UZ;
         }
 
-        [[nodiscard]] std::size_t maxWindowSamples() const {
-            if (_mode == CaptureMode::FullCycle) {
-                return std::max(1UZ, nSamplesIn(_config.maximumDuration));
+        [[nodiscard]] WindowLimit windowLimit() const {
+            const bool        isFullCycle = _mode == CaptureMode::FullCycle;
+            const std::size_t nSamples    = isFullCycle ? std::max(nSamplesIn(_config.maximumDuration), 1UZ) : _config.maximumWindowSize;
+            if (nSamples == 0UZ || nSamples > kMaximumCaptureSamples) {
+                return {kMaximumCaptureSamples, "maximum_window_size"};
             }
-            return _config.maximumWindowSize == 0UZ ? std::numeric_limits<std::size_t>::max() : _config.maximumWindowSize;
+            return {nSamples, isFullCycle ? "timeout" : "maximum_window_size"};
         }
 
         [[nodiscard]] std::size_t nOpenCaptures() const { return _triggerCaptures.size() + (_window ? 1UZ : 0UZ) + _snapshots.size(); }
@@ -823,8 +857,8 @@ DataSet<U> inputs only have streaming pollers: they get each data set as it arri
         }
 
         void process(std::span<const sample_type> history, std::span<const sample_type> inData, std::span<const gr::Tag> tags) override {
-            const auto poller       = _poller.lock();
-            const auto admitCapture = [this, &poller] { // Backpressure: open a capture only if the poller has a free slot for it
+            const auto poller         = _poller.lock();
+            const auto canOpenCapture = [this, &poller] { // Backpressure: open a capture only if the poller has a free slot for it
                 if (!poller || _config.overflowPolicy == OverflowPolicy::Drop || nOpenCaptures() < poller->writer.available()) {
                     return true;
                 }
@@ -835,7 +869,7 @@ DataSet<U> inputs only have streaming pollers: they get each data set as it arri
 
             if (_mode == CaptureMode::Trigger || _mode == CaptureMode::PostMortem) {
                 for (const gr::Tag& tag : tags) {
-                    if (isTrigger(tag) && admitCapture()) {
+                    if (isTrigger(tag) && canOpenCapture()) {
                         const std::size_t    nPreSamples           = std::min(_config.preSamples, history.size());
                         const auto           preSamplesOldestFirst = history.first(nPreSamples) | std::views::reverse;
                         const std::ptrdiff_t triggerIndex          = static_cast<std::ptrdiff_t>(nPreSamples);
@@ -875,22 +909,23 @@ DataSet<U> inputs only have streaming pollers: they get each data set as it arri
                     if (_window && isBoundary) {
                         publishWindow(matchResult == gr::trigger::MatchResult::Matching ? "restart" : "stop");
                     }
-                    if (matchResult == gr::trigger::MatchResult::Matching && admitCapture()) {
+                    if (matchResult == gr::trigger::MatchResult::Matching && canOpenCapture()) {
                         _window = detail::createDataset<sample_type>(_metadata, _mode == CaptureMode::Multiplexed ? _config.maximumWindowSize : 0UZ);
                         _window->timing_events[0UZ].emplace_back(0, tag.map);
                     }
                 }
                 if (_window) {
-                    const std::size_t maxSize = maxWindowSamples();
-                    detail::appendSamples(*_window, inData.first(std::min(inData.size(), maxSize - _window->signal_values.size())), 0, _metadata.sampleRate);
-                    if (_window->signal_values.size() == maxSize) {
-                        publishWindow(_mode == CaptureMode::FullCycle ? "timeout" : "maximum_window_size");
+                    const WindowLimit limit    = windowLimit();
+                    const std::size_t nMissing = limit.nSamples - _window->signal_values.size();
+                    detail::appendSamples(*_window, inData.first(std::min(inData.size(), nMissing)), 0, _metadata.sampleRate);
+                    if (_window->signal_values.size() == limit.nSamples) {
+                        publishWindow(limit.endReason);
                     }
                 }
             } else {
                 const std::size_t nDelaySamples = nSamplesIn(_config.delay);
                 for (const gr::Tag& tag : tags) {
-                    if (isTrigger(tag) && admitCapture()) {
+                    if (isTrigger(tag) && canOpenCapture()) {
                         _snapshots.insert(std::ranges::upper_bound(_snapshots, nDelaySamples, {}, &Snapshot::nRemainingSamples), Snapshot{.tagMap = gr::property_map(tag.map), .nDelaySamples = nDelaySamples, .nRemainingSamples = nDelaySamples});
                     }
                 }
@@ -932,15 +967,19 @@ DataSet<U> inputs only have streaming pollers: they get each data set as it arri
             out.publish(1UZ);
         }
 
-        void stop() override {
-            _snapshots.clear();
+        void publishOpenCaptures(std::string_view endReason) override {
             for (TriggerCapture& capture : std::exchange(_triggerCaptures, {})) {
-                detail::setEndReason(capture.dataset, "stopped");
+                detail::setEndReason(capture.dataset, endReason);
                 publish(std::move(capture.dataset));
             }
             if (_window) {
-                publishWindow("stopped");
+                publishWindow(endReason);
             }
+        }
+
+        void stop() override {
+            _snapshots.clear();
+            publishOpenCaptures("stopped");
             if (const auto poller = _poller.lock()) {
                 poller->finished = true;
             }

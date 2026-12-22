@@ -222,7 +222,7 @@ struct AcquisitionSpectra {
 
 struct TimeDomainContext {
     std::string channelNameFilter;
-    std::string acquisitionModeFilter = "continuous"; // one of "continuous", "triggered", "multiplexed", "snapshot"
+    std::string acquisitionModeFilter = "continuous"; // one of "continuous", "triggered", "multiplexed", "snapshot", "dataset", "full_cycle", "post_mortem"
     std::string triggerNameFilter;
     int32_t     maxClientUpdateFrequencyFilter = 25;
     // TODO should we use sensible defaults for the following properties?
