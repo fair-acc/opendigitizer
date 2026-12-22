@@ -296,7 +296,11 @@ flowgraph:
   imguiNodeEditorGroupNodeRounding: 6
   rectangularPortRounding: 2
   linkStrength: 60
+  linkStyle: auto
+  angledLinkStub: 12
+  angledLinkHopRadius: 4
   newLinkThickness: 1
+  linkThickness: 1
   highlightThickness: 2
   dropTargetOutlineThickness: 4
   menuButtonRounding: 4

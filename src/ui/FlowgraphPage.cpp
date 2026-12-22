@@ -1,5 +1,6 @@
 #include "FlowgraphPage.hpp"
 #include "FlowgraphLayout.hpp"
+#include "LinkRouting.hpp"
 #include "common/ProcessorGlyphs.hpp"
 
 #include <algorithm>
@@ -794,7 +795,8 @@ void FlowgraphEditor::registerPins(std::span<const UiGraphPort* const> inputPort
             const std::optional<PortAnchor> anchor          = anchors ? std::optional{PortAnchor{result.nodeTopLeft + (*anchors)[i].position, (*anchors)[i].direction}} : std::nullopt;
             const PinDrawInfo               info            = calculatePinDrawInfo(portDisplayName, i, ports.size(), edgeX, result.nodeTopLeft.y, result.pinAreaHeight, isInput, anchor, result.mirrored());
             addPin(ax::NodeEditor::PinId(ports[i]), isInput ? ax::NodeEditor::PinKind::Input : ax::NodeEditor::PinKind::Output, info, portDisplayName ? nullptr : &styleForDataType(ports[i]->portType));
-            _pinPivots[ports[i]] = info.pivot;
+            _pinPivots[ports[i]]     = info.pivot;
+            _pinDirections[ports[i]] = info.direction.value_or(ImVec2{isInput ? -1.f : 1.f, 0.f});
             pinRects.emplace_back(info.topLeft, info.topLeft + info.size);
         }
         return pinRects;
@@ -1342,22 +1344,57 @@ void FlowgraphEditor::applyFocusBlockRequest(bool canvasResized) {
     _focusedNodeSize.reset();
 }
 
-void FlowgraphEditor::drawEdges(std::span<const UiGraphEdge> edges) {
+std::vector<link_routing::Route> FlowgraphEditor::routeLinks(std::span<const UiGraphEdge* const> edges, std::span<UiGraphBlock* const> drawnBlocks) {
+    const LookAndFeel::Flowgraph& flowgraph = LookAndFeel::instance().flowgraph;
+    if (flowgraph.linkStyle == LinkStyle::Curved) {
+        return std::vector<link_routing::Route>(edges.size());
+    }
+    const auto endOf = [this](const UiGraphPort* port) {
+        const auto pivot     = _pinPivots.find(port);
+        const auto direction = _pinDirections.find(port);
+        return pivot == _pinPivots.end() || direction == _pinDirections.end() ? std::nullopt : std::optional(link_routing::End{.at = {pivot->second.x, pivot->second.y}, .direction = {direction->second.x, direction->second.y}});
+    };
+    std::unordered_map<const UiGraphPort*, std::size_t> groups;
+    const auto                                          links   = edges | std::views::transform([&](const UiGraphEdge* edge) {
+        const auto source = endOf(edge->edgeSourcePort);
+        const auto target = endOf(edge->edgeDestinationPort);
+        return link_routing::Link{.source = source.value_or(link_routing::End{}), .target = target.value_or(link_routing::End{}), .group = groups.try_emplace(edge->edgeSourcePort, groups.size()).first->second, .curved = !source || !target || isEventDataType(edge->edgeSourcePort->portType)};
+    }) | std::ranges::to<std::vector>();
+    const auto                                          blocks  = drawnBlocks | std::views::transform([this](const UiGraphBlock* block) {
+        const ImRect rect = nodeRectInCanvas(*block);
+        return link_routing::Box{.min = {rect.Min.x, rect.Min.y}, .max = {rect.Max.x, rect.Max.y}};
+    }) | std::ranges::to<std::vector>();
+    const auto                                          style   = flowgraph.linkStyle == LinkStyle::Angled ? link_routing::Style::angled : link_routing::Style::automatic;
+    const auto                                          options = link_routing::Options{.stub = flowgraph.angledLinkStub, .separation = 2.f * flowgraph.linkThickness, .hopRadius = flowgraph.angledLinkHopRadius};
+    if (!_routedLinks || std::tie(_routedLinks->links, _routedLinks->blocks, _routedLinks->style, _routedLinks->options) != std::tie(links, blocks, style, options)) {
+        _routedLinks = RoutedLinks{.links = links, .blocks = blocks, .style = style, .options = options, .routes = link_routing::route(links, blocks, style, options)};
+    }
+    return _routedLinks->routes;
+}
+
+void FlowgraphEditor::drawEdges(std::span<const UiGraphEdge> edges, std::span<UiGraphBlock* const> drawnBlocks) {
     const auto deviceColourOf = [this](const UiGraphPort* port) -> std::optional<ImVec4> {
         const auto found = _deviceColours.find(port->ownerBlock);
         return found == _deviceColours.end() ? std::nullopt : std::optional(found->second);
     };
-    for (const UiGraphEdge& edge : edges) {
+    const auto shown = edges | std::views::filter([this](const UiGraphEdge& edge) {
         const UiGraphBlock& sourceBlock      = *edge.edgeSourcePort->ownerBlock;
         const UiGraphBlock& destinationBlock = *edge.edgeDestinationPort->ownerBlock;
-        if (sourceBlock.isHidden() || destinationBlock.isHidden() || isFilteredOut(sourceBlock) || isFilteredOut(destinationBlock)) {
-            continue;
-        }
-        const bool   isEventLink = isEventDataType(edge.edgeSourcePort->portType);
-        const ImVec4 color       = deviceColourOf(edge.edgeSourcePort).or_else([&] { return deviceColourOf(edge.edgeDestinationPort); }).value_or(LookAndFeel::instance().palette().flowgraph.hostLink);
+        return !sourceBlock.isHidden() && !destinationBlock.isHidden() && !isFilteredOut(sourceBlock) && !isFilteredOut(destinationBlock);
+    }) | std::views::transform([](const UiGraphEdge& edge) { return std::addressof(edge); }) |
+                       std::ranges::to<std::vector>();
+    const auto routes = routeLinks(shown, drawnBlocks);
+    for (const auto& [edgePointer, route] : std::views::zip(shown, routes)) {
+        const UiGraphEdge& edge        = *edgePointer;
+        const bool         isEventLink = isEventDataType(edge.edgeSourcePort->portType);
+        const ImVec4       color       = deviceColourOf(edge.edgeSourcePort).or_else([&] { return deviceColourOf(edge.edgeDestinationPort); }).value_or(LookAndFeel::instance().palette().flowgraph.hostLink);
         ax::NodeEditor::Link(ax::NodeEditor::LinkId(&edge), //
             ax::NodeEditor::PinId(edge.edgeSourcePort),     //
-            ax::NodeEditor::PinId(edge.edgeDestinationPort), isEventLink ? ImVec4{} : color);
+            ax::NodeEditor::PinId(edge.edgeDestinationPort), isEventLink ? ImVec4{} : color, LookAndFeel::instance().flowgraph.linkThickness);
+        if (!route.drawn.empty()) {
+            const auto points = route.drawn | std::views::transform([](link_routing::Point point) { return ImVec2{point.x, point.y}; }) | std::ranges::to<std::vector>();
+            ax::NodeEditor::LinkPath(ax::NodeEditor::LinkId(&edge), points.data(), static_cast<int>(points.size()));
+        }
         const auto start = _pinPivots.find(edge.edgeSourcePort);
         const auto end   = _pinPivots.find(edge.edgeDestinationPort);
         if (isEventLink && start != _pinPivots.end() && end != _pinPivots.end()) {
@@ -1400,6 +1437,7 @@ FlowgraphEditor::DrawGraphResult FlowgraphEditor::drawGraph(const ImVec2& size, 
     }
     dropReferencesToDeletedBlocks();
     _pinPivots.clear();
+    _pinDirections.clear();
 
     std::vector<UiGraphBlock*> drawnBlocks = graphBlocks;
     drawnBlocks.insert(drawnBlocks.end(), controlBlocks.cbegin(), controlBlocks.cend());
@@ -1467,7 +1505,7 @@ FlowgraphEditor::DrawGraphResult FlowgraphEditor::drawGraph(const ImVec2& size, 
 
     const bool canvasResized = applyRequestedNodeLayout(*rootBlock);
     applyFocusBlockRequest(canvasResized);
-    drawEdges(rootBlock->childEdges);
+    drawEdges(rootBlock->childEdges, drawnBlocks);
 
     auto dragConnectOverlay = this->updateUiControlDragConnect(drawnBlocks);
 

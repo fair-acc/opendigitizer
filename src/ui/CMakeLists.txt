@@ -611,6 +611,8 @@ add_library(
   opendigitizer-flowgraph-editor STATIC
   FlowgraphLayout.cpp
   FlowgraphLayout.hpp
+  LinkRouting.cpp
+  LinkRouting.hpp
   FlowgraphPage.cpp
   FlowgraphPage.hpp
   GraphPreview.cpp
