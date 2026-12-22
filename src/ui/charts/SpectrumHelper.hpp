@@ -391,8 +391,11 @@ struct DensityGrid {
 
     /// the density drawn at full scale, at least 1
     [[nodiscard]] float fullScale(DensityNormalisation normalisation) const {
+        if (normalisation == DensityNormalisation::peak) {
+            return std::max(peak, 1.f);
+        }
         const float densest = cells.empty() ? 0.f : *std::ranges::max_element(cells);
-        return std::max(normalisation == DensityNormalisation::peak ? peak : densest, 1.f);
+        return std::max(densest, 1.f);
     }
 };
 
