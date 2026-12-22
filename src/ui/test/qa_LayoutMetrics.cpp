@@ -18,6 +18,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 CMRC_DECLARE(sample_dashboards);
@@ -67,7 +68,31 @@ struct LayoutMetrics {
     std::size_t crossings    = 0UZ;
     std::size_t hooks        = 0UZ;
     std::size_t cLinks       = 0UZ;
+    std::size_t unhopped     = 0UZ;
+    std::size_t sharedRuns   = 0UZ;
 };
+
+struct Run {
+    ImVec2      from, to;
+    const void* sourcePort;
+    std::size_t link;
+};
+
+[[nodiscard]] bool isVertical(const Run& run) { return std::abs(run.from.x - run.to.x) < 1e-3f && std::abs(run.from.y - run.to.y) >= .5f; } // a hop's arc is neither
+[[nodiscard]] bool isHorizontal(const Run& run) { return std::abs(run.from.y - run.to.y) < 1e-3f && std::abs(run.from.x - run.to.x) >= .5f; }
+
+[[nodiscard]] bool crossesUnhopped(const Run& horizontal, const Run& vertical) {
+    const float x = vertical.from.x, y = horizontal.from.y;
+    return x > std::min(horizontal.from.x, horizontal.to.x) && x < std::max(horizontal.from.x, horizontal.to.x) && y > std::min(vertical.from.y, vertical.to.y) && y < std::max(vertical.from.y, vertical.to.y);
+}
+
+[[nodiscard]] bool sharesRun(const Run& a, const Run& b) {
+    const auto overlap = [](float a0, float a1, float b0, float b1) { return std::min(std::max(a0, a1), std::max(b0, b1)) - std::max(std::min(a0, a1), std::min(b0, b1)) > 1.f; };
+    if (isVertical(a) && isVertical(b)) {
+        return std::abs(a.from.x - b.from.x) < 1.f && overlap(a.from.y, a.to.y, b.from.y, b.to.y);
+    }
+    return isHorizontal(a) && isHorizontal(b) && std::abs(a.from.y - b.from.y) < 1.f && overlap(a.from.x, a.to.x, b.from.x, b.to.x);
+}
 
 bool segmentsCross(ImVec2 a, ImVec2 b, ImVec2 c, ImVec2 d) {
     const auto  cross = [](ImVec2 o, ImVec2 p, ImVec2 q) { return (p.x - o.x) * (q.y - o.y) - (p.y - o.y) * (q.x - o.x); };
@@ -133,6 +158,7 @@ LayoutMetrics measureDrawn(ImGuiTestContext* ctx, const LayoutCase& layoutCase) 
         std::string         label;
     };
     std::vector<Polyline>    links;
+    std::vector<Run>         runs;
     std::size_t              throughNodes = 0UZ, hooks = 0UZ, cLinks = 0UZ, skipping = 0UZ;
     std::vector<std::size_t> component(rects.size());
     std::iota(component.begin(), component.end(), 0UZ);
@@ -160,8 +186,23 @@ LayoutMetrics measureDrawn(ImGuiTestContext* ctx, const LayoutCase& layoutCase) 
         }
         const ImCubicBezierPoints curve = link->GetCurve();
         Polyline                  line{.points = {}, .source = source, .target = target, .label = std::format("{}->{}", blocks[source]->blockName, blocks[target]->blockName)};
-        for (int i = 0; i <= 40; ++i) {
-            line.points.push_back(ImCubicBezier(curve.P0, curve.P1, curve.P2, curve.P3, static_cast<float>(i) / 40.f));
+        for (int i = 1; i < link->m_Path.Size; ++i) {
+            runs.push_back({.from = link->m_Path[i - 1], .to = link->m_Path[i], .sourcePort = edge.edgeSourcePort, .link = links.size()});
+        }
+        if (link->m_Path.Size >= 2) { // angled, see link_routing::route()
+            for (const ImVec2& corner : link->m_Path) {
+                if (!line.points.empty()) {
+                    const ImVec2 from = line.points.back();
+                    for (int i = 1; i < 10; ++i) {
+                        line.points.push_back(ImLerp(from, corner, static_cast<float>(i) / 10.f));
+                    }
+                }
+                line.points.push_back(corner);
+            }
+        } else {
+            for (int i = 0; i <= 40; ++i) {
+                line.points.push_back(ImCubicBezier(curve.P0, curve.P1, curve.P2, curve.P3, static_cast<float>(i) / 40.f));
+            }
         }
         for (std::size_t n = 0UZ; n < rects.size(); ++n) {
             if (n == source || n == target) {
@@ -176,9 +217,11 @@ LayoutMetrics measureDrawn(ImGuiTestContext* ctx, const LayoutCase& layoutCase) 
         }
         const ImVec2 startDir = link->m_StartPin->m_Dir;
         const ImVec2 endDir   = link->m_EndPin->m_Dir;
-        const ImVec2 delta    = curve.P3 - curve.P0;
-        const bool   hookOut  = (delta.x * startDir.x + delta.y * startDir.y) < 0.f;
-        const bool   hookIn   = (-delta.x * endDir.x - delta.y * endDir.y) < 0.f;
+        const bool   angled   = link->m_Path.Size >= 2;
+        const ImVec2 leaving  = angled ? link->m_Path[1] - link->m_Path[0] : curve.P3 - curve.P0; // an angled link leaves along its first run, arrives along its last
+        const ImVec2 arriving = angled ? link->m_Path[link->m_Path.Size - 1] - link->m_Path[link->m_Path.Size - 2] : curve.P3 - curve.P0;
+        const bool   hookOut  = (leaving.x * startDir.x + leaving.y * startDir.y) < 0.f;
+        const bool   hookIn   = (-arriving.x * endDir.x - arriving.y * endDir.y) < 0.f;
         if (startDir.x * endDir.x + startDir.y * endDir.y > 0.99f) {
             ++cLinks; // both ports face one way, as into a block of a feedback path: a C by necessity
         } else if (hookOut || hookIn) {
@@ -217,12 +260,29 @@ LayoutMetrics measureDrawn(ImGuiTestContext* ctx, const LayoutCase& layoutCase) 
             crossings += crossed ? 1UZ : 0UZ;
         }
     }
+    std::size_t unhopped = 0UZ, sharedRuns = 0UZ;
+    for (std::size_t i = 0UZ; i < runs.size(); ++i) {
+        for (std::size_t j = i + 1UZ; j < runs.size(); ++j) {
+            const Run& a = runs[i];
+            const Run& b = runs[j];
+            if (a.sourcePort == b.sourcePort) {
+                continue;
+            }
+            if ((isHorizontal(a) && isVertical(b) && crossesUnhopped(a, b)) || (isVertical(a) && isHorizontal(b) && crossesUnhopped(b, a))) {
+                ++unhopped;
+                std::println("  unhopped crossing at ({:.1f},{:.1f}): {} / {}", isVertical(a) ? a.from.x : b.from.x, isVertical(a) ? b.from.y : a.from.y, links[a.link].label, links[b.link].label);
+            } else if (sharesRun(a, b)) {
+                ++sharedRuns;
+                std::println("  shared run ({:.0f},{:.0f})-({:.0f},{:.0f}): {} / {}", a.from.x, a.from.y, a.to.x, a.to.y, links[a.link].label, links[b.link].label);
+            }
+        }
+    }
     ImRect bounds = rects.empty() ? ImRect{} : rects.front();
     for (const ImRect& rect : rects) {
         bounds.Add(rect);
     }
-    std::println("METRICS {:28s} nodes {:3d} links {:3d} overlaps {:2d} through-nodes {:2d} crossings {:3d} hooks {:2d} c-links {:2d} long {:2d} bbox {:.0f}x{:.0f} (aspect {:.2f})", layoutCase.name, rects.size(), links.size(), overlaps, throughNodes, crossings, hooks, cLinks, skipping, bounds.GetWidth(), bounds.GetHeight(), bounds.GetWidth() / std::max(1.f, bounds.GetHeight()));
-    return {.overlaps = overlaps, .throughNodes = throughNodes, .crossings = crossings, .hooks = hooks, .cLinks = cLinks};
+    std::println("METRICS {:28s} nodes {:3d} links {:3d} overlaps {:2d} through-nodes {:2d} crossings {:3d} hooks {:2d} c-links {:2d} long {:2d} unhopped {:2d} shared-runs {:2d} bbox {:.0f}x{:.0f} (aspect {:.2f})", layoutCase.name, rects.size(), links.size(), overlaps, throughNodes, crossings, hooks, cLinks, skipping, unhopped, sharedRuns, bounds.GetWidth(), bounds.GetHeight(), bounds.GetWidth() / std::max(1.f, bounds.GetHeight()));
+    return {.overlaps = overlaps, .throughNodes = throughNodes, .crossings = crossings, .hooks = hooks, .cLinks = cLinks, .unhopped = unhopped, .sharedRuns = sharedRuns};
 }
 
 } // namespace
@@ -255,6 +315,15 @@ struct TestApp : FlowgraphTestApp {
                 expect(eq(metrics.hooks, 0UZ)) << tested.name << ": a connection leaves or enters against its port";
                 expect(le(metrics.crossings, tested.maxCrossings)) << tested.name << ": more crossings than before";
                 expect(eq(metrics.cLinks, tested.cLinks)) << tested.name << ": connections into a feedback path";
+                expect(eq(metrics.unhopped, 0UZ)) << tested.name << ": angled connections of different outputs cross without a hop";
+                expect(eq(metrics.sharedRuns, 0UZ)) << tested.name << ": angled connections of different outputs share a run";
+                {
+                    auto&             linkStyle    = LookAndFeel::mutableInstance().flowgraph.linkStyle;
+                    gr::on_scope_exit restoreStyle = [&linkStyle, previous = std::exchange(linkStyle, LinkStyle::Angled)] { linkStyle = previous; };
+                    const auto        all          = measureDrawn(ctx, tested);
+                    expect(eq(all.unhopped, 0UZ)) << tested.name << ": all angled, connections of different outputs cross without a hop";
+                    expect(eq(all.sharedRuns, 0UZ)) << tested.name << ": all angled, connections of different outputs share a run";
+                }
                 if (!tested.mirrored.empty()) {
                     using enum flowgraph_layout::Orientation;
                     auto& editor          = gState->flowgraphPage.currentEditor();

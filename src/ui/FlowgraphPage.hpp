@@ -4,6 +4,7 @@
 #include "FlowgraphLayout.hpp"
 #include "GraphModel.hpp"
 #include "GraphPreview.hpp"
+#include "LinkRouting.hpp"
 
 #include "components/Block.hpp"
 #include "components/BlockOutline.hpp"
@@ -230,7 +231,16 @@ struct FlowgraphEditor {
 
     std::uint64_t _graphPreviewContextMenuId = 0;
 
-    std::unordered_map<const UiGraphPort*, ImVec2>  _pinPivots;
+    std::unordered_map<const UiGraphPort*, ImVec2> _pinPivots;
+    std::unordered_map<const UiGraphPort*, ImVec2> _pinDirections; // outwards, where the link leaves or arrives
+    struct RoutedLinks {
+        std::vector<link_routing::Link>  links;
+        std::vector<link_routing::Box>   blocks;
+        link_routing::Style              style;
+        link_routing::Options            options;
+        std::vector<link_routing::Route> routes;
+    };
+    std::optional<RoutedLinks>                      _routedLinks;   // reused while no port or block moves
     std::unordered_map<const UiGraphBlock*, ImVec4> _deviceColours; // per frame: the blocks running on a device
 
     // set from within a context menu, handled once the menu popup is closed (a modal opened from inside a popup would be nested in it)
@@ -384,14 +394,15 @@ struct FlowgraphEditor {
     /// `graphPreviewHoveredTarget`: the block highlighted as the target of a hovered preview in the dock
     [[nodiscard]] DrawGraphResult drawGraph(const ImVec2& size, std::string_view graphPreviewHoveredTarget = {});
     /// this only makes sense during a call to drawGraph()
-    [[nodiscard]] GraphDrawContext makeGraphDrawContext(std::span<UiGraphBlock* const> drawnBlocks, std::string_view graphPreviewHoveredTarget);
-    [[nodiscard]] bool             isFilteredOut(const UiGraphBlock& block) const;
-    void                           restoreStoredNodePositions(std::span<UiGraphBlock* const> graphBlocks);
-    void                           drawGraphBlock(UiGraphBlock& block, const UiGraphModel::ControlledPropertyMap& controlledProperties, const GraphDrawContext& context);
-    [[nodiscard]] bool             applyRequestedNodeLayout(UiGraphBlock& rootBlock);
-    void                           applyFocusBlockRequest(bool canvasResized);
-    void                           drawEdges(std::span<const UiGraphEdge> edges);
-    void                           updateBoundingBoxExteriorHoverTime();
+    [[nodiscard]] GraphDrawContext                 makeGraphDrawContext(std::span<UiGraphBlock* const> drawnBlocks, std::string_view graphPreviewHoveredTarget);
+    [[nodiscard]] bool                             isFilteredOut(const UiGraphBlock& block) const;
+    void                                           restoreStoredNodePositions(std::span<UiGraphBlock* const> graphBlocks);
+    void                                           drawGraphBlock(UiGraphBlock& block, const UiGraphModel::ControlledPropertyMap& controlledProperties, const GraphDrawContext& context);
+    [[nodiscard]] bool                             applyRequestedNodeLayout(UiGraphBlock& rootBlock);
+    void                                           applyFocusBlockRequest(bool canvasResized);
+    void                                           drawEdges(std::span<const UiGraphEdge> edges, std::span<UiGraphBlock* const> drawnBlocks);
+    [[nodiscard]] std::vector<link_routing::Route> routeLinks(std::span<const UiGraphEdge* const> edges, std::span<UiGraphBlock* const> drawnBlocks);
+    void                                           updateBoundingBoxExteriorHoverTime();
 
     NodeDrawResult drawGlyphOnlyNode(UiGraphBlock& block, std::span<const UiGraphPort* const> inputPorts, std::span<const UiGraphPort* const> outputPorts, float maxHeight);
     void           registerPins(std::span<const UiGraphPort* const> inputPorts, std::span<const UiGraphPort* const> outputPorts, ImVec2 nodeSize, NodeDrawResult& result);

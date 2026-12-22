@@ -1,0 +1,139 @@
+--- a/imgui_node_editor.h
++++ b/imgui_node_editor.h
+@@ -335,6 +335,8 @@
+ IMGUI_NODE_EDITOR_API bool Link(LinkId id, PinId startPinId, PinId endPinId, const ImVec4& color = ImVec4(1, 1, 1, 1), float thickness = 1.0f);
+ 
+ IMGUI_NODE_EDITOR_API void Flow(LinkId linkId, FlowDirection direction = FlowDirection::Forward);
++// draws and hit-tests the link as a polyline through `points` (canvas space) in place of its curve; for this frame, call after Link()
++IMGUI_NODE_EDITOR_API void LinkPath(LinkId linkId, const ImVec2* points, int pointCount);
+ 
+ IMGUI_NODE_EDITOR_API bool BeginCreate(const ImVec4& color = ImVec4(1, 1, 1, 1), float thickness = 1.0f);
+ IMGUI_NODE_EDITOR_API bool QueryNewLink(PinId* startId, PinId* endId);
+--- a/imgui_node_editor_api.cpp
++++ b/imgui_node_editor_api.cpp
+@@ -241,6 +241,16 @@
+     return s_Editor->DoLink(id, startPinId, endPinId, ImColor(color), thickness);
+ }
+ 
++void ax::NodeEditor::LinkPath(LinkId linkId, const ImVec2* points, int pointCount)
++{
++    if (auto link = s_Editor->FindLink(linkId))
++    {
++        link->m_Path.resize(0);
++        for (int i = 0; pointCount >= 2 && i < pointCount; ++i)
++            link->m_Path.push_back(points[i]);
++    }
++}
++
+ void ax::NodeEditor::Flow(LinkId linkId, FlowDirection direction)
+ {
+     if (auto link = s_Editor->FindLink(linkId))
+--- a/imgui_node_editor_internal.h
++++ b/imgui_node_editor_internal.h
+@@ -472,6 +472,7 @@
+     float  m_Thickness;
+     ImVec2 m_Start;
+     ImVec2 m_End;
++    ImVector<ImVec2> m_Path; // empty: the curve
+ 
+     Link(EditorContext* editor, LinkId id)
+         : Object(editor)
+--- a/imgui_node_editor.cpp
++++ b/imgui_node_editor.cpp
+@@ -946,6 +946,23 @@
+     if (!m_IsLive)
+         return;
+ 
++    if (m_Path.Size >= 2)
++    {
++        const auto thickness = m_Thickness + extraThickness;
++        const auto arrowSize = m_EndPin && m_EndPin->m_ArrowSize > 0.0f ? m_EndPin->m_ArrowSize + extraThickness : 0.0f;
++        const auto arrowWidth = m_EndPin && m_EndPin->m_ArrowWidth > 0.0f ? m_EndPin->m_ArrowWidth + extraThickness : 0.0f;
++        const auto tip = m_Path[m_Path.Size - 1];
++        const auto dir = ImNormalized(tip - m_Path[m_Path.Size - 2]);
++        drawList->AddPolyline(m_Path.Data, m_Path.Size, color, ImDrawFlags_None, thickness);
++        if (arrowSize > 0.0f)
++        {
++            const auto normal = ImVec2(-dir.y, dir.x) * (arrowWidth * 0.5f);
++            const auto base = tip - dir * arrowSize;
++            drawList->AddTriangleFilled(tip, base + normal, base - normal, color);
++        }
++        return;
++    }
++
+     const auto curve = GetCurve();
+ 
+     ImDrawList_AddBezierWithArrows(drawList, curve, m_Thickness + extraThickness,
+@@ -1006,6 +1023,20 @@
+     if (!bounds.Contains(point))
+         return false;
+ 
++    if (m_Path.Size >= 2)
++    {
++        for (int i = 1; i < m_Path.Size; ++i)
++        {
++            const auto a = m_Path[i - 1];
++            const auto ab = m_Path[i] - a;
++            const auto lengthSquared = ImLengthSqr(ab);
++            const auto t = lengthSquared > 0.0f ? ImClamp(ImDot(point - a, ab) / lengthSquared, 0.0f, 1.0f) : 0.0f;
++            if (ImLength(point - (a + ab * t)) <= m_Thickness + extraThickness)
++                return true;
++        }
++        return false;
++    }
++
+     const auto bezier = GetCurve();
+     const auto result = ImProjectOnCubicBezier(point, bezier.P0, bezier.P1, bezier.P2, bezier.P3, 50);
+ 
+@@ -1025,6 +1056,27 @@
+     if (!allowIntersect || !rect.Overlaps(bounds))
+         return false;
+ 
++    if (m_Path.Size >= 2)
++    {
++        for (int i = 1; i < m_Path.Size; ++i)
++        {
++            const auto a = m_Path[i - 1];
++            const auto b = m_Path[i];
++            if (rect.Contains(a) || rect.Contains(b))
++                return true;
++            for (int e = 0; e < 4; ++e)
++            {
++                const ImVec2 corners[4] = { rect.GetTL(), rect.GetTR(), rect.GetBR(), rect.GetBL() };
++                const auto c = corners[e];
++                const auto d = corners[(e + 1) % 4];
++                const auto cross = [](ImVec2 o, ImVec2 p, ImVec2 q) { return (p.x - o.x) * (q.y - o.y) - (p.y - o.y) * (q.x - o.x); };
++                if ((cross(c, d, a) > 0.0f) != (cross(c, d, b) > 0.0f) && (cross(a, b, c) > 0.0f) != (cross(a, b, d) > 0.0f))
++                    return true;
++            }
++        }
++        return false;
++    }
++
+     const auto bezier = GetCurve();
+ 
+     const auto p0 = rect.GetTL();
+@@ -1046,6 +1098,15 @@
+ 
+ ImRect ed::Link::GetBounds() const
+ {
++    if (m_IsLive && m_Path.Size >= 2)
++    {
++        ImRect bounds(m_Path[0], m_Path[0]);
++        for (const auto& point : m_Path)
++            bounds.Add(point);
++        bounds.Expand(ImMax(m_Thickness, m_EndPin ? m_EndPin->m_ArrowWidth : 0.0f));
++        return bounds;
++    }
++
+     if (m_IsLive)
+     {
+         const auto curve = GetCurve();
+@@ -1670,6 +1731,7 @@
+     link->m_HighlightColor= GetColor(StyleColor_HighlightLinkBorder);
+     link->m_Thickness     = thickness;
+     link->m_IsLive        = true;
++    link->m_Path.resize(0);
+ 
+     link->UpdateEndpoints();
+ 

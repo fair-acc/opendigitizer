@@ -12,6 +12,9 @@ namespace gr::od {
 
 enum class GraphPreviewStyle { Disabled, Inline, BottomDock };
 
+/// Auto: angled where a link needs at most two bends and no block is in its way, curved elsewhere
+enum class LinkStyle { Curved, Angled, Auto };
+
 inline constexpr std::size_t kMaxGraphPreviewCount = 16UZ;
 
 /// the application's state that widgets read; LookAndFeel holds only the look
