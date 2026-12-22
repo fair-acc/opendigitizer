@@ -186,6 +186,9 @@ struct EventPumpResult {
     EventPumpResult result;
     SDL_Event       event;
     while (SDL_PollEvent(&event)) {
+        if (isEmulatedPointerEvent(event)) {
+            continue;
+        }
         ImGui_ImplSDL3_ProcessEvent(&event);
         if (isWindowEventForOtherWindow(event, gWindow)) {
             continue;
@@ -223,6 +226,7 @@ struct EventPumpResult {
         case SDL_EVENT_MOUSE_WHEEL:
         case SDL_EVENT_FINGER_DOWN:
         case SDL_EVENT_FINGER_UP:
+        case SDL_EVENT_FINGER_CANCELED:
         case SDL_EVENT_FINGER_MOTION: result.hadInput = true; break;
         default: break;
         }
@@ -240,6 +244,7 @@ struct EventPumpResult {
     LookAndFeel::mutableInstance().updateFormFactor(ImGui::GetIO().DisplaySize);
     LookAndFeel::mutableInstance().readTouchscreenDevices();
     ImGui::NewFrame();
+    TouchHandler<>::endFrame();
 
     ImGui::SetNextWindowPos({0, 0});
     int  width  = -1;
