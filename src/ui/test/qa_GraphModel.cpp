@@ -214,6 +214,17 @@ struct TestApp : public test::ImGuiTestApp {
                     const std::map<std::string, std::set<std::string>> expectedSchedulers{{"gr::Graph", {"<>"}}, {"gr::scheduler::Simple", {"<gr::scheduler::ExecutionPolicy::singleThreaded>"}}};
                     expect(model.knownSchedulerTypes == expectedSchedulers);
                 };
+                "repeated error popup"_test = [] {
+                    UiGraphModel                                model;
+                    const auto                                  message = makeMessage(gr::message::Command::Notify, "RTLSDR", "ioReadLoop()");
+                    const auto                                  window  = LookAndFeel::instance().notificationRepeatWindow;
+                    const std::chrono::steady_clock::time_point start{};
+                    expect(!model.isRepeatedError(message, "A", start));
+                    expect(model.isRepeatedError(message, "A", start + window)) << "each repeat restarts the window";
+                    expect(model.isRepeatedError(message, "A", start + 2 * window));
+                    expect(!model.isRepeatedError(message, "B", start + 2 * window)) << "another text";
+                    expect(!model.isRepeatedError(message, "A", start + 4 * window)) << "after a quiet window";
+                };
                 "a block's ComputeDomainFallback is kept until its compute_domain changes"_test = [] {
                     UiGraphModel model;
                     model.sendMessage               = [](gr::Message) {};

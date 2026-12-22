@@ -1,6 +1,7 @@
 #ifndef GRAPHMODEL_H
 #define GRAPHMODEL_H
 
+#include <chrono>
 #include <cstdint>
 #include <deque>
 #include <expected>
@@ -361,11 +362,14 @@ struct UiGraphModel {
     std::unordered_map<std::size_t, std::function<void(const gr::Message&)>> _testResponseSubscriptions;
     std::size_t                                                              _lastResponseSubscriptionId = 0;
 
+    std::map<std::string, std::chrono::steady_clock::time_point, std::less<>> _lastErrorTimes;
+
     UiGraphModel() : rootBlock(this, nullptr) {}
 
     void send(gr::message::Command cmd, std::string serviceName, std::string endpoint, gr::property_map data = {}, std::string clientRequestID = {}) { sendMessage(makeMessage(cmd, std::move(serviceName), std::move(endpoint), std::move(data), std::move(clientRequestID))); }
 
     bool apply(const gr::Message& message); // true if consumed
+    bool isRepeatedError(const gr::Message& message, std::string_view text, std::chrono::steady_clock::time_point now);
 
     void                        onTopologyChanged();
     void                        rebuildNameRegistry();

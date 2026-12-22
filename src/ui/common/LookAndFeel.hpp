@@ -614,6 +614,7 @@ struct LookAndFeel {
     std::chrono::seconds   statusBarWarningHoldTime{10};
     std::chrono::seconds   notificationDismissTime{5};
     std::chrono::seconds   notificationErrorDismissTime{10};
+    std::chrono::seconds   notificationRepeatWindow{30};
     double                 plotTooltipDelay         = 1.;  // s
     double                 plotTooltipDuration      = 30.; // s
     float                  plotTooltipStillDistance = 10.f;
