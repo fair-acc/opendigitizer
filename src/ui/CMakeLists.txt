@@ -456,6 +456,7 @@ target_sources(
             charts/XYChart.hpp
             charts/YYChart.hpp
             components/SignalColours.hpp
+            components/TunerView.hpp
             utils/ShaderHelper.hpp)
 target_link_libraries(
   opendigitizer-charts
@@ -570,7 +571,6 @@ add_library(
   blocks/PianoControl.hpp
   blocks/SineOscillator.hpp
   blocks/ValueSource.hpp
-  charts/RDSView.hpp
   components/Block.cpp
   components/Block.hpp
   components/BlockNeighboursPreview.cpp
@@ -588,6 +588,7 @@ add_library(
   components/GlobalSignalLegend.hpp
   components/PortShapes.cpp
   components/PortShapes.hpp
+  components/RDSView.hpp
   components/SignalSelector.cpp
   components/SignalSelector.hpp
   utils/ImGuiDockSpaceState.cpp

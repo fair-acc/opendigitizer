@@ -32,7 +32,7 @@
 #include <gnuradio-4.0/sdr/RTL2832Source.hpp>
 
 #include "blocks/ImControlRTL2832Connect.hpp"
-#include "charts/RDSView.hpp"
+#include "components/RDSView.hpp"
 #endif
 
 namespace gr::od {

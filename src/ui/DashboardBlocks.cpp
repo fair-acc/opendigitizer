@@ -26,6 +26,7 @@
 #include "charts/Charts.hpp"
 #include "components/ImGuiNotify.hpp"
 #include "components/SignalColours.hpp"
+#include "components/TunerView.hpp"
 
 namespace gr::od {
 
@@ -41,6 +42,7 @@ void registerDashboardBlocks(gr::BlockRegistry& blockRegistry) {
     registerChart<ImageChart>(blockRegistry);
     registerChart<TensorRowsChart>(blockRegistry);
     registerChart<LocalisationChart>(blockRegistry);
+    registerChart<TunerView>(blockRegistry);
     registerVideoBlocks(blockRegistry);
     registerLocalisationBlocks(blockRegistry);
     registerSinkBlocks(blockRegistry);
