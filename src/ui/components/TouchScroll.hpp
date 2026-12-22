@@ -35,7 +35,7 @@ inline void scrollCurrentWindowWithOneFinger() {
     }
     const ImVec2 finger = Touch::fingerPos[static_cast<std::size_t>(std::distance(Touch::fingerPressed.begin(), pressed))];
     if (!gOneFingerScroll) {
-        if (window->InnerRect.Contains(finger)) {
+        if (window->InnerRect.Contains(finger) && ImGui::IsWindowHovered()) {
             gOneFingerScroll = OneFingerScroll{.window = window->ID, .pressedAt = finger, .scrollYAtPress = window->Scroll.y};
         }
         return;
@@ -55,8 +55,8 @@ inline void scrollCurrentWindowWithOneFinger() {
         }
         scroll.dragging          = true;
         Touch::gestureDragActive = true;
-        ImGui::ClearActiveID(); // the release below must not click the item under the finger
-        ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+        ImGui::ClearActiveID();
+        Touch::releasePointer(true);
     }
     ImGui::SetScrollY(window, std::clamp(scroll.scrollYAtPress - (finger.y - scroll.pressedAt.y), 0.f, window->ScrollMax.y));
 }
