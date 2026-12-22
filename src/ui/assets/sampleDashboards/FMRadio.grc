@@ -311,7 +311,7 @@ dashboard:
         n_history: 512
         f0_style: solid
         f0: -250000
-        f0_targets: "Channel:frequency;RDSPanel:channel_frequency"
+        f0_targets: "Channel:frequency;Tuner:channel_frequency"
       axes:
         - axis: X
           min: NaN
@@ -326,16 +326,24 @@ dashboard:
       sources:
         - RFSpectrumPlot
       rect: [ 0, 0, 5, 4 ]
+    - name: Tuner
+      type: opendigitizer::charts::TunerView
+      parameters:
+        name: Tuner
+        tuner: "RTLSDR:frequency"
+        station_targets: "RDSPanel:station_frequency"
+        station_frequency: 89300000
+        channel_frequency: -250000
+      sources: []
+      rect: [ 5, 0, 3, 1 ]
     - name: RDS station
       type: opendigitizer::charts::RDSView
       parameters:
         name: RDSPanel
-        tuner: "RTLSDR:frequency"
-        station_frequency: 89300000
-        channel_frequency: -250000
+        tune_targets: "Tuner:station_frequency"
       sources:
         - RDSStation
-      rect: [ 5, 0, 3, 6 ]
+      rect: [ 5, 1, 3, 5 ]
     - name: MPX spectrum
       type: opendigitizer::charts::SpectrumDensity
       parameters:

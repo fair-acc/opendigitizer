@@ -287,6 +287,12 @@ struct ChartStyle {
     float  rdsLineWidth         = 2.f;
     float  rdsGraphHeightLines  = 3.f;
     float  rdsTwoColumnMinWidth = 640.f; // px
+    float  tunerTouchSize       = 44.f;  // px, the least button height in compact mode
+    float  tunerLabelSpacing    = 56.f;  // px, the least distance between dial labels
+    float  tunerDialMaxLines    = 6.f;   // dial height above the axis, in label lines
+    float  tunerNeedleRadius    = 4.f;
+    float  tunerNeedleWidth     = 3.f;
+    float  tunerMajorTick       = .4f; // of the dial height
 
     GR_MAKE_REFLECTABLE(ChartStyle, axisColour, frequencyMarkerColour, gridColour, plotBackground, averageTraceAlpha, axisAlpha, colormapFloorAlpha, gridAlpha, lineWidth, localisationCurveWidth, maxHoldTraceAlpha, minHoldTraceAlpha, rangeFillAlpha, rangeLineWidth, scatterMarkerSize, scatterNewestMarkerSize, tagAlpha);
 };

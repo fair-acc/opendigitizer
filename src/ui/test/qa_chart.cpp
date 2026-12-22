@@ -21,6 +21,7 @@
 #include "charts/SpectrumPlot.hpp"
 #include "charts/SpectrumView.hpp"
 #include "charts/YYChart.hpp"
+#include "components/TunerView.hpp"
 
 #include <cmrc/cmrc.hpp>
 
@@ -437,6 +438,63 @@ struct TestApp : public test::ImGuiTestApp {
                 expect(eq(yy()->signalSinks().size(), 2UZ)) << "the dropped signal was drawn already";
                 expect(yy()->data_sinks.value == std::vector<std::string>{"cosineSink", "sineSink"});
                 gState->pageMode = DashboardPage::Mode::View;
+            };
+        };
+
+        using Tuner     = std::unique_ptr<charts::TunerView>;
+        ImGuiTest* band = IM_REGISTER_TEST(engine(), "chart_tuner", "band limit drag");
+        band->SetVarsDataType<Tuner>();
+        band->GuiFunc = [](ImGuiTestContext* ctx) {
+            ImGui::SetNextWindowPos({40.f, 40.f});
+            ImGui::SetNextWindowSize({580.f, 140.f});
+            imw::Window window("Tuner limits", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+            if (auto& tuner = ctx->GetVars<Tuner>()) {
+                tuner->drawBandLimits();
+                tuner->drawReadout(tuner->readoutDigits());
+                tuner->sendFrequencies();
+            }
+        };
+        band->TestFunc = [](ImGuiTestContext* ctx) {
+            "Band edits retune on release"_test = [ctx] {
+                auto& tuner = ctx->GetVars<Tuner>();
+                tuner       = std::make_unique<charts::TunerView>(gr::property_map{{"tuner", std::string("RTLSDR:frequency")}, {"station_frequency", 87.5e6}});
+                tuner->init(tuner->progress);
+                gr::MsgPortIn in;
+                expect(fatal(tuner->msgOut.connect(in).has_value()));
+                tuner->sendFrequencies();
+                {
+                    auto initial = in.streamReader().get();
+                    expect(eq(initial.size(), 1UZ));
+                    expect(initial.consume(initial.size()));
+                }
+
+                ctx->SetRef("Tuner limits");
+                ctx->MouseMove("##min");
+                const ImVec2 start = ImGui::GetMousePos();
+                ctx->MouseDown();
+                ctx->MouseMoveToPos({start.x + 24.f, start.y});
+                ctx->MouseMoveToPos({start.x + 48.f, start.y});
+                expect(tuner->_bandEdit && tuner->_bandEdit->minHz > 87.5e6);
+                expect(eq(tuner->station_frequency.value, 87.5e6));
+                expect(eq(in.streamReader().available(), 0UZ));
+                ctx->MouseUp();
+                expect(tuner->station_frequency.value > 87.5e6);
+                expect(eq(tuner->station_frequency.value, tuner->band_min.value));
+                expect(eq(in.streamReader().available(), 1UZ));
+
+                ctx->ItemInputValue("##min", "110");
+                expect(tuner->_bandEdit.has_value());
+                expect(tuner->band_min.value < 108e6);
+                expect(eq(in.streamReader().available(), 1UZ));
+                ctx->ItemInputValue("##max", "120");
+                expect(!tuner->_bandEdit);
+                expect(eq(tuner->band_min.value, 110e6));
+                expect(eq(tuner->band_max.value, 120e6));
+                expect(eq(tuner->station_frequency.value, 110e6));
+                expect(eq(in.streamReader().available(), 2UZ));
+                ctx->ItemInputValue("##typed", "112.375");
+                expect(eq(tuner->station_frequency.value, 112.375e6));
+                tuner.reset();
             };
         };
     }

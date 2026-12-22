@@ -1,16 +1,16 @@
-#ifndef OPENDIGITIZER_CHARTS_RDSVIEW_HPP
-#define OPENDIGITIZER_CHARTS_RDSVIEW_HPP
+#ifndef OPENDIGITIZER_UI_COMPONENTS_RDSVIEW_HPP
+#define OPENDIGITIZER_UI_COMPONENTS_RDSVIEW_HPP
 
-#include "Chart.hpp"
-#include "SignalSink.hpp"
+#include "../blocks/ToolbarBlock.hpp"
+#include "../charts/Chart.hpp"
+#include "../charts/SinkRegistry.hpp"
+#include "StyledWidgets.hpp"
 
 #include <gnuradio-4.0/Block.hpp>
-#include <gnuradio-4.0/BlockRegistry.hpp>
 #include <gnuradio-4.0/digital/RDSDecoder.hpp>
 
 #include "../common/Imw.hpp"
 #include "../common/LookAndFeel.hpp"
-#include "../components/StyledWidgets.hpp"
 #include <imgui.h>
 
 #include <algorithm>
@@ -24,6 +24,7 @@
 #include <format>
 #include <limits>
 #include <map>
+#include <memory>
 #include <numeric>
 #include <optional>
 #include <ranges>
@@ -34,16 +35,15 @@
 
 namespace gr::od::charts {
 
-struct RDSView : gr::Block<RDSView, gr::Drawable<gr::UICategory::Content, "ImGui">>, Chart {
+struct RDSView : gr::Block<RDSView, gr::Drawable<gr::UICategory::Content, "ImGui">> {
     using Description = gr::Doc<R""(@brief Radio panel for the Radio Data System (RDS): station, now playing, earlier songs, alternative frequencies, traffic messages and reception quality.
 
 Its signal is a TagSink after an RDSDecoder.
-With `tuner` set, e.g. to "RTLSDR:frequency", the panel also tunes the radio: the tuner gets the station frequency minus `channel_frequency`.)"">;
+To tune from this panel, set `tune_targets` to "Tuner:station_frequency" and feed the tuned frequency back through the TunerView's `station_targets`, e.g. "RDSPanel:station_frequency".)"">;
 
-    using RDSDecoder  = gr::digital::RDSDecoder;
-    using LookAndFeel = gr::od::LookAndFeel;
-    using FontScope   = imw::FontWithSize;
-    using FontFace    = ImFont* (LookAndFeel::*)() const;
+    using RDSDecoder = gr::digital::RDSDecoder;
+    using FontScope  = imw::FontWithSize;
+    using FontFace   = ImFont* (LookAndFeel::*)() const;
     template<typename T, gr::meta::fixed_string description = "", typename... Arguments>
     using A = gr::Annotated<T, description, Arguments...>;
 
@@ -54,11 +54,8 @@ With `tuner` set, e.g. to "RTLSDR:frequency", the panel also tunes the radio: th
     static constexpr std::string_view                   kSeparator           = " · ";
     static constexpr std::string_view                   kMissingShown        = "·";
     static constexpr std::string_view                   kNoName              = "--------";
-    static constexpr double                             kBandLow             = 87.5e6;
-    static constexpr double                             kBandHigh            = 108e6;
-    static constexpr int                                kMajorTickMHz        = 5;
+    static constexpr double                             kSameStationWithin   = 50'000.0;
     static constexpr SignalKind                         kSupportedSignals    = SignalKind::Events;
-    static constexpr std::string_view                   kChartTypeName       = "RDSView";
 
     struct TrafficEntry {
         double                     utcSeconds{};
@@ -81,32 +78,37 @@ With `tuner` set, e.g. to "RTLSDR:frequency", the panel also tunes the radio: th
         static constexpr std::size_t kMaxTrafficMessages = 100UZ;
         static constexpr std::size_t kMaxQualitySamples  = 60UZ;
 
-        RDSDecoder::Station        station;
-        bool                       synchronised         = false;
-        double                     lastUpdateUtcSeconds = 0.0;
-        double                     radioTextUtcSeconds  = 0.0;
-        double                     clockUtcSeconds      = 0.0;
-        std::vector<EarlierItem>   earlier;
-        std::deque<TrafficEntry>   trafficMessages;
-        std::deque<QualitySample>  quality;
-        std::vector<std::uint32_t> groupCounts;
-        std::vector<std::uint32_t> blockCounts;
+        RDSDecoder::Station          station;
+        bool                         synchronised         = false;
+        double                       lastUpdateUtcSeconds = 0.0;
+        double                       radioTextUtcSeconds  = 0.0;
+        double                       clockUtcSeconds      = 0.0;
+        std::vector<EarlierItem>     earlier;
+        std::deque<TrafficEntry>     trafficMessages;
+        std::deque<QualitySample>    quality;
+        std::vector<std::uint32_t>   groupCounts;
+        std::vector<std::uint32_t>   decoderBlockCounts;
+        std::array<std::uint32_t, 3> blockCounts{};
 
-        void add(double utcSeconds, const gr::property_map& tag) {
+        [[nodiscard]] bool add(double utcSeconds, const gr::property_map& tag) {
             if (tag.contains(RDSDecoder::kTrafficEventKey)) {
                 addTrafficMessage(utcSeconds, tag);
             } else if (tag.contains(RDSDecoder::kProgrammeIdentificationKey)) {
                 addStation(utcSeconds, tag);
+                return true;
             } else if (tag.contains(RDSDecoder::kSynchronisedKey)) {
                 synchronised = tag.value_or<bool>(RDSDecoder::kSynchronisedKey, false);
             }
+            return false;
         }
 
         void addStation(double utcSeconds, const gr::property_map& tag) {
-            synchronised                    = tag.value_or<bool>(RDSDecoder::kSynchronisedKey, true);
-            RDSDecoder::Station next        = stationOf(tag);
-            const bool          sameStation = next.programmeIdentification == station.programmeIdentification;
-            if (next.radioText != station.radioText && !(sameStation && sameTextFilling(station.radioText, next.radioText))) {
+            RDSDecoder::Station next = stationOf(tag);
+            if (station.programmeIdentification != 0U && next.programmeIdentification != station.programmeIdentification) {
+                forgetStation();
+            }
+            synchronised = tag.value_or<bool>(RDSDecoder::kSynchronisedKey, true);
+            if (next.radioText != station.radioText && !sameTextFilling(station.radioText, next.radioText)) {
                 rememberNowPlaying();
                 radioTextUtcSeconds = utcSeconds;
             }
@@ -140,21 +142,34 @@ With `tuner` set, e.g. to "RTLSDR:frequency", the panel also tunes the radio: th
             clockUtcSeconds      = 0.0;
             quality.clear();
             groupCounts.clear();
-            blockCounts.clear();
+            decoderBlockCounts.clear();
+            blockCounts.fill(0U);
         }
 
         void addQualitySample(double utcSeconds, std::vector<std::uint32_t> counts) {
-            if (counts.size() == 3UZ && blockCounts.size() == 3UZ && std::ranges::all_of(std::views::iota(0UZ, 3UZ), [&](std::size_t i) { return counts[i] >= blockCounts[i]; })) {
-                const std::uint32_t errorFree = counts[0] - blockCounts[0];
-                const std::uint32_t total     = errorFree + (counts[1] - blockCounts[1]) + (counts[2] - blockCounts[2]);
-                if (total > 0U) {
-                    quality.push_back({.utcSeconds = utcSeconds, .errorFreePercent = 100.f * static_cast<float>(errorFree) / static_cast<float>(total)});
-                    if (quality.size() > kMaxQualitySamples) {
-                        quality.pop_front();
-                    }
-                }
+            // RDSDecoder's block counters span stations, so only differences within this station count.
+            const auto previous = std::exchange(decoderBlockCounts, std::move(counts));
+            if (decoderBlockCounts.size() != blockCounts.size() || previous.size() != blockCounts.size()) {
+                return;
             }
-            blockCounts = std::move(counts);
+            std::array<std::uint32_t, 3> delta{};
+            for (std::size_t i = 0; i < delta.size(); ++i) {
+                if (decoderBlockCounts[i] < previous[i]) {
+                    return;
+                }
+                delta[i] = decoderBlockCounts[i] - previous[i];
+            }
+            const auto total = std::accumulate(delta.begin(), delta.end(), 0U);
+            if (total == 0U) {
+                return;
+            }
+            for (auto [count, increase] : std::views::zip(blockCounts, delta)) {
+                count += increase;
+            }
+            quality.push_back({.utcSeconds = utcSeconds, .errorFreePercent = 100.f * static_cast<float>(delta[0]) / static_cast<float>(total)});
+            if (quality.size() > kMaxQualitySamples) {
+                quality.pop_front();
+            }
         }
 
         void addTrafficMessage(double utcSeconds, const gr::property_map& tag) {
@@ -276,13 +291,8 @@ With `tuner` set, e.g. to "RTLSDR:frequency", the panel also tunes the radio: th
         bool        on;
     };
 
-    struct TunerTarget {
-        std::string block;
-        std::string setting;
-    };
-
     struct HeardStation {
-        double        frequency{};
+        double        lastHeardFrequency{};
         std::uint16_t programmeIdentification{};
         std::string   name;
     };
@@ -291,70 +301,108 @@ With `tuner` set, e.g. to "RTLSDR:frequency", the panel also tunes the radio: th
     A<std::string, "chart title">                                                                                                                      chart_title;
     A<std::vector<std::string>, "data sinks", gr::Visible>                                                                                             data_sinks     = {};
     A<gr::Size_t, "history length", gr::Visible, gr::Doc<"earlier songs or radio texts shown, newest first">>                                          history_length = 20U;
-    A<std::string, "tuner", gr::Visible, gr::Doc<"frequency setting to tune as 'block:setting', e.g. 'RTLSDR:frequency'; empty hides the tuner">>      tuner;
-    A<double, "station frequency", gr::Unit<"Hz">, gr::Visible, gr::Doc<"station tuned when the panel starts">>                                        station_frequency = 0.0;
-    A<double, "channel frequency", gr::Unit<"Hz">, gr::Doc<"shift of the channel from the tuner centre, e.g. a FrequencyXlatingFilter's 'frequency'">> channel_frequency = 0.0;
-    A<double, "tuning step", gr::Unit<"Hz">, gr::Doc<"step of the tuning buttons and the band dial">>                                                  tuning_step       = 100'000.0;
+    A<std::string, "tune targets", gr::Visible, gr::Doc<"'block:setting' a clicked station's frequency is sent to, e.g. 'Tuner:station_frequency'">>   tune_targets;
+    A<double, "station frequency", gr::Unit<"Hz">, gr::Visible, gr::Doc<"station the radio is tuned to, e.g. set by a TunerView's 'station_targets'">> station_frequency = 0.0;
 
-    GR_MAKE_REFLECTABLE(RDSView, chart_name, chart_title, data_sinks, history_length, tuner, station_frequency, channel_frequency, tuning_step);
+    GR_MAKE_REFLECTABLE(RDSView, chart_name, chart_title, data_sinks, history_length, tune_targets, station_frequency);
 
-    Reception                            _reception;
-    double                               _lastTagUtcSeconds = 0.0;
-    std::size_t                          _bitsAtRateStart   = 0UZ;
-    double                               _rateStartTime     = 0.0;
-    double                               _bitRate           = 0.0;
-    double                               _tunedFrequency    = 0.0;
-    double                               _tunedUtcSeconds   = 0.0;
-    std::optional<double>                _tuneRequest;
-    std::map<std::int64_t, HeardStation> _heardStationsByKilohertz;
-    Colours                              _colours{};
+    std::shared_ptr<SignalSink>    _eventSink;
+    Reception                      _reception;
+    double                         _lastTagUtcSeconds        = 0.0;
+    std::size_t                    _bitsAtRateStart          = 0UZ;
+    double                         _rateStartTime            = 0.0;
+    double                         _bitRate                  = 0.0;
+    double                         _heardFrequency           = 0.0;
+    double                         _acceptTagsFromUtcSeconds = 0.0;
+    std::map<double, HeardStation> _heardStations;
+    Colours                        _colours{};
 
     gr::work::Result work(std::size_t = std::numeric_limits<std::size_t>::max(), gr::device::DeviceContext& = gr::device::hostBackend()) noexcept { return {0UZ, 0UZ, gr::work::Status::OK}; }
 
-    void settingsChanged(const gr::property_map& oldSettings, const gr::property_map& newSettings) {
-        applyChartSettings(newSettings);
-        const auto changeOf = [&oldSettings](std::string_view key, double value) { return value - oldSettings.value_or<double>(key, value); };
-        if (changeOf("station_frequency", station_frequency.value) != 0.0) {
-            _tunedFrequency = station_frequency.value;
-        } else if (const double channelMove = changeOf("channel_frequency", channel_frequency.value); channelMove != 0.0 && tunerActive()) {
-            changeStation(_tunedFrequency + channelMove);
+    void settingsChanged(const gr::property_map& oldSettings, const gr::property_map& /*newSettings*/) {
+        const double previous = oldSettings.value_or<double>("station_frequency", station_frequency.value);
+        if (station_frequency.value == previous) {
+            return;
         }
+        const double now = utcNow();
+        if (isTuned(_heardFrequency > 0.0 ? _heardFrequency : previous)) {
+            _acceptTagsFromUtcSeconds = std::max(_acceptTagsFromUtcSeconds, now);
+            return;
+        }
+        _acceptTagsFromUtcSeconds = now + kRetuneSettleSeconds;
+        _heardFrequency           = 0.0;
+        _reception.forgetStation();
     }
 
-    [[nodiscard]] static const ChartStyle& look() { return LookAndFeel::instance().chartStyle; }
+    [[nodiscard]] std::shared_ptr<SignalSink> eventSink() const {
+        for (const auto& source : data_sinks.value) {
+            auto sink = SinkRegistry::instance().findSink([&source](const SignalSink& candidate) {
+                if (candidate.signalKind() != SignalKind::Events) {
+                    return false;
+                }
+                if (candidate.name() == source) {
+                    return true;
+                }
+                const auto guard = candidate.dataGuard();
+                return candidate.signalName() == source;
+            });
+            if (sink) {
+                return sink;
+            }
+        }
+        return {};
+    }
 
-    gr::work::Status draw(const gr::property_map& config = {}) {
-        [[maybe_unused]] auto [plotFlags, plotSize, showLegend, chartMode, showGrid, chartStyle] = prepareDrawPrologue(config);
-
-        std::size_t bitCount = 0UZ;
-        if (!_signalSinks.empty() && _signalSinks.front()) {
-            const auto& sink   = _signalSinks.front();
-            auto        guard  = sink->dataGuard();
-            double      newest = _lastTagUtcSeconds;
-            for (const auto& [utcSeconds, tag] : sink->events()) {
+    [[nodiscard]] std::size_t readEvents() {
+        if (auto sink = eventSink(); sink != _eventSink) {
+            _eventSink         = std::move(sink);
+            _lastTagUtcSeconds = 0.0;
+            _rateStartTime     = 0.0;
+            _bitRate           = 0.0;
+            _heardFrequency    = 0.0;
+            _reception         = {};
+        }
+        if (!_eventSink) {
+            return 0UZ;
+        }
+        bool        stationUpdated = false;
+        std::size_t bitCount       = 0UZ;
+        {
+            auto   guard  = _eventSink->dataGuard();
+            double newest = _lastTagUtcSeconds;
+            for (const auto& [utcSeconds, tag] : _eventSink->events()) {
                 if (utcSeconds > _lastTagUtcSeconds) {
-                    if (utcSeconds >= _tunedUtcSeconds + kRetuneSettleSeconds) {
-                        _reception.add(utcSeconds, tag);
+                    if (utcSeconds >= _acceptTagsFromUtcSeconds && _reception.add(utcSeconds, tag)) {
+                        stationUpdated = true;
                     }
                     newest = std::max(newest, utcSeconds);
                 }
             }
             _lastTagUtcSeconds = newest;
-            bitCount           = sink->totalSampleCount();
+            bitCount           = _eventSink->totalSampleCount();
         }
-        updateBitRate(bitCount);
-        rememberStation();
+        if (stationUpdated) {
+            _heardFrequency = station_frequency.value;
+            rememberStation();
+        }
+        return bitCount;
+    }
 
-        _colours         = coloursOf();
-        const double now = utcNow();
-        imw::Child   panel("##rdsPanel", plotSize, false, ImGuiWindowFlags_NoScrollbar);
-        float        statusHeight = 0.f;
+    gr::work::Status draw(const gr::property_map& config = {}) {
+        const auto frame = prepareChartFrame(this->settings(), config);
+        updateBitRate(readEvents());
+
+        _colours          = coloursOf();
+        const double  now = utcNow();
+        imw::Child    panel("##rdsPanel", frame.size, false, ImGuiWindowFlags_NoScrollbar);
+        imw::Disabled locked(frame.mode == ChartMode::Layout);
+        float         statusHeight = 0.f;
         {
             FontScope fontScope = font(&LookAndFeel::fontSmall);
             statusHeight        = ImGui::GetTextLineHeight() + ImGui::GetStyle().ItemSpacing.y;
         }
-        if (tunerActive()) {
-            card(ImGui::GetContentRegionAvail().x, [this](const Area& area) { drawTuner(area); });
+        if (tunerActive() && !_heardStations.empty()) {
+            card(ImGui::GetContentRegionAvail().x, [this](const Area& area) { drawHeardStations(area); });
         }
         if (_reception.lastUpdateUtcSeconds == 0.0) {
             drawWaiting(std::max(0.f, ImGui::GetContentRegionAvail().y - statusHeight));
@@ -362,60 +410,44 @@ With `tuner` set, e.g. to "RTLSDR:frequency", the panel also tunes the radio: th
             drawBody(statusHeight, now);
         }
         drawStatusLine(now);
-        if (_tuneRequest.has_value()) {
-            tune(*_tuneRequest);
-            _tuneRequest.reset();
-        }
         return gr::work::Status::OK;
     }
 
-    [[nodiscard]] static std::optional<TunerTarget> tunerTargetOf(std::string_view target) {
-        const std::size_t colon = target.rfind(':');
-        if (colon == std::string_view::npos || colon == 0UZ || colon + 1UZ == target.size()) {
-            return std::nullopt;
+    [[nodiscard]] bool tunerActive() const { return station_frequency.value > 0.0 && !tune_targets.value.empty(); }
+
+    [[nodiscard]] bool isTuned(double frequency) const { return std::abs(frequency - station_frequency.value) < kSameStationWithin; }
+
+    [[nodiscard]] bool isCurrentStation(double frequency, const HeardStation& heard) const {
+        const auto pi = _reception.station.programmeIdentification;
+        if (pi == 0U) {
+            return isTuned(frequency);
         }
-        return TunerTarget{.block = std::string(target.substr(0UZ, colon)), .setting = std::string(target.substr(colon + 1UZ))};
+        return heard.programmeIdentification == pi && (isTuned(frequency) || isTuned(heard.lastHeardFrequency));
     }
 
-    [[nodiscard]] static double snappedFrequency(double frequency, double step, double lowest, double highest) {
-        const double snapped = step > 0.0 ? std::round(frequency / step) * step : frequency;
-        return std::clamp(snapped, lowest, highest);
-    }
-
-    [[nodiscard]] bool tunerActive() const { return _tunedFrequency > 0.0 && tunerTargetOf(tuner.value).has_value(); }
-
-    [[nodiscard]] bool isTuned(double frequency) const { return std::abs(frequency - _tunedFrequency) < .5 * std::max(tuning_step.value, 1.0); }
-
-    [[nodiscard]] double gridFrequency(double frequency) const { return snappedFrequency(frequency, tuning_step.value, kBandLow, kBandHigh); }
-
-    void tune(double frequency) {
-        const auto target = tunerTargetOf(tuner.value);
-        if (!target) {
-            return;
-        }
-        changeStation(gridFrequency(frequency));
-        gr::emit<gr::message::Command::Set>(this->msgOut, gr::property_map{{std::pmr::string(target->setting), _tunedFrequency - channel_frequency.value}}, {.endpoint = gr::block::property::kSetting, .serviceName = target->block});
-    }
-
-    void changeStation(double frequency) {
-        const bool otherStation = gridFrequency(frequency) != gridFrequency(_tunedFrequency);
-        _tunedFrequency         = frequency;
-        if (otherStation) {
-            _tunedUtcSeconds = utcNow();
-            _reception.forgetStation();
-        }
-    }
+    void tune(double frequency) { toolbar::sendToTargets(this->msgOut, tune_targets.value, frequency); }
 
     void rememberStation() {
-        if (!tunerActive() || _reception.lastUpdateUtcSeconds == 0.0) {
+        const auto pi = _reception.station.programmeIdentification;
+        if (!tunerActive() || pi == 0U) {
             return;
         }
-        const std::string_view stationName = trimmed(_reception.station.programmeServiceName);
-        if (stationName.empty() || stationName.find(RDSDecoder::kMissingCharacter) != std::string_view::npos) {
+        const std::string_view stationName  = trimmed(_reception.station.programmeServiceName);
+        const bool             completeName = !stationName.empty() && !stationName.contains(RDSDecoder::kMissingCharacter);
+        for (auto& [frequency, heard] : _heardStations) {
+            if (isCurrentStation(frequency, heard)) {
+                heard.lastHeardFrequency = _heardFrequency;
+                if (completeName) {
+                    heard.name = stationName;
+                }
+                return;
+            }
+        }
+        if (!completeName) {
             return;
         }
-        const double frequency                                   = gridFrequency(_tunedFrequency);
-        _heardStationsByKilohertz[std::llround(frequency / 1e3)] = {.frequency = frequency, .programmeIdentification = _reception.station.programmeIdentification, .name = std::string(stationName)};
+        std::erase_if(_heardStations, [this](const auto& entry) { return isTuned(entry.first); });
+        _heardStations[_heardFrequency] = {.lastHeardFrequency = _heardFrequency, .programmeIdentification = pi, .name = std::string(stationName)};
     }
 
     [[nodiscard]] static std::string_view programmeTypeName(std::uint8_t programmeType) noexcept { return programmeType < kProgrammeTypeNames.size() ? kProgrammeTypeNames[programmeType] : std::string_view{}; }
@@ -494,6 +526,8 @@ With `tuner` set, e.g. to "RTLSDR:frequency", the panel also tunes the radio: th
         _rateStartTime   = now;
     }
 
+    [[nodiscard]] static const ChartStyle& look() { return LookAndFeel::instance().chartStyle; }
+
     [[nodiscard]] static ImU32 withAlpha(ImU32 colour, float alpha) {
         ImVec4 value = ImGui::ColorConvertU32ToFloat4(colour);
         value.w *= alpha;
@@ -514,20 +548,6 @@ With `tuner` set, e.g. to "RTLSDR:frequency", the panel also tunes the radio: th
             .border    = ImGui::GetColorU32(ImGuiCol_Border),
         };
     }
-
-    [[nodiscard]] static FontScope font(FontFace face) {
-        const LookAndFeel& lnf    = LookAndFeel::instance();
-        ImFont*            chosen = (lnf.*face)();
-        return FontScope(chosen, lnf.relativeFontSize(chosen));
-    }
-
-    [[nodiscard]] static ImVec2 textSize(std::string_view value) { return ImGui::CalcTextSize(value.data(), value.data() + value.size()); }
-
-    [[nodiscard]] static float localX(float screenX) { return screenX - ImGui::GetWindowPos().x + ImGui::GetScrollX(); }
-
-    [[nodiscard]] static std::string countTitle(std::string_view title, std::size_t count) { return std::format("{}{}{}", title, kSeparator, count); }
-
-    [[nodiscard]] static double hertzOf(float megahertz) { return 1e6 * static_cast<double>(megahertz); }
 
     static void text(std::string_view value, ImU32 colour) {
         if (value.empty()) {
@@ -555,6 +575,20 @@ With `tuner` set, e.g. to "RTLSDR:frequency", the panel also tunes the radio: th
         const ImVec2 cursor = ImGui::GetCursorScreenPos();
         ImGui::SetCursorScreenPos(ImVec2(std::max(cursor.x, right - width), cursor.y));
     }
+
+    [[nodiscard]] static FontScope font(FontFace face) {
+        const LookAndFeel& lnf    = LookAndFeel::instance();
+        ImFont*            chosen = (lnf.*face)();
+        return FontScope(chosen, lnf.relativeFontSize(chosen));
+    }
+
+    [[nodiscard]] static ImVec2 textSize(std::string_view value) { return ImGui::CalcTextSize(value.data(), value.data() + value.size()); }
+
+    [[nodiscard]] static float localX(float screenX) { return screenX - ImGui::GetWindowPos().x + ImGui::GetScrollX(); }
+
+    [[nodiscard]] static std::string countTitle(std::string_view title, std::size_t count) { return std::format("{}{}{}", title, kSeparator, count); }
+
+    [[nodiscard]] static double hertzOf(float megahertz) { return 1e3 * std::round(1e3 * static_cast<double>(megahertz)); }
 
     template<typename Content>
     void card(float width, Content&& content) const {
@@ -611,20 +645,14 @@ With `tuner` set, e.g. to "RTLSDR:frequency", the panel also tunes the radio: th
         return pressed;
     }
 
-    std::optional<std::size_t> pillFlow(const Area& area, const std::vector<Pill>& pills, bool clickable, const char* id) const {
-        FontScope                  fontScope = font(&LookAndFeel::fontSmall);
-        imw::ChangeStrId           flowScope(id);
-        std::optional<std::size_t> clicked;
-        for (std::size_t i = 0UZ; i < pills.size(); ++i) {
-            if (i > 0UZ) {
-                flowNext(area.right, pillSize(pills[i].label).x);
-            }
-            imw::ChangeId pillScope(static_cast<int>(i));
-            if (pill(pills[i].label, pills[i].colour, pills[i].on, clickable)) {
-                clicked = i;
-            }
+    void frequencyPill(const Area& area, int index, std::string_view label, double frequency, bool selected) {
+        if (index > 0) {
+            flowNext(area.right, pillSize(label).x);
         }
-        return clicked;
+        imw::ChangeId pillScope(index);
+        if (pill(label, _colours.accent, selected, tunerActive())) {
+            tune(frequency);
+        }
     }
 
     static void alignTextToPills() {
@@ -727,91 +755,13 @@ With `tuner` set, e.g. to "RTLSDR:frequency", the panel also tunes the radio: th
         }
     }
 
-    void drawTuner(const Area& area) {
-        {
-            FontScope fontScope = font(&LookAndFeel::fontBigger);
-            if (ImGui::ArrowButton("##rdsTuneDown", ImGuiDir_Left)) {
-                _tuneRequest = _tunedFrequency - tuning_step.value;
-            }
-            ImGui::SameLine();
-            text(std::format("{:.1f} MHz", _tunedFrequency / 1e6), _colours.text);
-            ImGui::SameLine();
-            if (ImGui::ArrowButton("##rdsTuneUp", ImGuiDir_Right)) {
-                _tuneRequest = _tunedFrequency + tuning_step.value;
-            }
-        }
-        {
-            FontScope      fontScope = font(&LookAndFeel::fontTiny);
-            constexpr auto kHint     = std::string_view("click, drag or scroll the band to tune");
-            alignRight(area.right, textSize(kHint).x);
-            text(kHint, _colours.secondary);
-        }
-        drawDial(area);
-        drawHeardStations(area);
-    }
-
-    void drawDial(const Area& area) {
-        FontScope    fontScope = font(&LookAndFeel::fontTiny);
-        ImDrawList*  drawList  = ImGui::GetWindowDrawList();
-        const float  line      = ImGui::GetTextLineHeight();
-        const ImVec2 top       = ImGui::GetCursorScreenPos();
-        const float  axisY     = top.y + look().rdsGraphHeightLines * line;
-        const auto   xOf       = [&area](double frequency) { return area.left + static_cast<float>((frequency - kBandLow) / (kBandHigh - kBandLow)) * area.width(); };
-
-        ImGui::InvisibleButton("##rdsDial", ImVec2(std::max(1.f, area.width()), axisY + line - top.y));
-        const bool   hovered = ImGui::IsItemHovered();
-        const bool   active  = ImGui::IsItemActive();
-        const float  wheel   = ImGui::GetIO().MouseWheel;
-        const double pointed = snappedFrequency(kBandLow + static_cast<double>((ImGui::GetIO().MousePos.x - area.left) / area.width()) * (kBandHigh - kBandLow), tuning_step.value, kBandLow, kBandHigh);
-        if (ImGui::IsItemDeactivated()) {
-            _tuneRequest = pointed;
-        } else if (hovered && wheel != 0.f) {
-            _tuneRequest = _tunedFrequency + (wheel > 0.f ? tuning_step.value : -tuning_step.value);
-        }
-
-        drawList->AddLine(ImVec2(area.left, axisY), ImVec2(area.right, axisY), _colours.border, look().rdsLineWidth);
-        const auto label = [&](double frequency, float anchor) {
-            const std::string value = std::format("{:g}", frequency / 1e6);
-            textAt(ImVec2(xOf(frequency) - anchor * textSize(value).x, axisY), _colours.secondary, value);
-        };
-        for (auto megahertz = static_cast<int>(std::ceil(kBandLow / 1e6)); megahertz <= static_cast<int>(kBandHigh / 1e6); ++megahertz) {
-            const bool  major = megahertz % kMajorTickMHz == 0;
-            const float x     = xOf(1e6 * megahertz);
-            drawList->AddLine(ImVec2(x, axisY), ImVec2(x, axisY - (major ? .5f : .25f) * line), _colours.secondary);
-            if (major) {
-                label(1e6 * megahertz, .5f);
-            }
-        }
-        label(kBandLow, 0.f);
-        label(kBandHigh, 1.f);
-
-        for (const HeardStation& heard : _heardStationsByKilohertz | std::views::values) {
-            drawList->AddCircleFilled(ImVec2(xOf(heard.frequency), axisY), look().rdsDotRadius, _colours.secondary);
-        }
-        if (hovered && !active) {
-            const float x = xOf(pointed);
-            drawList->AddLine(ImVec2(x, top.y), ImVec2(x, axisY), _colours.secondary, look().rdsLineWidth);
-            ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-        }
-        const ImVec2 needleHead(xOf(active ? pointed : _tunedFrequency), top.y + look().rdsDotRadius);
-        drawList->AddLine(needleHead, ImVec2(needleHead.x, axisY), _colours.accent, look().rdsLineWidth);
-        drawList->AddCircleFilled(needleHead, look().rdsDotRadius, _colours.accent);
-        if (hovered || active) {
-            const auto        known   = _heardStationsByKilohertz.find(std::llround(pointed / 1e3));
-            const std::string tooltip = known == _heardStationsByKilohertz.end() ? std::format("{:.1f} MHz", pointed / 1e6) : std::format("{:.1f} MHz{}{}", pointed / 1e6, kSeparator, known->second.name);
-            setTooltip("%s", tooltip.c_str());
-        }
-    }
-
     void drawHeardStations(const Area& area) {
-        std::vector<Pill>   pills;
-        std::vector<double> frequencies;
-        for (const HeardStation& heard : _heardStationsByKilohertz | std::views::values) {
-            pills.push_back({.label = std::format("{} {:.1f}", heard.name, heard.frequency / 1e6), .colour = _colours.accent, .on = isTuned(heard.frequency)});
-            frequencies.push_back(heard.frequency);
-        }
-        if (const auto clicked = pillFlow(area, pills, true, "##rdsHeard"); clicked.has_value()) {
-            _tuneRequest = frequencies[*clicked];
+        cardHeader(area, countTitle("HEARD STATIONS", _heardStations.size()), "click to tune");
+        FontScope        fontScope = font(&LookAndFeel::fontSmall);
+        imw::ChangeStrId flowScope("##rdsHeard");
+        int              index = 0;
+        for (const auto& [frequency, heard] : _heardStations) {
+            frequencyPill(area, index++, std::format("{} {:g}", heard.name, frequency / 1e6), frequency, isCurrentStation(frequency, heard));
         }
     }
 
@@ -823,13 +773,12 @@ With `tuner` set, e.g. to "RTLSDR:frequency", the panel also tunes the radio: th
             note("none received yet");
             return;
         }
-        std::vector<Pill> pills;
-        pills.reserve(frequencies.size());
+        FontScope        fontScope = font(&LookAndFeel::fontSmall);
+        imw::ChangeStrId flowScope("##rdsAlternative");
+        int              index = 0;
         for (const float frequency : frequencies) {
-            pills.push_back({.label = std::format("{:.1f}", frequency), .colour = _colours.accent, .on = tunable && isTuned(hertzOf(frequency))});
-        }
-        if (const auto clicked = pillFlow(area, pills, tunable, "##rdsAlternative"); clicked.has_value()) {
-            _tuneRequest = hertzOf(frequencies[*clicked]);
+            const double frequencyHz = hertzOf(frequency);
+            frequencyPill(area, index++, std::format("{:.1f}", frequency), frequencyHz, tunable && isTuned(frequencyHz));
         }
     }
 
@@ -860,7 +809,7 @@ With `tuner` set, e.g. to "RTLSDR:frequency", the panel also tunes the radio: th
             if (tunable && !network.alternativeFrequencies.empty()) {
                 imw::ChangeId rowScope(programmeIdentification);
                 if (ImGui::Selectable(networkName.c_str(), false, ImGuiSelectableFlags_SpanAllColumns)) {
-                    _tuneRequest = hertzOf(network.alternativeFrequencies.front());
+                    tune(hertzOf(network.alternativeFrequencies.front()));
                 }
                 if (ImGui::IsItemHovered()) {
                     setTooltip("tune to %.1f MHz", static_cast<double>(network.alternativeFrequencies.front()));
@@ -912,7 +861,7 @@ With `tuner` set, e.g. to "RTLSDR:frequency", the panel also tunes the radio: th
     void drawReception(const Area& area, double now) const {
         const std::uint32_t groupTotal = std::accumulate(_reception.groupCounts.begin(), _reception.groupCounts.end(), 0U);
         cardHeader(area, "RECEPTION", std::format("{} groups", groupTotal));
-        if (_reception.blockCounts.size() == 3UZ) {
+        if (!_reception.quality.empty()) {
             drawBlockQuality(area, now);
         }
         drawGroupHistogram(area, groupTotal);
@@ -1067,7 +1016,7 @@ With `tuner` set, e.g. to "RTLSDR:frequency", the panel also tunes the radio: th
         const bool   receiving = _bitRate > 0.0;
         ImGui::GetWindowDrawList()->AddCircleFilled(ImVec2(top.x + look().rdsDotRadius, top.y + .5f * height), look().rdsDotRadius, receiving ? _colours.success : _colours.secondary);
         std::string status = receiving ? std::format("{:.0f} bit/s", _bitRate) : std::string("no RDS bits");
-        if (_reception.blockCounts.size() == 3UZ) {
+        if (!_reception.quality.empty()) {
             const std::uint32_t blocks = _reception.blockCounts[0] + _reception.blockCounts[1] + _reception.blockCounts[2];
             status += std::format("{}{} error-free", kSeparator, percentText(_reception.blockCounts[0], blocks));
         }
@@ -1087,7 +1036,7 @@ With `tuner` set, e.g. to "RTLSDR:frequency", the panel also tunes the radio: th
         const std::string_view stationName = trimmed(_reception.station.programmeServiceName);
         std::string            identity    = std::format("{}{}PI {:04X}", stationName.empty() ? kNoName : stationName, kSeparator, _reception.station.programmeIdentification);
         if (tunerActive()) {
-            identity += std::format("{}{:.1f} MHz", kSeparator, _tunedFrequency / 1e6);
+            identity += std::format("{}{:g} MHz", kSeparator, station_frequency.value / 1e6);
         }
         const float identityWidth = textSize(identity).x;
         if (ImGui::GetItemRectMax().x + gap + identityWidth <= right) {
@@ -1101,4 +1050,4 @@ With `tuner` set, e.g. to "RTLSDR:frequency", the panel also tunes the radio: th
 
 } // namespace gr::od::charts
 
-#endif // OPENDIGITIZER_CHARTS_RDSVIEW_HPP
+#endif // OPENDIGITIZER_UI_COMPONENTS_RDSVIEW_HPP
