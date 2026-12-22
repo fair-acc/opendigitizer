@@ -3,11 +3,14 @@ blocks:
     parameters:
       name: sum sigs
       ui_constraints:
-        x: 30
-        y: 40
+        x: 389
+        y: 114
   - id: gr::blocks::fft::FFT<float32, gr::DataSet<float32>>
     parameters:
       name: FFT
+      ui_constraints:
+        x: 721
+        y: 72
       fft_size: 1024
       sample_rate: 1000
       output_in_db: true
@@ -16,6 +19,9 @@ blocks:
   - id: gr::basic::SignalGenerator<float32>
     parameters:
       name: sine source 1
+      ui_constraints:
+        x: 16
+        y: 16
       signal_type: Sin
       frequency: 2
       sample_rate: 1000
@@ -23,16 +29,19 @@ blocks:
   - id: gr::basic::SignalGenerator<float32>
     parameters:
       name: sine source 3
+      ui_constraints:
+        x: 16
+        y: 282
       signal_type: Sin
       frequency: 5
       sample_rate: 1000
       chunk_size: 40
-      ui_constraints:
-        x: 30
-        y: 40
   - id: opendigitizer::ImPlotSink<float32>
     parameters:
       name: sinesSink
+      ui_constraints:
+        x: 721
+        y: 191
       signal_name: value
       signal_quantity: sum voltage
       signal_unit: V
@@ -40,6 +49,9 @@ blocks:
   - id: opendigitizer::ImPlotSink<gr::DataSet<float32>>
     parameters:
       name: fftSink
+      ui_constraints:
+        x: 1040
+        y: 82
       dataset_index: 0
       signal_name: fft
       abscissa_quantity: frequency
@@ -50,6 +62,9 @@ blocks:
   - id: gr::basic::ClockSource
     parameters:
       name: ClockSource
+      ui_constraints:
+        x: 1288
+        y: 72
       chunk_size: 40
       do_zero_order_hold: true
       n_samples_max: 0
@@ -77,6 +92,9 @@ blocks:
   - id: gr::basic::FunctionGenerator<float32>
     parameters:
       name: DipoleCurrentGenerator
+      ui_constraints:
+        x: 1516
+        y: 16
       sample_rate: 1000
       signal_type: Const
       start_value: 0
@@ -135,6 +153,9 @@ blocks:
   - id: gr::basic::FunctionGenerator<float32>
     parameters:
       name: IntensityGenerator
+      ui_constraints:
+        x: 1516
+        y: 219
       sample_rate: 1000
       signal_type: Const
       start_value: 0
@@ -172,6 +193,9 @@ blocks:
   - id: opendigitizer::ImPlotSink<float32>
     parameters:
       name: DipoleCurrentSink
+      ui_constraints:
+        x: 1904
+        y: 68
       color: 0xC80000
       required_size: 16384
       signal_name: dipole current
@@ -180,6 +204,9 @@ blocks:
   - id: opendigitizer::ImPlotSink<float32>
     parameters:
       name: IntensitySink
+      ui_constraints:
+        x: 1904
+        y: 271
       color: 0x0000C8
       required_size: 16384
       signal_name: beam intensity
@@ -188,6 +215,9 @@ blocks:
   - id: opendigitizer::ImPlotSink<float32>
     parameters:
       name: sineSink1
+      ui_constraints:
+        x: 389
+        y: 16
       color: 0x00C800
       signal_name: sine 2Hz
       signal_quantity: voltage
@@ -195,6 +225,9 @@ blocks:
   - id: opendigitizer::ImPlotSink<float32>
     parameters:
       name: sineSink3
+      ui_constraints:
+        x: 389
+        y: 356
       color: 0xC800C8
       signal_name: sine 5Hz
       signal_quantity: voltage
@@ -202,12 +235,18 @@ blocks:
   - id: gr::basic::ClockSource
     parameters:
       name: SpectrumClock
+      ui_constraints:
+        x: 16
+        y: 631
       sample_rate: 25
       chunk_size: 1
       n_samples_max: 0
   - id: gr::testing::TestSpectrumGenerator<float32>
     parameters:
       name: SpectrumGenerator
+      ui_constraints:
+        x: 194
+        y: 596
       spectrum_size: 1024
       centre_freq: 100e6
       signal_bandwidth: 1e6
@@ -220,6 +259,9 @@ blocks:
   - id: opendigitizer::ImPlotSink<gr::DataSet<float32>>
     parameters:
       name: spectrumSink
+      ui_constraints:
+        x: 552
+        y: 627
       dataset_index: 0
       signal_name: spectrum
       abscissa_quantity: frequency

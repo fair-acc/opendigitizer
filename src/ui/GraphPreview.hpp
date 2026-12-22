@@ -93,10 +93,9 @@ struct GraphPreviewBlocksOfPort {
 struct GraphPreviewInteraction {
     enum class Action { None, DoubleClicked, ContextMenuRequested, CloseClicked, ChartKindRequested };
 
-    bool                                 hovered            = false;
-    Action                               action             = Action::None;
-    GraphPreviewChartKind                requestedChartKind = GraphPreviewChartKind::Time; // used if action == ChartKindRequested
-    std::optional<GraphPreviewChartKind> hoveredChartKindButton;
+    bool                  hovered            = false;
+    Action                action             = Action::None;
+    GraphPreviewChartKind requestedChartKind = GraphPreviewChartKind::Time; // used if action == ChartKindRequested
 
     [[nodiscard]] bool pressedButton() const { return action == Action::CloseClicked || action == Action::ChartKindRequested; }
     [[nodiscard]] bool requestsAction() const { return action != Action::None; }

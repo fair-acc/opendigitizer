@@ -2,6 +2,9 @@ blocks:
   - id: gr::basic::SignalGenerator<float32>
     parameters:
       name: sineSource1
+      ui_constraints:
+        x: 91
+        y: 16
       signal_type: Sin
       frequency: 2
       amplitude: 1
@@ -10,6 +13,9 @@ blocks:
   - id: gr::basic::SignalGenerator<float32>
     parameters:
       name: sineSource2
+      ui_constraints:
+        x: 91
+        y: 282
       signal_type: Sin
       frequency: 5
       amplitude: 1
@@ -18,15 +24,24 @@ blocks:
   - id: gr::blocks::math::AddPair<float32, std::plus<float32>>
     parameters:
       name: sineSum
+      ui_constraints:
+        x: 446
+        y: 188
   - id: opendigitizer::ImPlotSink<float32>
     parameters:
       name: sineSink1
+      ui_constraints:
+        x: 446
+        y: 90
       color: 0x00C800
       signal_name: sine 1
       signal_unit: V
   - id: opendigitizer::ImPlotSink<float32>
     parameters:
       name: sumSink
+      ui_constraints:
+        x: 757
+        y: 184
       signal_name: sine 1 + sine 2
       signal_unit: V
   - id: DigitizerUi::ImControlNumber

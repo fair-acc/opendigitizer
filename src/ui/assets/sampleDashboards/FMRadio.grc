@@ -2,6 +2,9 @@ blocks:
   - id: gr::blocks::sdr::RTL2832Source<complex<float32>>
     parameters:
       name: RTLSDR
+      ui_constraints:
+        x: 81
+        y: 409
       frequency: 89550000
       sample_rate: 2400000
       auto_gain: false
@@ -11,6 +14,9 @@ blocks:
   - id: gr::filter::FrequencyXlatingFilter<complex<float32>>
     parameters:
       name: Channel
+      ui_constraints:
+        x: 478
+        y: 409
       frequency: -250000
       sample_rate: 2400000
       cutoff: 110000
@@ -19,16 +25,28 @@ blocks:
   - id: gr::analog::FMDemodulator<float32>
     parameters:
       name: FMDemodulator
+      ui_constraints:
+        x: 821
+        y: 451
   - id: gr::analog::FMStereoDecoder<float32>
     parameters:
       name: StereoDecoder
+      ui_constraints:
+        x: 1338
+        y: 271
       sample_rate: 240000
   - id: gr::analog::FMDeemphasis<float32>
     parameters:
       name: DeemphasisLeft
+      ui_constraints:
+        x: 1719
+        y: 68
   - id: gr::filter::BasicFilterProto<float32, gr::Resampling<1, 1, false>>
     parameters:
       name: AudioFilterLeft
+      ui_constraints:
+        x: 2108
+        y: 16
       sample_rate: 240000
       filter_type: FIR
       filter_order: 8
@@ -37,13 +55,22 @@ blocks:
   - id: gr::blocks::math::MultiplyConst<float32, std::multiplies<float32>>
     parameters:
       name: VolumeLeft
+      ui_constraints:
+        x: 2537
+        y: 196
       value: 1
   - id: gr::analog::FMDeemphasis<float32>
     parameters:
       name: DeemphasisRight
+      ui_constraints:
+        x: 1719
+        y: 289
   - id: gr::filter::BasicFilterProto<float32, gr::Resampling<1, 1, false>>
     parameters:
       name: AudioFilterRight
+      ui_constraints:
+        x: 2108
+        y: 261
       sample_rate: 240000
       filter_type: FIR
       filter_order: 8
@@ -52,10 +79,16 @@ blocks:
   - id: gr::blocks::math::MultiplyConst<float32, std::multiplies<float32>>
     parameters:
       name: VolumeRight
+      ui_constraints:
+        x: 2537
+        y: 294
       value: 1
   - id: gr::audio::AudioSinkMultiplexed<float32>
     parameters:
       name: Speaker
+      ui_constraints:
+        x: 2835
+        y: 203
       n_inputs: 2
       io_buffer_size: 2
   - id: DigitizerUi::ImControlRTL2832Connect
@@ -103,9 +136,15 @@ blocks:
   - id: gr::filter::HilbertTransform<float32, gr::filter::HilbertOutput::complex>
     parameters:
       name: RDSAnalytic
+      ui_constraints:
+        x: 1241
+        y: 472
   - id: gr::filter::FrequencyXlatingFilter<complex<float32>>
     parameters:
       name: RDSChannel
+      ui_constraints:
+        x: 1719
+        y: 429
       frequency: 57000
       sample_rate: 240000
       cutoff: 3000
@@ -113,16 +152,25 @@ blocks:
   - id: gr::digital::RootRaisedCosineFilter<float32>
     parameters:
       name: RDSMatchedFilter
+      ui_constraints:
+        x: 2108
+        y: 506
       samples_per_symbol: 10
       excess_bandwidth: 1
   - id: gr::digital::SymbolSync<float32>
     parameters:
       name: RDSSymbolSync
+      ui_constraints:
+        x: 2480
+        y: 438
       samples_per_symbol: 10.105263
       excess_bandwidth: 1
   - id: gr::digital::CostasLoop<float32>
     parameters:
       name: RDSCostas
+      ui_constraints:
+        x: 2835
+        y: 407
       sample_rate: 2375
       loop_bandwidth: 20
       min_frequency: -100
@@ -130,18 +178,33 @@ blocks:
   - id: gr::testing::NullSink<float32>
     parameters:
       name: RDSOffsetSink
+      ui_constraints:
+        x: 3198
+        y: 523
   - id: gr::digital::ManchesterDecoder<float32>
     parameters:
       name: RDSManchester
+      ui_constraints:
+        x: 3198
+        y: 438
   - id: gr::digital::DifferentialDecoder
     parameters:
       name: RDSDifferential
+      ui_constraints:
+        x: 3411
+        y: 431
   - id: gr::digital::RDSDecoder
     parameters:
       name: RDSDecoder
+      ui_constraints:
+        x: 3734
+        y: 438
   - id: opendigitizer::TagSink<uint8>
     parameters:
       name: RDSStation
+      ui_constraints:
+        x: 3907
+        y: 431
       signal_name: RDS
       tag_keys:
         - rds_programme_identification
@@ -150,6 +213,9 @@ blocks:
   - id: gr::blocks::fft::FFT<float32, gr::DataSet<float32>>
     parameters:
       name: MPXFFT
+      ui_constraints:
+        x: 1241
+        y: 570
       fft_size: 8192
       sample_rate: 240000
       window: Hann
@@ -157,6 +223,9 @@ blocks:
   - id: opendigitizer::ImPlotSink<gr::DataSet<float32>>
     parameters:
       name: MPXSpectrumPlot
+      ui_constraints:
+        x: 1719
+        y: 653
       signal_name: MPX spectrum
       abscissa_quantity: frequency
       abscissa_unit: Hz
@@ -166,11 +235,17 @@ blocks:
   - id: gr::basic::KeepMInN<complex<float32>>
     parameters:
       name: RFWindow
+      ui_constraints:
+        x: 478
+        y: 647
       m: 8192
       n: 98304
   - id: gr::blocks::fft::FFT<complex<float32>, gr::DataSet<float32>>
     parameters:
       name: RFFFT
+      ui_constraints:
+        x: 821
+        y: 679
       fft_size: 8192
       sample_rate: 2400000
       window: Hann
@@ -178,6 +253,9 @@ blocks:
   - id: opendigitizer::ImPlotSink<gr::DataSet<float32>>
     parameters:
       name: RFSpectrumPlot
+      ui_constraints:
+        x: 1241
+        y: 689
       signal_name: RF spectrum
       abscissa_quantity: frequency
       abscissa_unit: Hz

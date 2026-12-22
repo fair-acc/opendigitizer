@@ -162,6 +162,9 @@ cmrc_add_resource_library(
   assets/sampleDashboards/PropertyControlDashboard.grc
   assets/sampleDashboards/DemoDashboard.grc
   assets/sampleDashboards/FMRadio.grc
+  assets/sampleDashboards/FeedbackLoops.grc
+  assets/sampleDashboards/FirFilter.grc
+  assets/sampleDashboards/IirFilter.grc
   assets/sampleDashboards/PulsedPowerDemo.grc
   assets/sampleDashboards/SpectrumRangeDemo.grc
   assets/sampleDashboards/StreamingStress.grc

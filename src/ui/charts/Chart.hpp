@@ -1180,10 +1180,9 @@ inline void drawRemoveChartMenuItem(std::string_view uniqueName) {
 
 enum class ChartMode : std::uint8_t { View, Interaction, Layout };
 
-inline constexpr std::string_view kChartModeKey     = "chartMode";
-inline constexpr std::string_view kChartWidthKey    = "chartWidth";
-inline constexpr std::string_view kChartHeightKey   = "chartHeight";
-inline constexpr std::string_view kChartNoInputsKey = "chartNoInputs";
+inline constexpr std::string_view kChartModeKey   = "chartMode";
+inline constexpr std::string_view kChartWidthKey  = "chartWidth";
+inline constexpr std::string_view kChartHeightKey = "chartHeight";
 
 [[nodiscard]] inline gr::property_map makeChartDrawConfig(ChartMode mode, std::optional<ImVec2> size = std::nullopt) {
     gr::property_map config{{std::pmr::string(kChartModeKey), std::string(gr::meta::enumName(mode).value_or(""))}};
@@ -1219,8 +1218,6 @@ inline constexpr std::string_view kChartAxisMenuKey = "axisMenu";
     }
     return ImVec2{*width, *height};
 }
-
-[[nodiscard]] inline bool chartIgnoresMouseInput(const gr::property_map& config) { return gr::getProperty<bool>(config, kChartNoInputsKey).value_or(false); }
 
 [[nodiscard]] inline ChartMode chartModeFrom(const gr::property_map& config) {
     const auto it = config.find(kChartModeKey);
@@ -2535,7 +2532,7 @@ struct Chart {
             plotFlags |= ImPlotFlags_NoLegend;
         }
 
-        if (chartMode == ChartMode::Layout || chartIgnoresMouseInput(config)) {
+        if (chartMode == ChartMode::Layout) {
             plotFlags |= ImPlotFlags_NoInputs | ImPlotFlags_NoBoxSelect;
         }
 

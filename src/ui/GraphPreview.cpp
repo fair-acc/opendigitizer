@@ -235,22 +235,15 @@ constexpr std::string_view kNextChartKindIcon     = "\u{f04e}"; // forward
 
 [[nodiscard]] float carouselButtonSide() { return ImGui::GetFrameHeight(); }
 
-struct CarouselButtonState {
-    bool pressed = false;
-    bool hovered = false;
-};
-
-[[nodiscard]] CarouselButtonState drawCarouselButton(const std::string& label, GraphPreviewChartKind target, GraphPreviewStyle style) {
+[[nodiscard]] bool drawCarouselButton(const std::string& label, GraphPreviewChartKind target) {
     const float side    = carouselButtonSide(); // of the text font, before pushing the icon font
     bool        pressed = false;
     {
         const imw::Font iconFont(LookAndFeel::instance().fontIconsSolid);
         pressed = button(label.c_str(), ImVec2{side, side});
     }
-    if (style != GraphPreviewStyle::Inline) {
-        setItemTooltip("%s", chartKindName(target).c_str());
-    }
-    return CarouselButtonState{.pressed = pressed, .hovered = ImGui::IsItemHovered()};
+    setItemTooltip("%s", chartKindName(target).c_str());
+    return pressed;
 }
 
 void drawCenteredEllipsizedText(std::string_view text, float minX, float maxX, float rowTop) {
@@ -265,17 +258,12 @@ void drawCenteredEllipsizedText(std::string_view text, float minX, float maxX, f
 
 [[nodiscard]] std::string chartKindCarouselText(UiGraphModel& graphModel, const GraphPreview& preview, GraphPreviewStyle style) {
     const std::string chartKind = chartKindName(preview.chartKind);
-    // an inline preview is drawn inside the node of its block, which already shows the block name
+    // an inline preview is drawn next to its block, which shows the block name
     const UiGraphBlock* target = style == GraphPreviewStyle::Inline ? nullptr : graphModel.recursiveFindBlockByUniqueName(preview.targetBlockUniqueName).block;
     return target == nullptr ? chartKind : std::format("{} - {}", target->blockName, chartKind);
 }
 
-struct ChartKindCarouselResult {
-    std::optional<GraphPreviewChartKind> requested;
-    std::optional<GraphPreviewChartKind> hovered;
-};
-
-[[nodiscard]] ChartKindCarouselResult drawChartKindCarousel(UiGraphModel& graphModel, const GraphPreview& preview, GraphPreviewStyle style, ImVec2 topLeft, float maxX) {
+[[nodiscard]] std::optional<GraphPreviewChartKind> drawChartKindCarousel(UiGraphModel& graphModel, const GraphPreview& preview, GraphPreviewStyle style, ImVec2 topLeft, float maxX) {
     const std::vector<GraphPreviewChartKind>        availableChartKinds = chartKindsAvailableForPreview(graphModel, preview.targetBlockUniqueName);
     const std::optional<ChartKindCarouselNeighbors> neighbors           = chartKindCarouselNeighbors(availableChartKinds, preview.chartKind);
     const std::string                               text                = chartKindCarouselText(graphModel, preview, style);
@@ -287,21 +275,17 @@ struct ChartKindCarouselResult {
     const float buttonSide = carouselButtonSide();
     drawCenteredEllipsizedText(text, topLeft.x + buttonSide, maxX - buttonSide, topLeft.y);
 
-    ChartKindCarouselResult result;
-    const auto              carouselButton = [&](const std::string& label, GraphPreviewChartKind target) {
-        const CarouselButtonState state = drawCarouselButton(label, target, style);
-        if (state.pressed) {
-            result.requested = target;
-        }
-        if (state.hovered) {
-            result.hovered = target;
+    std::optional<GraphPreviewChartKind> requested;
+    const auto                           carouselButton = [&requested](const std::string& label, GraphPreviewChartKind target) {
+        if (drawCarouselButton(label, target)) {
+            requested = target;
         }
     };
     ImGui::SetCursorScreenPos(topLeft);
     carouselButton(detail::graphPreviewPreviousChartKindButtonLabel(preview.id), neighbors->previous);
     ImGui::SetCursorScreenPos(ImVec2{maxX - buttonSide, topLeft.y});
     carouselButton(detail::graphPreviewNextChartKindButtonLabel(preview.id), neighbors->next);
-    return result;
+    return requested;
 }
 
 constexpr std::string_view kXmarkIcon = "\u{f00d}";
@@ -579,10 +563,7 @@ GraphPreviewInteraction GraphPreview::draw(UiGraphModel& graphModel, ImVec2 size
         ImGui::SetCursorScreenPos(chartRect.Min);
         ImGui::PushClipRect(rect.Min, rect.Max, true);
         gr::property_map chartConfig = charts::makeChartDrawConfig(charts::ChartMode::View, chartRect.GetSize());
-        if (style == GraphPreviewStyle::Inline) { // dragging a node moves it instead of panning its preview
-            chartConfig.insert_or_assign(std::pmr::string(charts::kChartNoInputsKey), true);
-        }
-        std::ignore = chart->draw(chartConfig);
+        std::ignore                  = chart->draw(chartConfig);
         ImGui::PopClipRect();
     }
     std::ignore = components::markItemRectForTesting(gr::od::detail::graphPreviewAreaLabel(id).c_str(), rect);
@@ -597,7 +578,7 @@ GraphPreviewInteraction GraphPreview::draw(UiGraphModel& graphModel, ImVec2 size
         closeClicked       = drawGraphPreviewCloseButton(id, ImRect(rect.Min + ImVec2{0.f, carouselHeight}, rect.Max));
         closeButtonHovered = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
     }
-    const ChartKindCarouselResult carousel = drawChartKindCarousel(graphModel, *this, style, chartRect.Min, chartRect.Max.x);
+    const std::optional<GraphPreviewChartKind> requestedChartKind = drawChartKindCarousel(graphModel, *this, style, chartRect.Min, chartRect.Max.x);
     ImGui::SetCursorScreenPos(topLeft);
     ImGui::Dummy(size);
 
@@ -607,7 +588,7 @@ GraphPreviewInteraction GraphPreview::draw(UiGraphModel& graphModel, ImVec2 size
         if (closeClicked) {
             return CloseClicked;
         }
-        if (carousel.requested) {
+        if (requestedChartKind) {
             return ChartKindRequested;
         }
         if (!closeButtonHovered && chartHovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
@@ -618,7 +599,7 @@ GraphPreviewInteraction GraphPreview::draw(UiGraphModel& graphModel, ImVec2 size
         }
         return None;
     }();
-    return GraphPreviewInteraction{.hovered = hovered, .action = action, .requestedChartKind = carousel.requested.value_or(chartKind), .hoveredChartKindButton = style == GraphPreviewStyle::Inline ? carousel.hovered : std::nullopt};
+    return GraphPreviewInteraction{.hovered = hovered, .action = action, .requestedChartKind = requestedChartKind.value_or(chartKind)};
 }
 
 GraphPreviewInteraction drawDockedGraphPreview(UiGraphModel& graphModel, const GraphPreview& preview, const ImRect& slot, bool highlighted) {

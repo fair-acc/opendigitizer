@@ -2,16 +2,25 @@ blocks:
   - id: opendigitizer::RemoteStreamSource<float32>
     parameters:
       name: GS04ME1E_SeptumVoltage
+      ui_constraints:
+        x: 16
+        y: 16
       remote_uri: https://fel0054.acc.gsi.de:80/GnuRadio/Acquisition?channelNameFilter=GS04ME1E_septum_voltage
       verbose_console: false
   - id: opendigitizer::RemoteStreamSource<float32>
     parameters:
       name: GS04ME1E_ClearingVoltage
+      ui_constraints:
+        x: 16
+        y: 225
       remote_uri: https://fel0054.acc.gsi.de:80/GnuRadio/Acquisition?channelNameFilter=GS04ME1E_clearing_voltage
       verbose_console: false
   - id: opendigitizer::ImPlotSink<float32>
     parameters:
       name: PlotSinkGS04ME1E_Septum_voltage
+      ui_constraints:
+        x: 437
+        y: 47
       dataset_index: 0
       signal_name: "GS04ME1E:septum_voltage"
       signal_quantity: voltage
@@ -20,6 +29,9 @@ blocks:
   - id: opendigitizer::ImPlotSink<float32>
     parameters:
       name: PlotSinkGS04ME1E_Clearing_voltage
+      ui_constraints:
+        x: 440
+        y: 256
       dataset_index: 0
       signal_name: "GS04ME1E:clearing_voltage"
       signal_quantity: voltage

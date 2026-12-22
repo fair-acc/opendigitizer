@@ -210,9 +210,17 @@ struct TestApp : public FlowgraphTestApp { // NOSONAR (more methods than authori
         gState->dashboard->session.graphModel.send(gr::message::Command::Set, owner->scheduler, std::string(gr::scheduler::property::kEmplaceBlock), {{gr::message::key::kType, std::move(blockType)}, {gr::message::key::kTargetGraph, owner->graph}});
     }
 
-    // scattered pairs carry deliberately tangled stored positions (ui_constraints): loading neither arranges nor fits
-    static std::string sourceSinkPairsGraph(std::size_t nPairs, bool scattered = false) {
-        const auto  position = [scattered](std::size_t seed) { return scattered ? std::format("      ui_constraints:\n        x: {}\n        y: {}\n", static_cast<int>((seed * 389UZ) % 1300UZ), static_cast<int>((seed * 233UZ) % 900UZ)) : std::string{}; };
+    enum class Stored { none, scattered, stacked }; // scattered: tangled, apart; stacked: all on one spot
+
+    static std::string sourceSinkPairsGraph(std::size_t nPairs, Stored stored = Stored::none) {
+        const auto position = [stored](std::size_t seed) {
+            switch (stored) {
+            case Stored::scattered: return std::format("      ui_constraints:\n        x: {}\n        y: {}\n", ((seed * 7UZ) % 16UZ) % 4UZ * 360UZ, ((seed * 7UZ) % 16UZ) / 4UZ * 240UZ); // a permuted grid
+            case Stored::stacked: return std::string("      ui_constraints:\n        x: 100\n        y: 100\n");
+            case Stored::none: break;
+            }
+            return std::string{};
+        };
         std::string blocks;
         std::string connections;
         for (std::size_t i = 0UZ; i < nPairs; ++i) {
@@ -256,8 +264,8 @@ struct TestApp : public FlowgraphTestApp { // NOSONAR (more methods than authori
     }
 
     // the page's editor would find blocks already arranged by the root editor's: keep only the page's
-    static FlowgraphEditor& loadGraph(ImGuiTestContext* ctx, std::size_t nPairs, bool scattered = false) {
-        gState->reloadFromYamlString(sourceSinkPairsGraph(nPairs, scattered));
+    static FlowgraphEditor& loadGraph(ImGuiTestContext* ctx, std::size_t nPairs, Stored stored = Stored::none) {
+        gState->reloadFromYamlString(sourceSinkPairsGraph(nPairs, stored));
         gState->waitForScheduler(ctx);
         gState->waitUntil(ctx, "the graph has blocks", [] { return gState->hasBlocks(); });
         while (gState->flowgraphPage.editorCount() > 1UZ) {
@@ -1440,6 +1448,69 @@ connections:
         }
 
         {
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "flowgraph", "An added block is laid out with the graph in its earlier order; after a hand move only the new block is placed");
+            t->GuiFunc   = fitGuiFunc;
+
+            t->TestFunc = [](ImGuiTestContext* ctx) {
+                auto& editor = loadGraph(ctx, 2UZ);
+                waitForSettledView(ctx, editor);
+
+                const auto heightOrder = [&editor](std::size_t count) {
+                    editor.makeCurrent();
+                    auto blocks = gState->blocks() | std::views::take(count) | std::views::transform([](const auto& block) { return block.get(); }) | std::ranges::to<std::vector>();
+                    std::ranges::stable_sort(blocks, {}, [](const UiGraphBlock* block) { return ax::NodeEditor::GetNodePosition(ax::NodeEditor::NodeId(block)).y; });
+                    return blocks | std::views::transform([](const UiGraphBlock* block) { return block->blockUniqueName; }) | std::ranges::to<std::vector>();
+                };
+                const auto overlapping = [&editor] {
+                    std::size_t count = 0UZ;
+                    for (const auto& first : gState->blocks()) {
+                        for (const auto& second : gState->blocks()) {
+                            count += first.get() < second.get() && editor.nodeRectInCanvas(*first).Overlaps(editor.nodeRectInCanvas(*second));
+                        }
+                    }
+                    return count;
+                };
+                const std::size_t nBlocks    = gState->blocks().size();
+                const auto        laidOut    = heightOrder(nBlocks);
+                const auto        addAndWait = [&](std::size_t expectedBlocks) {
+                    requestEmplaceBlock(editor, "gr::blocks::math::AddPair<float64, std::plus<float64>>");
+                    expect(gState->waitUntil(ctx, "the block is added", [expectedBlocks] { return gState->blocks().size() == expectedBlocks; })) << fatal;
+                    ctx->Yield(3);
+                    waitForSettledView(ctx, editor);
+                };
+
+                const std::size_t laidOutStructure = editor._layoutStructure;
+                const auto        viewBeforeEdit   = imw::node_editor::toEditorContextInternal(editor._editorPtr)->GetViewRect();
+                addAndWait(nBlocks + 1UZ);
+                expect(editor._layoutStructure != laidOutStructure) << "adding a block lays the graph out again";
+                expect(eq(overlapping(), 0UZ)) << "the added block is laid out with the graph, clear of the others";
+                const auto viewAfterEdit = imw::node_editor::toEditorContextInternal(editor._editorPtr)->GetViewRect();
+                expect(viewAfterEdit.Min.x == viewBeforeEdit.Min.x && viewAfterEdit.Max.x == viewBeforeEdit.Max.x && viewAfterEdit.Min.y == viewBeforeEdit.Min.y) << "a graph that still fits the view does not move it";
+                expect(heightOrder(nBlocks) == laidOut) << "the earlier blocks keep their vertical order";
+
+                const UiGraphBlock* moved      = gState->blocks().front().get();
+                const auto          beforeDrag = nodePositions(editor);
+                ctx->MouseMoveToPos(nodeCentreOnScreen(editor, moved));
+                ctx->MouseDown(ImGuiMouseButton_Left);
+                ctx->MouseLiftDragThreshold(ImGuiMouseButton_Left);
+                ctx->MouseMoveToPos(nodeCentreOnScreen(editor, moved) + ImVec2{0.f, 90.f});
+                ctx->MouseUp(ImGuiMouseButton_Left);
+                ctx->Yield(2);
+                const auto handPlaced = nodePositions(editor);
+                expect(handPlaced != beforeDrag) << fatal << "dragging moves the block by hand";
+                expect(!editor._ownsLayout) << "a hand move hands the layout to the user";
+
+                addAndWait(nBlocks + 2UZ);
+                const auto afterEdit = nodePositions(editor);
+                expect(std::ranges::equal(afterEdit | std::views::take(handPlaced.size()), handPlaced)) << "after a hand move an edit keeps every earlier position";
+                const UiGraphBlock* added = gState->blocks().back().get();
+                expect(std::ranges::none_of(gState->blocks(), [&](const auto& other) { return other.get() != added && editor.nodeRectInCanvas(*other).Overlaps(editor.nodeRectInCanvas(*added)); })) << "the new block is placed clear of the others";
+
+                gState->stopScheduler();
+            };
+        }
+
+        {
             ImGuiTest* t = IM_REGISTER_TEST(engine(), "flowgraph", "Hidden editor controls and a relayout that fits the graph into the view");
             t->GuiFunc   = fitGuiFunc;
 
@@ -2302,13 +2373,32 @@ connections:
         }
 
         {
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "flowgraph", "Stored positions that overlap are laid out on load");
+            t->GuiFunc   = fitGuiFunc;
+            t->TestFunc  = [](ImGuiTestContext* ctx) {
+                auto& editor = loadGraph(ctx, 4UZ, Stored::stacked);
+                waitForSettledView(ctx, editor);
+                editor.makeCurrent();
+                std::vector<ImRect> rects;
+                for (const auto& block : gState->blocks()) {
+                    const auto id = ax::NodeEditor::NodeId(block.get());
+                    rects.emplace_back(ax::NodeEditor::GetNodePosition(id), ax::NodeEditor::GetNodePosition(id) + ax::NodeEditor::GetNodeSize(id));
+                }
+                const bool overlapping = std::ranges::any_of(rects, [&](const ImRect& a) { return std::ranges::any_of(rects, [&](const ImRect& b) { return &a != &b && a.Overlaps(b); }); });
+                expect(!overlapping) << "no two blocks overlap";
+                expect(allNodesInView(editor)) << "laid out and fitted";
+                gState->stopScheduler();
+            };
+        }
+
+        {
             ImGuiTest* t = IM_REGISTER_TEST(engine(), "flowgraph", "One graph with and without editor controls, as loaded and after a relayout");
             t->GuiFunc   = fitGuiFunc;
 
             t->TestFunc = [](ImGuiTestContext* ctx) {
                 for (const bool showControls : {true, false}) {
                     gState->flowgraphPage.showEditorControls = showControls;
-                    auto& editor                             = loadGraph(ctx, 8UZ, /*scattered*/ true);
+                    auto& editor                             = loadGraph(ctx, 8UZ, Stored::scattered);
                     waitForSettledView(ctx, editor);
 
                     const auto stored = [] {

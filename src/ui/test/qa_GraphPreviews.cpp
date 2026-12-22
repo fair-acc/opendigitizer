@@ -612,7 +612,60 @@ struct TestApp : public FlowgraphTestApp {
             },
             GraphPreviewStyle::BottomDock);
 
-        registerPreviewTest("A preview inside its block shows its close button while hovered, which closes it without reopening it", [](ImGuiTestContext* ctx) {
+        registerPreviewTest("A preview opens over the canvas below its block: no block moves or grows, and the graph is not laid out again", [](ImGuiTestContext* ctx) {
+            auto&         editor    = loadGraphPreviewGraph(ctx);
+            UiGraphBlock& source    = rootChild("previewSource");
+            const auto    nodeRects = [&editor] { return gState->blocks() | std::views::filter([](const auto& block) { return !block->isHidden(); }) | std::views::transform([&editor](const auto& block) { return editor.nodeRectInCanvas(*block); }) | std::ranges::to<std::vector>(); };
+            const auto    sameRects = [](const std::vector<ImRect>& first, const std::vector<ImRect>& second) { return std::ranges::equal(first, second, [](const ImRect& a, const ImRect& b) { return a.Min.x == b.Min.x && a.Min.y == b.Min.y && a.Max.x == b.Max.x && a.Max.y == b.Max.y; }); };
+            const auto    before    = nodeRects();
+            const auto    structure = editor._layoutStructure;
+
+            editor.selectBlock(source);
+            const std::uint64_t previewId = graphPreviewIdOfTarget(source);
+            waitUntilGraphPreviewIsConnected(ctx, previewId);
+            ctx->Yield(3);
+            waitForSettledView(ctx, editor);
+
+            expect(eq(editor._layoutStructure, structure)) << "the preview's hidden blocks do not count as an edit";
+            expect(sameRects(nodeRects(), before)) << "every block keeps its place and size";
+            const ImRect previewArea = ctx->ItemInfo(std::format("**/{}", gr::od::detail::graphPreviewAreaLabel(previewId)).c_str()).RectFull;
+            editor.makeCurrent();
+            const ImRect sourceOnScreen(ax::NodeEditor::CanvasToScreen(editor.nodeRectInCanvas(source).Min), ax::NodeEditor::CanvasToScreen(editor.nodeRectInCanvas(source).Max));
+            expect(previewArea.GetWidth() > 0.f && !sourceOnScreen.Overlaps(previewArea)) << "the preview is drawn beside its block, not inside it";
+
+            ctx->MouseMoveToPos(previewArea.GetCenter());
+            ctx->MouseClick(ImGuiMouseButton_Left);
+            ctx->Yield(2);
+            expect(graphPreviews().findPreviewOfBlock(source.blockUniqueName) != nullptr) << "a click in the preview keeps it open";
+            expect(editor._editPaneContext.selectedBlock() == &source) << "and keeps its block selected";
+        });
+
+        registerPreviewTest("A preview of a block by the block panel stays on the canvas, clear of the panel", [](ImGuiTestContext* ctx) {
+            auto&         editor = loadGraphPreviewGraph(ctx);
+            UiGraphBlock& sink   = rootChild("previewUserSink");
+            editor.selectBlock(sink);
+            waitUntilBlockPanelIsOpenAndStays(ctx, editor);
+            const std::uint64_t previewId = graphPreviewIdOfTarget(sink);
+            waitUntilGraphPreviewIsConnected(ctx, previewId);
+            ctx->Yield(3);
+
+            const ImGuiWindow* panel = ctx->GetWindowByRef("//BlockControlsPanel");
+            expect(panel != nullptr && panel->Active) << fatal << "the block panel is open";
+
+            // the block ends just left of the panel: a preview as wide as the block or wider would reach into it
+            auto*        context = imw::node_editor::toEditorContextInternal(editor._editorPtr);
+            const ImRect view    = context->GetViewRect();
+            const float  zoom    = context->GetRect().GetWidth() / view.GetWidth();
+            const float  shift   = editor.nodeRectInCanvas(sink).Max.x - view.Min.x - (panel->Rect().Min.x - 10.f - context->GetRect().Min.x) / zoom;
+            context->NavigateTo(ImRect(view.Min + ImVec2{shift, 0.f}, view.Max + ImVec2{shift, 0.f}), true, 0.f);
+            waitForSettledView(ctx, editor);
+
+            const ImRect previewArea = ctx->ItemInfo(std::format("**/{}", gr::od::detail::graphPreviewAreaLabel(previewId)).c_str()).RectFull;
+            expect(previewArea.GetWidth() > 0.f) << fatal << "the preview is shown";
+            expect(!previewArea.Overlaps(panel->Rect())) << "the preview keeps clear of the block panel";
+        });
+
+        registerPreviewTest("A preview below its block shows its close button while hovered, which closes it without reopening it", [](ImGuiTestContext* ctx) {
             auto&         editor = loadGraphPreviewGraph(ctx);
             UiGraphBlock& source = rootChild("previewSource");
             editor.selectBlock(source);
@@ -620,9 +673,9 @@ struct TestApp : public FlowgraphTestApp {
             waitUntilGraphPreviewIsConnected(ctx, previewId);
 
             const std::string closeButton = std::format("**/{}", gr::od::detail::graphPreviewCloseButtonLabel(previewId));
-            moveMouseToCanvasItem(ctx, editor, std::format("**/{}", gr::od::detail::graphPreviewAreaLabel(previewId)).c_str());
+            ctx->MouseMove(std::format("**/{}", gr::od::detail::graphPreviewAreaLabel(previewId)).c_str(), ImGuiTestOpFlags_NoCheckHoveredId);
             expect(ctx->ItemExists(closeButton.c_str())) << fatal;
-            clickCanvasItem(ctx, editor, closeButton.c_str());
+            ctx->ItemClick(closeButton.c_str());
             expect(graphPreviews().findPreviewOfBlock(source.blockUniqueName) == nullptr) << "clicking the close button does not select the block, which would preview it again";
             waitUntilGraphPreviewBlocksAreRemoved(ctx, previewId);
         });

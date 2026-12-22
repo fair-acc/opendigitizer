@@ -1,0 +1,93 @@
+blocks:
+  - id: gr::basic::SignalGenerator<float32>
+    parameters:
+      name: rf
+      signal_type: Sin
+      frequency: 50
+      amplitude: 1
+      sample_rate: 1000
+      chunk_size: 40
+  - id: gr::basic::SignalGenerator<float32>
+    parameters:
+      name: lo
+      signal_type: Cos
+      frequency: 45
+      amplitude: 1
+      sample_rate: 1000
+      chunk_size: 40
+  - id: gr::basic::SignalGenerator<float32>
+    parameters:
+      name: tone
+      signal_type: Sin
+      frequency: 2
+      amplitude: 0.1
+      sample_rate: 1000
+      chunk_size: 40
+  - id: gr::blocks::math::Mixer<float32, gr::blocks::math::Mixes<float32>>
+    parameters:
+      name: mixer
+  - id: gr::blocks::math::Clamp<float32>
+    parameters:
+      name: limiter
+      low: -0.8
+      high: 0.8
+  - id: gr::blocks::math::MultiplyConst<float32, std::multiplies<float32>>
+    parameters:
+      name: gain
+      value: 2
+  - id: gr::basic::Demux<float32>
+    parameters:
+      name: demux
+      lengths: !!uint32 [1, 1]
+  - id: gr::testing::NullSink<float32>
+    parameters:
+      name: discard
+  - id: gr::basic::Mux<float32>
+    parameters:
+      name: mux
+      lengths: !!uint32 [1, 1]
+  - id: gr::blocks::fileio::WavSink<float32>
+    parameters:
+      name: recorder
+      uri: ./qa_layout_block_outlines.wav
+      sample_rate: 1000
+  - id: gr::blocks::math::Log10<float32>
+    parameters:
+      name: log
+  - id: gr::basic::TagFilter<float32>
+    parameters:
+      name: tagFilter
+  - id: gr::basic::DataSink<float32>
+    parameters:
+      name: monitor
+      signal_name: level
+  - id: opendigitizer::ImPlotSink<float32>
+    parameters:
+      name: plotSink
+      signal_name: mixed
+      signal_unit: V
+connections:
+  - [rf, 0, mixer, 0]
+  - [lo, 0, mixer, 1]
+  - [mixer, 0, limiter, 0]
+  - [limiter, 0, gain, 0]
+  - [gain, 0, demux, 0]
+  - [demux, [0, 0], discard, 0]
+  - [demux, [0, 1], mux, [0, 1]]
+  - [tone, 0, mux, [0, 0]]
+  - [mux, 0, plotSink, 0]
+  - [mux, 0, recorder, 0]
+  - [limiter, 0, log, 0]
+  - [log, 0, tagFilter, 0]
+  - [tagFilter, 0, monitor, 0]
+dashboard:
+  layout: Grid
+  scheduler_ui: true
+  sources:
+    - name: plotSink
+      block: plotSink
+  plots:
+    - name: Mixed
+      type: XYChart
+      sources:
+        - plotSink

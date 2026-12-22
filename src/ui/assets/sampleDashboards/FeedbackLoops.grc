@@ -1,0 +1,96 @@
+blocks:
+  - id: gr::basic::SignalGenerator<float32>
+    parameters:
+      name: setpoint
+      ui_constraints:
+        x: 16
+        y: 26
+      signal_type: Square
+      frequency: 2
+      amplitude: 1
+      sample_rate: 1000
+      chunk_size: 40
+  - id: gr::blocks::math::SubtractPair<float32, std::minus<float32>>
+    parameters:
+      name: error
+      ui_constraints:
+        x: 358
+        y: 114
+  - id: gr::blocks::math::MultiplyConst<float32, std::multiplies<float32>>
+    parameters:
+      name: controller
+      ui_constraints:
+        x: 714
+        y: 110
+      value: 0.5
+  - id: gr::filter::Delay<float32>
+    parameters:
+      name: plant
+      ui_constraints:
+        x: 905
+        y: 110
+      delay: 1
+  - id: gr::blocks::math::MultiplyConst<float32, std::multiplies<float32>>
+    parameters:
+      name: sensor
+      ui_constraints:
+        x: 905
+        y: 258
+      value: 0.8
+  - id: gr::blocks::math::AddPair<float32, std::plus<float32>>
+    parameters:
+      name: integrator
+      ui_constraints:
+        x: 1151
+        y: 114
+  - id: gr::filter::Delay<float32>
+    parameters:
+      name: memory
+      ui_constraints:
+        x: 1357
+        y: 258
+      delay: 1
+  - id: opendigitizer::ImPlotSink<float32>
+    parameters:
+      name: setpointSink
+      ui_constraints:
+        x: 358
+        y: 16
+      color: 0x00C800
+      signal_name: setpoint
+      signal_unit: V
+  - id: opendigitizer::ImPlotSink<float32>
+    parameters:
+      name: scope
+      ui_constraints:
+        x: 1628
+        y: 110
+      signal_name: integrated
+      signal_unit: V
+connections:
+  - [setpoint, 0, error, 0]
+  - [error, 0, controller, 0]
+  - [controller, 0, plant, 0]
+  - [plant, 0, sensor, 0]
+  - [sensor, 0, error, 1]
+  - [plant, 0, integrator, 0]
+  - [integrator, 0, memory, 0]
+  - [memory, 0, integrator, 1]
+  - [integrator, 0, scope, 0]
+  - [setpoint, 0, setpointSink, 0]
+dashboard:
+  layout: Grid
+  scheduler_ui: true
+  sources:
+    - name: setpointSink
+      block: setpointSink
+    - name: scope
+      block: scope
+  plots:
+    - name: Setpoint and integrated plant output
+      type: XYChart
+      parameters:
+        show_legend: true
+      sources:
+        - setpointSink
+        - scope

@@ -54,13 +54,41 @@ using namespace gr::od;
 using namespace std::string_literals;
 
 namespace {
-[[nodiscard]] std::vector<UiGraphBlock*> nodeBlocks(const UiGraphBlock& root) {
-    return root.childBlocks | std::views::filter([](const auto& child) { return !child->isChart() && !child->isUiControl() && !child->isHidden(); }) | std::views::transform([](const auto& child) { return child.get(); }) | std::ranges::to<std::vector>();
+// a UI control fed by a connection, such as a display, is laid out with the flow instead of in the UI-control region
+[[nodiscard]] bool isFedUiControl(const UiGraphBlock& block, const UiGraphBlock& root) {
+    return block.isUiControl() && std::ranges::any_of(root.childEdges, [&block](const UiGraphEdge& edge) { return edge.edgeDestinationPort != nullptr && edge.edgeDestinationPort->ownerBlock == std::addressof(block); });
+}
+
+[[nodiscard]] std::vector<UiGraphBlock*> nodeBlocks(const UiGraphBlock& root, bool withFedUiControls) {
+    return root.childBlocks | std::views::filter([&root, withFedUiControls](const auto& child) { return !child->isChart() && !child->isHidden() && (!child->isUiControl() || (withFedUiControls && isFedUiControl(*child, root))); }) | std::views::transform([](const auto& child) { return child.get(); }) | std::ranges::to<std::vector>();
+}
+
+[[nodiscard]] std::size_t layoutStructureOf(std::span<UiGraphBlock* const> blocks, const UiGraphBlock& root) {
+    // a sum of item hashes: the same blocks and connections in another order give the same structure
+    const auto hashOf = [](std::initializer_list<std::string_view> texts) {
+        std::size_t hash = 0UZ;
+        for (const auto text : texts) {
+            hash ^= std::hash<std::string_view>{}(text) + 0x9e3779b9UZ + (hash << 6UZ) + (hash >> 2UZ);
+        }
+        return hash;
+    };
+    std::size_t structure = 0UZ;
+    for (const UiGraphBlock* block : blocks) {
+        structure += hashOf({block->blockUniqueName});
+    }
+    const auto shown = [blocks](const UiGraphPort* port) { return port != nullptr && std::ranges::contains(blocks, port->ownerBlock); };
+    for (const UiGraphEdge& edge : root.childEdges) {
+        if (shown(edge.edgeSourcePort) && shown(edge.edgeDestinationPort)) {
+            structure += hashOf({edge.edgeSourcePort->ownerBlock->blockUniqueName, edge.edgeSourcePort->portName, edge.edgeDestinationPort->ownerBlock->blockUniqueName, edge.edgeDestinationPort->portName});
+        }
+    }
+    return structure;
 }
 
 // UI control blocks only exist in the root graph
 [[nodiscard]] std::vector<UiGraphBlock*> uiControlBlocks(UiGraphModel& graphModel) {
-    return graphModel.rootGraphBlock()->childBlocks | std::views::filter([](const auto& child) { return child->isUiControl(); }) | std::views::transform([](const auto& child) { return child.get(); }) | std::ranges::to<std::vector>();
+    const UiGraphBlock& root = *graphModel.rootGraphBlock();
+    return root.childBlocks | std::views::filter([&root](const auto& child) { return child->isUiControl() && !isFedUiControl(*child, root); }) | std::views::transform([](const auto& child) { return child.get(); }) | std::ranges::to<std::vector>();
 }
 
 bool isPortConnected(const UiGraphPort& port, const std::vector<UiGraphEdge>& edges) {
@@ -135,15 +163,34 @@ constexpr const char* kUnknownTypeQuestionMarkIcon = "\u{f059}";
     return glyphOnlyOutlineSize(block.iconShape, nInputs, nOutputs, glyphSide, maxHeight, flowgraph.pinHeight + flowgraph.minimumPinGap);
 }
 
-/// nullopt: a rectangle, whose ports keep the pitch of the pin area
-[[nodiscard]] std::optional<PortAnchors> portAnchorsOfBlock(const UiGraphBlock& block, ImVec2 nodeSize, std::size_t nInputs, std::size_t nOutputs) {
+/// nullopt: a rectangle drawn left to right, whose ports keep the pitch of the pin area
+[[nodiscard]] std::optional<PortAnchors> portAnchorsOfBlock(const UiGraphBlock& block, ImVec2 nodeSize, std::size_t nInputs, std::size_t nOutputs, flowgraph_layout::Orientation orientation = flowgraph_layout::Orientation::leftToRight) {
+    using enum flowgraph_layout::Orientation;
+    const auto along = [nodeSize](std::size_t n, float y, float directionY) { return std::views::iota(0UZ, n) | std::views::transform([=](std::size_t i) { return PortAnchor{ImVec2{nodeSize.x * (static_cast<float>(i) + .5f) / static_cast<float>(n), y}, ImVec2{0.f, directionY}}; }) | std::ranges::to<std::vector>(); };
+    if (orientation == topToBottom) {
+        return PortAnchors{.inputs = along(nInputs, 0.f, -1.f), .outputs = along(nOutputs, nodeSize.y, 1.f)};
+    }
     if (!hasShapedOutline(block)) {
         return std::nullopt;
     }
-    if (const OwnOutline* own = ownOutlineOf(block)) {
-        return portAnchorsOfOutline(*own, nodeSize, nInputs, nOutputs);
+    const OwnOutline* own     = ownOutlineOf(block);
+    PortAnchors       anchors = own ? portAnchorsOfOutline(*own, nodeSize, nInputs, nOutputs) : portAnchorsOfOutline(block.iconShape, nodeSize, nInputs, nOutputs);
+    if (orientation == upward || orientation == upwardMirrored) {
+        anchors.outputs = along(nOutputs, 0.f, -1.f);
+        return orientation == upward ? anchors : PortAnchors{.inputs = mirroredAnchors({.inputs = std::move(anchors.inputs), .outputs = {}}, nodeSize.x).inputs, .outputs = std::move(anchors.outputs)};
     }
-    return portAnchorsOfOutline(block.iconShape, nodeSize, nInputs, nOutputs);
+    return orientation == rightToLeft ? mirroredAnchors(std::move(anchors), nodeSize.x) : anchors;
+}
+
+/// a delay drawn top to bottom in a filter ladder is a rectangle, its adders are round
+[[nodiscard]] flowgraph_layout::Frame frameOfBlock(const UiGraphBlock& block) {
+    if (!hasShapedOutline(block)) {
+        return flowgraph_layout::Frame::rectangle;
+    }
+    if (ownOutlineOf(block) != nullptr) {
+        return flowgraph_layout::Frame::fixed;
+    }
+    return block.iconShape == gr::BlockShape::rectangle ? flowgraph_layout::Frame::rectangle : (block.iconShape == gr::BlockShape::circle ? flowgraph_layout::Frame::round : flowgraph_layout::Frame::fixed);
 }
 
 /// @returns a string view like "int8", "float32", etc. if the given parametrization contains a single type
@@ -187,6 +234,12 @@ auto displayedPorts(const UiGraphBlock& block, const std::vector<UiGraphPort>& p
         std::ranges::sort(result, {}, [](const auto* port) { return std::tie(port->portType, port->portName); });
     }
     return result;
+}
+
+// a sum or product: any input may be drawn at any of its ports
+[[nodiscard]] bool hasInterchangeableInputs(const UiGraphBlock& block) {
+    constexpr std::array<std::string_view, 4UZ> kTypePrefixes{"gr::blocks::math::Add<", "gr::blocks::math::AddPair<", "gr::blocks::math::Multiply<", "gr::blocks::math::MultiplyPair<"};
+    return std::ranges::any_of(kTypePrefixes, [&block](std::string_view prefix) { return block.blockTypeName.starts_with(prefix); });
 }
 
 bool isPendingMultiSelectConnection(const UiGraphBlock& control, std::string_view hoveredProperty, const UiGraphBlock& block) { //
@@ -282,10 +335,12 @@ float minimumPinAreaHeight(std::size_t numPins) {
     return numPins == 0 ? 0.f : static_cast<float>(numPins + 1) * (fg.pinHeight + fg.minimumPinGap);
 }
 
-/// `anchor` absolute, nullopt: on the edge at `anchorX`, at the pitch of the pin area
-PinDrawInfo calculatePinDrawInfo(const std::optional<std::string>& displayName, std::size_t index, std::size_t numPins, float anchorX, float blockTopY, float blockHeight, bool isInput, std::optional<PortAnchor> anchor = std::nullopt) {
-    const auto& fg      = LookAndFeel::instance().flowgraph;
-    const float outward = isInput ? -1.f : 1.f;
+/// `anchor` absolute, nullopt: on the edge at `anchorX`, at the pitch of the pin area; `mirrored`: inputs on the right, outputs on the left
+PinDrawInfo calculatePinDrawInfo(const std::optional<std::string>& displayName, std::size_t index, std::size_t numPins, float anchorX, float blockTopY, float blockHeight, bool isInput, std::optional<PortAnchor> anchor = std::nullopt, bool mirrored = false) {
+    const auto&                 fg       = LookAndFeel::instance().flowgraph;
+    const bool                  onLeft   = isInput != mirrored;
+    const float                 outward  = onLeft ? -1.f : 1.f;
+    const std::optional<ImVec2> sideways = mirrored ? std::optional{ImVec2{outward, 0.f}} : std::nullopt; // the node editor's default is the unmirrored side
 
     if (!displayName) {
         if (anchor) {
@@ -294,7 +349,7 @@ PinDrawInfo calculatePinDrawInfo(const std::optional<std::string>& displayName, 
         }
         const float y = blockTopY + pinLocalPositionY(index, numPins, blockHeight, fg.pinHeight);
         const float x = anchorX - fg.pinWidth / 2;
-        return {.topLeft = {x, y}, .size = {fg.pinWidth, fg.pinHeight}, .pivot = {anchorX + outward * fg.pinWidth / 2.f, y + fg.pinHeight / 2.f}};
+        return {.topLeft = {x, y}, .size = {fg.pinWidth, fg.pinHeight}, .pivot = {anchorX + outward * fg.pinWidth / 2.f, y + fg.pinHeight / 2.f}, .direction = sideways};
     }
 
     auto* font = LookAndFeel::instance().fontSmall();
@@ -307,9 +362,9 @@ PinDrawInfo calculatePinDrawInfo(const std::optional<std::string>& displayName, 
     const float tabH     = textSize.y + fg.exportedTabPaddingV * 2;
     const float edgeX    = anchor ? anchor->position.x : anchorX;
     const float tabY     = anchor ? anchor->position.y - tabH / 2.f : blockTopY + pinLocalPositionY(index, numPins, blockHeight, tabH);
-    const float tabX     = isInput ? (edgeX + fg.exportedTabOverlap - tabW) : (edgeX - fg.exportedTabOverlap);
+    const float tabX     = onLeft ? (edgeX + fg.exportedTabOverlap - tabW) : (edgeX - fg.exportedTabOverlap);
 
-    return {.topLeft = {tabX, tabY}, .size = {tabW, tabH}, .pivot = {isInput ? tabX : tabX + tabW, tabY + tabH / 2.f}, .font = font, .fontSize = fontSize};
+    return {.topLeft = {tabX, tabY}, .size = {tabW, tabH}, .pivot = {onLeft ? tabX : tabX + tabW, tabY + tabH / 2.f}, .direction = sideways, .font = font, .fontSize = fontSize};
 }
 
 // NavigateTo widens the rect by half of this fraction of its larger dimension per side
@@ -670,14 +725,6 @@ FlowgraphEditor::NodeDrawResult FlowgraphEditor::drawNode(                      
         }
     }
 
-    std::optional<GraphPreviewDrawResult> graphPreviewDrawResult;
-    if (const GraphPreview* preview = hasGraphPreviews() && effectiveGraphPreviewStyle() == GraphPreviewStyle::Inline ? graphPreviews->findPreviewOfBlock(block.blockUniqueName) : nullptr) {
-        const ImVec2 inlineSize   = LookAndFeel::instance().flowgraph.graphPreviewInlineSize;
-        const float  contentWidth = blockSize.x - nodeEditorStyle.NodePadding.x - nodeEditorStyle.NodePadding.z;
-        const auto   interaction  = preview->draw(*_graphModel, ImVec2{std::max(inlineSize.x, contentWidth), inlineSize.y}, GraphPreviewStyle::Inline);
-        graphPreviewDrawResult    = GraphPreviewDrawResult{.previewId = preview->id, .interaction = interaction};
-    }
-
     if (const float missingHeight = blockScreenPosition.y + minimumBlockSize.y - ImGui::GetCursorScreenPos().y; missingHeight > 0.f) {
         ImGui::Dummy(ImVec2{0.f, missingHeight});
     }
@@ -691,10 +738,12 @@ FlowgraphEditor::NodeDrawResult FlowgraphEditor::drawNode(                      
     NodeDrawResult result{
         .topLeft                          = ImVec2{nodeTopLeftScreen.x, blockScreenPosition.y},
         .pinAreaHeight                    = pinAreaHeight,
-        .graphPreviewDrawResult           = graphPreviewDrawResult,
+        .inputPortRects                   = {},
+        .outputPortRects                  = {},
         .incomingConnectionIndicatorsRect = incomingConnectionIndicatorsRect,
         .nodeTopLeft                      = nodeTopLeftScreen,
-        .portAnchors                      = portAnchorsOfBlock(block, blockSize, inputPorts.size(), outputPorts.size()),
+        .portAnchors                      = portAnchorsOfBlock(block, blockSize, inputPorts.size(), outputPorts.size(), orientationOf(block)),
+        .orientation                      = orientationOf(block),
     };
     registerPins(inputPorts, outputPorts, blockSize, result);
     return result;
@@ -707,7 +756,8 @@ FlowgraphEditor::NodeDrawResult FlowgraphEditor::drawGlyphOnlyNode(UiGraphBlock&
     ImGui::Dummy(size);
     if (!block.iconGlyphSvg.empty()) {
         const OwnOutline* own      = ownOutlineOf(block);
-        const ImRect      glyphBox = own ? glyphBoxOfOutline(*own, size, glyphSide) : glyphBoxOfOutline(block.iconShape, size, glyphSide);
+        const ImRect      drawnBox = own ? glyphBoxOfOutline(*own, size, glyphSide) : glyphBoxOfOutline(block.iconShape, size, glyphSide);
+        const ImRect      glyphBox = orientationOf(block) == flowgraph_layout::Orientation::rightToLeft ? mirroredBox(drawnBox, size.x) : drawnBox;
         drawBlockGlyph(*ImGui::GetWindowDrawList(), block.iconGlyphSvg, ImRect{nodeTopLeft + glyphBox.Min, nodeTopLeft + glyphBox.Max}, ImGui::GetColorU32(ImGuiCol_Text));
     }
     if (components::drawMenuButton(std::format("{}.menuButton", block.blockName).c_str(), components::nodeMenuButtonRect(ImVec2{nodeTopLeft.x + size.x, nodeTopLeft.y})).clicked) {
@@ -719,10 +769,14 @@ FlowgraphEditor::NodeDrawResult FlowgraphEditor::drawGlyphOnlyNode(UiGraphBlock&
     ImGui::Dummy(ImVec2{});
 
     NodeDrawResult result{
-        .topLeft       = nodeTopLeft,
-        .pinAreaHeight = size.y,
-        .nodeTopLeft   = nodeTopLeft,
-        .portAnchors   = portAnchorsOfBlock(block, size, inputPorts.size(), outputPorts.size()),
+        .topLeft                          = nodeTopLeft,
+        .pinAreaHeight                    = size.y,
+        .inputPortRects                   = {},
+        .outputPortRects                  = {},
+        .incomingConnectionIndicatorsRect = std::nullopt,
+        .nodeTopLeft                      = nodeTopLeft,
+        .portAnchors                      = portAnchorsOfBlock(block, size, inputPorts.size(), outputPorts.size(), orientationOf(block)),
+        .orientation                      = orientationOf(block),
     };
     registerPins(inputPorts, outputPorts, size, result);
     return result;
@@ -732,13 +786,13 @@ void FlowgraphEditor::registerPins(std::span<const UiGraphPort* const> inputPort
     const UiGraphBlock* exportTarget = exportPortTargetBlock();
     const auto          registerSide = [&](std::span<const UiGraphPort* const> ports, bool isInput) {
         const auto*         anchors = result.portAnchors ? std::addressof(isInput ? result.portAnchors->inputs : result.portAnchors->outputs) : nullptr;
-        const float         edgeX   = result.nodeTopLeft.x + (isInput ? 0.f : nodeSize.x);
+        const float         edgeX   = result.nodeTopLeft.x + (isInput != result.mirrored() ? 0.f : nodeSize.x);
         std::vector<ImRect> pinRects;
         pinRects.reserve(ports.size());
         for (std::size_t i = 0; i < ports.size(); ++i) {
             const auto                      portDisplayName = exportedPortShortenedDisplayName(ports[i], exportTarget);
             const std::optional<PortAnchor> anchor          = anchors ? std::optional{PortAnchor{result.nodeTopLeft + (*anchors)[i].position, (*anchors)[i].direction}} : std::nullopt;
-            const PinDrawInfo               info            = calculatePinDrawInfo(portDisplayName, i, ports.size(), edgeX, result.nodeTopLeft.y, result.pinAreaHeight, isInput, anchor);
+            const PinDrawInfo               info            = calculatePinDrawInfo(portDisplayName, i, ports.size(), edgeX, result.nodeTopLeft.y, result.pinAreaHeight, isInput, anchor, result.mirrored());
             addPin(ax::NodeEditor::PinId(ports[i]), isInput ? ax::NodeEditor::PinKind::Input : ax::NodeEditor::PinKind::Output, info, portDisplayName ? nullptr : &styleForDataType(ports[i]->portType));
             _pinPivots[ports[i]] = info.pivot;
             pinRects.emplace_back(info.topLeft, info.topLeft + info.size);
@@ -1004,16 +1058,56 @@ void addBlockToBoundingBox(std::optional<FlowgraphEditor::BoundingBox>& bounding
     addRectangleToBoundingBox(boundingBox, blockPosition - labelsSize, ax::NodeEditor::GetNodeSize(ax::NodeEditor::NodeId(&block)) + labelsSize);
 }
 
-void placeBlocksWithoutStoredPosition(std::span<UiGraphBlock* const> graphBlocks, std::span<const UiGraphModel::ParsedUiControlTargetMap> parsedUiControlTargetMaps, std::optional<FlowgraphEditor::BoundingBox>& boundingBox) {
+// beside a placed neighbour: right of its source or left of its target, moved down past overlapped blocks; below the graph otherwise
+void placeBlocksWithoutStoredPosition(std::span<UiGraphBlock* const> graphBlocks, const std::vector<UiGraphEdge>& edges, std::span<const UiGraphModel::ParsedUiControlTargetMap> parsedUiControlTargetMaps, std::optional<FlowgraphEditor::BoundingBox>& boundingBox) {
+    const float gap        = LookAndFeel::instance().flowgraph.unplacedBlockGap;
+    const auto  nodeRectOf = [](const UiGraphBlock* block) {
+        const auto id = ax::NodeEditor::NodeId(block);
+        return ImRect(ax::NodeEditor::GetNodePosition(id), ax::NodeEditor::GetNodePosition(id) + ax::NodeEditor::GetNodeSize(id));
+    };
+    const auto besideNeighbour = [&](const UiGraphBlock* block) -> std::optional<ImVec2> {
+        const ImVec2 size = ax::NodeEditor::GetNodeSize(ax::NodeEditor::NodeId(block));
+        for (const UiGraphEdge& edge : edges) {
+            if (edge.edgeSourcePort == nullptr || edge.edgeDestinationPort == nullptr) {
+                continue;
+            }
+            const UiGraphBlock* source = edge.edgeSourcePort->ownerBlock;
+            const UiGraphBlock* target = edge.edgeDestinationPort->ownerBlock;
+            if (target == block && source != block && source->storedXY) {
+                const ImRect neighbour = nodeRectOf(source);
+                return ImVec2{neighbour.Max.x + gap, neighbour.Min.y};
+            }
+            if (source == block && target != block && target->storedXY) {
+                const ImRect neighbour = nodeRectOf(target);
+                return ImVec2{neighbour.Min.x - gap - size.x, neighbour.Min.y};
+            }
+        }
+        return std::nullopt;
+    };
+    std::vector<const UiGraphBlock*> placedNow;
     for (UiGraphBlock* block : graphBlocks) {
         if (block->storedXY) {
             continue;
         }
         const auto   bounds                = boundingBox.value_or(FlowgraphEditor::kDefaultBoundingBox);
         const float  connectionLabelsWidth = components::uiControlConnectionLabelsWidth(UiGraphModel::uiControlledProperties(*block, parsedUiControlTargetMaps));
-        const ImVec2 position{bounds.minX + connectionLabelsWidth, bounds.maxY + LookAndFeel::instance().flowgraph.unplacedBlockGap};
+        ImVec2       position              = besideNeighbour(block).value_or(ImVec2{bounds.minX + connectionLabelsWidth, bounds.maxY + gap});
+        const ImVec2 size                  = ax::NodeEditor::GetNodeSize(ax::NodeEditor::NodeId(block));
+        for (bool moved = true; moved;) {
+            moved = false;
+            for (const UiGraphBlock* other : graphBlocks) {
+                if (other == block || (!other->storedXY && std::ranges::find(placedNow, other) == placedNow.end())) {
+                    continue;
+                }
+                if (const ImRect occupied = nodeRectOf(other); occupied.Overlaps(ImRect(position - ImVec2{gap, gap}, position + size + ImVec2{gap, gap}))) {
+                    position.y = occupied.Max.y + gap;
+                    moved      = true;
+                }
+            }
+        }
         ax::NodeEditor::SetNodePosition(ax::NodeEditor::NodeId(block), position);
         addBlockToBoundingBox(boundingBox, *block, position, connectionLabelsWidth);
+        placedNow.push_back(block);
     }
 }
 
@@ -1024,7 +1118,7 @@ void drawPortDecorations(ImDrawList* drawList, std::span<const UiGraphPort* cons
     for (std::size_t i = 0; i < ports.size(); ++i) {
         auto                            portExportedDisplayName = exportedPortShortenedDisplayName(ports[i], exportTarget);
         const std::optional<PortAnchor> anchor                  = anchors ? std::optional{PortAnchor{blockDrawResult.nodeTopLeft + (*anchors)[i].position, (*anchors)[i].direction}} : std::nullopt;
-        auto                            info                    = calculatePinDrawInfo(portExportedDisplayName, i, ports.size(), anchorX, blockDrawResult.nodeTopLeft.y, blockDrawResult.pinAreaHeight, isInput, anchor);
+        auto                            info                    = calculatePinDrawInfo(portExportedDisplayName, i, ports.size(), anchorX, blockDrawResult.nodeTopLeft.y, blockDrawResult.pinAreaHeight, isInput, anchor, blockDrawResult.mirrored());
         if (!portExportedDisplayName) {
             // the node editor draws these pins, see addPin()
             if (ImGui::IsMouseHoveringRect(info.topLeft, info.topLeft + info.size)) {
@@ -1122,18 +1216,19 @@ void FlowgraphEditor::restoreStoredNodePositions(std::span<UiGraphBlock* const> 
     for (const auto& block : graphBlocks) {
         if (block->storedXY) {
             ax::NodeEditor::SetNodePosition(ax::NodeEditor::NodeId(block), {block->storedXY->x, block->storedXY->y});
-        } else if (_firstDraw) {
-            _relayout = Relayout::Measuring;
         }
+    }
+    if (_firstDraw && !graphBlocks.empty() && _relayout == Relayout::Idle) {
+        _relayout = std::ranges::any_of(graphBlocks, [](const UiGraphBlock* block) { return block->storedXY.has_value(); }) ? Relayout::CheckingStored : Relayout::Measuring;
     }
     if (!graphBlocks.empty()) {
         _firstDraw = false;
     }
 }
 
-std::optional<FlowgraphEditor::GraphPreviewDrawResult> FlowgraphEditor::drawGraphBlock(UiGraphBlock& block, const UiGraphModel::ControlledPropertyMap& controlledProperties, const GraphDrawContext& context) {
+void FlowgraphEditor::drawGraphBlock(UiGraphBlock& block, const UiGraphModel::ControlledPropertyMap& controlledProperties, const GraphDrawContext& context) {
     const auto blockId     = ax::NodeEditor::NodeId(&block);
-    const auto inputPorts  = displayedPorts(block, block.inputPorts());
+    const auto inputPorts  = orderedInputPorts(block);
     const auto outputPorts = displayedPorts(block, block.outputPorts());
 
     const float       originalAlpha = std::exchange(ImGui::GetStyle().Alpha, isFilteredOut(block) ? LookAndFeel::instance().flowgraph.filteredOutBlockAlpha : ImGui::GetStyle().Alpha);
@@ -1149,16 +1244,16 @@ std::optional<FlowgraphEditor::GraphPreviewDrawResult> FlowgraphEditor::drawGrap
         const ImVec4   resting = runningDeviceColour(block, blockComputeDomain(block)).value_or(ax::NodeEditor::GetStyle().Colors[ax::NodeEditor::StyleColor_NodeBorder]);
         const ImVec4   border  = ax::NodeEditor::IsNodeSelected(blockId) ? palette.flowgraph.nodeBorderSelected : (ax::NodeEditor::GetHoveredNode() == blockId ? palette.flowgraph.nodeBorderHovered : resting);
         if (ownOutlineOf(block) != nullptr) {
-            drawOwnBlockOutline(*ax::NodeEditor::GetNodeBackgroundDrawList(blockId), block.iconOutlineSvg, nodeRect, ImGui::ColorConvertFloat4ToU32(border));
+            drawOwnBlockOutline(*ax::NodeEditor::GetNodeBackgroundDrawList(blockId), block.iconOutlineSvg, nodeRect, ImGui::ColorConvertFloat4ToU32(border), blockDrawResult.mirrored());
         } else {
-            drawBlockShape(*ax::NodeEditor::GetNodeBackgroundDrawList(blockId), nodeRect, block.iconShape, ImGui::GetColorU32(palette.flowgraph.nodeBackground), ImGui::ColorConvertFloat4ToU32(border), highlightedBorderWidth(blockId, ax::NodeEditor::GetStyle().NodeBorderWidth), LookAndFeel::instance().flowgraph.nodeRounding);
+            drawBlockShape(*ax::NodeEditor::GetNodeBackgroundDrawList(blockId), nodeRect, block.iconShape, ImGui::GetColorU32(palette.flowgraph.nodeBackground), ImGui::ColorConvertFloat4ToU32(border), highlightedBorderWidth(blockId, ax::NodeEditor::GetStyle().NodeBorderWidth), LookAndFeel::instance().flowgraph.nodeRounding, blockDrawResult.mirrored());
         }
     } else {
         drawNodeOutline(blockId, NodeOutline{
                                      .deviceColor                      = runningDeviceColour(block, blockComputeDomain(block)),
                                      .isGroup                          = block.isScheduler() || block.isGraph(),
-                                     .inputPortRects                   = blockDrawResult.inputPortRects,
-                                     .outputPortRects                  = blockDrawResult.outputPortRects,
+                                     .inputPortRects                   = blockDrawResult.orientation == flowgraph_layout::Orientation::leftToRight ? blockDrawResult.inputPortRects : std::span<const ImRect>{},
+                                     .outputPortRects                  = blockDrawResult.orientation == flowgraph_layout::Orientation::leftToRight ? blockDrawResult.outputPortRects : std::span<const ImRect>{},
                                      .incomingConnectionIndicatorsRect = blockDrawResult.incomingConnectionIndicatorsRect,
                                  });
         drawNodeHighlightFrame(blockId, nodeRect);
@@ -1169,31 +1264,26 @@ std::optional<FlowgraphEditor::GraphPreviewDrawResult> FlowgraphEditor::drawGrap
         ax::NodeEditor::Resume();
     }
 
-    const std::optional<GraphPreviewDrawResult>& inlineGraphPreview        = blockDrawResult.graphPreviewDrawResult;
-    const bool                                   graphPreviewHoveredInDock = !context.graphPreviewHoveredTarget.empty() && block.blockUniqueName == context.graphPreviewHoveredTarget;
-    const bool                                   inlineGraphPreviewHovered = inlineGraphPreview && inlineGraphPreview->interaction.hovered;
-    if (graphPreviewHoveredInDock || inlineGraphPreviewHovered) {
+    const bool graphPreviewHovered = !context.graphPreviewHoveredTarget.empty() && block.blockUniqueName == context.graphPreviewHoveredTarget;
+    if (graphPreviewHovered) {
         drawGraphPreviewPortHighlight(block, context.exportTarget); // before the ports, so that it shows behind them
     }
 
     // pins drawn after the node ends: drawn inside, they would grow the node, which places the output pins, so it would grow every frame
     ImGui::SetCursorScreenPos(blockDrawResult.topLeft);
-    auto* drawList = ax::NodeEditor::GetNodeBackgroundDrawList(blockId);
-    drawPortDecorations(drawList, inputPorts, context.exportTarget, blockDrawResult, blockDrawResult.topLeft.x, true);
-    drawPortDecorations(drawList, outputPorts, context.exportTarget, blockDrawResult, blockDrawResult.topLeft.x + blockSize.x, false);
+    auto*       drawList = ax::NodeEditor::GetNodeBackgroundDrawList(blockId);
+    const float leftX    = blockDrawResult.topLeft.x;
+    const float rightX   = blockDrawResult.topLeft.x + blockSize.x;
+    drawPortDecorations(drawList, inputPorts, context.exportTarget, blockDrawResult, blockDrawResult.mirrored() ? rightX : leftX, true);
+    drawPortDecorations(drawList, outputPorts, context.exportTarget, blockDrawResult, blockDrawResult.mirrored() ? leftX : rightX, false);
 
     if (context.isPendingMultiSelectTarget(block) || context.isCompatibleWithDragSource(block)) {
         drawUiControlConnectionTargetOutline(block, context.isUiControlDropTarget(block));
     }
 
-    if (graphPreviewHoveredInDock) {
+    if (graphPreviewHovered) {
         drawGraphPreviewTargetHighlight(block);
     }
-
-    if (inlineGraphPreview && (inlineGraphPreview->interaction.requestsAction() || inlineGraphPreview->interaction.hoveredChartKindButton)) {
-        return inlineGraphPreview;
-    }
-    return std::nullopt;
 }
 
 bool FlowgraphEditor::applyRequestedNodeLayout(UiGraphBlock& rootBlock) {
@@ -1205,17 +1295,23 @@ bool FlowgraphEditor::applyRequestedNodeLayout(UiGraphBlock& rootBlock) {
     switch (_relayout) {
     case Idle: break;
     case Measuring:
+    case CheckingStored:
         if (!isEveryNodeMeasured(rootBlock) && _measuringFrames++ < kMaximumMeasuringFrames) {
             globalFramePacer().requestFrame();
             break;
         }
         _measuringFrames = 0UZ;
+        if (_relayout == CheckingStored && !anyNodesOverlap(rootBlock)) {
+            _relayout = Idle;
+            break;
+        }
         sortNodes(&rootBlock);
         _relayout = Fitting;
         break;
     case Fitting:
         fitIntoView(rootBlock);
-        _relayout = Fitted;
+        _keepViewIfShown = false;
+        _relayout        = Fitted;
         break;
     case Fitted: _relayout = canvasResized ? Fitting : Idle; break;
     }
@@ -1288,11 +1384,20 @@ FlowgraphEditor::DrawGraphResult FlowgraphEditor::drawGraph(const ImVec2& size, 
 
     _deviceColours.clear();
 
-    const std::vector<UiGraphBlock*> graphBlocks               = nodeBlocks(*rootBlock);
-    const std::vector<UiGraphBlock*> controlBlocks             = showUiControlBlocks ? uiControlBlocks(*_graphModel) : std::vector<UiGraphBlock*>{};
-    const auto                       parsedUiControlTargetMaps = _graphModel->parseAllUiControlTargetMaps();
+    const std::vector<UiGraphBlock*> graphBlocks   = nodeBlocks(*rootBlock, showUiControlBlocks);
+    const std::vector<UiGraphBlock*> controlBlocks = showUiControlBlocks ? uiControlBlocks(*_graphModel) : std::vector<UiGraphBlock*>{};
+    const auto                       structure     = layoutStructureOf(graphBlocks, *rootBlock);
+    if (_ownsLayout && _relayout == Relayout::Idle && structure != _layoutStructure) {
+        _relayout        = Relayout::Measuring;
+        _keepLayoutOrder = true;
+    }
+    const auto parsedUiControlTargetMaps = _graphModel->parseAllUiControlTargetMaps();
 
     makeCurrent();
+    if (_relayout == Relayout::Idle && structure != _orientationStructure && isEveryNodeMeasured(*rootBlock)) {
+        const auto drawnY = graphBlocks | std::views::transform([](const UiGraphBlock* block) { return block->storedXY ? block->storedXY->y : std::numeric_limits<float>::quiet_NaN(); }) | std::ranges::to<std::vector>();
+        rememberOrientations(graphBlocks, *rootBlock, layOut(graphBlocks, *rootBlock, {}, drawnY).second); // placed by hand or stored
+    }
     dropReferencesToDeletedBlocks();
     _pinPivots.clear();
 
@@ -1305,7 +1410,10 @@ FlowgraphEditor::DrawGraphResult FlowgraphEditor::drawGraph(const ImVec2& size, 
     gr::on_scope_exit capturePositions = [&] {
         for (const auto& block : graphBlocks) {
             const auto position = ax::NodeEditor::GetNodePosition(ax::NodeEditor::NodeId(block));
-            block->storedXY     = UiGraphBlock::StoredXY{position.x, position.y};
+            if (_relayout == Relayout::Idle && block->storedXY && (block->storedXY->x != position.x || block->storedXY->y != position.y)) {
+                _ownsLayout = false;
+            }
+            block->storedXY = UiGraphBlock::StoredXY{position.x, position.y};
         }
     };
     const int                              nHiddenBorderColours = LookAndFeel::instance().flowgraph.canvasBorder ? 0 : 2;
@@ -1336,20 +1444,17 @@ FlowgraphEditor::DrawGraphResult FlowgraphEditor::drawGraph(const ImVec2& size, 
 
     const GraphDrawContext blockDrawContext = makeGraphDrawContext(drawnBlocks, graphPreviewHoveredTarget);
 
-    std::optional<GraphPreviewDrawResult> graphPreviewDrawResult;
-    std::optional<BoundingBox>            boundingBox;
+    std::optional<BoundingBox> boundingBox;
 
     // we need to draw the regular blocks first because the layout of the ui control blocks is dependent on the size of the rest of the graph
     for (UiGraphBlock* block : graphBlocks) {
         const auto controlledProperties = UiGraphModel::uiControlledProperties(*block, parsedUiControlTargetMaps);
-        if (auto blockGraphPreview = drawGraphBlock(*block, controlledProperties, blockDrawContext)) {
-            graphPreviewDrawResult = std::move(blockGraphPreview);
-        }
+        drawGraphBlock(*block, controlledProperties, blockDrawContext);
         if (block->storedXY) {
             addBlockToBoundingBox(boundingBox, *block, ax::NodeEditor::GetNodePosition(ax::NodeEditor::NodeId(block)), components::uiControlConnectionLabelsWidth(controlledProperties));
         }
     }
-    placeBlocksWithoutStoredPosition(graphBlocks, parsedUiControlTargetMaps, boundingBox);
+    placeBlocksWithoutStoredPosition(graphBlocks, rootBlock->childEdges, parsedUiControlTargetMaps, boundingBox);
 
     const auto graphBounds           = boundingBox.value_or(kDefaultBoundingBox);
     const auto uiControlRegionBounds = components::calculateAndArrangeUiControlBlocksDesignatedRegion(parsedUiControlTargetMaps, controlBlocks, ImRect(ImVec2{graphBounds.minX, graphBounds.minY}, ImVec2{graphBounds.maxX, graphBounds.maxY}));
@@ -1357,9 +1462,7 @@ FlowgraphEditor::DrawGraphResult FlowgraphEditor::drawGraph(const ImVec2& size, 
         components::drawUiControlRegionBackgroundRect(*uiControlRegionBounds);
     }
     for (UiGraphBlock* control : controlBlocks) {
-        if (auto controlGraphPreview = drawGraphBlock(*control, UiGraphModel::uiControlledProperties(*control, parsedUiControlTargetMaps), blockDrawContext)) {
-            graphPreviewDrawResult = std::move(controlGraphPreview);
-        }
+        drawGraphBlock(*control, UiGraphModel::uiControlledProperties(*control, parsedUiControlTargetMaps), blockDrawContext);
     }
 
     const bool canvasResized = applyRequestedNodeLayout(*rootBlock);
@@ -1373,7 +1476,16 @@ FlowgraphEditor::DrawGraphResult FlowgraphEditor::drawGraph(const ImVec2& size, 
     this->updatePinDrag(graphAndUiControlRegionBoundingBoxWithMargin(boundingBox, uiControlRegionBounds), ImGui::GetStyle().Colors[ImGuiCol_Text]);
     updateBoundingBoxExteriorHoverTime();
 
-    return DrawGraphResult{.dragConnectOverlay = dragConnectOverlay, .inlineGraphPreviewDrawResult = graphPreviewDrawResult};
+    DrawGraphResult result{.dragConnectOverlay = dragConnectOverlay, .inlineGraphPreviewDrawResult = std::nullopt, .inlinePreviews = {}};
+    if (hasGraphPreviews() && effectiveGraphPreviewStyle() == GraphPreviewStyle::Inline) {
+        for (const UiGraphBlock* block : drawnBlocks) {
+            if (const GraphPreview* preview = graphPreviews->findPreviewOfBlock(block->blockUniqueName)) {
+                const ImRect node = nodeRectInCanvas(*block);
+                result.inlinePreviews.push_back({.previewId = preview->id, .targetBlockUniqueName = block->blockUniqueName, .blockOnScreen = ImRect(ax::NodeEditor::CanvasToScreen(node.Min), ax::NodeEditor::CanvasToScreen(node.Max))});
+            }
+        }
+    }
+    return result;
 }
 
 UiGraphBlock* FlowgraphEditor::rootBlockOrAdoptExchangedGraph() {
@@ -1403,7 +1515,8 @@ FlowgraphEditor::Buttons FlowgraphEditor::availableButtons() const {
 
 void FlowgraphEditor::applyClickedButtons(const Buttons& clicked) {
     if (clicked.rearrangeBlocks) {
-        _relayout = Relayout::Measuring;
+        _relayout        = Relayout::Measuring;
+        _keepLayoutOrder = false;
     }
 
     if (clicked.exportAllUnusedPorts) {
@@ -1513,6 +1626,43 @@ void FlowgraphEditor::drawEdgeConflictPopup() {
         unexportPortRequest.reset();
         exportConflictRequest.reset();
     }
+}
+
+// clamped to the canvas left of the block panel and above the button bar
+std::optional<FlowgraphEditor::GraphPreviewDrawResult> FlowgraphEditor::drawInlineGraphPreviews(std::span<const InlinePreviewAnchor> anchors, ImRect canvas) {
+    _inlinePreviewHoveredTarget.clear();
+    canvas.Max.y -= reservedBottomPixels();
+    const ImVec2                          inlineSize = LookAndFeel::instance().flowgraph.graphPreviewInlineSize;
+    const float                           gap        = ImGui::GetStyle().ItemSpacing.y;
+    std::optional<GraphPreviewDrawResult> result;
+    for (const InlinePreviewAnchor& anchor : anchors) {
+        const GraphPreview* preview = graphPreviews->findPreviewWithId(anchor.previewId);
+        const ImVec2        size{std::max(inlineSize.x, anchor.blockOnScreen.GetWidth()), inlineSize.y};
+        if (preview == nullptr || !canvas.Overlaps(anchor.blockOnScreen) || size.x > canvas.GetWidth() || size.y > canvas.GetHeight()) {
+            continue;
+        }
+        // below the block, above it if there is no room, always inside the canvas
+        const bool fitsBelow = anchor.blockOnScreen.Max.y + gap + size.y <= canvas.Max.y;
+        ImVec2     topLeft{anchor.blockOnScreen.Min.x, fitsBelow ? anchor.blockOnScreen.Max.y + gap : anchor.blockOnScreen.Min.y - gap - size.y};
+        topLeft = ImClamp(topLeft, canvas.Min, canvas.Max - size);
+
+        const imw::PushCursorPosition keepCursor;
+        ImGuiWindow*                  host          = ImGui::GetCurrentWindow();
+        const ImVec2                  hostCursorMax = host->DC.CursorMaxPos;
+        ImGui::SetCursorScreenPos(topLeft);
+        if (ImGui::BeginChild(std::format("##inline graph preview {}", anchor.previewId).c_str(), size, ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoBackground)) {
+            const GraphPreviewInteraction interaction = preview->draw(*_graphModel, size, GraphPreviewStyle::Inline);
+            if (interaction.hovered) {
+                _inlinePreviewHoveredTarget = anchor.targetBlockUniqueName;
+            }
+            if (interaction.requestsAction()) {
+                result = GraphPreviewDrawResult{.previewId = anchor.previewId, .interaction = interaction};
+            }
+        }
+        ImGui::EndChild();
+        host->DC.CursorMaxPos = hostCursorMax;
+    }
+    return result;
 }
 
 void FlowgraphEditor::selectOrOpenMenuOnCanvasClick(const std::optional<GraphPreviewDrawResult>& graphPreviewDrawResult) {
@@ -1627,14 +1777,12 @@ void FlowgraphEditor::draw(const ImVec2& contentTopLeft, const ImVec2& contentSi
     // before the graph: hovering its options may request highlighting blocks
     drawUiControlPopups();
 
-    const auto graphDrawResult = drawGraph(contentSize, graphPreviewDock.hoveredTargetBlockUniqueName);
+    auto graphDrawResult = drawGraph(contentSize, graphPreviewDock.hoveredTargetBlockUniqueName.empty() ? _inlinePreviewHoveredTarget : graphPreviewDock.hoveredTargetBlockUniqueName);
     if (graphDrawResult.dragConnectOverlay) {
         graphDrawResult.dragConnectOverlay->draw();
     }
+    graphDrawResult.inlineGraphPreviewDrawResult = drawInlineGraphPreviews(graphDrawResult.inlinePreviews, ImRect(contentScreenTopLeft, contentScreenTopLeft + canvasSize));
 
-    if (const auto& inlinePreview = graphDrawResult.inlineGraphPreviewDrawResult; inlinePreview && inlinePreview->interaction.hoveredChartKindButton) {
-        setTooltip("%s", std::string(gr::meta::enumName(*inlinePreview->interaction.hoveredChartKindButton).value_or("")).c_str());
-    }
     const std::optional<GraphPreviewDrawResult> graphPreviewDrawResult = graphPreviewDock.drawResult ? graphPreviewDock.drawResult : graphDrawResult.inlineGraphPreviewDrawResult;
     if (graphPreviewDrawResult && hasGraphPreviews()) {
         applyGraphPreviewInteraction(*graphPreviewDrawResult);
@@ -1774,51 +1922,149 @@ void FlowgraphEditor::drawBlockContextMenu() {
     }
 }
 
-void FlowgraphEditor::sortNodes(UiGraphBlock* rootBlock) const {
-    const std::vector<UiGraphBlock*> blocks = nodeBlocks(*rootBlock);
-
-    std::vector<flowgraph_layout::Size> nodeSizes;
-    nodeSizes.reserve(blocks.size());
-    struct PortLocation {
-        std::size_t nodeIndex;
-        float       y;
-    };
-    std::unordered_map<const UiGraphPort*, PortLocation> portLocations;
-    for (std::size_t i = 0UZ; i < blocks.size(); ++i) {
-        auto&      block     = *blocks[i];
-        const auto blockSize = measuredNodeSize(block);
-        nodeSizes.push_back({.width = components::uiControlConnectionLabelsWidth(*_graphModel, block) + blockSize.x, .height = blockSize.y});
-        const auto addPortLocations = [&](const auto& ports, bool isInput) {
-            const auto orderedPorts = displayedPorts(block, ports);
-            const auto anchors      = portAnchorsOfBlock(block, blockSize, isInput ? orderedPorts.size() : 0UZ, isInput ? 0UZ : orderedPorts.size());
-            for (std::size_t port = 0UZ; port < orderedPorts.size(); ++port) {
-                const float y = anchors ? (isInput ? anchors->inputs : anchors->outputs)[port].position.y : pinLocalPositionY(port, orderedPorts.size(), blockSize.y, 0.f);
-                portLocations.emplace(orderedPorts[port], PortLocation{i, y});
-            }
-        };
-        addPortLocations(block.inputPorts(), true);
-        addPortLocations(block.outputPorts(), false);
+std::vector<const UiGraphPort*> FlowgraphEditor::orderedInputPorts(UiGraphBlock& block) const {
+    auto ports = displayedPorts(block, block.inputPorts());
+    if (const auto order = _inputOrders.find(block.blockUniqueName); order != _inputOrders.end() && order->second.size() == ports.size()) {
+        return order->second | std::views::transform([&ports](std::size_t input) { return ports[input]; }) | std::ranges::to<std::vector>();
     }
+    return ports;
+}
 
-    std::vector<flowgraph_layout::Edge> layoutEdges;
-    layoutEdges.reserve(rootBlock->childEdges.size());
-    for (const auto& edge : rootBlock->childEdges) {
-        const auto source = portLocations.find(edge.edgeSourcePort);
-        const auto target = portLocations.find(edge.edgeDestinationPort);
-        if (source != portLocations.end() && target != portLocations.end()) {
-            layoutEdges.push_back({.source = source->second.nodeIndex, .target = target->second.nodeIndex, .sourcePortY = source->second.y, .targetPortY = target->second.y});
-        }
+void FlowgraphEditor::sortNodes(UiGraphBlock* rootBlock) {
+    const std::vector<UiGraphBlock*> blocks = nodeBlocks(*rootBlock, showUiControlBlocks);
+    std::vector<float>               previousY;
+    if (_keepLayoutOrder) {
+        previousY = blocks | std::views::transform([this](const UiGraphBlock* block) { return _laidOutBlocks.contains(block->blockUniqueName) && block->storedXY ? block->storedXY->y : std::numeric_limits<float>::quiet_NaN(); }) | std::ranges::to<std::vector>();
     }
-
-    const ImVec2 viewSize  = ax::NodeEditor::GetScreenSize();
-    const auto   positions = flowgraph_layout::compute(nodeSizes, layoutEdges, {.packedWidthPerHeight = viewSize.x / std::max(1.f, viewSize.y - reservedBottomPixels())});
+    const auto [positions, orientations] = layOut(blocks, *rootBlock, previousY);
     for (std::size_t i = 0UZ; i < blocks.size(); ++i) {
         ax::NodeEditor::SetNodePosition(ax::NodeEditor::NodeId(blocks[i]), ImVec2(positions[i].x + components::uiControlConnectionLabelsWidth(*_graphModel, *blocks[i]), positions[i].y));
     }
+    rememberOrientations(blocks, *rootBlock, orientations);
+    _ownsLayout      = true;
+    _keepViewIfShown = _keepLayoutOrder;
+    _keepLayoutOrder = false;
+    _layoutStructure = layoutStructureOf(blocks, *rootBlock);
+    _laidOutBlocks   = blocks | std::views::transform([](const UiGraphBlock* block) { return block->blockUniqueName; }) | std::ranges::to<std::unordered_set>();
+}
+
+void FlowgraphEditor::rememberOrientations(std::span<UiGraphBlock* const> blocks, const UiGraphBlock& rootBlock, const std::vector<flowgraph_layout::Orientation>& orientations) {
+    _orientedBlocks.clear();
+    for (std::size_t i = 0UZ; i < blocks.size() && i < orientations.size(); ++i) {
+        if (orientations[i] != flowgraph_layout::Orientation::leftToRight) {
+            _orientedBlocks.emplace(blocks[i]->blockUniqueName, orientations[i]);
+        }
+    }
+    _orientationStructure = layoutStructureOf(blocks, rootBlock);
+}
+
+flowgraph_layout::Orientation FlowgraphEditor::orientationOf(const UiGraphBlock& block) const {
+    const auto found = _orientedBlocks.find(block.blockUniqueName);
+    return found == _orientedBlocks.end() ? flowgraph_layout::Orientation::leftToRight : found->second;
+}
+
+std::pair<std::vector<flowgraph_layout::Position>, std::vector<flowgraph_layout::Orientation>> FlowgraphEditor::layOut(std::span<UiGraphBlock* const> blocks, const UiGraphBlock& rootBlock, std::span<const float> previousY, std::span<const float> drawnY) {
+    const ImVec2                    viewSize = ax::NodeEditor::GetScreenSize();
+    const flowgraph_layout::Options options{.verticalPortClearance = LookAndFeel::instance().flowgraph.linkStrength, .packedWidthPerHeight = viewSize.x / std::max(1.f, viewSize.y - reservedBottomPixels())};
+
+    struct PortLocation {
+        std::size_t nodeIndex;
+        float       y;
+        float       directionY;
+    };
+    std::vector<flowgraph_layout::Size>                  nodeSizes;
+    std::vector<flowgraph_layout::Frame>                 frames;
+    std::unordered_map<const UiGraphPort*, PortLocation> portLocations;
+    flowgraph_layout::Layout                             layout;
+    // a second pass when interchangeable inputs moved to the ports nearest their sources, a third if that moved them again
+    for (std::size_t pass = 0UZ; pass < 3UZ; ++pass) {
+        nodeSizes.clear();
+        frames.clear();
+        portLocations.clear();
+        for (std::size_t i = 0UZ; i < blocks.size(); ++i) {
+            auto&      block     = *blocks[i];
+            const auto blockSize = measuredNodeSize(block);
+            nodeSizes.push_back({.width = components::uiControlConnectionLabelsWidth(*_graphModel, block) + blockSize.x, .height = blockSize.y});
+            frames.push_back(frameOfBlock(block));
+            const auto addPortLocations = [&](std::span<const UiGraphPort* const> orderedPorts, bool isInput) {
+                const auto anchors = portAnchorsOfBlock(block, blockSize, isInput ? orderedPorts.size() : 0UZ, isInput ? 0UZ : orderedPorts.size());
+                for (std::size_t port = 0UZ; port < orderedPorts.size(); ++port) {
+                    const auto  anchor     = anchors ? std::optional((isInput ? anchors->inputs : anchors->outputs)[port]) : std::nullopt;
+                    const float pivotY     = anchor ? anchor->position.y + anchor->direction.y * LookAndFeel::instance().flowgraph.pinWidth / 2.f : pinLocalPositionY(port, orderedPorts.size(), blockSize.y, 0.f); // where the link starts, see calculatePinDrawInfo()
+                    const float directionY = anchor && std::abs(anchor->direction.y) > 1e-3f ? anchor->direction.y : 0.f;                                                                                           // a side port's, from an angle of 180°, is not exactly 0
+                    portLocations.emplace(orderedPorts[port], PortLocation{i, pivotY, directionY});
+                }
+            };
+            addPortLocations(orderedInputPorts(block), true);
+            addPortLocations(displayedPorts(block, block.outputPorts()), false);
+        }
+
+        std::vector<flowgraph_layout::Edge> layoutEdges;
+        layoutEdges.reserve(rootBlock.childEdges.size());
+        for (const auto& edge : rootBlock.childEdges) {
+            const auto source = portLocations.find(edge.edgeSourcePort);
+            const auto target = portLocations.find(edge.edgeDestinationPort);
+            if (source != portLocations.end() && target != portLocations.end()) {
+                layoutEdges.push_back({.source = source->second.nodeIndex, .target = target->second.nodeIndex, .sourcePortY = source->second.y, .targetPortY = target->second.y, .sourceDirectionY = source->second.directionY, .targetDirectionY = target->second.directionY});
+            }
+        }
+        layout                = flowgraph_layout::compute(nodeSizes, layoutEdges, options, previousY, frames);
+        const auto& positions = layout.positions;
+        if (pass == 2UZ) {
+            break;
+        }
+
+        bool reordered = false;
+        for (std::size_t i = 0UZ; i < blocks.size(); ++i) {
+            UiGraphBlock& block = *blocks[i];
+            if (!hasInterchangeableInputs(block)) {
+                continue;
+            }
+            const auto                        inputs          = displayedPorts(block, block.inputPorts());
+            const auto                        blockSize       = measuredNodeSize(block);
+            const auto                        anchors         = portAnchorsOfBlock(block, blockSize, inputs.size(), 0UZ);
+            const auto                        anchorAt        = [&](std::size_t port) { return anchors ? flowgraph_layout::Position{anchors->inputs[port].position.x, anchors->inputs[port].position.y} : flowgraph_layout::Position{0.f, pinLocalPositionY(port, inputs.size(), blockSize.y, 0.f)}; };
+            const auto                        anchorPositions = std::views::iota(0UZ, inputs.size()) | std::views::transform(anchorAt) | std::ranges::to<std::vector>();
+            std::vector<std::optional<float>> sourceY(inputs.size());
+            for (const auto& edge : rootBlock.childEdges) {
+                const auto input  = std::ranges::find(inputs, edge.edgeDestinationPort);
+                const auto source = portLocations.find(edge.edgeSourcePort);
+                if (input != inputs.end() && source != portLocations.end()) {
+                    const std::size_t node                                    = source->second.nodeIndex;
+                    sourceY[static_cast<std::size_t>(input - inputs.begin())] = (node < drawnY.size() && std::isfinite(drawnY[node]) ? drawnY[node] : positions[node].y) + source->second.y;
+                }
+            }
+            auto order = flowgraph_layout::interchangeableInputOrder(anchorPositions, sourceY);
+            if (auto& stored = _inputOrders[block.blockUniqueName]; stored != order) {
+                stored    = std::move(order);
+                reordered = true;
+            }
+        }
+        if (!reordered) {
+            break;
+        }
+    }
+    return {std::move(layout.positions), std::move(layout.orientations)};
 }
 
 bool FlowgraphEditor::isEveryNodeMeasured(const UiGraphBlock& rootBlock) const {
-    return std::ranges::all_of(nodeBlocks(rootBlock), [this](const UiGraphBlock* block) { return _measuredNodeSizes.contains(block->blockUniqueName); });
+    return std::ranges::all_of(nodeBlocks(rootBlock, showUiControlBlocks), [this](const UiGraphBlock* block) { return _measuredNodeSizes.contains(block->blockUniqueName); });
+}
+
+bool FlowgraphEditor::anyNodesOverlap(const UiGraphBlock& rootBlock) const {
+    const auto rects = nodeBlocks(rootBlock, showUiControlBlocks) | std::views::transform([](const UiGraphBlock* block) {
+        const auto   id       = ax::NodeEditor::NodeId(block);
+        const ImVec2 position = ax::NodeEditor::GetNodePosition(id);
+        return ImRect(position + ImVec2{1.f, 1.f}, position + ax::NodeEditor::GetNodeSize(id) - ImVec2{1.f, 1.f}); // touching is no overlap
+    }) | std::ranges::to<std::vector>();
+    for (std::size_t i = 0UZ; i < rects.size(); ++i) {
+        for (std::size_t j = i + 1UZ; j < rects.size(); ++j) {
+            if (rects[i].Overlaps(rects[j])) {
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 float FlowgraphEditor::reservedBottomPixels() const { return showEditorControls || closeRequestedCallback ? calculateControlsBarHeight() + LookAndFeel::instance().flowgraph.controlsBarPadding : 0.f; }
@@ -1879,7 +2125,7 @@ ImVec2 FlowgraphEditor::measuredNodeSize(const UiGraphBlock& block) const {
 }
 
 void FlowgraphEditor::fitIntoView(const UiGraphBlock& rootBlock) const {
-    const std::vector<UiGraphBlock*> blocks        = nodeBlocks(rootBlock);
+    const std::vector<UiGraphBlock*> blocks        = nodeBlocks(rootBlock, showUiControlBlocks);
     const std::vector<UiGraphBlock*> controlBlocks = showUiControlBlocks ? uiControlBlocks(*_graphModel) : std::vector<UiGraphBlock*>{};
     if (blocks.empty() && controlBlocks.empty()) {
         return;
@@ -1893,6 +2139,14 @@ void FlowgraphEditor::fitIntoView(const UiGraphBlock& rootBlock) const {
     std::ranges::for_each(blocks, [&addNode](const UiGraphBlock* block) { addNode(block, 0.f); });
     std::ranges::for_each(controlBlocks, [&addNode](const UiGraphBlock* block) { addNode(block, LookAndFeel::instance().flowgraph.uiControlRegionGap); });
 
+    if (_keepViewIfShown) {
+        const auto* context = imw::node_editor::toEditorContextInternal(_editorPtr);
+        ImRect      shown   = context->GetViewRect();
+        shown.Max.y -= reservedBottomPixels() * shown.GetHeight() / std::max(1.f, context->GetRect().GetHeight());
+        if (shown.Contains(bounds)) {
+            return;
+        }
+    }
     const ImVec2 viewSize      = ax::NodeEditor::GetScreenSize();
     const float  usableHeight  = std::max(1.f, viewSize.y - reservedBottomPixels());
     const float  contentMargin = std::max(bounds.GetWidth(), bounds.GetHeight()) * kNavigationZoomMargin * 0.5f;

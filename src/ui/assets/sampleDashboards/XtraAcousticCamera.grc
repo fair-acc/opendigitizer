@@ -2,6 +2,9 @@ blocks:
   - id: opendigitizer::video::CameraSource
     parameters:
       name: camera
+      ui_constraints:
+        x: 98
+        y: 16
       device: Global Shutter Camera
       priority: requested
       width: 1920
@@ -10,27 +13,42 @@ blocks:
   - id: opendigitizer::ImPlotSink<gr::Tensor<uint32>>
     parameters:
       name: cameraSink
+      ui_constraints:
+        x: 444
+        y: 37
       signal_name: camera
   - id: gr::audio::AudioSourceMultiplexed<float32>
     parameters:
       name: microphones
+      ui_constraints:
+        x: 16
+        y: 229
       device: UMA16v2
       n_outputs: 16
       req_sample_rate: 48000
   - id: gr::basic::StreamsToTensor<float32>
     parameters:
       name: frames
+      ui_constraints:
+        x: 374
+        y: 204
       n_ports: 16
       size: 2048
   - id: gr::localisation::PairCrossCorrelation<float32>
     parameters:
       name: correlation
+      ui_constraints:
+        x: 636
+        y: 405
       max_lag: 32
       f_min: 300
       f_max: 12000
   - id: opendigitizer::video::AcousticImage
     parameters:
       name: acousticImage
+      ui_constraints:
+        x: 1003
+        y: 332
       width: 64
       height: 40
       field_of_view: 120
@@ -39,6 +57,9 @@ blocks:
   - id: opendigitizer::ImPlotSink<gr::Tensor<float32>>
     parameters:
       name: acousticSink
+      ui_constraints:
+        x: 1324
+        y: 405
       signal_name: acoustic power
   - id: DigitizerUi::ImControlCamera
     parameters:
