@@ -557,6 +557,20 @@ struct LookAndFeel {
 #endif
     static constexpr std::chrono::milliseconds kLongPressDuration{500};
 
+    struct PlotSpacing {
+        ImVec2 plotPadding;
+        ImVec2 labelPadding;
+        ImVec2 legendPadding;
+        ImVec2 legendInnerPadding;
+        ImVec2 legendSpacing;
+        ImVec2 mousePosPadding;
+        ImVec2 majorTickLen;
+        ImVec2 minorTickLen;
+        ImVec2 plotMinSize;
+    };
+    PlotSpacing plotSpacing{.plotPadding = {10.f, 10.f}, .labelPadding = {5.f, 5.f}, .legendPadding = {10.f, 10.f}, .legendInnerPadding = {5.f, 5.f}, .legendSpacing = {5.f, 0.f}, .mousePosPadding = {10.f, 10.f}, .majorTickLen = {10.f, 10.f}, .minorTickLen = {5.f, 5.f}, .plotMinSize = {200.f, 150.f}};
+    PlotSpacing compactPlotSpacing{.plotPadding = {4.f, 4.f}, .labelPadding = {2.f, 2.f}, .legendPadding = {4.f, 4.f}, .legendInnerPadding = {3.f, 3.f}, .legendSpacing = {3.f, 0.f}, .mousePosPadding = {4.f, 4.f}, .majorTickLen = {6.f, 6.f}, .minorTickLen = {3.f, 3.f}, .plotMinSize = {60.f, 40.f}};
+
     float                  compactEnterShortSide = 600.f;
     float                  compactLeaveShortSide = 640.f;
     float                  compactFontScale      = .75f;

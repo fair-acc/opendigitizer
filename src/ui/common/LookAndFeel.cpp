@@ -434,6 +434,20 @@ void LookAndFeel::updateFormFactor(ImVec2 viewportSize) {
     gAppState.compact               = shortSide < (gAppState.compact ? compactLeaveShortSide : compactEnterShortSide);
     gAppState.portrait              = viewportSize.y > viewportSize.x;
     ImGui::GetStyle().FontScaleMain = contentFontScale();
+    if (ImPlot::GetCurrentContext() == nullptr) {
+        return;
+    }
+    const PlotSpacing& spacing = gAppState.compact ? compactPlotSpacing : plotSpacing;
+    ImPlotStyle&       plot    = ImPlot::GetStyle();
+    plot.PlotPadding           = spacing.plotPadding;
+    plot.LabelPadding          = spacing.labelPadding;
+    plot.LegendPadding         = spacing.legendPadding;
+    plot.LegendInnerPadding    = spacing.legendInnerPadding;
+    plot.LegendSpacing         = spacing.legendSpacing;
+    plot.MousePosPadding       = spacing.mousePosPadding;
+    plot.MajorTickLen          = spacing.majorTickLen;
+    plot.MinorTickLen          = spacing.minorTickLen;
+    plot.PlotMinSize           = spacing.plotMinSize;
 }
 
 [[nodiscard]] float LookAndFeel::mainWindowIconButtonSize() const noexcept { return kFontSizes[FontSizeBig] * 1.7f; }
