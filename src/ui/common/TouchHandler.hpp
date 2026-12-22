@@ -119,7 +119,9 @@ struct TouchHandler {
     static inline bool               touchActive    = false;
     static inline bool               ownsLeftButton = false;
     static inline bool               fingerDragged  = false;
+    static inline bool               dragReleased   = false;
     static inline std::vector<ImU32> cancelledReleaseIds;
+    static inline std::vector<ImU32> dragReleaseIds;
 
     inline static std::map<ImGuiID, std::pair<bool, ImPlotRange>[ImAxis_COUNT]>                           plotLimits;
     inline static std::map<ImGuiID, std::pair<std::array<float, 2>, std::pair<ImPlotRange, ImPlotRange>>> initialAxisData;
@@ -190,8 +192,9 @@ struct TouchHandler {
         const int   before = queue.Size;
         io.AddMouseSourceEvent(ImGuiMouseSource_TouchScreen);
         io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
-        if (cancelled && queue.Size > before && queue.back().MouseButton.Button == ImGuiMouseButton_Left) {
-            cancelledReleaseIds.push_back(queue.back().EventId);
+        if ((cancelled || fingerDragged) && queue.Size > before && queue.back().MouseButton.Button == ImGuiMouseButton_Left) {
+            auto& releases = cancelled ? cancelledReleaseIds : dragReleaseIds;
+            releases.push_back(queue.back().EventId);
         }
     }
 
@@ -586,8 +589,9 @@ struct TouchHandler {
     }
 
     static void endFrame() {
-        // ImGui can deliver a press and its cancellation in different frames.
+        // ImGui can deliver a press and its release in different frames.
         const auto delivered = [](ImU32 id) { return std::ranges::contains(ImGui::GetCurrentContext()->InputEventsTrail, id, &ImGuiInputEvent::EventId); };
+        dragReleased         = std::erase_if(dragReleaseIds, delivered) != 0;
         if (std::erase_if(cancelledReleaseIds, delivered) != 0) {
             ImGui::SetKeyOwner(ImGuiKey_MouseLeft, ImGuiKeyOwner_NoOwner, ImGuiInputFlags_LockThisFrame);
         }

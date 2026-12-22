@@ -5,6 +5,7 @@
 #include "../charts/Chart.hpp"
 #include "../charts/SinkRegistry.hpp"
 #include "StyledWidgets.hpp"
+#include "TouchScroll.hpp"
 
 #include <gnuradio-4.0/Block.hpp>
 #include <gnuradio-4.0/digital/RDSDecoder.hpp>
@@ -12,6 +13,7 @@
 #include "../common/Imw.hpp"
 #include "../common/LookAndFeel.hpp"
 #include <imgui.h>
+#include <implot.h>
 
 #include <algorithm>
 #include <array>
@@ -28,6 +30,7 @@
 #include <numeric>
 #include <optional>
 #include <ranges>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -36,19 +39,19 @@
 namespace gr::od::charts {
 
 struct RDSView : gr::Block<RDSView, gr::Drawable<gr::UICategory::Content, "ImGui">> {
-    using Description = gr::Doc<R""(@brief Radio panel for the Radio Data System (RDS): station, now playing, earlier songs, alternative frequencies, traffic messages and reception quality.
+    using Description = gr::Doc<R""(@brief Radio Data System (RDS) panel with the current programme, recent tracks, station tuning, broadcast details and decoder quality.
 
 Its signal is a TagSink after an RDSDecoder.
 To tune from this panel, set `tune_targets` to "Tuner:station_frequency" and feed the tuned frequency back through the TunerView's `station_targets`, e.g. "RDSPanel:station_frequency".)"">;
 
     using RDSDecoder = gr::digital::RDSDecoder;
-    using FontScope  = imw::FontWithSize;
-    using FontFace   = ImFont* (LookAndFeel::*)() const;
     template<typename T, gr::meta::fixed_string description = "", typename... Arguments>
     using A = gr::Annotated<T, description, Arguments...>;
 
-    static constexpr std::array<std::string_view, 32UZ> kProgrammeTypeNames{"no programme type", "news", "current affairs", "information", "sport", "education", "drama", "culture", "science", "varied", "pop music", "rock music", "easy listening", "light classical", "serious classical", "other music", "weather", "finance", "children's programmes", "social affairs", "religion", "phone-in", "travel", "leisure", "jazz music", "country music", "national music", "oldies music", "folk music", "documentary", "alarm test", "alarm"};
-    static constexpr std::array<std::string_view, 6UZ>  kTrafficColumns{"RECEIVED", "EVENT", "LOCATION", "EXTENT", "DIRECTION", "DURATION"};
+    static constexpr std::array<std::string_view, 32UZ> kProgrammeTypeNames{"No programme type", "News", "Current affairs", "Information", "Sport", "Education", "Drama", "Culture", "Science", "Varied", "Pop music", "Rock music", "Easy listening", "Light classical", "Serious classical", "Other music", "Weather", "Finance", "Children's programmes", "Social affairs", "Religion", "Phone-in", "Travel", "Leisure", "Jazz music", "Country music", "National music", "Oldies music", "Folk music", "Documentary", "Alarm test", "Alarm"};
+    static constexpr ImPlotFlags                        kPlotFlags           = ImPlotFlags_CanvasOnly | ImPlotFlags_NoInputs | ImPlotFlags_NoFrame;
+    static constexpr std::size_t                        kGroupTypes          = 16UZ;
+    static constexpr const char*                        kStationIcon         = "\u{f519}";
     static constexpr double                             kBitRateInterval     = 1.0;
     static constexpr double                             kRetuneSettleSeconds = 1.0;
     static constexpr std::string_view                   kSeparator           = " · ";
@@ -73,6 +76,12 @@ To tune from this panel, set `tune_targets` to "Tuner:station_frequency" and fee
         float  errorFreePercent{};
     };
 
+    struct GroupCounts {
+        std::array<std::uint32_t, 2UZ * kGroupTypes> byVersion{};
+        std::uint64_t                                total = 0U;
+        std::uint64_t                                peak  = 0U;
+    };
+
     struct Reception {
         static constexpr std::size_t kMaxEarlier         = 50UZ;
         static constexpr std::size_t kMaxTrafficMessages = 100UZ;
@@ -81,12 +90,12 @@ To tune from this panel, set `tune_targets` to "Tuner:station_frequency" and fee
         RDSDecoder::Station          station;
         bool                         synchronised         = false;
         double                       lastUpdateUtcSeconds = 0.0;
-        double                       radioTextUtcSeconds  = 0.0;
+        double                       nowPlayingUtcSeconds = 0.0;
         double                       clockUtcSeconds      = 0.0;
         std::vector<EarlierItem>     earlier;
         std::deque<TrafficEntry>     trafficMessages;
         std::deque<QualitySample>    quality;
-        std::vector<std::uint32_t>   groupCounts;
+        GroupCounts                  groupCounts;
         std::vector<std::uint32_t>   decoderBlockCounts;
         std::array<std::uint32_t, 3> blockCounts{};
 
@@ -108,21 +117,32 @@ To tune from this panel, set `tune_targets` to "Tuner:station_frequency" and fee
                 forgetStation();
             }
             synchronised = tag.value_or<bool>(RDSDecoder::kSynchronisedKey, true);
-            if (next.radioText != station.radioText && !sameTextFilling(station.radioText, next.radioText)) {
+            if (itemChanged(next)) {
                 rememberNowPlaying();
-                radioTextUtcSeconds = utcSeconds;
+                nowPlayingUtcSeconds = utcSeconds;
             }
             if (next.clockTime && next.clockTime != station.clockTime) {
                 clockUtcSeconds = utcSeconds;
             }
             station     = std::move(next);
-            groupCounts = listOf<std::uint32_t>(tag, RDSDecoder::kGroupCountsKey);
+            groupCounts = groupCountsOf(tag);
             addQualitySample(utcSeconds, listOf<std::uint32_t>(tag, RDSDecoder::kBlockCountsKey));
             lastUpdateUtcSeconds = utcSeconds;
         }
 
+        [[nodiscard]] bool itemChanged(const RDSDecoder::Station& next) const {
+            if (!station.itemTitle.empty()) {
+                const bool artistChanged = !station.itemArtist.empty() && !next.itemArtist.empty() && station.itemArtist != next.itemArtist;
+                return station.itemTitle != next.itemTitle || artistChanged;
+            }
+            if (station.radioText.empty()) {
+                return !next.radioText.empty() || !next.itemTitle.empty();
+            }
+            return station.radioText != next.radioText && !sameTextFilling(station.radioText, next.radioText);
+        }
+
         void rememberNowPlaying() {
-            EarlierItem previous = earlierItemOf(station, radioTextUtcSeconds);
+            EarlierItem previous = earlierItemOf(station, nowPlayingUtcSeconds);
             if (previous.title.empty()) {
                 return;
             }
@@ -138,12 +158,29 @@ To tune from this panel, set `tune_targets` to "Tuner:station_frequency" and fee
             station              = {};
             synchronised         = false;
             lastUpdateUtcSeconds = 0.0;
-            radioTextUtcSeconds  = 0.0;
+            nowPlayingUtcSeconds = 0.0;
             clockUtcSeconds      = 0.0;
             quality.clear();
-            groupCounts.clear();
+            groupCounts = {};
             decoderBlockCounts.clear();
             blockCounts.fill(0U);
+        }
+
+        [[nodiscard]] static GroupCounts groupCountsOf(const gr::property_map& tag) {
+            const auto  counts = tag.value_or<gr::Tensor<std::uint32_t>>(RDSDecoder::kGroupCountsKey, {});
+            GroupCounts groups;
+            const auto  size = std::min(counts.size(), groups.byVersion.size());
+            for (std::size_t code = 0UZ; code < size; code += 2UZ) {
+                const auto group                      = code / 2UZ;
+                const auto a                          = counts[code];
+                const auto b                          = code + 1UZ < size ? counts[code + 1UZ] : 0U;
+                groups.byVersion[group]               = a;
+                groups.byVersion[kGroupTypes + group] = b;
+                const auto sum                        = std::uint64_t{a} + b;
+                groups.total += sum;
+                groups.peak = std::max(groups.peak, sum);
+            }
+            return groups;
         }
 
         void addQualitySample(double utcSeconds, std::vector<std::uint32_t> counts) {
@@ -267,30 +304,6 @@ To tune from this panel, set `tune_targets` to "Tuner:station_frequency" and fee
         }
     };
 
-    struct Colours {
-        ImU32 text;
-        ImU32 secondary;
-        ImU32 accent;
-        ImU32 success;
-        ImU32 warning;
-        ImU32 error;
-        ImU32 subtle;
-        ImU32 border;
-    };
-
-    struct Area {
-        float left;
-        float right;
-
-        [[nodiscard]] float width() const noexcept { return right - left; }
-    };
-
-    struct Pill {
-        std::string label;
-        ImU32       colour;
-        bool        on;
-    };
-
     struct HeardStation {
         double        lastHeardFrequency{};
         std::uint16_t programmeIdentification{};
@@ -308,14 +321,13 @@ To tune from this panel, set `tune_targets` to "Tuner:station_frequency" and fee
 
     std::shared_ptr<SignalSink>    _eventSink;
     Reception                      _reception;
-    double                         _lastTagUtcSeconds        = 0.0;
-    std::size_t                    _bitsAtRateStart          = 0UZ;
-    double                         _rateStartTime            = 0.0;
-    double                         _bitRate                  = 0.0;
+    double                         _lastTagUtcSeconds = 0.0;
+    std::size_t                    _bitsAtRateStart   = 0UZ;
+    double                         _rateStartTime     = 0.0;
+    std::optional<double>          _bitRate;
     double                         _heardFrequency           = 0.0;
     double                         _acceptTagsFromUtcSeconds = 0.0;
     std::map<double, HeardStation> _heardStations;
-    Colours                        _colours{};
 
     gr::work::Result work(std::size_t = std::numeric_limits<std::size_t>::max(), gr::device::DeviceContext& = gr::device::hostBackend()) noexcept { return {0UZ, 0UZ, gr::work::Status::OK}; }
 
@@ -358,7 +370,6 @@ To tune from this panel, set `tune_targets` to "Tuner:station_frequency" and fee
             _eventSink         = std::move(sink);
             _lastTagUtcSeconds = 0.0;
             _rateStartTime     = 0.0;
-            _bitRate           = 0.0;
             _heardFrequency    = 0.0;
             _reception         = {};
         }
@@ -392,24 +403,49 @@ To tune from this panel, set `tune_targets` to "Tuner:station_frequency" and fee
         const auto frame = prepareChartFrame(this->settings(), config);
         updateBitRate(readEvents());
 
-        _colours          = coloursOf();
-        const double  now = utcNow();
-        imw::Child    panel("##rdsPanel", frame.size, false, ImGuiWindowFlags_NoScrollbar);
-        imw::Disabled locked(frame.mode == ChartMode::Layout);
-        float         statusHeight = 0.f;
-        {
-            FontScope fontScope = font(&LookAndFeel::fontSmall);
-            statusHeight        = ImGui::GetTextLineHeight() + ImGui::GetStyle().ItemSpacing.y;
+        imw::Child        panel("##rdsPanel", frame.size, ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_None);
+        imw::Disabled     locked(frame.mode == ChartMode::Layout);
+        const auto&       look = LookAndFeel::instance();
+        imw::FontWithSize small(look.fontSmall(), look.relativeFontSize(look.fontSmall()));
+        const double      now = utcNow();
+        drawHeader(now);
+
+        const float   touchHeight = gAppState.compact ? look.chartStyle.tunerTouchSize : 0.f;
+        const auto    padding     = ImGui::GetStyle().FramePadding;
+        imw::StyleVar framePadding(ImGuiStyleVar_FramePadding, ImVec2(padding.x, std::max(padding.y, (touchHeight - ImGui::GetFontSize()) * .5f)));
+        bool          decoderVisible = false;
+        if (auto tabs = imw::TabBar("##rdsTabs", ImGuiTabBarFlags_DrawSelectedOverline | ImGuiTabBarFlags_FittingPolicyShrink)) {
+            const float footer      = ImGui::GetTextLineHeightWithSpacing() + ImGui::GetStyle().ItemSpacing.y;
+            const float height      = ImGui::GetContentRegionAvail().y - footer;
+            const bool  fixedHeader = !gAppState.compact && height >= ImGui::GetFrameHeight();
+            if (!fixedHeader && !locked) {
+                components::scrollCurrentWindowWithOneFinger();
+            }
+
+            const float width = (ImGui::GetContentRegionAvail().x - 3.f * ImGui::GetStyle().ItemInnerSpacing.x) / 4.f;
+            const auto  tab   = [&](const char* title, auto drawPage) {
+                ImGui::SetNextItemWidth(width);
+                if (auto item = imw::TabItem(title, nullptr, ImGuiTabItemFlags_None)) {
+                    std::optional<imw::Child> body;
+                    if (fixedHeader) {
+                        body.emplace("##body", ImVec2(0.f, height), ImGuiChildFlags_None, ImGuiWindowFlags_None);
+                        if (!locked) {
+                            components::scrollCurrentWindowWithOneFinger();
+                        }
+                    }
+                    drawPage();
+                }
+            };
+            tab("Recent", [&] { drawRecent(now); });
+            tab("Stations", [&] { drawStations(); });
+            tab("Details", [&] { drawDetails(now); });
+            tab("Decoder", [&] {
+                decoderVisible = true;
+                drawDecoder();
+            });
         }
-        if (tunerActive() && !_heardStations.empty()) {
-            card(ImGui::GetContentRegionAvail().x, [this](const Area& area) { drawHeardStations(area); });
-        }
-        if (_reception.lastUpdateUtcSeconds == 0.0) {
-            drawWaiting(std::max(0.f, ImGui::GetContentRegionAvail().y - statusHeight));
-        } else {
-            drawBody(statusHeight, now);
-        }
-        drawStatusLine(now);
+        ImGui::Separator();
+        drawStatus(now, decoderVisible);
         return gr::work::Status::OK;
     }
 
@@ -425,7 +461,11 @@ To tune from this panel, set `tune_targets` to "Tuner:station_frequency" and fee
         return heard.programmeIdentification == pi && (isTuned(frequency) || isTuned(heard.lastHeardFrequency));
     }
 
-    void tune(double frequency) { toolbar::sendToTargets(this->msgOut, tune_targets.value, frequency); }
+    void tune(double frequency) {
+        if (!TouchHandler<>::dragReleased) {
+            toolbar::sendToTargets(this->msgOut, tune_targets.value, frequency);
+        }
+    }
 
     void rememberStation() {
         const auto pi = _reception.station.programmeIdentification;
@@ -452,18 +492,13 @@ To tune from this panel, set `tune_targets` to "Tuner:station_frequency" and fee
 
     [[nodiscard]] static std::string_view programmeTypeName(std::uint8_t programmeType) noexcept { return programmeType < kProgrammeTypeNames.size() ? kProgrammeTypeNames[programmeType] : std::string_view{}; }
 
-    [[nodiscard]] static std::string frequencyList(const std::vector<float>& frequencies) {
-        if (frequencies.empty()) {
-            return {};
-        }
+    [[nodiscard]] static std::string frequencyList(std::span<const float> frequencies) {
         std::string list;
         for (const float frequency : frequencies) {
             list += std::format("{}{:.1f}", list.empty() ? "" : kSeparator, frequency);
         }
         return list + " MHz";
     }
-
-    [[nodiscard]] static std::string groupName(std::size_t groupCode) { return std::format("{}{}", groupCode >> 1U, (groupCode & 1U) != 0U ? 'B' : 'A'); }
 
     [[nodiscard]] static std::string durationText(double seconds) {
         seconds = std::max(0.0, seconds);
@@ -483,15 +518,13 @@ To tune from this panel, set `tune_targets` to "Tuner:station_frequency" and fee
         return sys_seconds{seconds{clockTime}} + minutes{localTimeOffset} + seconds{static_cast<std::int64_t>(std::max(0.0, secondsSinceReceived))};
     }
 
-    [[nodiscard]] static std::string clockTimeText(std::int64_t clockTime, std::int32_t localTimeOffset, double secondsSinceReceived) { return std::format("{:%H:%M:%S}", localClock(clockTime, localTimeOffset, secondsSinceReceived)); }
+    [[nodiscard]] static std::string clockTimeText(std::int64_t clockTime, std::int32_t localTimeOffset, double secondsSinceReceived) { return std::format("{:%H:%M}", localClock(clockTime, localTimeOffset, secondsSinceReceived)); }
 
     [[nodiscard]] static std::string clockDateText(std::int64_t clockTime, std::int32_t localTimeOffset, double secondsSinceReceived) {
         const std::int32_t offset     = std::abs(localTimeOffset);
         const std::string  zoneMinute = offset % 60 == 0 ? std::string{} : std::format(":{:02}", offset % 60);
         return std::format("{:%Y-%m-%d}{}UTC{}{}{}", localClock(clockTime, localTimeOffset, secondsSinceReceived), kSeparator, localTimeOffset < 0 ? '-' : '+', offset / 60, zoneMinute);
     }
-
-    [[nodiscard]] static std::string percentText(std::uint32_t part, std::uint32_t total) { return total == 0U ? std::string("-") : std::format("{:.0f} %", 100.0 * static_cast<double>(part) / static_cast<double>(total)); }
 
     [[nodiscard]] static std::string shownText(std::string_view value) {
         std::string shown;
@@ -511,11 +544,26 @@ To tune from this panel, set `tune_targets` to "Tuner:station_frequency" and fee
         return first == std::string_view::npos ? std::string_view{} : value.substr(first, value.find_last_not_of(' ') - first + 1UZ);
     }
 
+    [[nodiscard]] static std::string serviceName(std::string_view value) {
+        const auto text = trimmed(value);
+        return shownText(text.empty() ? kNoName : text);
+    }
+
+    [[nodiscard]] static const char* flagText(std::optional<bool> flag, const char* on, const char* off, const char* unknown = "") {
+        if (!flag) {
+            return unknown;
+        }
+        return *flag ? on : off;
+    }
+
+    [[nodiscard]] static std::string joined(std::string_view left, std::string_view right) { return std::format("{}{}{}", left, left.empty() || right.empty() ? "" : kSeparator, right); }
+
     void updateBitRate(std::size_t bitCount) {
         const double now = ImGui::GetTime();
         if (_rateStartTime == 0.0 || bitCount < _bitsAtRateStart) {
             _bitsAtRateStart = bitCount;
             _rateStartTime   = now;
+            _bitRate.reset();
             return;
         }
         if (now - _rateStartTime < kBitRateInterval) {
@@ -526,522 +574,360 @@ To tune from this panel, set `tune_targets` to "Tuner:station_frequency" and fee
         _rateStartTime   = now;
     }
 
-    [[nodiscard]] static const ChartStyle& look() { return LookAndFeel::instance().chartStyle; }
-
-    [[nodiscard]] static ImU32 withAlpha(ImU32 colour, float alpha) {
-        ImVec4 value = ImGui::ColorConvertU32ToFloat4(colour);
-        value.w *= alpha;
-        return ImGui::ColorConvertFloat4ToU32(value);
-    }
-
-    [[nodiscard]] static Colours coloursOf() {
-        const auto& palette    = LookAndFeel::instance().palette();
-        const ImU32 textColour = ImGui::GetColorU32(ImGuiCol_Text);
-        return {
-            .text      = textColour,
-            .secondary = ImGui::GetColorU32(ImGuiCol_TextDisabled),
-            .accent    = ImGui::GetColorU32(ImGuiCol_CheckMark),
-            .success   = ImGui::GetColorU32(palette.status.success),
-            .warning   = ImGui::GetColorU32(palette.status.warning),
-            .error     = ImGui::GetColorU32(palette.status.error),
-            .subtle    = withAlpha(textColour, look().rdsUnlitAlpha),
-            .border    = ImGui::GetColorU32(ImGuiCol_Border),
-        };
-    }
-
-    static void text(std::string_view value, ImU32 colour) {
-        if (value.empty()) {
-            return;
-        }
-        imw::StyleNamedColor scoped(ImGuiCol_Text, colour);
-        ImGui::TextUnformatted(value.data(), value.data() + value.size());
-    }
-
-    static void textAt(ImVec2 position, ImU32 colour, std::string_view value) {
-        if (!value.empty()) {
-            ImGui::GetWindowDrawList()->AddText(position, colour, value.data(), value.data() + value.size());
-        }
-    }
-
-    static void flowNext(float right, float width) {
-        ImGui::SameLine();
-        if (ImGui::GetCursorScreenPos().x + width > right) {
-            ImGui::NewLine();
-        }
-    }
-
-    static void alignRight(float right, float width) {
-        flowNext(right, width);
-        const ImVec2 cursor = ImGui::GetCursorScreenPos();
-        ImGui::SetCursorScreenPos(ImVec2(std::max(cursor.x, right - width), cursor.y));
-    }
-
-    [[nodiscard]] static FontScope font(FontFace face) {
-        const LookAndFeel& lnf    = LookAndFeel::instance();
-        ImFont*            chosen = (lnf.*face)();
-        return FontScope(chosen, lnf.relativeFontSize(chosen));
-    }
-
-    [[nodiscard]] static ImVec2 textSize(std::string_view value) { return ImGui::CalcTextSize(value.data(), value.data() + value.size()); }
-
-    [[nodiscard]] static float localX(float screenX) { return screenX - ImGui::GetWindowPos().x + ImGui::GetScrollX(); }
-
-    [[nodiscard]] static std::string countTitle(std::string_view title, std::size_t count) { return std::format("{}{}{}", title, kSeparator, count); }
+    [[nodiscard]] static imw::FontWithSize font(ImFont* face) { return imw::FontWithSize(face, LookAndFeel::instance().relativeFontSize(face, ImGui::GetFont())); }
 
     [[nodiscard]] static double hertzOf(float megahertz) { return 1e3 * std::round(1e3 * static_cast<double>(megahertz)); }
 
-    template<typename Content>
-    void card(float width, Content&& content) const {
-        const ImVec2 padding = ImGui::GetStyle().WindowPadding;
-        const ImVec2 min     = ImGui::GetCursorScreenPos();
-        const Area   area{.left = min.x + padding.x, .right = min.x + width - padding.x};
-        ImGui::SetCursorScreenPos(min + padding);
-        ImGui::BeginGroup();
-        ImGui::PushTextWrapPos(localX(area.right));
-        content(area);
-        ImGui::PopTextWrapPos();
-        ImGui::EndGroup();
-        const ImVec2 max(min.x + width, ImGui::GetItemRectMax().y + padding.y);
-        ImGui::GetWindowDrawList()->AddRect(min, max, _colours.border, look().rdsRounding);
-        ImGui::SetCursorScreenPos(min);
-        ImGui::Dummy(max - min);
+    [[nodiscard]] bool waiting() const { return _reception.lastUpdateUtcSeconds == 0.0; }
+
+    [[nodiscard]] bool synced() const { return !waiting() && _reception.synchronised && (!_bitRate || *_bitRate > 0.0); }
+
+    [[nodiscard]] std::string blockPercent(std::size_t index) const {
+        const auto& counts = _reception.blockCounts;
+        const auto  total  = std::accumulate(counts.begin(), counts.end(), std::uint64_t{});
+        return total == 0U ? "-" : std::format("{:.1f}%", 100.0 * counts[index] / static_cast<double>(total));
     }
 
-    void cardHeader(const Area& area, std::string_view title, std::string_view aside = {}) const {
-        FontScope fontScope = font(&LookAndFeel::fontTiny);
-        text(title, _colours.secondary);
-        if (!aside.empty()) {
-            alignRight(area.right, textSize(aside).x);
-            text(aside, _colours.secondary);
-        }
-    }
-
-    void note(std::string_view value) const {
-        FontScope fontScope = font(&LookAndFeel::fontSmall);
-        text(value, _colours.secondary);
-    }
-
-    [[nodiscard]] static ImVec2 pillSize(std::string_view label) { return textSize(label) + look().rdsPillPadding * 2.f; }
-
-    bool pill(std::string_view label, ImU32 colour, bool on, bool clickable = false) const {
-        const ImVec2  min = ImGui::GetCursorScreenPos();
-        const ImRect  box(min, min + pillSize(label));
-        const ImGuiID id = clickable ? ImGui::GetID(label.data(), label.data() + label.size()) : 0U;
-        ImGui::ItemSize(box.GetSize(), look().rdsPillPadding.y);
-        if (!ImGui::ItemAdd(box, id)) {
+    static bool rightText(const std::string& value) {
+        const float right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
+        const float gap   = right - ImGui::GetItemRectMax().x - ImGui::CalcTextSize(value.c_str()).x;
+        if (gap < ImGui::GetStyle().ItemSpacing.x) {
             return false;
         }
-        bool       hovered = false;
-        bool       held    = false;
-        const bool pressed = clickable && ImGui::ButtonBehavior(box, id, &hovered, &held);
-        if (hovered) {
-            ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-        }
-        ImDrawList* drawList = ImGui::GetWindowDrawList();
-        const float rounding = .5f * box.GetHeight();
-        drawList->AddRectFilled(box.Min, box.Max, on ? withAlpha(colour, look().rdsLitAlpha) : _colours.subtle, rounding);
-        drawList->AddRect(box.Min, box.Max, (hovered || on) ? colour : _colours.border, rounding);
-        textAt(min + look().rdsPillPadding, on ? colour : _colours.secondary, label);
-        return pressed;
+        ImGui::SameLine(0.f, gap);
+        ImGui::TextUnformatted(value.c_str());
+        return true;
     }
 
-    void frequencyPill(const Area& area, int index, std::string_view label, double frequency, bool selected) {
-        if (index > 0) {
-            flowNext(area.right, pillSize(label).x);
-        }
-        imw::ChangeId pillScope(index);
-        if (pill(label, _colours.accent, selected, tunerActive())) {
-            tune(frequency);
-        }
-    }
-
-    static void alignTextToPills() {
-        ImGuiWindow* window               = ImGui::GetCurrentWindow();
-        window->DC.CurrLineSize.y         = std::max(window->DC.CurrLineSize.y, ImGui::GetTextLineHeight() + 2.f * look().rdsPillPadding.y);
-        window->DC.CurrLineTextBaseOffset = std::max(window->DC.CurrLineTextBaseOffset, look().rdsPillPadding.y);
-    }
-
-    void drawStation(const Area& area, double now) const {
-        const auto&                 station     = _reception.station;
-        const std::string_view      stationName = trimmed(station.programmeServiceName);
-        const std::string_view      typeName    = programmeTypeName(station.programmeType);
-        const std::array<Pill, 4UZ> flags{{
-            {.label = "TP", .colour = _colours.success, .on = station.trafficProgramme},
-            {.label = "TA", .colour = _colours.warning, .on = station.trafficAnnouncement.value_or(false)},
-            {.label = "stereo", .colour = _colours.accent, .on = station.stereo.value_or(false)},
-            {.label = station.music.value_or(true) ? "music" : "speech", .colour = _colours.accent, .on = station.music.has_value()},
-        }};
-        std::string                 tooltip;
+    void drawHeader(double now) const {
+        const auto& look    = LookAndFeel::instance();
+        const auto& station = _reception.station;
         {
-            FontScope fontScope = font(&LookAndFeel::fontBig);
-            alignTextToPills();
-            if (station.clockTime) {
-                const double age = now - _reception.clockUtcSeconds;
-                text(clockTimeText(*station.clockTime, station.localTimeOffset, age), _colours.secondary);
-                if (ImGui::IsItemHovered()) {
-                    tooltip = clockDateText(*station.clockTime, station.localTimeOffset, age);
+            const auto icon = font(look.fontIconsSolidLarge);
+            ImGui::TextColored(ImGui::GetStyleColorVec4(ImGuiCol_TextLink), "%s", kStationIcon);
+        }
+        ImGui::SameLine();
+        {
+            const auto heading = font(look.fontBig());
+            ImGui::TextUnformatted(waiting() ? "Waiting for RDS" : serviceName(station.programmeServiceName).c_str());
+        }
+        if (station_frequency.value > 0.0) {
+            ImGui::SameLine();
+            ImGui::Text("%g MHz", station_frequency.value / 1e6);
+        }
+        if (waiting()) {
+            ImGui::TextUnformatted("No station data yet");
+            return;
+        }
+        if (station.clockTime) {
+            const auto   clock = font(look.fontNormal());
+            const double age   = now - _reception.clockUtcSeconds;
+            if (rightText(clockTimeText(*station.clockTime, station.localTimeOffset, age)) && ImGui::IsItemHovered()) {
+                setTooltip("%s", clockDateText(*station.clockTime, station.localTimeOffset, age).c_str());
+            }
+        }
+        const auto subtitle = joined(programmeTypeName(station.programmeType), flagText(station.stereo, "Stereo", "Mono"));
+        ImGui::TextUnformatted(subtitle.c_str());
+
+        imw::StyleVar padding(ImGuiStyleVar_CellPadding, ImGui::GetStyle().WindowPadding);
+        if (auto programme = imw::Table("##programme", 1, ImGuiTableFlags_PadOuterX, ImVec2{}, 0.f)) {
+            ImGui::TableNextColumn();
+            ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg0, ImGui::GetColorU32(ImGuiCol_CheckMark, look.chartStyle.rdsProgrammeAlpha));
+            drawProgramme(now);
+        }
+    }
+
+    void drawProgramme(double now) const {
+        const auto& look    = LookAndFeel::instance();
+        const auto& station = _reception.station;
+        const bool  track   = !station.itemTitle.empty();
+        const bool  lost    = !synced();
+        const bool  traffic = station.trafficProgramme && station.trafficAnnouncement.value_or(false);
+        const auto& accent  = ImGui::GetStyleColorVec4(ImGuiCol_TextLink);
+        const char* label   = track ? "NOW PLAYING" : "RADIOTEXT";
+        if (lost) {
+            label = track ? "LAST TRACK" : "LAST RADIOTEXT";
+        } else if (traffic) {
+            label = "TRAFFIC ANNOUNCEMENT";
+        }
+        ImGui::TextColored(traffic || lost ? look.palette().status.warning : accent, "%s", label);
+        if (_reception.nowPlayingUtcSeconds > 0.0) {
+            rightText(ageText(now - _reception.nowPlayingUtcSeconds));
+        }
+        const auto& title = track ? station.itemTitle : station.radioText;
+        if (!title.empty()) {
+            const auto heading = font(track ? look.fontBigger() : look.fontNormal());
+            ImGui::TextWrapped("%s", shownText(title).c_str());
+        } else {
+            ImGui::TextUnformatted("No RadioText yet");
+        }
+        if (track && !station.itemArtist.empty()) {
+            const auto      artist = font(look.fontNormal());
+            imw::StyleColor colour(ImGuiCol_Text, accent);
+            ImGui::TextWrapped("%s", shownText(station.itemArtist).c_str());
+        }
+    }
+
+    void drawRecent(double now) const {
+        if (_reception.earlier.empty() || history_length.value == 0U) {
+            ImGui::TextUnformatted("No earlier songs or RadioText yet");
+            return;
+        }
+        if (auto table = imw::Table("##recent", 2, ImGuiTableFlags_BordersInnerH, ImVec2{}, 0.f)) {
+            ImGui::TableSetupColumn("Title", ImGuiTableColumnFlags_WidthStretch);
+            ImGui::TableSetupColumn("Age", ImGuiTableColumnFlags_WidthFixed);
+            for (const auto& item : _reception.earlier | std::views::reverse | std::views::take(history_length.value)) {
+                ImGui::TableNextColumn();
+                {
+                    const auto title = font(LookAndFeel::instance().fontNormal());
+                    ImGui::TextWrapped("%s", shownText(item.title).c_str());
                 }
+                if (!item.artist.empty()) {
+                    ImGui::TextWrapped("%s", shownText(item.artist).c_str());
+                }
+                ImGui::TableNextColumn();
+                ImGui::TextUnformatted(ageText(now - item.utcSeconds).c_str());
+            }
+        }
+    }
+
+    void drawStations() {
+        ImGui::SeparatorText("Heard stations · MHz");
+        if (_heardStations.empty()) {
+            ImGui::TextWrapped("%s", tunerActive() ? "No stations heard yet" : "Connect a tuner to remember stations");
+        } else {
+            imw::Disabled disabled(!tunerActive());
+            imw::StyleVar align(ImGuiStyleVar_SelectableTextAlign, ImVec2(0.f, .5f));
+            for (const auto& [frequency, heard] : _heardStations) {
+                const bool current = !waiting() && isCurrentStation(frequency, heard);
+                const auto label   = std::format("{:g} · {}{}", frequency / 1e6, heard.name, current ? "  ✓" : "");
+                if (selectable(label.c_str(), current, ImGuiSelectableFlags_None, ImVec2(0.f, ImGui::GetFrameHeight()))) {
+                    tune(frequency);
+                }
+            }
+        }
+        if (waiting()) {
+            return;
+        }
+        ImGui::SeparatorText("Alternative frequencies");
+        const auto& frequencies = _reception.station.alternativeFrequencies;
+        if (!tunerActive() && !frequencies.empty()) {
+            ImGui::TextWrapped("%s", frequencyList(frequencies).c_str());
+            return;
+        }
+        const float right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
+        bool        first = true;
+        for (const float mhz : frequencies) {
+            const double frequency = hertzOf(mhz);
+            if (isTuned(frequency)) {
+                continue;
+            }
+            const auto label = std::format("{:.1f} MHz", mhz);
+            if (!first && ImGui::GetItemRectMax().x + ImGui::GetStyle().ItemSpacing.x + imw::calcButtonSize(label.c_str()).x <= right) {
                 ImGui::SameLine();
             }
-            text(stationName.empty() ? std::string(kNoName) : shownText(stationName), _colours.text);
-            if (ImGui::IsItemHovered()) {
-                tooltip = std::format("PI {:04X}", station.programmeIdentification);
-                if (station.extendedCountryCode != 0U) {
-                    tooltip += std::format("{}ECC {:02X}", kSeparator, station.extendedCountryCode);
+            if (button(label.c_str())) {
+                tune(frequency);
+            }
+            first = false;
+        }
+        if (first) {
+            ImGui::TextUnformatted("No alternative frequencies received");
+        }
+    }
+
+    void drawDetails(double now) {
+        if (waiting()) {
+            ImGui::TextWrapped("Waiting for the first decoded RDS group.");
+            return;
+        }
+        const auto& station = _reception.station;
+        if (auto table = imw::Table("##details", 2, ImGuiTableFlags_None, ImVec2{}, 0.f)) {
+            const auto field = [](const char* label, const std::string& value) {
+                ImGui::TableNextColumn();
+                ImGui::TextWrapped("%s", label);
+                ImGui::TableNextColumn();
+                ImGui::TextWrapped("%s", value.empty() ? "-" : value.c_str());
+            };
+            field("Programme ID (PI)", std::format("{:04X}", station.programmeIdentification));
+            field("Country code (ECC)", station.extendedCountryCode ? std::format("{:02X}", station.extendedCountryCode) : "-");
+            field("Programme type", joined(programmeTypeName(station.programmeType), shownText(station.programmeTypeName)));
+            field("Audio", joined(flagText(station.stereo, "Stereo", "Mono"), flagText(station.music, "Music", "Speech")));
+            field("Traffic programme (TP)", station.trafficProgramme ? "Yes" : "No");
+            field("Announcement (TA)", flagText(station.trafficAnnouncement, station.trafficProgramme ? "Active" : "Other station", "Off"));
+            field("RadioText", shownText(station.radioText));
+        }
+
+        if (ImGui::CollapsingHeader(std::format("Other networks (EON) · {}###networks", station.otherNetworks.size()).c_str())) {
+            drawNetworks();
+        }
+        if (ImGui::CollapsingHeader(std::format("Traffic messages (TMC) · {}###traffic", _reception.trafficMessages.size()).c_str())) {
+            drawTraffic(now);
+        }
+    }
+
+    void drawNetworks() {
+        for (const auto& [pi, network] : _reception.station.otherNetworks) {
+            imw::ChangeId          id(pi);
+            const auto             label       = serviceName(network.programmeServiceName);
+            std::span<const float> frequencies = network.alternativeFrequencies;
+            if (tunerActive() && !frequencies.empty()) {
+                if (button(std::format("{} · {:.1f} MHz", label, frequencies.front()).c_str())) {
+                    tune(hertzOf(frequencies.front()));
                 }
-            }
-            flowNext(area.right, pillSize(typeName).x);
-            pill(typeName, _colours.accent, true);
-            if (ImGui::IsItemHovered() && !station.programmeTypeName.empty()) {
-                tooltip = station.programmeTypeName;
-            }
-            for (const Pill& flag : flags) {
-                flowNext(area.right, pillSize(flag.label).x);
-                pill(flag.label, flag.colour, flag.on);
-            }
-        }
-        if (!tooltip.empty()) {
-            setTooltip("%s", tooltip.c_str());
-        }
-    }
-
-    void drawNowPlaying(const Area& area, double now) const {
-        const auto&       station = _reception.station;
-        const std::string since   = _reception.radioTextUtcSeconds > 0.0 ? std::format("since {}", durationText(now - _reception.radioTextUtcSeconds)) : std::string{};
-        cardHeader(area, "NOW PLAYING", since);
-        {
-            FontScope fontScope = font(&LookAndFeel::fontBigger);
-            text(station.itemTitle, _colours.text);
-        }
-        {
-            FontScope fontScope = font(&LookAndFeel::fontBig);
-            text(station.itemArtist, _colours.accent);
-        }
-        if (station.radioText.empty()) {
-            note("no radio text yet");
-            return;
-        }
-        const bool hasItem   = !station.itemTitle.empty() || !station.itemArtist.empty();
-        FontScope  fontScope = font(hasItem ? &LookAndFeel::fontSmall : &LookAndFeel::fontBig);
-        text(shownText(station.radioText), hasItem ? _colours.secondary : _colours.text);
-    }
-
-    void drawEarlier(const Area& area, double now) const {
-        cardHeader(area, countTitle("EARLIER", _reception.earlier.size()));
-        if (_reception.earlier.empty()) {
-            note("nothing yet");
-            return;
-        }
-        for (const EarlierItem& item : _reception.earlier | std::views::reverse | std::views::take(history_length.value)) {
-            const bool  plain    = item.artist.empty();
-            const float top      = ImGui::GetCursorScreenPos().y;
-            float       ageWidth = 0.f;
-            {
-                FontScope         fontScope = font(&LookAndFeel::fontSmall);
-                const std::string age       = durationText(now - item.utcSeconds);
-                ageWidth                    = textSize(age).x;
-                textAt(ImVec2(area.right - ageWidth, top), _colours.secondary, age);
-            }
-            ImGui::PushTextWrapPos(localX(area.right - ageWidth - ImGui::GetStyle().ItemSpacing.x));
-            {
-                FontScope fontScope = font(plain ? &LookAndFeel::fontSmall : &LookAndFeel::fontNormal);
-                text(item.title, plain ? _colours.secondary : _colours.text);
-            }
-            if (!plain) {
-                FontScope fontScope = font(&LookAndFeel::fontSmall);
-                text(item.artist, _colours.secondary);
-            }
-            ImGui::PopTextWrapPos();
-        }
-    }
-
-    void drawHeardStations(const Area& area) {
-        cardHeader(area, countTitle("HEARD STATIONS", _heardStations.size()), "click to tune");
-        FontScope        fontScope = font(&LookAndFeel::fontSmall);
-        imw::ChangeStrId flowScope("##rdsHeard");
-        int              index = 0;
-        for (const auto& [frequency, heard] : _heardStations) {
-            frequencyPill(area, index++, std::format("{} {:g}", heard.name, frequency / 1e6), frequency, isCurrentStation(frequency, heard));
-        }
-    }
-
-    void drawFrequencies(const Area& area) {
-        const auto& frequencies = _reception.station.alternativeFrequencies;
-        const bool  tunable     = tunerActive();
-        cardHeader(area, countTitle("ALTERNATIVE FREQUENCIES (MHz)", frequencies.size()), tunable ? "click to tune" : "");
-        if (frequencies.empty()) {
-            note("none received yet");
-            return;
-        }
-        FontScope        fontScope = font(&LookAndFeel::fontSmall);
-        imw::ChangeStrId flowScope("##rdsAlternative");
-        int              index = 0;
-        for (const float frequency : frequencies) {
-            const double frequencyHz = hertzOf(frequency);
-            frequencyPill(area, index++, std::format("{:.1f}", frequency), frequencyHz, tunable && isTuned(frequencyHz));
-        }
-    }
-
-    void drawNetwork(const Area& area) {
-        const auto& networks = _reception.station.otherNetworks;
-        const bool  tunable  = tunerActive();
-        cardHeader(area, countTitle("NETWORK", networks.size()), tunable ? "other stations of this network, click to tune" : "other stations of this network");
-        if (networks.empty()) {
-            note("no other network stations received yet");
-            return;
-        }
-        FontScope fontScope = font(&LookAndFeel::fontSmall);
-        if (!ImGui::BeginTable("##rdsNetwork", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit, ImVec2(area.width(), 0.f))) {
-            return;
-        }
-        ImGui::TableSetupColumn("name");
-        ImGui::TableSetupColumn("PI");
-        ImGui::TableSetupColumn("frequencies", ImGuiTableColumnFlags_WidthStretch);
-        ImGui::TableSetupColumn("traffic");
-        for (const auto& [programmeIdentification, network] : networks) {
-            const bool        announcing  = network.trafficAnnouncement.value_or(false);
-            const std::string networkName = network.programmeServiceName.empty() ? std::string(kNoName) : network.programmeServiceName;
-            ImGui::TableNextRow();
-            if (announcing) {
-                ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg1, withAlpha(_colours.warning, look().rdsLitAlpha));
-            }
-            ImGui::TableNextColumn();
-            if (tunable && !network.alternativeFrequencies.empty()) {
-                imw::ChangeId rowScope(programmeIdentification);
-                if (ImGui::Selectable(networkName.c_str(), false, ImGuiSelectableFlags_SpanAllColumns)) {
-                    tune(hertzOf(network.alternativeFrequencies.front()));
-                }
-                if (ImGui::IsItemHovered()) {
-                    setTooltip("tune to %.1f MHz", static_cast<double>(network.alternativeFrequencies.front()));
-                }
+                frequencies = frequencies.subspan(1UZ);
             } else {
-                text(networkName, _colours.text);
+                ImGui::TextUnformatted(label.c_str());
             }
-            ImGui::TableNextColumn();
-            text(std::format("{:04X}", programmeIdentification), _colours.secondary);
-            ImGui::TableNextColumn();
-            text(frequencyList(network.alternativeFrequencies), _colours.secondary);
-            ImGui::TableNextColumn();
-            text("TP", network.trafficProgramme ? _colours.success : _colours.border);
+            ImGui::Text("PI %04X · TP %s · TA %s", static_cast<unsigned>(pi), network.trafficProgramme ? "on" : "off", flagText(network.trafficAnnouncement, "on", "off", "-"));
+            if (!frequencies.empty()) {
+                ImGui::TextWrapped("%s", frequencyList(frequencies).c_str());
+            }
+        }
+    }
+
+    void drawTraffic(double now) const {
+        ImGui::TextUnformatted("Raw codes received this session");
+        for (const auto& [utcSeconds, message] : _reception.trafficMessages | std::views::reverse) {
+            ImGui::Separator();
+            ImGui::TextWrapped("%s", std::format("Event {} · Location {} · {}", message.event, message.location, ageText(now - utcSeconds)).c_str());
+            auto details = std::format("{} · Extent {}", message.direction ? "Negative" : "Positive", message.extent);
+            if (message.duration) {
+                details += std::format(" · Duration code {}", *message.duration);
+            }
+            ImGui::TextWrapped("%s", details.c_str());
+        }
+    }
+
+    void drawDecoder() {
+        if (waiting()) {
+            ImGui::TextWrapped("Waiting for the first decoded RDS group.");
+            return;
+        }
+        if (auto table = imw::Table("##quality", 3, ImGuiTableFlags_None, ImVec2{}, 0.f)) {
+            const auto& look   = LookAndFeel::instance();
+            const auto& status = look.palette().status;
+            const auto  metric = [&](std::size_t index, const char* label, const ImVec4& colour) {
+                ImGui::TableNextColumn();
+                ImGui::TextUnformatted(label);
+                const auto large = font(look.fontBig());
+                ImGui::TextColored(colour, "%s", blockPercent(index).c_str());
+            };
+            metric(RDSDecoder::kErrorFreeBlocks, "Error-free", status.success);
+            metric(RDSDecoder::kCorrectedBlocks, "Corrected", status.warning);
+            metric(RDSDecoder::kLostBlocks, "Lost", status.error);
+        }
+        drawTrend();
+        drawGroups();
+    }
+
+    void drawTrend() {
+        auto& samples = _reception.quality;
+        ImGui::TextUnformatted("Error-free blocks");
+        if (samples.size() < 2UZ) {
+            ImGui::TextUnformatted("Waiting for more samples");
+            return;
+        }
+        rightText(std::format("Last {} samples", samples.size()));
+        const auto&  look = LookAndFeel::instance();
+        const ImVec2 size(ImGui::GetContentRegionAvail().x, look.chartStyle.rdsGraphHeightLines * ImGui::GetTextLineHeight());
+        if (ImPlot::BeginPlot("##trend", size, kPlotFlags)) {
+            const double lower  = std::ranges::min(samples, {}, &QualitySample::errorFreePercent).errorFreePercent < 90.f ? 0.0 : 90.0;
+            const double margin = .05 * (100.0 - lower);
+            ImPlot::SetupAxes(nullptr, nullptr, ImPlotAxisFlags_NoDecorations, ImPlotAxisFlags_NoTickMarks);
+            ImPlot::SetupAxesLimits(0.0, static_cast<double>(samples.size() - 1UZ), lower - margin, 100.0 + margin, ImPlotCond_Always);
+            ImPlot::SetupAxisFormat(ImAxis_Y1, "%.0f%%");
+            ImPlot::SetupAxisTicks(ImAxis_Y1, lower, 100.0, 3);
+            ImPlot::SetNextLineStyle(look.palette().status.success, look.chartStyle.rdsLineWidth);
+            const auto point = [](int index, void* data) {
+                const auto& history = *static_cast<const std::deque<QualitySample>*>(data);
+                return ImPlotPoint(index, static_cast<double>(history[static_cast<std::size_t>(index)].errorFreePercent));
+            };
+            ImPlot::PlotLineG("##errorFree", point, &samples, static_cast<int>(samples.size()));
+            ImPlot::EndPlot();
+        }
+    }
+
+    void drawGroups() const {
+        const auto& groups = _reception.groupCounts;
+        ImGui::TextUnformatted("RDS groups");
+        rightText(std::format("{} total", groups.total));
+
+        const auto&  look = LookAndFeel::instance();
+        const ImVec2 size(ImGui::GetContentRegionAvail().x, look.chartStyle.rdsGroupHeightLines * ImGui::GetTextLineHeight());
+        if (!ImPlot::BeginPlot("##groups", size, kPlotFlags & ~ImPlotFlags_NoLegend)) {
+            return;
+        }
+        const double top         = 2.0 * std::max(1.0, std::ceil(static_cast<double>(groups.peak) / 2.0));
+        const auto&  style       = ImPlot::GetStyle();
+        const float  yLabelWidth = ImGui::CalcTextSize(std::format("{:.0f}", top).c_str()).x;
+        const float  plotWidth   = size.x - 2.f * style.PlotPadding.x - style.LabelPadding.x - yLabelWidth;
+        const bool   narrow      = plotWidth < kGroupTypes * (ImGui::CalcTextSize("15").x + ImGui::GetStyle().ItemInnerSpacing.x);
+        ImPlot::SetupAxes(nullptr, nullptr, ImPlotAxisFlags_NoGridLines | ImPlotAxisFlags_NoTickMarks, ImPlotAxisFlags_NoTickMarks);
+        ImPlot::SetupAxesLimits(-.5, kGroupTypes - .5, 0.0, top, ImPlotCond_Always);
+        ImPlot::SetupAxisFormat(ImAxis_Y1, "%.0f");
+        ImPlot::SetupAxisTicks(ImAxis_X1, 0.0, kGroupTypes - 1.0, narrow ? 6 : static_cast<int>(kGroupTypes));
+        ImPlot::SetupAxisTicks(ImAxis_Y1, 0.0, top, 3);
+        ImPlot::SetupLegend(ImPlotLocation_South, ImPlotLegendFlags_Outside | ImPlotLegendFlags_Horizontal | ImPlotLegendFlags_NoButtons | ImPlotLegendFlags_NoMenus);
+
+        const char* versions[]{narrow ? "A" : "Version A", narrow ? "B" : "Version B"};
+        const auto& versionA = look.palette().highlights[0];
+        const auto& versionB = look.palette().highlights[2];
+        ImPlot::PushStyleColor(ImPlotCol_Fill, versionB);
+        ImPlot::SetNextFillStyle(versionA);
+        ImPlot::PlotBarGroups(versions, groups.byVersion.data(), 2, kGroupTypes, static_cast<double>(look.chartStyle.rdsBarWidth), 0.0, ImPlotBarGroupsFlags_Stacked);
+        ImPlot::PopStyleColor();
+
+        const bool dragged = ImGui::GetIO().MouseSource == ImGuiMouseSource_TouchScreen && TouchHandler<>::fingerDragged;
+        if (!dragged && ImGui::IsItemHovered()) {
+            const auto point = ImPlot::GetPlotMousePos();
+            if (ImPlot::GetPlotLimits().Contains(point)) {
+                const auto group = std::min(static_cast<std::size_t>(point.x + .5), kGroupTypes - 1UZ);
+                setTooltip("%s", groupTooltip(group).c_str());
+            }
+        }
+        ImPlot::EndPlot();
+    }
+
+    [[nodiscard]] std::string groupTooltip(std::size_t group) const {
+        static constexpr auto kNames = [] {
+            struct Names {
+                const char* a = "Open data";
+                const char* b = "Open data";
+            };
+            std::array<Names, kGroupTypes> names{};
+            names[0]    = {"Station name and frequencies", "Station name"};
+            names[1].a  = "Slow labelling codes";
+            names[2]    = {"RadioText (64 characters)", "RadioText (32 characters)"};
+            names[3].a  = "Application identification";
+            names[4].a  = "Clock time and date";
+            names[8].a  = "Traffic messages or open data";
+            names[10].a = "Programme type name";
+            names[14]   = {"Other networks", "Traffic announcement switching"};
+            names[15]   = {"Long station name", "Fast switching"};
+            return names;
+        }();
+        const auto& counts = _reception.groupCounts.byVersion;
+        return std::format("{0}A  {1} · {2}\n{0}B  {3} · {4}", group, counts[group], kNames[group].a, counts[kGroupTypes + group], kNames[group].b);
+    }
+
+    void drawStatus(double now, bool decoderVisible) const {
+        const auto& status = LookAndFeel::instance().palette().status;
+        const bool  locked = synced();
+        {
+            imw::StyleColor colour(ImGuiCol_Text, locked ? status.success : status.warning);
+            ImGui::BulletText("%s", waiting() ? "Waiting for sync" : locked ? "RDS synced" : "Sync lost");
+        }
+        if (_bitRate) {
             ImGui::SameLine();
-            text("TA", announcing ? _colours.warning : _colours.border);
+            ImGui::Text("%.0f bit/s", *_bitRate);
         }
-        ImGui::EndTable();
-    }
-
-    void drawTraffic(const Area& area, double now) const {
-        cardHeader(area, countTitle("TRAFFIC MESSAGES", _reception.trafficMessages.size()), "TMC");
-        if (_reception.trafficMessages.empty()) {
-            note("no traffic messages (TMC) received yet");
-            return;
-        }
-        {
-            FontScope fontScope = font(&LookAndFeel::fontSmall);
-            if (ImGui::BeginTable("##rdsTraffic", static_cast<int>(kTrafficColumns.size()), ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_SizingStretchProp, ImVec2(area.width(), 0.f))) {
-                for (const std::string_view column : kTrafficColumns) {
-                    ImGui::TableSetupColumn(column.data());
-                }
-                ImGui::TableHeadersRow();
-                for (const auto& [utcSeconds, message] : _reception.trafficMessages | std::views::reverse) {
-                    ImGui::TableNextRow();
-                    ImGui::TableNextColumn();
-                    text(durationText(now - utcSeconds), _colours.secondary);
-                    for (const std::string& value : {std::format("{}", message.event), std::format("{}", message.location), std::format("{}", message.extent), std::string(message.direction ? "negative" : "positive"), message.duration ? std::format("{}", *message.duration) : std::string("-")}) {
-                        ImGui::TableNextColumn();
-                        text(value, _colours.text);
-                    }
-                }
-                ImGui::EndTable();
+        if (!waiting()) {
+            if (decoderVisible || !locked || _reception.quality.empty()) {
+                rightText("Data " + ageText(now - _reception.lastUpdateUtcSeconds));
+            } else {
+                rightText(blockPercent(RDSDecoder::kErrorFreeBlocks) + " error-free");
             }
-        }
-        FontScope fontScope = font(&LookAndFeel::fontTiny);
-        text("Raw TMC numbers. Translating them needs the licensed location tables.", _colours.secondary);
-    }
-
-    void drawReception(const Area& area, double now) const {
-        const std::uint32_t groupTotal = std::accumulate(_reception.groupCounts.begin(), _reception.groupCounts.end(), 0U);
-        cardHeader(area, "RECEPTION", std::format("{} groups", groupTotal));
-        if (!_reception.quality.empty()) {
-            drawBlockQuality(area, now);
-        }
-        drawGroupHistogram(area, groupTotal);
-    }
-
-    void drawBlockQuality(const Area& area, double now) const {
-        const auto&         counts = _reception.blockCounts;
-        const std::uint32_t blocks = counts[0] + counts[1] + counts[2];
-        {
-            FontScope                                                 fontScope = font(&LookAndFeel::fontSmall);
-            const std::array<std::pair<std::string_view, ImU32>, 3UZ> parts{{{"error-free", _colours.success}, {"corrected", _colours.warning}, {"lost", _colours.error}}};
-            for (std::size_t i = 0UZ; i < parts.size(); ++i) {
-                const std::string label = std::format("{} {}", parts[i].first, percentText(counts[i], blocks));
-                if (i > 0UZ) {
-                    flowNext(area.right, textSize(label).x);
-                }
-                text(label, parts[i].second);
-            }
-        }
-        drawTrend(area, now);
-    }
-
-    void drawTrend(const Area& area, double now) const {
-        const auto& quality   = _reception.quality;
-        FontScope   fontScope = font(&LookAndFeel::fontTiny);
-        if (quality.size() < 2UZ) {
-            text("error-free trend follows", _colours.secondary);
-            return;
-        }
-        const ImVec2        min = ImGui::GetCursorScreenPos();
-        const ImVec2        max(area.right, min.y + look().rdsGraphHeightLines * ImGui::GetTextLineHeight());
-        const float         lowest = std::min(90.f, std::ranges::min(quality, {}, &QualitySample::errorFreePercent).errorFreePercent);
-        std::vector<ImVec2> points;
-        points.reserve(quality.size());
-        for (std::size_t i = 0UZ; i < quality.size(); ++i) {
-            const float x = min.x + (max.x - min.x) * static_cast<float>(i) / static_cast<float>(quality.size() - 1UZ);
-            points.emplace_back(x, max.y - (quality[i].errorFreePercent - lowest) / (100.f - lowest) * (max.y - min.y));
-        }
-        ImGui::GetWindowDrawList()->AddPolyline(points.data(), static_cast<int>(points.size()), _colours.success, ImDrawFlags_None, look().rdsLineWidth);
-        ImGui::Dummy(max - min);
-        text(std::format("error-free blocks, last {}", durationText(now - quality.front().utcSeconds)), _colours.secondary);
-    }
-
-    void drawGroupHistogram(const Area& area, std::uint32_t groupTotal) const {
-        std::string tooltip;
-        {
-            FontScope fontScope = font(&LookAndFeel::fontTiny);
-            text("GROUP TYPES", _colours.secondary);
-            std::vector<std::pair<std::size_t, std::uint32_t>> groups;
-            for (std::size_t code = 0UZ; code < _reception.groupCounts.size(); ++code) {
-                if (_reception.groupCounts[code] > 0U) {
-                    groups.emplace_back(code, _reception.groupCounts[code]);
-                }
-            }
-            if (groups.empty()) {
-                text("no groups yet", _colours.secondary);
-                return;
-            }
-            const std::uint32_t largest  = std::ranges::max(groups | std::views::values);
-            const float         line     = ImGui::GetTextLineHeight();
-            const ImVec2        top      = ImGui::GetCursorScreenPos();
-            const float         bottom   = top.y + 2.f * look().rdsGraphHeightLines * line;
-            const float         slot     = area.width() / static_cast<float>(groups.size());
-            const float         barWidth = std::min(slot - ImGui::GetStyle().ItemSpacing.x, 2.f * line);
-            ImDrawList*         drawList = ImGui::GetWindowDrawList();
-            for (std::size_t i = 0UZ; i < groups.size(); ++i) {
-                const auto& [code, groupCount] = groups[i];
-                const float       left         = area.left + static_cast<float>(i) * slot;
-                const float       barLeft      = left + .5f * (slot - barWidth);
-                const float       barHeight    = std::max(look().rdsLineWidth, (bottom - top.y) * static_cast<float>(groupCount) / static_cast<float>(largest));
-                const std::string groupLabel   = groupName(code);
-                const float       labelWidth   = textSize(groupLabel).x;
-                drawList->AddRectFilled(ImVec2(barLeft, bottom - barHeight), ImVec2(barLeft + barWidth, bottom), _colours.accent);
-                if (labelWidth <= slot) {
-                    textAt(ImVec2(left + .5f * (slot - labelWidth), bottom), _colours.secondary, groupLabel);
-                }
-                if (ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(ImVec2(left, top.y), ImVec2(left + slot, bottom + line))) {
-                    tooltip = std::format("{}{}{}{}{} groups", groupLabel, kSeparator, percentText(groupCount, groupTotal), kSeparator, groupCount);
-                }
-            }
-            ImGui::Dummy(ImVec2(area.width(), bottom + line - top.y));
-        }
-        if (!tooltip.empty()) {
-            setTooltip("%s", tooltip.c_str());
-        }
-    }
-
-    void drawBody(float statusHeight, double now) {
-        const float width = ImGui::GetContentRegionAvail().x;
-        const bool  wide  = width >= look().rdsTwoColumnMinWidth;
-        card(width, [this, now](const Area& area) { drawStation(area, now); });
-        card(width, [this, now](const Area& area) { drawNowPlaying(area, now); });
-        imw::Child sections("##rdsSections", ImVec2(0.f, std::max(0.f, ImGui::GetContentRegionAvail().y - statusHeight)), ImGuiChildFlags_None, ImGuiWindowFlags_None);
-        drawSections(wide, now);
-    }
-
-    void drawSections(bool wide, double now) {
-        const float width       = ImGui::GetContentRegionAvail().x;
-        const auto  earlier     = [this, now](const Area& area) { drawEarlier(area, now); };
-        const auto  frequencies = [this](const Area& area) { drawFrequencies(area); };
-        const auto  network     = [this](const Area& area) { drawNetwork(area); };
-        const auto  traffic     = [this, now](const Area& area) { drawTraffic(area, now); };
-        const auto  reception   = [this, now](const Area& area) { drawReception(area, now); };
-        if (!wide) {
-            card(width, earlier);
-            card(width, frequencies);
-            card(width, network);
-            card(width, traffic);
-            card(width, reception);
-            return;
-        }
-        const float columnWidth = .5f * (width - ImGui::GetStyle().ItemSpacing.x);
-        ImGui::BeginGroup();
-        card(columnWidth, earlier);
-        card(columnWidth, traffic);
-        ImGui::EndGroup();
-        ImGui::SameLine();
-        ImGui::BeginGroup();
-        card(columnWidth, frequencies);
-        card(columnWidth, network);
-        card(columnWidth, reception);
-        ImGui::EndGroup();
-    }
-
-    void drawWaiting(float height) const {
-        const ImVec2      top      = ImGui::GetCursorScreenPos();
-        const float       width    = ImGui::GetContentRegionAvail().x;
-        constexpr auto    kTitle   = std::string_view("Waiting for RDS station data");
-        const std::string subtitle = _bitRate > 0.0 ? std::format("RDS bits arrive at {:.0f} bit/s", _bitRate) : std::string("no RDS bits yet");
-        ImGui::SetCursorScreenPos(ImVec2(top.x, top.y + .4f * height));
-        {
-            FontScope fontScope = font(&LookAndFeel::fontBig);
-            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + .5f * (width - textSize(kTitle).x));
-            text(kTitle, _colours.text);
-        }
-        {
-            FontScope fontScope = font(&LookAndFeel::fontSmall);
-            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + .5f * (width - textSize(subtitle).x));
-            text(subtitle, _colours.secondary);
-        }
-        ImGui::SetCursorScreenPos(top);
-        ImGui::Dummy(ImVec2(width, height));
-    }
-
-    void drawStatusLine(double now) const {
-        FontScope   fontScope = font(&LookAndFeel::fontSmall);
-        const float height    = ImGui::GetTextLineHeight();
-        ImGui::SetCursorPosY(std::max(ImGui::GetCursorPosY(), ImGui::GetWindowHeight() - height - ImGui::GetStyle().WindowPadding.y));
-        const ImVec2 top       = ImGui::GetCursorScreenPos();
-        const float  right     = top.x + ImGui::GetContentRegionAvail().x;
-        const float  gap       = ImGui::GetStyle().ItemSpacing.x;
-        const bool   receiving = _bitRate > 0.0;
-        ImGui::GetWindowDrawList()->AddCircleFilled(ImVec2(top.x + look().rdsDotRadius, top.y + .5f * height), look().rdsDotRadius, receiving ? _colours.success : _colours.secondary);
-        std::string status = receiving ? std::format("{:.0f} bit/s", _bitRate) : std::string("no RDS bits");
-        if (!_reception.quality.empty()) {
-            const std::uint32_t blocks = _reception.blockCounts[0] + _reception.blockCounts[1] + _reception.blockCounts[2];
-            status += std::format("{}{} error-free", kSeparator, percentText(_reception.blockCounts[0], blocks));
-        }
-        status += kSeparator;
-        if (_reception.lastUpdateUtcSeconds == 0.0) {
-            status += "no station data yet";
-        } else if (_reception.synchronised) {
-            status += std::format("data {}", ageText(now - _reception.lastUpdateUtcSeconds));
-        } else {
-            status += std::format("RDS sync lost{}data {}", kSeparator, ageText(now - _reception.lastUpdateUtcSeconds));
-        }
-        ImGui::SetCursorScreenPos(ImVec2(top.x + 2.f * look().rdsDotRadius + gap, top.y));
-        text(status, _colours.secondary);
-        if (_reception.lastUpdateUtcSeconds == 0.0) {
-            return;
-        }
-        const std::string_view stationName = trimmed(_reception.station.programmeServiceName);
-        std::string            identity    = std::format("{}{}PI {:04X}", stationName.empty() ? kNoName : stationName, kSeparator, _reception.station.programmeIdentification);
-        if (tunerActive()) {
-            identity += std::format("{}{:g} MHz", kSeparator, station_frequency.value / 1e6);
-        }
-        const float identityWidth = textSize(identity).x;
-        if (ImGui::GetItemRectMax().x + gap + identityWidth <= right) {
-            ImGui::SetCursorScreenPos(ImVec2(right - identityWidth, top.y));
-            text(identity, _colours.secondary);
         }
     }
 
