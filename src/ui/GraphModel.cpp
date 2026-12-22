@@ -1079,6 +1079,12 @@ gr::property_map edgeDataFromEmplaceReply(const gr::property_map& reply) {
 }
 } // namespace
 
+bool UiGraphModel::isRepeatedError(const gr::Message& message, std::string_view text, std::chrono::steady_clock::time_point now) {
+    const auto window = LookAndFeel::instance().notificationRepeatWindow;
+    std::erase_if(_lastErrorTimes, [&](const auto& entry) { return now - entry.second > window; });
+    return !_lastErrorTimes.insert_or_assign(std::format("{}:{}:{}", gr::message::serviceName(message), gr::message::endpoint(message), text), now).second;
+}
+
 bool UiGraphModel::apply(const gr::Message& message) {
     namespace graph     = gr::graph::property;
     namespace scheduler = gr::scheduler::property;
@@ -1090,7 +1096,12 @@ bool UiGraphModel::apply(const gr::Message& message) {
 
     const auto payload = gr::message::data(message);
     if (!payload) {
-        components::Notification::error(std::format("Received an error: {}\n", payload.error().message));
+        const auto& text = payload.error().message;
+        if (gr::message::cmd(message) == gr::message::Command::Notify && isRepeatedError(message, text, std::chrono::steady_clock::now())) {
+            gr::log::error("Received an error: {}", text);
+        } else {
+            components::Notification::error(std::format("Received an error: {}\n", text));
+        }
         return false;
     }
     const gr::property_map data(*payload);
