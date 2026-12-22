@@ -13,6 +13,7 @@
 #include <print>
 #include <stack>
 #include <unordered_map>
+#include <vector>
 
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -68,6 +69,19 @@ struct Pinch {
     return ImRect(topLeft, topLeft + canvas.GetSize() / zoom);
 }
 
+[[nodiscard]] inline bool isEmulatedPointerEvent(const SDL_Event& event) {
+    switch (event.type) {
+    case SDL_EVENT_MOUSE_MOTION: return event.motion.which == SDL_TOUCH_MOUSEID;
+    case SDL_EVENT_MOUSE_BUTTON_DOWN:
+    case SDL_EVENT_MOUSE_BUTTON_UP: return event.button.which == SDL_TOUCH_MOUSEID;
+    case SDL_EVENT_FINGER_DOWN:
+    case SDL_EVENT_FINGER_MOTION:
+    case SDL_EVENT_FINGER_UP:
+    case SDL_EVENT_FINGER_CANCELED: return event.tfinger.touchID == SDL_MOUSE_TOUCHID || event.tfinger.touchID == SDL_PEN_TOUCHID;
+    default: return false;
+    }
+}
+
 template<typename ClockSourceType = std::chrono::system_clock, bool zoomViaMouseWheel = false>
 struct TouchHandler {
     using TimePoint                                        = std::chrono::time_point<ClockSourceType>;
@@ -98,12 +112,14 @@ struct TouchHandler {
     static inline float                              gestureRotationRad = 0.0f;
     static inline float                              gestureRotationDeg = 0.0f;
 
-    static inline bool        diagnostics         = false; // prints and draws finger/gesture state
-    static inline std::size_t nFingers            = 0;
-    static inline bool        fingerDown          = false;
-    static inline bool        fingerUp            = false;
-    static inline bool        touchActive         = false;
-    static inline bool        singleFingerClicked = false;
+    static inline bool               diagnostics    = false; // prints and draws finger/gesture state
+    static inline std::size_t        nFingers       = 0;
+    static inline bool               fingerDown     = false;
+    static inline bool               fingerUp       = false;
+    static inline bool               touchActive    = false;
+    static inline bool               ownsLeftButton = false;
+    static inline bool               fingerDragged  = false;
+    static inline std::vector<ImU32> cancelledReleaseIds;
 
     inline static std::map<ImGuiID, std::pair<bool, ImPlotRange>[ImAxis_COUNT]>                           plotLimits;
     inline static std::map<ImGuiID, std::pair<std::array<float, 2>, std::pair<ImPlotRange, ImPlotRange>>> initialAxisData;
@@ -150,13 +166,41 @@ struct TouchHandler {
         }
     }
 
+    [[nodiscard]] static bool leftButtonDown() {
+        const auto& context = *ImGui::GetCurrentContext();
+        const auto  pending = std::ranges::find_last_if(context.InputEventsQueue, [](const ImGuiInputEvent& event) { return event.Type == ImGuiInputEventType_MouseButton && event.MouseButton.Button == ImGuiMouseButton_Left; });
+        return pending.empty() ? context.IO.MouseDown[ImGuiMouseButton_Left] : pending.front().MouseButton.Down;
+    }
+
+    static void movePointer(std::size_t fingerIndex) {
+        ImGuiIO&     io     = ImGui::GetIO();
+        const ImVec2 offset = fingerPos[fingerIndex] - fingerPosDown[fingerIndex];
+        fingerDragged       = fingerDragged || ImLengthSqr(offset) >= io.MouseDragThreshold * io.MouseDragThreshold;
+        io.AddMouseSourceEvent(ImGuiMouseSource_TouchScreen);
+        io.AddMousePosEvent(fingerPos[fingerIndex].x, fingerPos[fingerIndex].y);
+    }
+
+    static void releasePointer(bool cancelled) {
+        if (!ownsLeftButton) {
+            return;
+        }
+        ownsLeftButton     = false;
+        ImGuiIO&    io     = ImGui::GetIO();
+        const auto& queue  = ImGui::GetCurrentContext()->InputEventsQueue;
+        const int   before = queue.Size;
+        io.AddMouseSourceEvent(ImGuiMouseSource_TouchScreen);
+        io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+        if (cancelled && queue.Size > before && queue.back().MouseButton.Button == ImGuiMouseButton_Left) {
+            cancelledReleaseIds.push_back(queue.back().EventId);
+        }
+    }
+
     static void releaseFinger(std::size_t fingerIndex) {
-        ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+        releasePointer(true);
         fingerPressed[fingerIndex] = false;
         assert(nFingers > 0);
         --nFingers;
-        touchActive         = true;
-        singleFingerClicked = false;
+        touchActive = true;
         releaseFingerIndex(fingerIndex);
     }
 
@@ -207,15 +251,18 @@ struct TouchHandler {
     }
 
     static void onSdlEvent(const SDL_Event& event) {
-        const auto& displaySize           = ImGui::GetIO().DisplaySize;
-        const auto  now                   = ClockSourceType::now();
-        const bool  isFingerMadeFromMouse = event.type >= SDL_EVENT_FINGER_DOWN && event.type <= SDL_EVENT_FINGER_CANCELED && event.tfinger.touchID == SDL_MOUSE_TOUCHID;
-        if (isFingerMadeFromMouse) {
+        if (isEmulatedPointerEvent(event)) {
             return;
         }
+        ImGuiIO&    io          = ImGui::GetIO();
+        const auto& displaySize = io.DisplaySize;
+        const auto  now         = ClockSourceType::now();
 
         switch (event.type) {
         case SDL_EVENT_FINGER_DOWN: {
+            if (nFingers == 0 && gestureActive) {
+                updateGestures();
+            }
             const std::optional<std::size_t> assignedIndex = getOrAssignIndex(event.tfinger.fingerID);
             if (!assignedIndex) {
                 break;
@@ -234,20 +281,20 @@ struct TouchHandler {
             ++nFingers;
 
             if (nFingers >= 2 && !gestureActive) {
-                if (singleFingerClicked) {
-                    ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, false); // release initial finger - not a simple click/drag
-                    singleFingerClicked = false;
-                }
+                releasePointer(true);
                 gestureActive       = true;
                 const ImVec2 centre = {0.5f * fingerPos[0].x + 0.5f * fingerPos[1].x, 0.5f * fingerPos[0].y + 0.5f * fingerPos[1].y};
                 gestureLastCentre   = (gestureCentre.x != -1.f && gestureCentre.y != -1.f) ? gestureCentre : centre;
                 gestureCentre       = centre;
                 gestureCentreDown   = gestureCentre;
             }
-            if (!gestureActive && !gestureDragActive && !gestureZoomActive && nFingers == 1) {
-                ImGui::GetIO().AddMousePosEvent(fingerPos[fingerIndex].x, fingerPos[fingerIndex].y);
-                ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, true);
-                singleFingerClicked = true;
+            if (nFingers == 1 && !leftButtonDown()) {
+                fingerDragged = false;
+                movePointer(fingerIndex);
+                const auto& queue  = ImGui::GetCurrentContext()->InputEventsQueue;
+                const int   before = queue.Size;
+                io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+                ownsLeftButton = queue.Size > before;
             }
             if (diagnostics) {
                 std::print("touch: finger down: {} fingerID: {} p:{} @({},{})\n", nFingers, fingerIndex, event.tfinger.pressure, event.tfinger.x, event.tfinger.y);
@@ -270,26 +317,14 @@ struct TouchHandler {
             assert(nFingers > 0);
             --nFingers;
             releaseIndex(event.tfinger.fingerID);
-            if (nFingers == 0 && !gestureActive && !gestureDragActive && !gestureZoomActive) {
-                if (getFingerPressedDuration(fingerIndex) < LookAndFeel::kLongPressDuration) {
-                    ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, true);
-                    ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, false);
-                    ImGui::GetIO().MouseDown[ImGuiMouseButton_Right]    = false;
-                    ImGui::GetIO().MouseClicked[ImGuiMouseButton_Right] = false;
-                } else {
-                    ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, false);
-                    ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Right, true);
-                    ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Right, false);
-                    ImGui::GetIO().MouseDown[ImGuiMouseButton_Left]    = false;
-                    ImGui::GetIO().MouseClicked[ImGuiMouseButton_Left] = false;
-                    // reset to avoid recurring 'right click emulation'
-                    fingerDownTimeStamp[fingerIndex] = now;
+            if (ownsLeftButton) {
+                movePointer(fingerIndex);
+                const bool longPress = !fingerDragged && getFingerPressedDuration(fingerIndex) >= LookAndFeel::kLongPressDuration;
+                releasePointer(longPress);
+                if (longPress) {
+                    io.AddMouseButtonEvent(ImGuiMouseButton_Right, true);
+                    io.AddMouseButtonEvent(ImGuiMouseButton_Right, false);
                 }
-            }
-
-            if (!gestureDragActive && !gestureZoomActive && nFingers == 0) {
-                ImGui::GetIO().AddMousePosEvent(fingerPos[fingerIndex].x, fingerPos[fingerIndex].y);
-                ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, false);
             }
 
             if (diagnostics) {
@@ -320,8 +355,8 @@ struct TouchHandler {
             fingerLastPos[fingerIndex]             = fingerPos[fingerIndex];
             fingerPos[fingerIndex]                 = {event.tfinger.x * displaySize.x, event.tfinger.y * displaySize.y};
             fingerPosDiff[fingerIndex]             = fingerPos[fingerIndex] - fingerLastPos[fingerIndex];
-            if (nFingers == 1) {
-                ImGui::GetIO().AddMousePosEvent(fingerPos[fingerIndex].x, fingerPos[fingerIndex].y);
+            if (ownsLeftButton) {
+                movePointer(fingerIndex);
             }
             if (diagnostics) {
                 std::print("touch: finger motion: {} fingerID: {} p:{} @({},{}) motion (dx,dy): ({}, {})\n", nFingers, fingerIndex, event.tfinger.pressure, event.tfinger.x, event.tfinger.y, event.tfinger.dx, event.tfinger.dy);
@@ -423,10 +458,9 @@ struct TouchHandler {
     }
 
     static void resetState() {
-        touchActive         = false;
-        fingerDown          = false;
-        fingerUp            = false;
-        singleFingerClicked = false;
+        touchActive = false;
+        fingerDown  = false;
+        fingerUp    = false;
     }
 
     inline static bool beginZoomablePlot(const std::string& plotName, const ImVec2& size, ImPlotFlags flags) {
@@ -552,6 +586,11 @@ struct TouchHandler {
     }
 
     static void endFrame() {
+        // ImGui can deliver a press and its cancellation in different frames.
+        const auto delivered = [](ImU32 id) { return std::ranges::contains(ImGui::GetCurrentContext()->InputEventsTrail, id, &ImGuiInputEvent::EventId); };
+        if (std::erase_if(cancelledReleaseIds, delivered) != 0) {
+            ImGui::SetKeyOwner(ImGuiKey_MouseLeft, ImGuiKeyOwner_NoOwner, ImGuiInputFlags_LockThisFrame);
+        }
         if (diagnostics) {
             drawFingerPositions();
         }

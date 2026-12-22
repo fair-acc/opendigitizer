@@ -1,5 +1,7 @@
 #include "../common/TouchHandler.hpp" // first: the header must compile standalone
 
+#include "TestTouch.hpp"
+
 #include <boost/ut.hpp>
 
 #include <algorithm>
@@ -8,34 +10,12 @@
 #include <vector>
 
 using namespace gr::od;
+using namespace gr::od::test;
 
 using namespace boost::ut;
 using namespace std::chrono_literals;
 
 namespace {
-
-template<int instance> // distinct instance => distinct TouchHandler static state per test
-struct ManualClock {
-    using duration                  = std::chrono::milliseconds;
-    using rep                       = duration::rep;
-    using period                    = duration::period;
-    using time_point                = std::chrono::time_point<ManualClock>;
-    static constexpr bool is_steady = true;
-
-    static inline time_point current{1s};
-    static time_point        now() { return current; }
-    static void              advance(duration step) { current += step; }
-};
-
-SDL_Event fingerEvent(SDL_EventType type, SDL_FingerID fingerId, float x = 0.5f, float y = 0.5f) {
-    SDL_Event event{};
-    event.type             = type;
-    event.tfinger.type     = type;
-    event.tfinger.fingerID = fingerId;
-    event.tfinger.x        = x;
-    event.tfinger.y        = y;
-    return event;
-}
 
 struct ButtonEvent {
     int  button;
@@ -64,18 +44,26 @@ void startWithEmptyInputQueue() {
     GImGui->InputEventsQueue.resize(0);
 }
 
-constexpr SDL_FingerID kFirstFinger  = 101;
-constexpr SDL_FingerID kSecondFinger = 202;
-
 const suite<"TouchHandler finger lifecycle"> lifecycleTests = [] {
-    "short tap is a left click"_test = [] {
+    "one tap gives one left click"_test = [] {
         using Clock   = ManualClock<0>;
         using Handler = TouchHandler<Clock>;
         startWithEmptyInputQueue();
 
-        Handler::onSdlEvent(fingerEvent(SDL_EVENT_FINGER_DOWN, kFirstFinger));
+        SDL_Event mouse{};
+        mouse.button.type  = SDL_EVENT_MOUSE_BUTTON_DOWN;
+        mouse.button.which = SDL_TOUCH_MOUSEID;
+        expect(isEmulatedPointerEvent(mouse));
+        const auto down = fingerEvent(SDL_EVENT_FINGER_DOWN, kFirstFinger);
+        expect(!isEmulatedPointerEvent(down));
+        Handler::onSdlEvent(down);
         expect(eq(Handler::nFingers, 1UZ));
+        expect(GImGui->InputEventsQueue.back().MouseButton.MouseSource == ImGuiMouseSource_TouchScreen);
         Clock::advance(100ms);
+        mouse.button.type = SDL_EVENT_MOUSE_BUTTON_UP;
+        expect(isEmulatedPointerEvent(mouse));
+        mouse.button.which = 1;
+        expect(!isEmulatedPointerEvent(mouse));
         Handler::onSdlEvent(fingerEvent(SDL_EVENT_FINGER_UP, kFirstFinger));
 
         expect(eq(Handler::nFingers, 0UZ));
@@ -151,6 +139,21 @@ const suite<"TouchHandler finger lifecycle"> lifecycleTests = [] {
 
 // SDL3 SDL_EVENT_FINGER_CANCELED: the touch ended without a lift (e.g. browser 'touchcancel'), hence it is no click
 const suite<"TouchHandler cancelled touch"> cancelTests = [] {
+    "cancellation leaves a queued mouse release alone"_test = [] {
+        using Handler = TouchHandler<ManualClock<14>>;
+        startWithEmptyInputQueue();
+        ImGuiIO& io = ImGui::GetIO();
+        io.AddMouseSourceEvent(ImGuiMouseSource_Mouse);
+        io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+        Handler::onSdlEvent(fingerEvent(SDL_EVENT_FINGER_DOWN, kFirstFinger));
+        io.AddMouseSourceEvent(ImGuiMouseSource_Mouse);
+        io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+        Handler::onSdlEvent(fingerEvent(SDL_EVENT_FINGER_CANCELED, kFirstFinger));
+        expect(Handler::cancelledReleaseIds.empty());
+        expect(eq(GImGui->InputEventsQueue.Size, 2)) << "the finger must not move the mouse pointer";
+        expect(queuedButtonEvents() == std::vector<ButtonEvent>{{ImGuiMouseButton_Left, true}, {ImGuiMouseButton_Left, false}});
+    };
+
     "cancel releases the finger without clicking or signalling a lift"_test = [] {
         using Clock   = ManualClock<10>;
         using Handler = TouchHandler<Clock>;

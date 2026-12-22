@@ -18,7 +18,6 @@
 #include "common/Events.hpp"
 #include "common/Imw.hpp"
 #include "common/LookAndFeel.hpp"
-#include "common/TouchHandler.hpp"
 #include "common/ViewMode.hpp"
 #include "components/ImGuiNotify.hpp"
 
@@ -48,7 +47,6 @@ static void renderFrameOnly(App* app, gr::profiling::PeriodicTimer& tim) {
     tim.begin();
 
     sdl::newFrame();
-    TouchHandler<>::endFrame();
 
     app->drawFrame();
     tim.snapshot("drawFrame");
