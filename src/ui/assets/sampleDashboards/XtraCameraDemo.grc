@@ -2,6 +2,9 @@ blocks:
   - id: opendigitizer::video::CameraSource
     parameters:
       name: camera
+      ui_constraints:
+        x: 98
+        y: 16
       priority: requested
       width: 640
       height: 480
@@ -9,10 +12,16 @@ blocks:
   - id: opendigitizer::ImPlotSink<gr::Tensor<uint32>>
     parameters:
       name: cameraSink
+      ui_constraints:
+        x: 363
+        y: 37
       signal_name: camera
   - id: opendigitizer::video::CameraSource
     parameters:
       name: testCard
+      ui_constraints:
+        x: 16
+        y: 204
       device: test card
       priority: requested
       width: 320
@@ -21,6 +30,9 @@ blocks:
   - id: opendigitizer::ImPlotSink<gr::Tensor<uint32>>
     parameters:
       name: testCardSink
+      ui_constraints:
+        x: 290
+        y: 225
       signal_name: test card
   - id: DigitizerUi::ImControlCamera
     parameters:

@@ -1,6 +1,8 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -23,6 +25,10 @@ struct Edge {
     // displayed port centres, from the top of their nodes
     float sourcePortY = 0.f;
     float targetPortY = 0.f;
+
+    // vertical part of the outward port direction: -1 on top, +1 at the bottom, 0 at the sides
+    float sourceDirectionY = 0.f;
+    float targetDirectionY = 0.f;
 };
 
 struct Options {
@@ -31,12 +37,53 @@ struct Options {
     float       verticalComponentSpacing   = 80.f;
     float       padding                    = 16.f;
     float       columnGapPerUnitEdgeSlope  = .25f;
-    float       packedWidthPerHeight       = 0.f; // 0: one per row
+    float       verticalPortClearance      = 60.f; // a connection leaves a top or bottom port this far before it turns
+    float       longEdgeChannelHeight      = 24.f; // kept free in each column a connection passes
+    float       packedWidthPerHeight       = 0.f;  // 0: one per row
     std::size_t crossingMinimizationSweeps = 4UZ;
     std::size_t coordinateAssignmentSweeps = 8UZ;
 };
 
-[[nodiscard]] std::vector<Position> compute(const std::vector<Size>& nodeSizes, const std::vector<Edge>& edges, const Options& options = {});
+/// the orientations a block's frame allows besides mirroring
+enum class Frame : std::uint8_t {
+    fixed,     // left and right only, as a triangle or trapezoid
+    rectangle, // also its inputs on top and its outputs at the bottom
+    round,     // also its outputs on top
+};
+
+/// the sides a block's ports are drawn on; its glyph and text keep theirs
+enum class Orientation : std::uint8_t {
+    leftToRight,    // as declared: inputs on the left, outputs on the right, top and bottom ports in place
+    rightToLeft,    // mirrored: a block of a feedback path
+    topToBottom,    // inputs on top, outputs at the bottom: a delay line
+    upward,         // outputs on top, side inputs on the left: an adder chain summing upwards
+    upwardMirrored, // outputs on top, side inputs on the right
+};
+
+struct PortPoint {
+    Position at;
+    Position direction; // outwards
+};
+
+struct Link {
+    PortPoint source;
+    PortPoint target;
+};
+
+struct Layout {
+    std::vector<Position>    positions;
+    std::vector<Orientation> orientations;
+    std::vector<Link>        links; // per edge, from port to port as drawn
+};
+
+/// where a port lies once its block is turned: a port moved to the top or bottom edge sits in its middle
+[[nodiscard]] PortPoint orientedPort(Size size, Orientation orientation, float portY, float directionY, bool output);
+
+/// `previousY` (NaN: a new block) keeps an earlier vertical order; `frames` let filter ladders turn as in textbooks
+[[nodiscard]] Layout compute(const std::vector<Size>& nodeSizes, const std::vector<Edge>& edges, const Options& options = {}, std::span<const float> previousY = {}, std::span<const Frame> frames = {});
+
+/// per anchor of interchangeable inputs: the higher the source port, the higher the anchor; unconnected ones fill the rest
+[[nodiscard]] std::vector<std::size_t> interchangeableInputOrder(std::span<const Position> anchors, std::span<const std::optional<float>> sourceY);
 
 struct WrappedRows {
     std::vector<Position> offsets;       // each block's top left point as an offset from the overall region's top left

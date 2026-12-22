@@ -2,12 +2,18 @@ blocks:
   - id: gr::basic::ClockSource
     parameters:
       name: SpectrumClock
+      ui_constraints:
+        x: 16
+        y: 51
       sample_rate: 25
       chunk_size: 1
       n_samples_max: 0
   - id: gr::testing::TestSpectrumGenerator<float32>
     parameters:
       name: SpectrumGenerator
+      ui_constraints:
+        x: 194
+        y: 16
       spectrum_size: 4096
       centre_freq: 100e6
       signal_bandwidth: 1e6
@@ -20,6 +26,9 @@ blocks:
   - id: opendigitizer::ImPlotSink<gr::DataSet<float32>>
     parameters:
       name: spectrumSink
+      ui_constraints:
+        x: 552
+        y: 47
       dataset_index: 0
       signal_name: spectrum
       abscissa_quantity: frequency
@@ -62,33 +71,54 @@ blocks:
   - id: opendigitizer::ValueSource<float64>
     parameters:
       name: fminSource
+      ui_constraints:
+        x: 855
+        y: 16
       value: 99.8e6
   - id: opendigitizer::ValueSource<float64>
     parameters:
       name: fmaxSource
+      ui_constraints:
+        x: 16
+        y: 290
       value: 100.2e6
   - id: opendigitizer::ValueSource<float64>
     parameters:
       name: f0Source
+      ui_constraints:
+        x: 617
+        y: 290
       value: 100.0e6
   - id: opendigitizer::ImPlotSink<float64>
     parameters:
       name: fminSink
+      ui_constraints:
+        x: 1178
+        y: 16
       signal_name: f₋
       signal_unit: Hz
   - id: opendigitizer::ImPlotSink<float64>
     parameters:
       name: fmaxSink
+      ui_constraints:
+        x: 344
+        y: 290
       signal_name: f₊
       signal_unit: Hz
   - id: opendigitizer::ImPlotSink<float64>
     parameters:
       name: f0Sink
+      ui_constraints:
+        x: 922
+        y: 290
       signal_name: f₀
       signal_unit: Hz
   - id: opendigitizer::ImControlValue<float64>
     parameters:
       name: fminDisplay
+      ui_constraints:
+        x: 1178
+        y: 114
       label: f₋
       unit: Hz
       width: 12
@@ -96,6 +126,9 @@ blocks:
   - id: opendigitizer::ImControlValue<float64>
     parameters:
       name: fmaxDisplay
+      ui_constraints:
+        x: 344
+        y: 388
       label: f₊
       unit: Hz
       width: 12
@@ -103,6 +136,9 @@ blocks:
   - id: opendigitizer::ImControlValue<float64>
     parameters:
       name: f0Display
+      ui_constraints:
+        x: 922
+        y: 388
       label: f₀
       unit: Hz
       width: 12

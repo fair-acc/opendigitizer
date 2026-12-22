@@ -3,6 +3,9 @@ blocks:
   - id: gr::basic::SignalGenerator<complex<float32>>
     parameters:
       name: toneSource
+      ui_constraints:
+        x: 16
+        y: 16
       signal_type: Sin
       frequency: 125000
       amplitude: 1
@@ -13,6 +16,9 @@ blocks:
   - id: gr::blocks::fft::FFT<complex<float32>, gr::DataSet<float32>>
     parameters:
       name: gpuFFT
+      ui_constraints:
+        x: 359
+        y: 90
       fft_size: 8192
       sample_rate: 1000000
       window: Hann
@@ -21,6 +27,9 @@ blocks:
   - id: opendigitizer::ImPlotSink<gr::DataSet<float32>>
     parameters:
       name: spectrumSink
+      ui_constraints:
+        x: 702
+        y: 100
       dataset_index: 0
       signal_name: GPU spectrum
       abscissa_quantity: frequency

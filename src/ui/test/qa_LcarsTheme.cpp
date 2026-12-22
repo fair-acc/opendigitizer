@@ -375,6 +375,7 @@ void registerOutlinedNodeTest(ImGuiTestEngine* engine) {
             test::waitUntil(ctx, "the flowgraph editor exists", [&app] { return app.flowgraphPage.editorCount() > 0UZ; });
             FlowgraphEditor& editor = app.flowgraphPage.currentEditor();
             UiGraphBlock*    block  = nullptr;
+            app.flowgraphPage.requestRelayout(); // fitted into this view, any node shows
             test::waitUntil(ctx, "the nodes are arranged", [&editor] { return !editor._firstDraw && editor._relayout == FlowgraphEditor::Relayout::Idle; });
             test::waitUntil(ctx, "a node is drawn", [ctx, &editor, &block] {
                 block = findVisibleRectangleWithPlainName(ctx, editor);

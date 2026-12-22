@@ -419,6 +419,18 @@ void drawBlockGlyph(ImDrawList& drawList, std::string_view glyph, const ImRect& 
     drawList.AddRect(box.Min + ImVec2{line, line}, box.Max - ImVec2{line, line}, ink, side * flowgraph.placeholderGlyphRoundingPerSide, ImDrawFlags_None, line);
 }
 
-void drawOwnBlockOutline(ImDrawList& drawList, std::string_view outline, const ImRect& node, ImU32 border) { layout::drawSvgInTones(drawList, outline, node, iconTonesWithInk(border)); }
+void drawOwnBlockOutline(ImDrawList& drawList, std::string_view outline, const ImRect& node, ImU32 border, bool mirrored) { layout::drawSvgInTones(drawList, outline, node, iconTonesWithInk(border), mirrored); }
+
+PortAnchors mirroredAnchors(PortAnchors anchors, float nodeWidth) {
+    for (auto* side : {&anchors.inputs, &anchors.outputs}) {
+        for (PortAnchor& anchor : *side) {
+            anchor.position.x  = nodeWidth - anchor.position.x;
+            anchor.direction.x = -anchor.direction.x;
+        }
+    }
+    return anchors;
+}
+
+ImRect mirroredBox(const ImRect& box, float nodeWidth) { return {ImVec2{nodeWidth - box.Max.x, box.Min.y}, ImVec2{nodeWidth - box.Min.x, box.Max.y}}; }
 
 } // namespace gr::od

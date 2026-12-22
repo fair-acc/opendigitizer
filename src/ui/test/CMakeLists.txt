@@ -157,6 +157,7 @@ if(ENABLE_IMGUI_TEST_ENGINE)
     examples/qa_graph_preview.grc
     examples/qa_grouping.grc
     examples/qa_layout.grc
+    examples/qa_layout_block_outlines.grc
     examples/qa_many_signals.grc
     examples/qa_localisation.grc
     examples/qa_subgraph.grc
@@ -274,6 +275,22 @@ if(ENABLE_IMGUI_TEST_ENGINE)
   add_imgui_test(qa_SignalColours)
   add_imgui_test(qa_flowgraph)
   add_imgui_test(qa_BlockOutline)
+  add_imgui_test(qa_LayoutMetrics)
+  set_tests_properties(qa_LayoutMetrics PROPERTIES DISABLED TRUE) # one graph per process: see the tests below
+  foreach(
+    GRAPH
+    DemoDashboard
+    ExtendedDemoDashboard
+    UIControlledSines
+    PropertyControlDashboard
+    SpectrumRangeDemo
+    FMRadio
+    BlockOutlines
+    FeedbackLoops
+    IirFilter
+    FirFilter)
+    add_test(NAME qa_LayoutMetrics_${GRAPH} COMMAND qa_LayoutMetrics --filter "^${GRAPH}$")
+  endforeach()
   add_imgui_test(qa_GraphPreviews)
   add_imgui_test(qa_GraphModel)
   add_imgui_test(qa_StyledWidgets)

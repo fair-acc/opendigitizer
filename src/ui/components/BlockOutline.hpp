@@ -64,8 +64,12 @@ struct OwnOutline {
 
 /// in `ink` and the theme's glyph accents; a rounded square where the block has no glyph
 void drawBlockGlyph(ImDrawList& drawList, std::string_view glyph, const ImRect& box, ImU32 ink);
-/// a block's own outline SVG, its ink in `border`
-void drawOwnBlockOutline(ImDrawList& drawList, std::string_view outline, const ImRect& node, ImU32 border);
+/// a block's own outline SVG, its ink in `border`; `mirrored`: flipped left to right
+void drawOwnBlockOutline(ImDrawList& drawList, std::string_view outline, const ImRect& node, ImU32 border, bool mirrored = false);
+
+/// of a block drawn right to left, its inputs on the right and its outputs on the left
+[[nodiscard]] PortAnchors mirroredAnchors(PortAnchors anchors, float nodeWidth);
+[[nodiscard]] ImRect      mirroredBox(const ImRect& box, float nodeWidth);
 
 } // namespace gr::od
 

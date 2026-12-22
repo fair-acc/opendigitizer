@@ -2,12 +2,18 @@ blocks:
   - id: gr::basic::ClockSource
     parameters:
       name: clock
+      ui_constraints:
+        x: 16
+        y: 3063
       sample_rate: 48000
       chunk_size: 1024
       n_samples_max: 0
   - id: opendigitizer::localisation::PointSourceAudio
     parameters:
       name: simulatedMicrophones
+      ui_constraints:
+        x: 194
+        y: 2871
       element_positions: !!float64 [[-0.021, -0.063, 0.0], [-0.063, -0.063, 0.0], [-0.021, -0.021, 0.0], [-0.063, -0.021, 0.0], [-0.021, 0.021, 0.0], [-0.063, 0.021, 0.0], [-0.021, 0.063, 0.0], [-0.063, 0.063, 0.0], [0.063, 0.063, 0.0], [0.021, 0.063, 0.0], [0.063, 0.021, 0.0], [0.021, 0.021, 0.0], [0.063, -0.021, 0.0], [0.021, -0.021, 0.0], [0.063, -0.063, 0.0], [0.021, -0.063, 0.0]]
       source_motion: circle
       source_position: [0.15, 0.1, 0.0]
@@ -20,12 +26,18 @@ blocks:
   - id: gr::audio::AudioSourceMultiplexed<float32>
     parameters:
       name: soundcard
+      ui_constraints:
+        x: 230
+        y: 3345
       n_outputs: 16
       req_sample_rate: 48000
       device: UMA16v2
   - id: gr::basic::Switch<float32>
     parameters:
       name: source
+      ui_constraints:
+        x: 599
+        y: 2905
       n_groups: 2
       n_channels: 16
       group: !!uint32 0
@@ -44,6 +56,9 @@ blocks:
   - id: gr::filter::BasicFilter<float32>
     parameters:
       name: highpass0
+      ui_constraints:
+        x: 1560
+        y: 1778
       filter_type: IIR
       filter_response: HIGHPASS
       iir_design_method: BUTTERWORTH
@@ -53,6 +68,9 @@ blocks:
   - id: gr::blocks::trigger::LevelTrigger<float32, gr::blocks::trigger::ValueCondition::level>
     parameters:
       name: trigger0
+      ui_constraints:
+        x: 3066
+        y: 1259
       trigger_name: "audio0"
       threshold: 0.2
       hysteresis: 0.1
@@ -62,6 +80,9 @@ blocks:
   - id: gr::filter::BasicFilter<float32>
     parameters:
       name: highpass1
+      ui_constraints:
+        x: 1560
+        y: 2856
       filter_type: IIR
       filter_response: HIGHPASS
       iir_design_method: BUTTERWORTH
@@ -71,6 +92,9 @@ blocks:
   - id: gr::blocks::trigger::LevelTrigger<float32, gr::blocks::trigger::ValueCondition::level>
     parameters:
       name: trigger1
+      ui_constraints:
+        x: 3066
+        y: 1462
       trigger_name: "audio1"
       threshold: 0.2
       hysteresis: 0.1
@@ -80,6 +104,9 @@ blocks:
   - id: gr::filter::BasicFilter<float32>
     parameters:
       name: highpass2
+      ui_constraints:
+        x: 1560
+        y: 2121
       filter_type: IIR
       filter_response: HIGHPASS
       iir_design_method: BUTTERWORTH
@@ -89,6 +116,9 @@ blocks:
   - id: gr::blocks::trigger::LevelTrigger<float32, gr::blocks::trigger::ValueCondition::level>
     parameters:
       name: trigger2
+      ui_constraints:
+        x: 3066
+        y: 1665
       trigger_name: "audio2"
       threshold: 0.2
       hysteresis: 0.1
@@ -98,6 +128,9 @@ blocks:
   - id: gr::filter::BasicFilter<float32>
     parameters:
       name: highpass3
+      ui_constraints:
+        x: 1560
+        y: 2366
       filter_type: IIR
       filter_response: HIGHPASS
       iir_design_method: BUTTERWORTH
@@ -107,6 +140,9 @@ blocks:
   - id: gr::blocks::trigger::LevelTrigger<float32, gr::blocks::trigger::ValueCondition::level>
     parameters:
       name: trigger3
+      ui_constraints:
+        x: 3066
+        y: 1868
       trigger_name: "audio3"
       threshold: 0.2
       hysteresis: 0.1
@@ -116,6 +152,9 @@ blocks:
   - id: gr::filter::BasicFilter<float32>
     parameters:
       name: highpass4
+      ui_constraints:
+        x: 1560
+        y: 2611
       filter_type: IIR
       filter_response: HIGHPASS
       iir_design_method: BUTTERWORTH
@@ -125,6 +164,9 @@ blocks:
   - id: gr::blocks::trigger::LevelTrigger<float32, gr::blocks::trigger::ValueCondition::level>
     parameters:
       name: trigger4
+      ui_constraints:
+        x: 3066
+        y: 2071
       trigger_name: "audio4"
       threshold: 0.2
       hysteresis: 0.1
@@ -134,6 +176,9 @@ blocks:
   - id: gr::filter::BasicFilter<float32>
     parameters:
       name: highpass5
+      ui_constraints:
+        x: 1560
+        y: 3101
       filter_type: IIR
       filter_response: HIGHPASS
       iir_design_method: BUTTERWORTH
@@ -143,6 +188,9 @@ blocks:
   - id: gr::blocks::trigger::LevelTrigger<float32, gr::blocks::trigger::ValueCondition::level>
     parameters:
       name: trigger5
+      ui_constraints:
+        x: 3066
+        y: 2274
       trigger_name: "audio5"
       threshold: 0.2
       hysteresis: 0.1
@@ -152,6 +200,9 @@ blocks:
   - id: gr::filter::BasicFilter<float32>
     parameters:
       name: highpass6
+      ui_constraints:
+        x: 1560
+        y: 3591
       filter_type: IIR
       filter_response: HIGHPASS
       iir_design_method: BUTTERWORTH
@@ -161,6 +212,9 @@ blocks:
   - id: gr::blocks::trigger::LevelTrigger<float32, gr::blocks::trigger::ValueCondition::level>
     parameters:
       name: trigger6
+      ui_constraints:
+        x: 3066
+        y: 2740
       trigger_name: "audio6"
       threshold: 0.2
       hysteresis: 0.1
@@ -170,6 +224,9 @@ blocks:
   - id: gr::filter::BasicFilter<float32>
     parameters:
       name: highpass7
+      ui_constraints:
+        x: 1560
+        y: 3346
       filter_type: IIR
       filter_response: HIGHPASS
       iir_design_method: BUTTERWORTH
@@ -179,6 +236,9 @@ blocks:
   - id: gr::blocks::trigger::LevelTrigger<float32, gr::blocks::trigger::ValueCondition::level>
     parameters:
       name: trigger7
+      ui_constraints:
+        x: 3066
+        y: 2943
       trigger_name: "audio7"
       threshold: 0.2
       hysteresis: 0.1
@@ -188,6 +248,9 @@ blocks:
   - id: gr::filter::BasicFilter<float32>
     parameters:
       name: highpass8
+      ui_constraints:
+        x: 1560
+        y: 3836
       filter_type: IIR
       filter_response: HIGHPASS
       iir_design_method: BUTTERWORTH
@@ -197,6 +260,9 @@ blocks:
   - id: gr::blocks::trigger::LevelTrigger<float32, gr::blocks::trigger::ValueCondition::level>
     parameters:
       name: trigger8
+      ui_constraints:
+        x: 3066
+        y: 3391
       trigger_name: "audio8"
       threshold: 0.2
       hysteresis: 0.1
@@ -206,6 +272,9 @@ blocks:
   - id: gr::filter::BasicFilter<float32>
     parameters:
       name: highpass9
+      ui_constraints:
+        x: 1560
+        y: 4081
       filter_type: IIR
       filter_response: HIGHPASS
       iir_design_method: BUTTERWORTH
@@ -215,6 +284,9 @@ blocks:
   - id: gr::blocks::trigger::LevelTrigger<float32, gr::blocks::trigger::ValueCondition::level>
     parameters:
       name: trigger9
+      ui_constraints:
+        x: 3066
+        y: 3594
       trigger_name: "audio9"
       threshold: 0.2
       hysteresis: 0.1
@@ -224,6 +296,9 @@ blocks:
   - id: gr::filter::BasicFilter<float32>
     parameters:
       name: highpass10
+      ui_constraints:
+        x: 1560
+        y: 4326
       filter_type: IIR
       filter_response: HIGHPASS
       iir_design_method: BUTTERWORTH
@@ -233,6 +308,9 @@ blocks:
   - id: gr::blocks::trigger::LevelTrigger<float32, gr::blocks::trigger::ValueCondition::level>
     parameters:
       name: trigger10
+      ui_constraints:
+        x: 3066
+        y: 3973
       trigger_name: "audio10"
       threshold: 0.2
       hysteresis: 0.1
@@ -242,6 +320,9 @@ blocks:
   - id: gr::filter::BasicFilter<float32>
     parameters:
       name: highpass11
+      ui_constraints:
+        x: 1560
+        y: 4571
       filter_type: IIR
       filter_response: HIGHPASS
       iir_design_method: BUTTERWORTH
@@ -251,6 +332,9 @@ blocks:
   - id: gr::blocks::trigger::LevelTrigger<float32, gr::blocks::trigger::ValueCondition::level>
     parameters:
       name: trigger11
+      ui_constraints:
+        x: 3066
+        y: 4343
       trigger_name: "audio11"
       threshold: 0.2
       hysteresis: 0.1
@@ -260,6 +344,9 @@ blocks:
   - id: gr::filter::BasicFilter<float32>
     parameters:
       name: highpass12
+      ui_constraints:
+        x: 1560
+        y: 4816
       filter_type: IIR
       filter_response: HIGHPASS
       iir_design_method: BUTTERWORTH
@@ -269,6 +356,9 @@ blocks:
   - id: gr::blocks::trigger::LevelTrigger<float32, gr::blocks::trigger::ValueCondition::level>
     parameters:
       name: trigger12
+      ui_constraints:
+        x: 3066
+        y: 4675
       trigger_name: "audio12"
       threshold: 0.2
       hysteresis: 0.1
@@ -278,6 +368,9 @@ blocks:
   - id: gr::filter::BasicFilter<float32>
     parameters:
       name: highpass13
+      ui_constraints:
+        x: 1560
+        y: 5061
       filter_type: IIR
       filter_response: HIGHPASS
       iir_design_method: BUTTERWORTH
@@ -287,6 +380,9 @@ blocks:
   - id: gr::blocks::trigger::LevelTrigger<float32, gr::blocks::trigger::ValueCondition::level>
     parameters:
       name: trigger13
+      ui_constraints:
+        x: 3066
+        y: 4992
       trigger_name: "audio13"
       threshold: 0.2
       hysteresis: 0.1
@@ -296,6 +392,9 @@ blocks:
   - id: gr::filter::BasicFilter<float32>
     parameters:
       name: highpass14
+      ui_constraints:
+        x: 1560
+        y: 5551
       filter_type: IIR
       filter_response: HIGHPASS
       iir_design_method: BUTTERWORTH
@@ -305,6 +404,9 @@ blocks:
   - id: gr::blocks::trigger::LevelTrigger<float32, gr::blocks::trigger::ValueCondition::level>
     parameters:
       name: trigger14
+      ui_constraints:
+        x: 3066
+        y: 5278
       trigger_name: "audio14"
       threshold: 0.2
       hysteresis: 0.1
@@ -314,6 +416,9 @@ blocks:
   - id: gr::filter::BasicFilter<float32>
     parameters:
       name: highpass15
+      ui_constraints:
+        x: 1560
+        y: 5306
       filter_type: IIR
       filter_response: HIGHPASS
       iir_design_method: BUTTERWORTH
@@ -323,6 +428,9 @@ blocks:
   - id: gr::blocks::trigger::LevelTrigger<float32, gr::blocks::trigger::ValueCondition::level>
     parameters:
       name: trigger15
+      ui_constraints:
+        x: 3066
+        y: 5548
       trigger_name: "audio15"
       threshold: 0.2
       hysteresis: 0.1
@@ -332,6 +440,9 @@ blocks:
   - id: opendigitizer::localisation::DelayLocator
     parameters:
       name: locator
+      ui_constraints:
+        x: 4308
+        y: 3721
       receiver_names: ["audio0", "audio1", "audio2", "audio3", "audio4", "audio5", "audio6", "audio7", "audio8", "audio9", "audio10", "audio11", "audio12", "audio13", "audio14", "audio15"]
       element_positions: !!float64 [[-0.021, -0.063, 0.0], [-0.063, -0.063, 0.0], [-0.021, -0.021, 0.0], [-0.063, -0.021, 0.0], [-0.021, 0.021, 0.0], [-0.063, 0.021, 0.0], [-0.021, 0.063, 0.0], [-0.063, 0.063, 0.0], [0.063, 0.063, 0.0], [0.021, 0.063, 0.0], [0.063, 0.021, 0.0], [0.021, 0.021, 0.0], [0.063, -0.021, 0.0], [0.021, -0.021, 0.0], [0.063, -0.063, 0.0], [0.021, -0.063, 0.0]]
       roi: [-0.5, 0.5, -0.5, 0.5]
@@ -340,11 +451,17 @@ blocks:
   - id: opendigitizer::ImPlotSink<gr::pmt::ValueMap>
     parameters:
       name: events
+      ui_constraints:
+        x: 4974
+        y: 3691
       signal_name: threshold
       color: 2062260
   - id: gr::blocks::trigger::MultiChannelRecorder<float32>
     parameters:
       name: window
+      ui_constraints:
+        x: 4308
+        y: 4944
       n_inputs: 16
       n_pre: 273
       n_post: 273
@@ -354,9 +471,15 @@ blocks:
   - id: opendigitizer::localisation::DataSetToTensor<float32>
     parameters:
       name: frames
+      ui_constraints:
+        x: 4974
+        y: 3789
   - id: gr::localisation::PairCrossCorrelation<float32>
     parameters:
       name: correlation
+      ui_constraints:
+        x: 5864
+        y: 3693
       max_lag: 33
       weighting: none
       f_min: 300
@@ -364,15 +487,24 @@ blocks:
   - id: gr::localisation::PairDelay<float32>
     parameters:
       name: delays
+      ui_constraints:
+        x: 6800
+        y: 3656
       max_lag: 33
   - id: opendigitizer::localisation::PairDelayArrivals<float32>
     parameters:
       name: arrivals
+      ui_constraints:
+        x: 7251
+        y: 3646
       receiver_names: ["audio0", "audio1", "audio2", "audio3", "audio4", "audio5", "audio6", "audio7", "audio8", "audio9", "audio10", "audio11", "audio12", "audio13", "audio14", "audio15"]
       min_confidence: 2.0
   - id: opendigitizer::localisation::DelayLocator
     parameters:
       name: correlator
+      ui_constraints:
+        x: 7594
+        y: 3548
       receiver_names: ["audio0", "audio1", "audio2", "audio3", "audio4", "audio5", "audio6", "audio7", "audio8", "audio9", "audio10", "audio11", "audio12", "audio13", "audio14", "audio15"]
       element_positions: !!float64 [[-0.021, -0.063, 0.0], [-0.063, -0.063, 0.0], [-0.021, -0.021, 0.0], [-0.063, -0.021, 0.0], [-0.021, 0.021, 0.0], [-0.063, 0.021, 0.0], [-0.021, 0.063, 0.0], [-0.063, 0.063, 0.0], [0.063, 0.063, 0.0], [0.021, 0.063, 0.0], [0.063, 0.021, 0.0], [0.021, 0.021, 0.0], [0.063, -0.021, 0.0], [0.021, -0.021, 0.0], [0.063, -0.063, 0.0], [0.021, -0.063, 0.0]]
       roi: [-0.5, 0.5, -0.5, 0.5]
@@ -381,20 +513,32 @@ blocks:
   - id: opendigitizer::ImPlotSink<gr::pmt::ValueMap>
     parameters:
       name: correlated
+      ui_constraints:
+        x: 7905
+        y: 3699
       signal_name: correlated
       color: 16744206
   - id: opendigitizer::ImPlotSink<gr::Tensor<float32>>
     parameters:
       name: lags
+      ui_constraints:
+        x: 6800
+        y: 5538
       signal_name: pair correlation
   - id: gr::basic::StreamsToTensor<float32>
     parameters:
       name: continuousFrames
+      ui_constraints:
+        x: 3008
+        y: 5850
       n_ports: 4
       size: 2560
   - id: gr::localisation::PairCrossCorrelation<float32>
     parameters:
       name: continuousCorrelation
+      ui_constraints:
+        x: 4308
+        y: 6368
       max_lag: 33
       weighting: none
       f_min: 300.0
@@ -402,16 +546,25 @@ blocks:
   - id: gr::localisation::PairDelay<float32>
     parameters:
       name: continuousDelays
+      ui_constraints:
+        x: 4974
+        y: 5304
       max_lag: 33
   - id: opendigitizer::localisation::PairDelayArrivals<float32>
     parameters:
       name: continuousArrivals
+      ui_constraints:
+        x: 5981
+        y: 5294
       receiver_names: ["audio1", "audio14", "audio7", "audio8"]
       min_confidence: 3.0
       frame_period: 0.05333333333333334
   - id: opendigitizer::localisation::DelayLocator
     parameters:
       name: continuousLocator
+      ui_constraints:
+        x: 6800
+        y: 5211
       receiver_names: ["audio0", "audio1", "audio2", "audio3", "audio4", "audio5", "audio6", "audio7", "audio8", "audio9", "audio10", "audio11", "audio12", "audio13", "audio14", "audio15"]
       element_positions: !!float64 [[-0.021, -0.063, 0.0], [-0.063, -0.063, 0.0], [-0.021, -0.021, 0.0], [-0.063, -0.021, 0.0], [-0.021, 0.021, 0.0], [-0.063, 0.021, 0.0], [-0.021, 0.063, 0.0], [-0.063, 0.063, 0.0], [0.063, 0.063, 0.0], [0.021, 0.063, 0.0], [0.063, 0.021, 0.0], [0.021, 0.021, 0.0], [0.063, -0.021, 0.0], [0.021, -0.021, 0.0], [0.063, -0.063, 0.0], [0.021, -0.063, 0.0]]
       roi: [-0.5, 0.5, -0.5, 0.5]
@@ -420,6 +573,9 @@ blocks:
   - id: opendigitizer::ImPlotSink<gr::pmt::ValueMap>
     parameters:
       name: continuous
+      ui_constraints:
+        x: 7166
+        y: 5345
       signal_name: continuous
       color: 2924588
   - id: DigitizerUi::ImControlNumber
@@ -435,6 +591,9 @@ blocks:
   - id: gr::filter::BasicFilter<float32>
     parameters:
       name: band0
+      ui_constraints:
+        x: 1505
+        y: 483
       filter_type: IIR
       filter_response: BANDPASS
       iir_design_method: BUTTERWORTH
@@ -445,9 +604,15 @@ blocks:
   - id: gr::blocks::type::converter::Abs<float32>
     parameters:
       name: rectify0
+      ui_constraints:
+        x: 3008
+        y: 415
   - id: gr::filter::BasicFilter<float32>
     parameters:
       name: smooth0
+      ui_constraints:
+        x: 4308
+        y: 1225
       filter_type: IIR
       filter_response: LOWPASS
       iir_design_method: BUTTERWORTH
@@ -457,6 +622,9 @@ blocks:
   - id: gr::blocks::trigger::LevelTrigger<float32, gr::blocks::trigger::ValueCondition::level>
     parameters:
       name: envelopeTrigger0
+      ui_constraints:
+        x: 5074
+        y: 1092
       trigger_name: "audio1"
       threshold: 0.1
       hysteresis: 0.05
@@ -466,6 +634,9 @@ blocks:
   - id: gr::filter::BasicFilter<float32>
     parameters:
       name: band1
+      ui_constraints:
+        x: 1505
+        y: 1533
       filter_type: IIR
       filter_response: BANDPASS
       iir_design_method: BUTTERWORTH
@@ -476,9 +647,15 @@ blocks:
   - id: gr::blocks::type::converter::Abs<float32>
     parameters:
       name: rectify1
+      ui_constraints:
+        x: 3008
+        y: 768
   - id: gr::filter::BasicFilter<float32>
     parameters:
       name: smooth1
+      ui_constraints:
+        x: 4308
+        y: 2527
       filter_type: IIR
       filter_response: LOWPASS
       iir_design_method: BUTTERWORTH
@@ -488,6 +665,9 @@ blocks:
   - id: gr::blocks::trigger::LevelTrigger<float32, gr::blocks::trigger::ValueCondition::level>
     parameters:
       name: envelopeTrigger1
+      ui_constraints:
+        x: 5074
+        y: 3012
       trigger_name: "audio14"
       threshold: 0.1
       hysteresis: 0.05
@@ -497,6 +677,9 @@ blocks:
   - id: gr::filter::BasicFilter<float32>
     parameters:
       name: band2
+      ui_constraints:
+        x: 1505
+        y: 728
       filter_type: IIR
       filter_response: BANDPASS
       iir_design_method: BUTTERWORTH
@@ -507,9 +690,15 @@ blocks:
   - id: gr::blocks::type::converter::Abs<float32>
     parameters:
       name: rectify2
+      ui_constraints:
+        x: 3008
+        y: 598
   - id: gr::filter::BasicFilter<float32>
     parameters:
       name: smooth2
+      ui_constraints:
+        x: 4308
+        y: 1652
       filter_type: IIR
       filter_response: LOWPASS
       iir_design_method: BUTTERWORTH
@@ -519,6 +708,9 @@ blocks:
   - id: gr::blocks::trigger::LevelTrigger<float32, gr::blocks::trigger::ValueCondition::level>
     parameters:
       name: envelopeTrigger2
+      ui_constraints:
+        x: 5074
+        y: 2648
       trigger_name: "audio7"
       threshold: 0.1
       hysteresis: 0.05
@@ -528,6 +720,9 @@ blocks:
   - id: gr::filter::BasicFilter<float32>
     parameters:
       name: band3
+      ui_constraints:
+        x: 1505
+        y: 1092
       filter_type: IIR
       filter_response: BANDPASS
       iir_design_method: BUTTERWORTH
@@ -538,9 +733,15 @@ blocks:
   - id: gr::blocks::type::converter::Abs<float32>
     parameters:
       name: rectify3
+      ui_constraints:
+        x: 3008
+        y: 683
   - id: gr::filter::BasicFilter<float32>
     parameters:
       name: smooth3
+      ui_constraints:
+        x: 4308
+        y: 1897
       filter_type: IIR
       filter_response: LOWPASS
       iir_design_method: BUTTERWORTH
@@ -550,6 +751,9 @@ blocks:
   - id: gr::blocks::trigger::LevelTrigger<float32, gr::blocks::trigger::ValueCondition::level>
     parameters:
       name: envelopeTrigger3
+      ui_constraints:
+        x: 5074
+        y: 2830
       trigger_name: "audio8"
       threshold: 0.1
       hysteresis: 0.05
@@ -559,6 +763,9 @@ blocks:
   - id: opendigitizer::localisation::DelayLocator
     parameters:
       name: envelopeLocator
+      ui_constraints:
+        x: 5864
+        y: 2871
       receiver_names: ["audio0", "audio1", "audio2", "audio3", "audio4", "audio5", "audio6", "audio7", "audio8", "audio9", "audio10", "audio11", "audio12", "audio13", "audio14", "audio15"]
       element_positions: !!float64 [[-0.021, -0.063, 0.0], [-0.063, -0.063, 0.0], [-0.021, -0.021, 0.0], [-0.063, -0.021, 0.0], [-0.021, 0.021, 0.0], [-0.063, 0.021, 0.0], [-0.021, 0.063, 0.0], [-0.063, 0.063, 0.0], [0.063, 0.063, 0.0], [0.021, 0.063, 0.0], [0.063, 0.021, 0.0], [0.021, 0.021, 0.0], [0.063, -0.021, 0.0], [0.021, -0.021, 0.0], [0.063, -0.063, 0.0], [0.021, -0.063, 0.0]]
       roi: [-0.5, 0.5, -0.5, 0.5]
@@ -567,6 +774,9 @@ blocks:
   - id: opendigitizer::ImPlotSink<gr::pmt::ValueMap>
     parameters:
       name: envelope
+      ui_constraints:
+        x: 6800
+        y: 3844
       signal_name: envelope
       color: 9725885
   - id: DigitizerUi::ImControlNumber
@@ -583,18 +793,27 @@ blocks:
   - id: opendigitizer::ImPlotSink<float32>
     parameters:
       name: lissajousX
+      ui_constraints:
+        x: 3008
+        y: 16
       signal_name: band0
       signal_unit: FS
       required_size: 960
   - id: opendigitizer::ImPlotSink<float32>
     parameters:
       name: lissajousY
+      ui_constraints:
+        x: 3008
+        y: 6241
       signal_name: band1
       signal_unit: FS
       required_size: 960
   - id: gr::basic::StreamsToTensor<float32>
     parameters:
       name: phaseFrames
+      ui_constraints:
+        x: 5864
+        y: 601
       n_ports: 4
       size: 2400
       n_pre: 33
@@ -603,22 +822,37 @@ blocks:
   - id: gr::blocks::fft::STFT<float32>
     parameters:
       name: phaseSpectra
+      ui_constraints:
+        x: 6800
+        y: 646
   - id: gr::localisation::PairCrossSpectra<float32>
     parameters:
       name: phaseCross
+      ui_constraints:
+        x: 7166
+        y: 653
   - id: gr::localisation::PhaseSlopeDelay<float32>
     parameters:
       name: phaseSlope
+      ui_constraints:
+        x: 7594
+        y: 646
       f_min: 435.0
       f_max: 445.0
       sample_rate: 48000
   - id: opendigitizer::localisation::PairDelayArrivals<float32>
     parameters:
       name: phaseArrivals
+      ui_constraints:
+        x: 7905
+        y: 646
       receiver_names: ["audio1", "audio14", "audio7", "audio8"]
   - id: opendigitizer::localisation::DelayLocator
     parameters:
       name: phaseLocator
+      ui_constraints:
+        x: 8246
+        y: 527
       receiver_names: ["audio1", "audio14", "audio7", "audio8"]
       element_positions: !!float64 [[-0.021, -0.063, 0.0], [-0.063, -0.063, 0.0], [-0.021, -0.021, 0.0], [-0.063, -0.021, 0.0], [-0.021, 0.021, 0.0], [-0.063, 0.021, 0.0], [-0.021, 0.063, 0.0], [-0.063, 0.063, 0.0], [0.063, 0.063, 0.0], [0.021, 0.063, 0.0], [0.063, 0.021, 0.0], [0.021, 0.021, 0.0], [0.063, -0.021, 0.0], [0.021, -0.021, 0.0], [0.063, -0.063, 0.0], [0.021, -0.063, 0.0]]
       roi: [-0.5, 0.5, -0.5, 0.5]
@@ -627,6 +861,9 @@ blocks:
   - id: opendigitizer::ImPlotSink<gr::pmt::ValueMap>
     parameters:
       name: phase
+      ui_constraints:
+        x: 8584
+        y: 646
       signal_name: phase
       color: 9197131
   - id: DigitizerUi::ImControlChoice
@@ -690,6 +927,9 @@ blocks:
   - id: gr::blocks::trigger::LevelTrigger<float32, gr::blocks::trigger::ValueCondition::level>
     parameters:
       name: onset1
+      ui_constraints:
+        x: 3066
+        y: 1056
       trigger_name: "audio1"
       threshold: 0.2
       hysteresis: 0.1
@@ -697,6 +937,9 @@ blocks:
   - id: gr::basic::StreamToDataSet<float32, false>
     parameters:
       name: snapshot1
+      ui_constraints:
+        x: 4308
+        y: 1470
       filter: audio1
       n_pre: 480
       n_post: 4320
@@ -704,6 +947,9 @@ blocks:
   - id: opendigitizer::ImPlotSink<gr::DataSet<float32>>
     parameters:
       name: snapshotSink1
+      ui_constraints:
+        x: 4974
+        y: 1463
       dataset_index: 0
       signal_name: audio1, triggered
       signal_unit: FS
@@ -711,12 +957,18 @@ blocks:
   - id: opendigitizer::ImPlotSink<float32>
     parameters:
       name: signal1
+      ui_constraints:
+        x: 1505
+        y: 385
       signal_name: audio1
       signal_unit: FS
       required_size: 480000
   - id: gr::blocks::trigger::LevelTrigger<float32, gr::blocks::trigger::ValueCondition::level>
     parameters:
       name: onset14
+      ui_constraints:
+        x: 3066
+        y: 6038
       trigger_name: "audio14"
       threshold: 0.2
       hysteresis: 0.1
@@ -724,6 +976,9 @@ blocks:
   - id: gr::basic::StreamToDataSet<float32, false>
     parameters:
       name: snapshot14
+      ui_constraints:
+        x: 4974
+        y: 5987
       filter: audio1
       n_pre: 480
       n_post: 4320
@@ -731,6 +986,9 @@ blocks:
   - id: opendigitizer::ImPlotSink<gr::DataSet<float32>>
     parameters:
       name: snapshotSink14
+      ui_constraints:
+        x: 5864
+        y: 6054
       dataset_index: 0
       signal_name: audio14, triggered
       signal_unit: FS
@@ -738,16 +996,25 @@ blocks:
   - id: opendigitizer::ImPlotSink<float32>
     parameters:
       name: signal14
+      ui_constraints:
+        x: 1505
+        y: 2023
       signal_name: audio14
       signal_unit: FS
       required_size: 480000
   - id: gr::filter::Delay<float32>
     parameters:
       name: lag14
+      ui_constraints:
+        x: 4308
+        y: 6519
       delay: 4800
   - id: gr::blocks::trigger::LevelTrigger<float32, gr::blocks::trigger::ValueCondition::level>
     parameters:
       name: onset7
+      ui_constraints:
+        x: 3066
+        y: 212
       trigger_name: "audio7"
       threshold: 0.2
       hysteresis: 0.1
@@ -755,6 +1022,9 @@ blocks:
   - id: gr::basic::StreamToDataSet<float32, false>
     parameters:
       name: snapshot7
+      ui_constraints:
+        x: 4974
+        y: 910
       filter: audio1
       n_pre: 480
       n_post: 4320
@@ -762,6 +1032,9 @@ blocks:
   - id: opendigitizer::ImPlotSink<gr::DataSet<float32>>
     parameters:
       name: snapshotSink7
+      ui_constraints:
+        x: 5864
+        y: 1223
       dataset_index: 0
       signal_name: audio7, triggered
       signal_unit: FS
@@ -769,16 +1042,25 @@ blocks:
   - id: opendigitizer::ImPlotSink<float32>
     parameters:
       name: signal7
+      ui_constraints:
+        x: 1505
+        y: 1337
       signal_name: audio7
       signal_unit: FS
       required_size: 480000
   - id: gr::filter::Delay<float32>
     parameters:
       name: lag7
+      ui_constraints:
+        x: 4308
+        y: 1127
       delay: 4800
   - id: gr::blocks::trigger::LevelTrigger<float32, gr::blocks::trigger::ValueCondition::level>
     parameters:
       name: onset8
+      ui_constraints:
+        x: 3066
+        y: 853
       trigger_name: "audio8"
       threshold: 0.2
       hysteresis: 0.1
@@ -786,6 +1068,9 @@ blocks:
   - id: gr::basic::StreamToDataSet<float32, false>
     parameters:
       name: snapshot8
+      ui_constraints:
+        x: 4974
+        y: 3227
       filter: audio1
       n_pre: 480
       n_post: 4320
@@ -793,6 +1078,9 @@ blocks:
   - id: opendigitizer::ImPlotSink<gr::DataSet<float32>>
     parameters:
       name: snapshotSink8
+      ui_constraints:
+        x: 5864
+        y: 3041
       dataset_index: 0
       signal_name: audio8, triggered
       signal_unit: FS
@@ -800,16 +1088,25 @@ blocks:
   - id: opendigitizer::ImPlotSink<float32>
     parameters:
       name: signal8
+      ui_constraints:
+        x: 1505
+        y: 1435
       signal_name: audio8
       signal_unit: FS
       required_size: 480000
   - id: gr::filter::Delay<float32>
     parameters:
       name: lag8
+      ui_constraints:
+        x: 4308
+        y: 3194
       delay: 4800
   - id: gr::blocks::fft::FFT<float32, gr::DataSet<float32>>
     parameters:
       name: fft
+      ui_constraints:
+        x: 1505
+        y: 973
       fft_size: 4096
       sample_rate: 48000
       output_in_db: true
@@ -817,6 +1114,9 @@ blocks:
   - id: opendigitizer::ImPlotSink<gr::DataSet<float32>>
     parameters:
       name: spectrum
+      ui_constraints:
+        x: 3008
+        y: 114
       dataset_index: 0
       signal_name: audio1 spectrum
       abscissa_quantity: frequency

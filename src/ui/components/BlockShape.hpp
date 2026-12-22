@@ -11,17 +11,27 @@
 #include <algorithm>
 #include <initializer_list>
 #include <utility>
+#include <vector>
 
 namespace gr::od {
 
-inline void drawBlockShape(ImDrawList& drawList, const ImRect& rect, gr::BlockShape shape, ImU32 fill, ImU32 border, float borderWidth, float rounding) {
+/// `mirrored`: flipped left to right, for a block drawn right to left
+inline void drawBlockShape(ImDrawList& drawList, const ImRect& rect, gr::BlockShape shape, ImU32 fill, ImU32 border, float borderWidth, float rounding, bool mirrored = false) {
     const LookAndFeel::Flowgraph& flowgraph = LookAndFeel::instance().flowgraph;
     const ImVec2                  min       = rect.Min;
     const ImVec2                  max       = rect.Max;
     const ImVec2                  mid       = rect.GetCenter();
+    const auto                    flippedX  = [&](float x) { return mirrored ? min.x + max.x - x : x; };
     const auto                    polygon   = [&](std::initializer_list<ImVec2> points) {
-        drawList.AddConcavePolyFilled(points.begin(), static_cast<int>(points.size()), fill);
-        drawList.AddPolyline(points.begin(), static_cast<int>(points.size()), border, ImDrawFlags_Closed, borderWidth);
+        std::vector<ImVec2> placed(points);
+        for (ImVec2& point : placed) {
+            point.x = flippedX(point.x);
+        }
+        if (mirrored) {
+            std::ranges::reverse(placed); // keeps the winding AddConcavePolyFilled expects
+        }
+        drawList.AddConcavePolyFilled(placed.data(), static_cast<int>(placed.size()), fill);
+        drawList.AddPolyline(placed.data(), static_cast<int>(placed.size()), border, ImDrawFlags_Closed, borderWidth);
     };
     const auto roundedRect = [&](float corner) {
         drawList.AddRectFilled(min, max, fill, corner);
@@ -29,7 +39,7 @@ inline void drawBlockShape(ImDrawList& drawList, const ImRect& rect, gr::BlockSh
     };
     const auto closingBar = [&](float x) {
         const float half = flowgraph.sourceBarWidth / 2.f;
-        drawList.AddRectFilled(ImVec2{x - half, min.y}, ImVec2{x + half, max.y}, border);
+        drawList.AddRectFilled(ImVec2{flippedX(x) - half, min.y}, ImVec2{flippedX(x) + half, max.y}, border);
     };
     const float inset = rect.GetHeight() * flowgraph.routingInsetPerHeight;
     const float point = std::min(flowgraph.sourcePointDepth, rect.GetWidth() / 2.f);

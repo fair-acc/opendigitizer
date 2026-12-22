@@ -7,11 +7,17 @@ blocks:
   - id: gr::testing::ConstantSource<float32>
     parameters:
       name: source
+      ui_constraints:
+        x: 16
+        y: 75
       default_value: 1
       compute_domain: gpu
   - id: gr::blocks::fft::FFT<float32, gr::DataSet<float32>>
     parameters:
       name: fft
+      ui_constraints:
+        x: 276
+        y: 65
       fft_size: 65536
       sample_rate: 1000000
       window: Hann
@@ -20,23 +26,35 @@ blocks:
   - id: gr::testing::PerformanceMonitor<gr::DataSet<float32>>
     parameters:
       name: monitor
+      ui_constraints:
+        x: 619
+        y: 16
       publish_rate: 1
       device_domain: gpu
   - id: opendigitizer::ImPlotSink<float64>
     parameters:
       name: rateSink
+      ui_constraints:
+        x: 905
+        y: 16
       signal_name: FFTs/s
       signal_quantity: rate
       signal_unit: 1/s
   - id: opendigitizer::ImPlotSink<float64>
     parameters:
       name: dispatchSink
+      ui_constraints:
+        x: 905
+        y: 114
       signal_name: GPU kernel dispatches/s
       signal_quantity: rate
       signal_unit: 1/s
   - id: opendigitizer::ImPlotSink<float64>
     parameters:
       name: readBackSink
+      ui_constraints:
+        x: 905
+        y: 212
       signal_name: GPU read-back
       signal_quantity: rate
       signal_unit: B/s

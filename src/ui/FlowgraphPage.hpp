@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Dashboard.hpp"
+#include "FlowgraphLayout.hpp"
 #include "GraphModel.hpp"
 #include "GraphPreview.hpp"
 
@@ -24,6 +25,8 @@
 #include <optional>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace gr::od {
@@ -70,14 +73,16 @@ struct FlowgraphEditor {
     };
 
     struct NodeDrawResult {
-        ImVec2                                topLeft;
-        float                                 pinAreaHeight = 0.F; // the pins are placed in the top part, clear of the other contents
-        std::optional<GraphPreviewDrawResult> graphPreviewDrawResult;
-        std::vector<ImRect>                   inputPortRects;
-        std::vector<ImRect>                   outputPortRects;
-        std::optional<ImRect>                 incomingConnectionIndicatorsRect;
-        ImVec2                                nodeTopLeft;
-        std::optional<PortAnchors>            portAnchors; // relative to nodeTopLeft; nullopt: at the pitch of the pin area
+        ImVec2                        topLeft;
+        float                         pinAreaHeight = 0.F; // the pins are placed in the top part, clear of the other contents
+        std::vector<ImRect>           inputPortRects;
+        std::vector<ImRect>           outputPortRects;
+        std::optional<ImRect>         incomingConnectionIndicatorsRect;
+        ImVec2                        nodeTopLeft;
+        std::optional<PortAnchors>    portAnchors; // relative to nodeTopLeft; nullopt: at the pitch of the pin area
+        flowgraph_layout::Orientation orientation = flowgraph_layout::Orientation::leftToRight;
+
+        [[nodiscard]] bool mirrored() const noexcept { return orientation == flowgraph_layout::Orientation::rightToLeft; }
     };
 
     struct Buttons {
@@ -89,9 +94,17 @@ struct FlowgraphEditor {
         bool closeWindow : 1              = false;
     };
 
+    /// an inline preview is drawn over the canvas below its block, in screen space, so that the block keeps its size
+    struct InlinePreviewAnchor {
+        std::uint64_t previewId = 0;
+        std::string   targetBlockUniqueName;
+        ImRect        blockOnScreen;
+    };
+
     struct DrawGraphResult {
         std::optional<components::BlockDragConnectOverlay> dragConnectOverlay;
         std::optional<GraphPreviewDrawResult>              inlineGraphPreviewDrawResult;
+        std::vector<InlinePreviewAnchor>                   inlinePreviews;
     };
 
     struct GraphDrawContext {
@@ -158,15 +171,21 @@ struct FlowgraphEditor {
     ax::NodeEditor::EditorContext* _editorPtr = nullptr;
 
     /// Fitted: the node editor restores the previous view when the canvas resizes, so the fit repeats
-    enum class Relayout : std::uint8_t { Idle, Measuring, Fitting, Fitted };
+    enum class Relayout : std::uint8_t { Idle, Measuring, CheckingStored, Fitting, Fitted }; // CheckingStored: laid out only if stored blocks overlap
 
-    bool        _firstDraw       = true;
-    Relayout    _relayout        = Relayout::Idle;
-    std::size_t _measuringFrames = 0UZ;
-    ImVec2      _lastCanvasSize;
+    bool                            _firstDraw       = true;
+    Relayout                        _relayout        = Relayout::Idle;
+    std::size_t                     _measuringFrames = 0UZ;
+    bool                            _ownsLayout      = false; // laid out here and no block moved by hand since: edits lay the graph out again
+    bool                            _keepLayoutOrder = false;
+    bool                            _keepViewIfShown = false; // after an edit the view moves only if the graph left it
+    std::size_t                     _layoutStructure = 0UZ;   // hash of the blocks and connections laid out
+    std::unordered_set<std::string> _laidOutBlocks;
+    ImVec2                          _lastCanvasSize;
 
     const UiGraphBlock* _filterBlock = nullptr;
     std::string         _selectedBlockUniqueName;
+    std::string         _inlinePreviewHoveredTarget; // of the previous frame
 
     // a changed count refreshes NodeIds that may dangle
     std::uint64_t _seenBlockDestructionCount = 0;
@@ -186,9 +205,12 @@ struct FlowgraphEditor {
     std::optional<std::string> _focusBlockRequest;
     std::optional<ImVec2>      _focusedNodeSize;
 
-    std::unordered_map<std::string, ImVec2> _measuredNodeSizes;
-    float                                   _settingsTextAlpha = 1.f;
-    std::optional<Pinch>                    _pinch;
+    std::unordered_map<std::string, ImVec2>                        _measuredNodeSizes;
+    std::unordered_map<std::string, std::vector<std::size_t>>      _inputOrders;    // per block with interchangeable inputs, set by the layout
+    std::unordered_map<std::string, flowgraph_layout::Orientation> _orientedBlocks; // drawn other than left to right
+    std::size_t                                                    _orientationStructure = 0UZ;
+    float                                                          _settingsTextAlpha    = 1.f;
+    std::optional<Pinch>                                           _pinch;
     struct OneFingerPan {
         ImVec2 canvasPointUnderFinger;
         ImVec2 pressedAt;
@@ -201,6 +223,7 @@ struct FlowgraphEditor {
     void                         applyOneFingerPan();
     [[nodiscard]] ImVec2         measuredNodeSize(const UiGraphBlock& block) const;
     [[nodiscard]] bool           isEveryNodeMeasured(const UiGraphBlock& rootBlock) const;
+    [[nodiscard]] bool           anyNodesOverlap(const UiGraphBlock& rootBlock) const;
     [[nodiscard]] float          reservedBottomPixels() const;
 
     UiGraphBlock* _blockContextMenuRequest = nullptr;
@@ -330,7 +353,8 @@ struct FlowgraphEditor {
     void requestBlockControlsPanelInSplitPane(ImVec2 contentScreenTopLeft, ImVec2 contentSize, bool horizontalSplit, float splitRatio);
 
     void requestRelayout() {
-        _relayout = Relayout::Measuring;
+        _relayout        = Relayout::Measuring;
+        _keepLayoutOrder = false;
         _measuredNodeSizes.clear();
     }
 
@@ -346,7 +370,8 @@ struct FlowgraphEditor {
     [[nodiscard]] bool hasGraphPreviews() const { return graphPreviews != nullptr && areGraphPreviewsEnabled(); }
     [[nodiscard]] bool showsGraphPreviewDock() const { return hasGraphPreviews() && effectiveGraphPreviewStyle() == GraphPreviewStyle::BottomDock && graphPreviews->previewCount() > 0UZ; }
 
-    void selectBlock(UiGraphBlock& block);
+    void                                                selectBlock(UiGraphBlock& block);
+    [[nodiscard]] std::optional<GraphPreviewDrawResult> drawInlineGraphPreviews(std::span<const InlinePreviewAnchor> anchors, ImRect canvas);
 
     [[nodiscard]] ImRect                 nodeRectInCanvas(const UiGraphBlock& block);
     [[nodiscard]] bool                   isBlockHoveredOrSelected(std::string_view blockUniqueName);
@@ -359,14 +384,14 @@ struct FlowgraphEditor {
     /// `graphPreviewHoveredTarget`: the block highlighted as the target of a hovered preview in the dock
     [[nodiscard]] DrawGraphResult drawGraph(const ImVec2& size, std::string_view graphPreviewHoveredTarget = {});
     /// this only makes sense during a call to drawGraph()
-    [[nodiscard]] GraphDrawContext                      makeGraphDrawContext(std::span<UiGraphBlock* const> drawnBlocks, std::string_view graphPreviewHoveredTarget);
-    [[nodiscard]] bool                                  isFilteredOut(const UiGraphBlock& block) const;
-    void                                                restoreStoredNodePositions(std::span<UiGraphBlock* const> graphBlocks);
-    [[nodiscard]] std::optional<GraphPreviewDrawResult> drawGraphBlock(UiGraphBlock& block, const UiGraphModel::ControlledPropertyMap& controlledProperties, const GraphDrawContext& context);
-    [[nodiscard]] bool                                  applyRequestedNodeLayout(UiGraphBlock& rootBlock);
-    void                                                applyFocusBlockRequest(bool canvasResized);
-    void                                                drawEdges(std::span<const UiGraphEdge> edges);
-    void                                                updateBoundingBoxExteriorHoverTime();
+    [[nodiscard]] GraphDrawContext makeGraphDrawContext(std::span<UiGraphBlock* const> drawnBlocks, std::string_view graphPreviewHoveredTarget);
+    [[nodiscard]] bool             isFilteredOut(const UiGraphBlock& block) const;
+    void                           restoreStoredNodePositions(std::span<UiGraphBlock* const> graphBlocks);
+    void                           drawGraphBlock(UiGraphBlock& block, const UiGraphModel::ControlledPropertyMap& controlledProperties, const GraphDrawContext& context);
+    [[nodiscard]] bool             applyRequestedNodeLayout(UiGraphBlock& rootBlock);
+    void                           applyFocusBlockRequest(bool canvasResized);
+    void                           drawEdges(std::span<const UiGraphEdge> edges);
+    void                           updateBoundingBoxExteriorHoverTime();
 
     NodeDrawResult drawGlyphOnlyNode(UiGraphBlock& block, std::span<const UiGraphPort* const> inputPorts, std::span<const UiGraphPort* const> outputPorts, float maxHeight);
     void           registerPins(std::span<const UiGraphPort* const> inputPorts, std::span<const UiGraphPort* const> outputPorts, ImVec2 nodeSize, NodeDrawResult& result);
@@ -388,7 +413,12 @@ struct FlowgraphEditor {
 
     Buttons drawButtons(const ImVec2& canvasScreenTopLeft, const ImVec2& canvasSize, Buttons buttons);
 
-    void sortNodes(UiGraphBlock* rootBlock) const;
+    void sortNodes(UiGraphBlock* rootBlock);
+    /// `drawnY` (NaN: none): interchangeable inputs face their sources as drawn, not as laid out
+    [[nodiscard]] std::pair<std::vector<flowgraph_layout::Position>, std::vector<flowgraph_layout::Orientation>> layOut(std::span<UiGraphBlock* const> blocks, const UiGraphBlock& rootBlock, std::span<const float> previousY, std::span<const float> drawnY = {});
+    void                                                                                                         rememberOrientations(std::span<UiGraphBlock* const> blocks, const UiGraphBlock& rootBlock, const std::vector<flowgraph_layout::Orientation>& orientations);
+    [[nodiscard]] flowgraph_layout::Orientation                                                                  orientationOf(const UiGraphBlock& block) const;
+    [[nodiscard]] std::vector<const UiGraphPort*>                                                                orderedInputPorts(UiGraphBlock& block) const;
 
     void fitIntoView(const UiGraphBlock& rootBlock) const;
 

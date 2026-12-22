@@ -2,6 +2,9 @@ blocks:
   - id: gr::basic::SignalGenerator<float32>
     parameters:
       name: generatorC3
+      ui_constraints:
+        x: 84
+        y: 1080
       sample_rate: 48000
       chunk_size: 480
       signal_type: Saw
@@ -10,6 +13,9 @@ blocks:
   - id: opendigitizer::GainEnvelope<float32>
     parameters:
       name: envelopeC3
+      ui_constraints:
+        x: 695
+        y: 1328
       sample_rate: 48000
       attack: 0.2
       decay: 0
@@ -18,6 +24,9 @@ blocks:
   - id: gr::basic::SignalGenerator<float32>
     parameters:
       name: generatorBb2
+      ui_constraints:
+        x: 84
+        y: 2410
       sample_rate: 48000
       chunk_size: 480
       signal_type: Saw
@@ -26,6 +35,9 @@ blocks:
   - id: opendigitizer::GainEnvelope<float32>
     parameters:
       name: envelopeBb2
+      ui_constraints:
+        x: 695
+        y: 1818
       sample_rate: 48000
       attack: 0.2
       decay: 0
@@ -34,6 +46,9 @@ blocks:
   - id: gr::basic::SignalGenerator<float32>
     parameters:
       name: generatorAb3
+      ui_constraints:
+        x: 84
+        y: 16
       sample_rate: 48000
       chunk_size: 480
       signal_type: Saw
@@ -42,6 +57,9 @@ blocks:
   - id: opendigitizer::GainEnvelope<float32>
     parameters:
       name: envelopeAb3
+      ui_constraints:
+        x: 711
+        y: 936
       sample_rate: 48000
       attack: 0.2
       decay: 0
@@ -50,6 +68,9 @@ blocks:
   - id: gr::basic::SignalGenerator<float32>
     parameters:
       name: generatorD4
+      ui_constraints:
+        x: 84
+        y: 2144
       sample_rate: 48000
       chunk_size: 480
       signal_type: Saw
@@ -58,6 +79,9 @@ blocks:
   - id: opendigitizer::GainEnvelope<float32>
     parameters:
       name: envelopeD4
+      ui_constraints:
+        x: 695
+        y: 1720
       sample_rate: 48000
       attack: 0.2
       decay: 0
@@ -66,6 +90,9 @@ blocks:
   - id: gr::basic::SignalGenerator<float32>
     parameters:
       name: generatorF4
+      ui_constraints:
+        x: 84
+        y: 814
       sample_rate: 48000
       chunk_size: 480
       signal_type: Saw
@@ -74,6 +101,9 @@ blocks:
   - id: opendigitizer::GainEnvelope<float32>
     parameters:
       name: envelopeF4
+      ui_constraints:
+        x: 695
+        y: 1230
       sample_rate: 48000
       attack: 0.2
       decay: 0
@@ -82,6 +112,9 @@ blocks:
   - id: gr::basic::SignalGenerator<float32>
     parameters:
       name: generatorG4
+      ui_constraints:
+        x: 84
+        y: 1878
       sample_rate: 48000
       chunk_size: 480
       signal_type: Saw
@@ -90,6 +123,9 @@ blocks:
   - id: opendigitizer::GainEnvelope<float32>
     parameters:
       name: envelopeG4
+      ui_constraints:
+        x: 695
+        y: 1622
       sample_rate: 48000
       attack: 0.2
       decay: 0
@@ -98,6 +134,9 @@ blocks:
   - id: gr::basic::SignalGenerator<float32>
     parameters:
       name: generatorAb4
+      ui_constraints:
+        x: 84
+        y: 548
       sample_rate: 48000
       chunk_size: 480
       signal_type: Saw
@@ -106,6 +145,9 @@ blocks:
   - id: opendigitizer::GainEnvelope<float32>
     parameters:
       name: envelopeAb4
+      ui_constraints:
+        x: 695
+        y: 1132
       sample_rate: 48000
       attack: 0.2
       decay: 0
@@ -114,6 +156,9 @@ blocks:
   - id: gr::basic::SignalGenerator<float32>
     parameters:
       name: generatorB4
+      ui_constraints:
+        x: 84
+        y: 1612
       sample_rate: 48000
       chunk_size: 480
       signal_type: Saw
@@ -122,6 +167,9 @@ blocks:
   - id: opendigitizer::GainEnvelope<float32>
     parameters:
       name: envelopeB4
+      ui_constraints:
+        x: 711
+        y: 1524
       sample_rate: 48000
       attack: 0.2
       decay: 0
@@ -130,6 +178,9 @@ blocks:
   - id: gr::basic::SignalGenerator<float32>
     parameters:
       name: generatorEb5
+      ui_constraints:
+        x: 84
+        y: 282
       sample_rate: 48000
       chunk_size: 480
       signal_type: Saw
@@ -138,6 +189,9 @@ blocks:
   - id: opendigitizer::GainEnvelope<float32>
     parameters:
       name: envelopeEb5
+      ui_constraints:
+        x: 711
+        y: 1034
       sample_rate: 48000
       attack: 0.2
       decay: 0
@@ -146,6 +200,9 @@ blocks:
   - id: gr::basic::SignalGenerator<float32>
     parameters:
       name: generatorE5
+      ui_constraints:
+        x: 84
+        y: 1346
       sample_rate: 48000
       chunk_size: 480
       signal_type: Saw
@@ -154,6 +211,9 @@ blocks:
   - id: opendigitizer::GainEnvelope<float32>
     parameters:
       name: envelopeE5
+      ui_constraints:
+        x: 711
+        y: 1426
       sample_rate: 48000
       attack: 0.2
       decay: 0
@@ -205,10 +265,16 @@ blocks:
   - id: gr::blocks::math::Add<float32, std::plus<float32>>
     parameters:
       name: mixer
+      ui_constraints:
+        x: 1004
+        y: 1378
       n_inputs: 10
   - id: opendigitizer::LowPassFilter<float32>
     parameters:
       name: lowPass
+      ui_constraints:
+        x: 1498
+        y: 1422
       sample_rate: 48000
       cutoff: 1140
       cutoff_smoothing_time: 0.02
@@ -226,17 +292,26 @@ blocks:
   - id: gr::audio::AudioSink<float32>
     parameters:
       name: audioSink
+      ui_constraints:
+        x: 2325
+        y: 1411
       req_sample_rate: 48000
       drift_correction: None
   - id: opendigitizer::ImPlotSink<float32>
     parameters:
       name: waveSink
+      ui_constraints:
+        x: 1998
+        y: 1359
       signal_name: output
       signal_quantity: amplitude
       sample_rate: 48000
   - id: gr::blocks::fft::FFT<float32, gr::DataSet<float32>>
     parameters:
       name: fft
+      ui_constraints:
+        x: 1998
+        y: 1240
       fft_size: 4096
       sample_rate: 48000
       window: Hann
@@ -244,6 +319,9 @@ blocks:
   - id: opendigitizer::ImPlotSink<gr::DataSet<float32>>
     parameters:
       name: fftSink
+      ui_constraints:
+        x: 2325
+        y: 1250
       dataset_index: 0
       signal_name: spectrum
       abscissa_quantity: frequency
@@ -253,6 +331,9 @@ blocks:
   - id: opendigitizer::SineOscillator<float32>
     parameters:
       name: pianoGenerator
+      ui_constraints:
+        x: 16
+        y: 2682
       sample_rate: 48000
       chunk_size: 480
       frequency: 440.0
@@ -261,6 +342,9 @@ blocks:
   - id: opendigitizer::GainEnvelope<float32>
     parameters:
       name: pianoEnvelope
+      ui_constraints:
+        x: 659
+        y: 1916
       sample_rate: 48000
       attack: 0.2
       decay: 0
@@ -269,6 +353,9 @@ blocks:
   - id: gr::filter::BasicFilterProto<float32, gr::Resampling<1, 1, false>>
     parameters:
       name: pianoLowPass
+      ui_constraints:
+        x: 1004
+        y: 1555
       sample_rate: 48000
       filter_type: IIR
       filter_response: LOWPASS
@@ -285,6 +372,9 @@ blocks:
   - id: gr::blocks::math::Add<float32, std::plus<float32>>
     parameters:
       name: outputMixer
+      ui_constraints:
+        x: 1998
+        y: 1457
       n_inputs: 2
 connections:
   - [generatorC3, 0, envelopeC3, 0]

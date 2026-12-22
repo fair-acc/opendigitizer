@@ -1,0 +1,334 @@
+blocks:
+  - id: gr::basic::ClockSource # 10 kHz in bursts of 40 ms
+    parameters:
+      name: clock
+      ui_constraints:
+        x: 16
+        y: 148
+      sample_rate: 10000
+      chunk_size: 400
+      n_samples_max: 0
+  - id: gr::basic::SignalGenerator<float32>
+    parameters:
+      name: input
+      ui_constraints:
+        x: 194
+        y: 60
+      signal_type: Square
+      frequency: 10
+      amplitude: 1
+      sample_rate: 10000
+  - id: gr::filter::Delay<float32>
+    parameters:
+      name: x1
+      ui_constraints:
+        x: 628
+        y: 207
+      delay: 1
+  - id: gr::filter::Delay<float32>
+    parameters:
+      name: x2
+      ui_constraints:
+        x: 628
+        y: 333
+      delay: 1
+  - id: gr::blocks::math::MultiplyConst<float32, std::multiplies<float32>>
+    parameters:
+      name: b0_I
+      ui_constraints:
+        x: 795
+        y: 144
+      value: 0.25
+  - id: gr::blocks::math::MultiplyConst<float32, std::multiplies<float32>>
+    parameters:
+      name: b1_I
+      ui_constraints:
+        x: 795
+        y: 270
+      value: 0.5
+  - id: gr::blocks::math::MultiplyConst<float32, std::multiplies<float32>>
+    parameters:
+      name: b2_I
+      ui_constraints:
+        x: 795
+        y: 396
+      value: 0.25
+  - id: gr::blocks::math::AddPair<float32, std::plus<float32>>
+    parameters:
+      name: sumB_I
+      ui_constraints:
+        x: 921
+        y: 148
+  - id: gr::blocks::math::AddPair<float32, std::plus<float32>>
+    parameters:
+      name: sumB1_I
+      ui_constraints:
+        x: 921
+        y: 274
+  - id: gr::blocks::math::AddPair<float32, std::plus<float32>>
+    parameters:
+      name: y_I
+      ui_constraints:
+        x: 1099
+        y: 148
+  - id: gr::blocks::math::AddPair<float32, std::plus<float32>>
+    parameters:
+      name: sumA_I
+      ui_constraints:
+        x: 1099
+        y: 274
+  - id: gr::filter::Delay<float32>
+    parameters:
+      name: y1
+      ui_constraints:
+        x: 1343
+        y: 207
+      delay: 1
+  - id: gr::filter::Delay<float32>
+    parameters:
+      name: y2
+      ui_constraints:
+        x: 1343
+        y: 333
+      delay: 1
+  - id: gr::blocks::math::MultiplyConst<float32, std::multiplies<float32>>
+    parameters:
+      name: a1_I
+      ui_constraints:
+        x: 1217
+        y: 270
+      value: 0.5
+  - id: gr::blocks::math::MultiplyConst<float32, std::multiplies<float32>>
+    parameters:
+      name: a2_I
+      ui_constraints:
+        x: 1217
+        y: 396
+      value: -0.25
+  - id: gr::blocks::math::AddPair<float32, std::plus<float32>>
+    parameters:
+      name: w
+      ui_constraints:
+        x: 628
+        y: 576
+  - id: gr::blocks::math::AddPair<float32, std::plus<float32>>
+    parameters:
+      name: sumA_II
+      ui_constraints:
+        x: 628
+        y: 702
+  - id: gr::filter::Delay<float32>
+    parameters:
+      name: w1
+      ui_constraints:
+        x: 872
+        y: 635
+      delay: 1
+  - id: gr::filter::Delay<float32>
+    parameters:
+      name: w2
+      ui_constraints:
+        x: 872
+        y: 761
+      delay: 1
+  - id: gr::blocks::math::MultiplyConst<float32, std::multiplies<float32>>
+    parameters:
+      name: a1_II
+      ui_constraints:
+        x: 746
+        y: 698
+      value: 0.5
+  - id: gr::blocks::math::MultiplyConst<float32, std::multiplies<float32>>
+    parameters:
+      name: a2_II
+      ui_constraints:
+        x: 746
+        y: 824
+      value: -0.25
+  - id: gr::blocks::math::MultiplyConst<float32, std::multiplies<float32>>
+    parameters:
+      name: b0_II
+      ui_constraints:
+        x: 1043
+        y: 572
+      value: 0.25
+  - id: gr::blocks::math::MultiplyConst<float32, std::multiplies<float32>>
+    parameters:
+      name: b1_II
+      ui_constraints:
+        x: 1043
+        y: 698
+      value: 0.5
+  - id: gr::blocks::math::MultiplyConst<float32, std::multiplies<float32>>
+    parameters:
+      name: b2_II
+      ui_constraints:
+        x: 1043
+        y: 824
+      value: 0.25
+  - id: gr::blocks::math::AddPair<float32, std::plus<float32>>
+    parameters:
+      name: y_II
+      ui_constraints:
+        x: 1169
+        y: 576
+  - id: gr::blocks::math::AddPair<float32, std::plus<float32>>
+    parameters:
+      name: sumB1_II
+      ui_constraints:
+        x: 1169
+        y: 702
+  - id: opendigitizer::ImPlotSink<float32>
+    parameters:
+      name: inputSink
+      ui_constraints:
+        x: 628
+        y: 16
+      sample_rate: 10000
+      color: 0x00C800
+      signal_name: input
+      signal_unit: V
+  - id: opendigitizer::ImPlotSink<float32>
+    parameters:
+      name: outputI
+      ui_constraints:
+        x: 1608
+        y: 144
+      sample_rate: 10000
+      signal_name: direct form I
+      signal_unit: V
+  - id: opendigitizer::ImPlotSink<float32>
+    parameters:
+      name: outputII
+      ui_constraints:
+        x: 1608
+        y: 416
+      sample_rate: 10000
+      color: 0xC80000
+      signal_name: direct form II
+      signal_unit: V
+  - id: gr::testing::PerformanceMonitor<float32>
+    parameters:
+      name: monitor
+      ui_constraints:
+        x: 1608
+        y: 514
+      publish_rate: 0.5
+  - id: opendigitizer::ImPlotSink<float64>
+    parameters:
+      name: rateSink
+      ui_constraints:
+        x: 1924
+        y: 631
+      sample_rate: 2
+      signal_name: samples/s
+      signal_quantity: rate
+      signal_unit: 1/s
+  - id: opendigitizer::ImPlotSink<float64>
+    parameters:
+      name: memorySink
+      ui_constraints:
+        x: 1924
+        y: 435
+      sample_rate: 2
+      signal_name: resident memory
+      signal_quantity: memory
+      signal_unit: B
+  - id: opendigitizer::ImPlotSink<float64>
+    parameters:
+      name: virtualMemorySink
+      ui_constraints:
+        x: 1924
+        y: 533
+      sample_rate: 2
+      signal_name: virtual memory
+      signal_quantity: memory
+      signal_unit: B
+connections:
+  - [clock, 0, input, 0]
+  - [input, 0, x1, 0]
+  - [x1, 0, x2, 0]
+  - [input, 0, b0_I, 0]
+  - [x1, 0, b1_I, 0]
+  - [x2, 0, b2_I, 0]
+  - [b1_I, 0, sumB1_I, 0]
+  - [b2_I, 0, sumB1_I, 1]
+  - [b0_I, 0, sumB_I, 0]
+  - [sumB1_I, 0, sumB_I, 1]
+  - [sumB_I, 0, y_I, 0]
+  - [sumA_I, 0, y_I, 1]
+  - [y_I, 0, outputI, 0]
+  - [y_I, 0, y1, 0]
+  - [y1, 0, y2, 0]
+  - [y1, 0, a1_I, 0]
+  - [y2, 0, a2_I, 0]
+  - [a1_I, 0, sumA_I, 0]
+  - [a2_I, 0, sumA_I, 1]
+  - [input, 0, w, 0]
+  - [sumA_II, 0, w, 1]
+  - [w, 0, w1, 0]
+  - [w1, 0, w2, 0]
+  - [w1, 0, a1_II, 0]
+  - [w2, 0, a2_II, 0]
+  - [a1_II, 0, sumA_II, 0]
+  - [a2_II, 0, sumA_II, 1]
+  - [w, 0, b0_II, 0]
+  - [w1, 0, b1_II, 0]
+  - [w2, 0, b2_II, 0]
+  - [b1_II, 0, sumB1_II, 0]
+  - [b2_II, 0, sumB1_II, 1]
+  - [b0_II, 0, y_II, 0]
+  - [sumB1_II, 0, y_II, 1]
+  - [y_II, 0, outputII, 0]
+  - [input, 0, inputSink, 0]
+  - [y_II, 0, monitor, 0]
+  - [monitor, outRate, rateSink, 0]
+  - [monitor, outRes, memorySink, 0]
+  - [monitor, outVirt, virtualMemorySink, 0]
+dashboard:
+  layout: Column
+  scheduler_ui: true
+  sources:
+    - name: inputSink
+      block: inputSink
+    - name: outputI
+      block: outputI
+    - name: outputII
+      block: outputII
+    - name: rateSink
+      block: rateSink
+    - name: memorySink
+      block: memorySink
+    - name: virtualMemorySink
+      block: virtualMemorySink
+  plots:
+    - name: IIR direct forms I and II, input and outputs
+      type: XYChart
+      parameters:
+        show_legend: true
+        n_history: 2500 # 0.25 s, 2.5 periods of the input
+      sources:
+        - inputSink
+        - outputI
+        - outputII
+    - name: Throughput and memory
+      type: XYChart
+      parameters:
+        show_legend: true
+      axes:
+        - axis: X
+          min: NaN
+          max: NaN
+          scale: Time
+        - axis: Y # samples/s
+          min: NaN
+          max: NaN
+          format: Metric
+        - axis: Y # memory, on the right
+          min: NaN
+          max: NaN
+          format: Metric
+      sources:
+        - rateSink
+        - memorySink
+        - virtualMemorySink

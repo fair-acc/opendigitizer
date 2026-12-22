@@ -2,6 +2,9 @@ blocks:
   - id: fair::picoscope::Picoscope<float32, fair::picoscope::Picoscope4000a>
     parameters:
       name: PicoPulsedPower
+      ui_constraints:
+        x: 16
+        y: 315
       auto_arm: true
       sample_rate: 4000000
       channel_ids: !!str [ A, B ]
@@ -17,28 +20,37 @@ blocks:
   - id: gr::testing::NullSink<uint16>
     parameters:
       name: DigitalNullSink             # digital port must be connected or the graph blocks
+      ui_constraints:
+        x: 515
+        y: 1143
   - id: gr::testing::NullSink<float32>
-    parameters: { name: NullSinkC }
+    parameters: { name: NullSinkC, ui_constraints: { x: 515, y: 591 } }
   - id: gr::testing::NullSink<float32>
-    parameters: { name: NullSinkD }
+    parameters: { name: NullSinkD, ui_constraints: { x: 515, y: 683 } }
   - id: gr::testing::NullSink<float32>
-    parameters: { name: NullSinkE }
+    parameters: { name: NullSinkE, ui_constraints: { x: 515, y: 775 } }
   - id: gr::testing::NullSink<float32>
-    parameters: { name: NullSinkF }
+    parameters: { name: NullSinkF, ui_constraints: { x: 515, y: 867 } }
   - id: gr::testing::NullSink<float32>
-    parameters: { name: NullSinkG }
+    parameters: { name: NullSinkG, ui_constraints: { x: 515, y: 959 } }
   - id: gr::testing::NullSink<float32>
-    parameters: { name: NullSinkH }
+    parameters: { name: NullSinkH, ui_constraints: { x: 515, y: 1051 } }
   # time-domain path: 4 MS/s -> 100 kHz; decimation ratio is the Resampling<40, 1> template (decimation must match)
   - id: gr::filter::BasicFilterProto<float32, gr::Resampling<40, 1, false>>
     parameters:
       name: DecimateVoltage
+      ui_constraints:
+        x: 515
+        y: 16
       sample_rate: 4000000
       decimation: 40
       f_low: 40000.0
   - id: gr::filter::BasicFilterProto<float32, gr::Resampling<40, 1, false>>
     parameters:
       name: DecimateCurrent
+      ui_constraints:
+        x: 515
+        y: 261
       sample_rate: 4000000
       decimation: 40
       f_low: 40000.0
@@ -47,6 +59,9 @@ blocks:
   - id: opendigitizer::StridedWindow<float32>
     parameters:
       name: CurrentWindow
+      ui_constraints:
+        x: 515
+        y: 506
       input_chunk_size: 524288
       output_chunk_size: 524288
       stride: 2000000
@@ -56,6 +71,9 @@ blocks:
   - id: opendigitizer::ImPlotSink<float32>
     parameters:
       name: PlotVoltage
+      ui_constraints:
+        x: 858
+        y: 89
       color: 0x000099
       signal_name: voltage
       signal_quantity: voltage
@@ -65,6 +83,9 @@ blocks:
   - id: opendigitizer::ImPlotSink<float32>
     parameters:
       name: PlotCurrent
+      ui_constraints:
+        x: 858
+        y: 334
       color: 0x990000
       signal_name: current
       signal_quantity: current
@@ -76,6 +97,9 @@ blocks:
   - id: gr::blocks::fft::FFT<float32, gr::DataSet<float32>>
     parameters:
       name: CurrentSpectrumFFT
+      ui_constraints:
+        x: 858
+        y: 489
       fft_size: 524288
       sample_rate: 4000000
       window: Hann                      # suppress leakage so the harmonic comb is sharp
@@ -83,6 +107,9 @@ blocks:
   - id: opendigitizer::ImPlotSink<gr::DataSet<float32>>
     parameters:
       name: PlotCurrentSpectrum
+      ui_constraints:
+        x: 1224
+        y: 499
       color: 0x990000
       signal_name: current spectrum
       abscissa_quantity: frequency

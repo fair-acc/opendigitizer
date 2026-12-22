@@ -1,0 +1,208 @@
+blocks:
+  - id: gr::basic::ClockSource # 10 kHz in bursts of 40 ms
+    parameters:
+      name: clock
+      ui_constraints:
+        x: 16
+        y: 202
+      sample_rate: 10000
+      chunk_size: 400
+      n_samples_max: 0
+  - id: gr::basic::SignalGenerator<float32>
+    parameters:
+      name: input
+      ui_constraints:
+        x: 194
+        y: 114
+      signal_type: Square
+      frequency: 10
+      amplitude: 1
+      sample_rate: 10000
+  - id: gr::filter::Delay<float32>
+    parameters:
+      name: z1
+      ui_constraints:
+        x: 545
+        y: 198
+      delay: 50
+  - id: gr::filter::Delay<float32>
+    parameters:
+      name: z2
+      ui_constraints:
+        x: 874
+        y: 288
+      delay: 50
+  - id: gr::filter::Delay<float32>
+    parameters:
+      name: z3
+      ui_constraints:
+        x: 1115
+        y: 338
+      delay: 50
+  - id: gr::blocks::math::MultiplyConst<float32, std::multiplies<float32>>
+    parameters:
+      name: b0
+      ui_constraints:
+        x: 545
+        y: 100
+      value: -0.2
+  - id: gr::blocks::math::MultiplyConst<float32, std::multiplies<float32>>
+    parameters:
+      name: b1
+      ui_constraints:
+        x: 874
+        y: 190
+      value: 0.7
+  - id: gr::blocks::math::MultiplyConst<float32, std::multiplies<float32>>
+    parameters:
+      name: b2
+      ui_constraints:
+        x: 1115
+        y: 240
+      value: 0.7
+  - id: gr::blocks::math::MultiplyConst<float32, std::multiplies<float32>>
+    parameters:
+      name: b3
+      ui_constraints:
+        x: 1357
+        y: 282
+      value: -0.2
+  - id: gr::blocks::math::AddPair<float32, std::plus<float32>>
+    parameters:
+      name: s1
+      ui_constraints:
+        x: 1115
+        y: 120
+  - id: gr::blocks::math::AddPair<float32, std::plus<float32>>
+    parameters:
+      name: s2
+      ui_constraints:
+        x: 1357
+        y: 162
+  - id: gr::blocks::math::AddPair<float32, std::plus<float32>>
+    parameters:
+      name: s3
+      ui_constraints:
+        x: 1561
+        y: 176
+  - id: opendigitizer::ImPlotSink<float32>
+    parameters:
+      name: inputSink
+      ui_constraints:
+        x: 545
+        y: 298
+      sample_rate: 10000
+      color: 0x00C800
+      signal_name: input
+      signal_unit: V
+  - id: opendigitizer::ImPlotSink<float32>
+    parameters:
+      name: output
+      ui_constraints:
+        x: 1778
+        y: 16
+      sample_rate: 10000
+      signal_name: filtered
+      signal_unit: V
+  - id: gr::testing::PerformanceMonitor<float32>
+    parameters:
+      name: monitor
+      ui_constraints:
+        x: 1778
+        y: 114
+      publish_rate: 0.5
+  - id: opendigitizer::ImPlotSink<float64>
+    parameters:
+      name: rateSink
+      ui_constraints:
+        x: 2084
+        y: 231
+      sample_rate: 2
+      signal_name: samples/s
+      signal_quantity: rate
+      signal_unit: 1/s
+  - id: opendigitizer::ImPlotSink<float64>
+    parameters:
+      name: memorySink
+      ui_constraints:
+        x: 2084
+        y: 35
+      sample_rate: 2
+      signal_name: resident memory
+      signal_quantity: memory
+      signal_unit: B
+  - id: opendigitizer::ImPlotSink<float64>
+    parameters:
+      name: virtualMemorySink
+      ui_constraints:
+        x: 2084
+        y: 133
+      sample_rate: 2
+      signal_name: virtual memory
+      signal_quantity: memory
+      signal_unit: B
+connections:
+  - [clock, 0, input, 0]
+  - [input, 0, z1, 0]
+  - [z1, 0, z2, 0]
+  - [z2, 0, z3, 0]
+  - [input, 0, b0, 0]
+  - [z1, 0, b1, 0]
+  - [z2, 0, b2, 0]
+  - [z3, 0, b3, 0]
+  - [b0, 0, s1, 0]
+  - [b1, 0, s1, 1]
+  - [s1, 0, s2, 0]
+  - [b2, 0, s2, 1]
+  - [s2, 0, s3, 0]
+  - [b3, 0, s3, 1]
+  - [s3, 0, output, 0]
+  - [input, 0, inputSink, 0]
+  - [s3, 0, monitor, 0]
+  - [monitor, outRate, rateSink, 0]
+  - [monitor, outRes, memorySink, 0]
+  - [monitor, outVirt, virtualMemorySink, 0]
+dashboard:
+  layout: Column
+  scheduler_ui: true
+  sources:
+    - name: inputSink
+      block: inputSink
+    - name: output
+      block: output
+    - name: rateSink
+      block: rateSink
+    - name: memorySink
+      block: memorySink
+    - name: virtualMemorySink
+      block: virtualMemorySink
+  plots:
+    - name: FIR with four taps 5 ms apart, input and output
+      type: XYChart
+      parameters:
+        show_legend: true
+        n_history: 2500 # 0.25 s, 2.5 periods of the input
+      sources:
+        - inputSink
+        - output
+    - name: Throughput and memory
+      type: XYChart
+      parameters:
+        show_legend: true
+      axes:
+        - axis: X
+          min: NaN
+          max: NaN
+          scale: Time
+        - axis: Y # samples/s
+          min: NaN
+          max: NaN
+          format: Metric
+        - axis: Y # memory, on the right
+          min: NaN
+          max: NaN
+          format: Metric
+      sources:
+        - rateSink
+        - memorySink
+        - virtualMemorySink

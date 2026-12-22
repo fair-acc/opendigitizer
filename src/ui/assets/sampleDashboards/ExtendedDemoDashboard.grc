@@ -2,27 +2,48 @@ blocks:
   - id: gr::blocks::math::AddPair<float32, std::plus<float32>>
     parameters:
       name: sineSum1
+      ui_constraints:
+        x: 439
+        y: 114
   - id: gr::blocks::math::AddPair<float32, std::plus<float32>>
     parameters:
       name: sineSum2
+      ui_constraints:
+        x: 439
+        y: 941
   - id: gr::blocks::math::AddPair<float32, std::plus<float32>>
     parameters:
       name: sineSum3
+      ui_constraints:
+        x: 832
+        y: 308
   - id: gr::blocks::math::Add<float32, std::plus<float32>>
     parameters:
       name: sineSum4
+      ui_constraints:
+        x: 1200
+        y: 318
       n_inputs: 3
   - id: gr::blocks::math::Add<float32, std::plus<float32>>
     parameters:
       name: sineSum5
+      ui_constraints:
+        x: 439
+        y: 568
       n_inputs: 4
   - id: gr::blocks::fft::FFT<float32, gr::DataSet<float32>>
     parameters:
       name: FFT
+      ui_constraints:
+        x: 1405
+        y: 304
       fft_size: 1024
   - id: gr::basic::SignalGenerator<float32>
     parameters:
       name: sineSource1
+      ui_constraints:
+        x: 16
+        y: 126
       signal_type: Sin
       frequency: 0.1
       sample_rate: 1000
@@ -30,6 +51,9 @@ blocks:
   - id: gr::basic::SignalGenerator<float32>
     parameters:
       name: sineSource2
+      ui_constraints:
+        x: 16
+        y: 392
       signal_type: Sin
       frequency: 0.2
       sample_rate: 1000
@@ -37,6 +61,9 @@ blocks:
   - id: gr::basic::SignalGenerator<float32>
     parameters:
       name: sineSource3
+      ui_constraints:
+        x: 16
+        y: 658
       signal_type: Sin
       frequency: 0.3
       sample_rate: 1000
@@ -44,6 +71,9 @@ blocks:
   - id: gr::basic::SignalGenerator<float32>
     parameters:
       name: sineSource4
+      ui_constraints:
+        x: 16
+        y: 924
       signal_type: Sin
       frequency: 0.4
       sample_rate: 1000
@@ -51,30 +81,51 @@ blocks:
   - id: opendigitizer::ImPlotSink<float32>
     parameters:
       name: sinesSink
+      ui_constraints:
+        x: 1405
+        y: 423
       color: 0xff0000
   - id: opendigitizer::ImPlotSink<gr::DataSet<float32>>
     parameters:
       name: fftSink
+      ui_constraints:
+        x: 1715
+        y: 314
       color: 0x00ff00
   - id: opendigitizer::ImPlotSink<float32>
     parameters:
       name: sineSink1
+      ui_constraints:
+        x: 439
+        y: 16
       color: 0x0000ff
   - id: opendigitizer::ImPlotSink<float32>
     parameters:
       name: sineSink2
+      ui_constraints:
+        x: 439
+        y: 362
       color: 0xffff00
   - id: opendigitizer::ImPlotSink<float32>
     parameters:
       name: sineSink3
+      ui_constraints:
+        x: 439
+        y: 767
       color: 0x00ffff
   - id: opendigitizer::ImPlotSink<float32>
     parameters:
       name: sineSink4
+      ui_constraints:
+        x: 439
+        y: 1061
       color: 0xff00ff
   - id: opendigitizer::ImPlotSink<float32>
     parameters:
       name: sineSum5Sink
+      ui_constraints:
+        x: 832
+        y: 571
       color: 0xff8000
 connections:
   - [sineSource1, 0, sineSum1, 0]

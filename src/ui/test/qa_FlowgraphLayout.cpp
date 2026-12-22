@@ -5,8 +5,13 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <numeric>
+#include <optional>
 #include <ranges>
+#include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 using namespace gr::od;
@@ -31,6 +36,224 @@ void expectValidLayout(const std::vector<Size>& sizes, const std::vector<Positio
     }
 }
 
+// the drawn connection: a cubic Bézier leaving and entering along the port directions, with the node editor's link strength
+[[nodiscard]] bool connectionEntersBlock(const Link& link, std::size_t block, const std::vector<Size>& sizes, const Layout& layout, float strength) {
+    const auto [p0, d0] = link.source;
+    const auto [p3, d3] = link.target;
+    const Position  p1{p0.x + d0.x * strength, p0.y + d0.y * strength};
+    const Position  p2{p3.x + d3.x * strength, p3.y + d3.y * strength};
+    const Position& position = layout.positions[block];
+    for (int i = 0; i <= 100; i++) {
+        const float t = static_cast<float>(i) / 100.f;
+        const float u = 1.f - t;
+        const float x = u * u * u * p0.x + 3.f * u * u * t * p1.x + 3.f * u * t * t * p2.x + t * t * t * p3.x;
+        const float y = u * u * u * p0.y + 3.f * u * u * t * p1.y + 3.f * u * t * t * p2.y + t * t * t * p3.y;
+        if (x > position.x && x < position.x + sizes[block].width && y > position.y && y < position.y + sizes[block].height) {
+            return true;
+        }
+    }
+    return false;
+}
+
+constexpr Size kBlock{100.f, 60.f};
+constexpr Size kJunction{40.f, 40.f}; // a circle: first input on the left, the next at the bottom, then on top
+constexpr Size kDelay{60.f, 40.f};
+constexpr Size kGain{50.f, 40.f};
+
+enum class Side { Left, Bottom, Top };
+
+[[nodiscard]] Edge connect(const std::vector<Size>& sizes, std::size_t source, std::size_t target, Side side = Side::Left) {
+    const float sourcePortY = sizes[source].height / 2.f;
+    switch (side) {
+    case Side::Left: return {.source = source, .target = target, .sourcePortY = sourcePortY, .targetPortY = sizes[target].height / 2.f};
+    case Side::Bottom: return {.source = source, .target = target, .sourcePortY = sourcePortY, .targetPortY = sizes[target].height, .targetDirectionY = 1.f};
+    case Side::Top: return {.source = source, .target = target, .sourcePortY = sourcePortY, .targetPortY = 0.f, .targetDirectionY = -1.f};
+    }
+    std::unreachable();
+}
+
+struct Topology {
+    std::string_view                                 name;
+    std::vector<Size>                                sizes;
+    std::vector<Edge>                                edges;
+    std::vector<std::pair<std::size_t, std::size_t>> returns; // the connections closing a loop
+};
+
+[[nodiscard]] std::vector<Frame> framesOf(const Topology& topology) {
+    return topology.sizes | std::views::transform([](Size size) {
+        const auto is = [size](Size other) { return size.width == other.width && size.height == other.height; };
+        return is(kDelay) ? Frame::rectangle : (is(kJunction) ? Frame::round : Frame::fixed);
+    }) | std::ranges::to<std::vector>();
+}
+
+[[nodiscard]] Layout layOut(const Topology& topology, float strength) { return compute(topology.sizes, topology.edges, {.verticalPortClearance = strength}, {}, framesOf(topology)); }
+
+[[nodiscard]] bool closesLoop(const Topology& topology, const Edge& edge) { return std::ranges::contains(topology.returns, std::pair{edge.source, edge.target}); }
+
+// GR4 qa_ImGraph example_cyclic_A
+[[nodiscard]] Topology controlLoop() {
+    enum : std::size_t { SRC, SUM, D, G, M, SNK };
+    Topology    loop{.name = "control loop", .sizes = {kBlock, kJunction, kBlock, kBlock, kBlock, kBlock}, .edges = {}, .returns = {}};
+    const auto& s = loop.sizes;
+    loop.edges    = {connect(s, SRC, SUM), connect(s, SUM, D), connect(s, D, G), connect(s, G, SNK), connect(s, G, M), connect(s, M, SUM, Side::Bottom)};
+    loop.returns  = {{M, SUM}};
+    return loop;
+}
+
+// GR4 qa_ImGraph example_large: the control loop with a short loop M(s) <-> M2(s), a second subgraph and a second sink of M(s)
+[[nodiscard]] Topology controlLoopLarge() {
+    enum : std::size_t { SRC, SUM, D, G, SNK, M, M2, SRC2, SNK2, SNK3, M3 };
+    Topology    loop{.name = "control loop with a short loop", .sizes = {kBlock, kJunction, kBlock, kBlock, kBlock, {100.f, 80.f}, kBlock, kBlock, kBlock, kBlock, kBlock}, .edges = {}, .returns = {}};
+    const auto& s = loop.sizes;
+    loop.edges    = {connect(s, SRC, SUM), connect(s, SUM, D), connect(s, D, G), connect(s, G, SNK), {.source = G, .target = M, .sourcePortY = 30.f, .targetPortY = 27.f},                                                                                //
+           {.source = M, .target = SUM, .sourcePortY = 27.f, .targetPortY = 40.f, .targetDirectionY = 1.f}, {.source = M, .target = M2, .sourcePortY = 53.f, .targetPortY = 30.f}, {.source = M2, .target = M, .sourcePortY = 30.f, .targetPortY = 53.f}, //
+           connect(s, SRC2, M3), connect(s, M3, SNK2), {.source = M, .target = SNK3, .sourcePortY = 27.f, .targetPortY = 30.f}};
+    loop.returns  = {{M, SUM}, {M2, M}};
+    return loop;
+}
+
+// GR4 qa_Scheduler getMultipleNestedFeedbackLoops: two adders, each with a gain fed back into its second input
+[[nodiscard]] Topology loopsInSeries() {
+    enum : std::size_t { SRC, S1, SUM1, S2, S3, SUM2, S4, SNK };
+    Topology    loops{.name = "two loops in series", .sizes = {kBlock, kGain, kJunction, kGain, kGain, kJunction, kGain, kBlock}, .edges = {}, .returns = {}};
+    const auto& s = loops.sizes;
+    loops.edges   = {connect(s, SRC, S1), connect(s, S1, SUM1), connect(s, SUM1, S3), connect(s, S3, SUM2), connect(s, SUM2, SNK), connect(s, SUM1, S2), connect(s, S2, SUM1, Side::Bottom), connect(s, SUM2, S4), connect(s, S4, SUM2, Side::Bottom)};
+    loops.returns = {{S2, SUM1}, {S4, SUM2}};
+    return loops;
+}
+
+// GR4 qa_Scheduler getIIRFormII: third order, delays d1..d3, feedback gains a1..a3, feed-forward gains b0..b3
+[[nodiscard]] Topology iirDirectForm2() {
+    enum : std::size_t { SRC, SNK, D1, D2, D3, B0, B1, B2, B3, A1, A2, A3, FB_SUM0, FB_SUM1, FB_SUM2, FF_SUM0, FF_SUM1, FF_SUM2 };
+    Topology    filter{.name = "IIR direct form II", .sizes = {kBlock, kBlock, kDelay, kDelay, kDelay, kGain, kGain, kGain, kGain, kGain, kGain, kGain, kJunction, kJunction, kJunction, kJunction, kJunction, kJunction}, .edges = {}, .returns = {}};
+    const auto& s  = filter.sizes;
+    filter.edges   = {connect(s, SRC, FB_SUM0), connect(s, FB_SUM0, B0), connect(s, B0, FF_SUM0), connect(s, FF_SUM0, SNK), connect(s, FB_SUM0, D1), connect(s, D1, D2), connect(s, D2, D3),                                                           //
+          connect(s, D1, A1), connect(s, D2, A2), connect(s, D3, A3), connect(s, A2, FB_SUM2), connect(s, A3, FB_SUM2, Side::Bottom), connect(s, A1, FB_SUM1), connect(s, FB_SUM2, FB_SUM1, Side::Bottom), connect(s, FB_SUM1, FB_SUM0, Side::Bottom), //
+          connect(s, D1, B1), connect(s, D2, B2), connect(s, D3, B3), connect(s, B2, FF_SUM1), connect(s, B3, FF_SUM1, Side::Bottom), connect(s, B1, FF_SUM2), connect(s, FF_SUM1, FF_SUM2, Side::Bottom), connect(s, FF_SUM2, FF_SUM0, Side::Bottom)};
+    filter.returns = {{FB_SUM1, FB_SUM0}};
+    return filter;
+}
+
+// textbook second-order IIR direct form I: one adder column per delay line, the input's feeding the output's
+[[nodiscard]] Topology iirDirectForm1() {
+    enum : std::size_t { X, ZX1, ZX2, B0, B1, B2, SB0, SB1, SA0, SA1, ZY1, ZY2, A1, A2, Y };
+    Topology    filter{.name = "IIR direct form I", .sizes = {kBlock, kDelay, kDelay, kGain, kGain, kGain, kJunction, kJunction, kJunction, kJunction, kDelay, kDelay, kGain, kGain, kBlock}, .edges = {}, .returns = {}};
+    const auto& s  = filter.sizes;
+    filter.edges   = {connect(s, X, ZX1), connect(s, ZX1, ZX2), connect(s, X, B0), connect(s, ZX1, B1), connect(s, ZX2, B2), connect(s, B1, SB1), connect(s, B2, SB1, Side::Bottom), connect(s, B0, SB0), connect(s, SB1, SB0, Side::Bottom), //
+          connect(s, SB0, SA0), connect(s, SA1, SA0, Side::Bottom), connect(s, SA0, Y), connect(s, SA0, ZY1), connect(s, ZY1, ZY2), connect(s, ZY1, A1), connect(s, ZY2, A2), connect(s, A1, SA1), connect(s, A2, SA1, Side::Bottom)};
+    filter.returns = {{SA1, SA0}};
+    return filter;
+}
+
+// textbook third-order FIR, direct form: a tapped delay line, each tap scaled and summed by a chain of adders
+[[nodiscard]] Topology firDirectForm() {
+    enum : std::size_t { X, Z1, Z2, Z3, B0, B1, B2, B3, S1, S2, S3, Y };
+    Topology    filter{.name = "FIR direct form", .sizes = {kBlock, kDelay, kDelay, kDelay, kGain, kGain, kGain, kGain, kJunction, kJunction, kJunction, kBlock}, .edges = {}, .returns = {}};
+    const auto& s = filter.sizes;
+    filter.edges  = {connect(s, X, Z1), connect(s, Z1, Z2), connect(s, Z2, Z3), connect(s, X, B0), connect(s, Z1, B1), connect(s, Z2, B2), connect(s, Z3, B3), //
+         connect(s, B0, S1), connect(s, B1, S1, Side::Top), connect(s, S1, S2), connect(s, B2, S2, Side::Top), connect(s, S2, S3), connect(s, B3, S3, Side::Top), connect(s, S3, Y)};
+    return filter;
+}
+
+// textbook third-order FIR, transposed form: the input scaled by every gain, the products summed through a chain of delays
+[[nodiscard]] Topology firTransposedForm() {
+    enum : std::size_t { X, B0, B1, B2, B3, Z1, Z2, Z3, S0, S1, S2, Y };
+    Topology    filter{.name = "FIR transposed form", .sizes = {kBlock, kGain, kGain, kGain, kGain, kDelay, kDelay, kDelay, kJunction, kJunction, kJunction, kBlock}, .edges = {}, .returns = {}};
+    const auto& s = filter.sizes;
+    filter.edges  = {connect(s, X, B0), connect(s, X, B1), connect(s, X, B2), connect(s, X, B3), connect(s, B3, Z3), connect(s, Z3, S2), connect(s, B2, S2, Side::Bottom), connect(s, S2, Z2), //
+         connect(s, Z2, S1), connect(s, B1, S1, Side::Bottom), connect(s, S1, Z1), connect(s, Z1, S0), connect(s, B0, S0, Side::Bottom), connect(s, S0, Y)};
+    return filter;
+}
+
+struct LoopConvention {
+    std::vector<std::size_t> forwardPath;    // from the source to the sink, through the junction
+    std::vector<std::size_t> feedbackBlocks; // drawn right to left below the forward path
+    std::size_t              junction;       // where the loop returns
+    float                    rightBound;     // the feedback blocks lie left of it
+};
+
+// as drawn in control engineering: the forward path on one row, the feedback path below it right to left, the return entering the junction from below
+void expectLoopConvention(const Topology& topology, const Layout& layout, const LoopConvention& loop, float strength) {
+    const auto& sizes     = topology.sizes;
+    const auto& positions = layout.positions;
+    const auto  edgeOf    = [&](std::size_t source, std::size_t target) { return std::ranges::find_if(topology.edges, [&](const Edge& edge) { return edge.source == source && edge.target == target; }); };
+    float       rowBottom = 0.f;
+    for (std::size_t i = 0UZ; i < loop.forwardPath.size(); i++) {
+        const auto node = loop.forwardPath[i];
+        rowBottom       = std::max(rowBottom, positions[node].y + sizes[node].height);
+        expect(layout.orientations[node] == Orientation::leftToRight) << topology.name << ": the forward block " << node << " is drawn left to right";
+        if (i == 0UZ) {
+            continue;
+        }
+        const auto edge = edgeOf(loop.forwardPath[i - 1UZ], node);
+        expect(edge != topology.edges.end()) << fatal;
+        expect(approx(positions[edge->source].y + edge->sourcePortY, positions[node].y + edge->targetPortY, 1.f)) << topology.name << ": the connection " << edge->source << " -> " << node << " is straight";
+    }
+    const float junctionRight = positions[loop.junction].x + sizes[loop.junction].width;
+    for (const auto node : loop.feedbackBlocks) {
+        expect(layout.orientations[node] == Orientation::rightToLeft) << topology.name << ": the feedback block " << node << " is drawn right to left";
+        expect(ge(positions[node].y, rowBottom)) << topology.name << ": the feedback block " << node << " lies below the forward path";
+        expect(ge(positions[node].x, junctionRight) && le(positions[node].x + sizes[node].width, loop.rightBound)) << topology.name << ": the feedback block " << node << " lies between the junction and the take-off";
+    }
+    for (const auto& [edge, link] : std::views::zip(topology.edges, layout.links)) {
+        if (edge.target == loop.junction && std::ranges::contains(loop.feedbackBlocks, edge.source)) {
+            expect(edge.targetDirectionY > 0.f && gt(positions[edge.source].y + edge.sourcePortY, positions[edge.target].y + edge.targetPortY)) << topology.name << ": the return enters the junction from below";
+        }
+        for (std::size_t block = 0UZ; block < sizes.size(); block++) {
+            if (block != edge.source && block != edge.target) {
+                expect(!connectionEntersBlock(link, block, sizes, layout, strength)) << topology.name << ": the connection " << edge.source << " -> " << edge.target << " enters block " << block;
+            }
+        }
+    }
+}
+
+struct LadderShape {
+    std::vector<std::vector<std::size_t>>            columns; // left to right, each from top to bottom
+    std::vector<std::vector<std::size_t>>            rows;    // top to bottom, each sharing its middle
+    std::vector<std::pair<std::size_t, std::size_t>> delays;  // a delay and the row it lies above
+    std::vector<std::pair<std::size_t, Orientation>> orientations;
+};
+
+// as textbook filters are drawn: each delay line, gain and adder chain in a column, each tap's gain and adder on one row, every connection clear of the blocks
+void expectLadder(const Topology& topology, const Layout& layout, const LadderShape& ladder, float strength) {
+    const auto& sizes   = topology.sizes;
+    const auto  middleX = [&](std::size_t node) { return layout.positions[node].x + sizes[node].width / 2.f; };
+    const auto  middleY = [&](std::size_t node) { return layout.positions[node].y + sizes[node].height / 2.f; };
+    for (std::size_t c = 0UZ; c < ladder.columns.size(); c++) {
+        const auto& column = ladder.columns[c];
+        for (std::size_t i = 1UZ; i < column.size(); i++) {
+            expect(approx(middleX(column[i]), middleX(column[0]), 1.f)) << topology.name << ": block " << column[i] << " lies in the column of block " << column[0];
+            expect(lt(middleY(column[i - 1UZ]), middleY(column[i]))) << topology.name << ": block " << column[i] << " lies below block " << column[i - 1UZ];
+        }
+        if (c > 0UZ) {
+            const auto right = std::ranges::max(ladder.columns[c - 1UZ] | std::views::transform([&](std::size_t node) { return layout.positions[node].x + sizes[node].width; }));
+            const auto left  = std::ranges::min(column | std::views::transform([&](std::size_t node) { return layout.positions[node].x; }));
+            expect(lt(right, left)) << topology.name << ": column " << c << " lies right of column " << c - 1UZ;
+        }
+    }
+    for (std::size_t r = 0UZ; r < ladder.rows.size(); r++) {
+        const auto& row = ladder.rows[r];
+        for (const auto node : row) {
+            expect(approx(middleY(node), middleY(row[0]), 1.f)) << topology.name << ": block " << node << " lies on the row of block " << row[0];
+        }
+        if (r > 0UZ) {
+            expect(lt(middleY(ladder.rows[r - 1UZ][0]), middleY(row[0]))) << topology.name << ": row " << r << " lies below row " << r - 1UZ;
+        }
+    }
+    for (const auto& [delay, below] : ladder.delays) {
+        expect(gt(layout.positions[delay].y, middleY(ladder.rows[below - 1UZ][0])) && lt(layout.positions[delay].y + sizes[delay].height, middleY(ladder.rows[below][0]))) << topology.name << ": delay " << delay << " lies between rows " << below - 1UZ << " and " << below;
+    }
+    for (const auto& [node, orientation] : ladder.orientations) {
+        expect(layout.orientations[node] == orientation) << topology.name << ": block " << node << " is turned as drawn in the textbook";
+    }
+    for (const auto& [edge, link] : std::views::zip(topology.edges, layout.links)) {
+        for (std::size_t block = 0UZ; block < sizes.size(); block++) {
+            if (block != edge.source && block != edge.target) {
+                expect(!connectionEntersBlock(link, block, sizes, layout, strength)) << topology.name << ": the connection " << edge.source << " -> " << edge.target << " enters block " << block;
+            }
+        }
+    }
+}
 } // namespace
 
 const boost::ut::suite<"FlowgraphLayout"> layoutTests = [] {
@@ -40,7 +263,7 @@ const boost::ut::suite<"FlowgraphLayout"> layoutTests = [] {
         // the initial order A/B and C/D crosses A -> D with B -> C
         const std::vector<Edge> edges = {{Source, A, 30.f, 30.f}, {Source, B, 30.f, 30.f}, {A, D, 30.f, 30.f}, {B, C, 30.f, 30.f}};
 
-        const auto positions = compute(sizes, edges);
+        const auto positions = compute(sizes, edges).positions;
         expectValidLayout(sizes, positions);
 
         for (const auto& edge : edges) {
@@ -57,7 +280,7 @@ const boost::ut::suite<"FlowgraphLayout"> layoutTests = [] {
         const std::vector<Size> sizes(3UZ, {100.f, 60.f});
         const std::vector<Edge> edges = {{A, B, 30.f, 30.f}, {B, C, 30.f, 30.f}, {C, A, 30.f, 30.f}};
 
-        expectValidLayout(sizes, compute(sizes, edges));
+        expectValidLayout(sizes, compute(sizes, edges).positions);
     };
 
     "disconnected graphs"_test = [] {
@@ -65,7 +288,7 @@ const boost::ut::suite<"FlowgraphLayout"> layoutTests = [] {
         const std::vector<Size> sizes = {{100.f, 60.f}, {140.f, 100.f}, {120.f, 80.f}, {100.f, 60.f}};
         const std::vector<Edge> edges = {{A, B, 30.f, 30.f}, {C, D, 30.f, 30.f}};
 
-        const auto positions = compute(sizes, edges);
+        const auto positions = compute(sizes, edges).positions;
         expectValidLayout(sizes, positions);
 
         for (const auto& edge : edges) {
@@ -84,7 +307,7 @@ const boost::ut::suite<"FlowgraphLayout"> layoutTests = [] {
         const std::vector<Size> sizes(4UZ, {100.f, 60.f});
         const std::vector<Edge> edges = {{A, B, 30.f, 30.f}, {C, D, 30.f, 30.f}};
 
-        const auto positions = compute(sizes, edges, {.packedWidthPerHeight = 4.f});
+        const auto positions = compute(sizes, edges, {.packedWidthPerHeight = 4.f}).positions;
         expectValidLayout(sizes, positions);
         expect(eq(positions[A].y, positions[C].y)) << "both graphs on one row";
         expect(gt(positions[C].x, positions[B].x + sizes[B].width)) << "the second graph right of the first";
@@ -94,15 +317,198 @@ const boost::ut::suite<"FlowgraphLayout"> layoutTests = [] {
         enum : std::size_t { Source, Near, Far, Tall };
         const std::vector<Size> flatSizes = {{100.f, 60.f}, {100.f, 60.f}};
         const std::vector<Edge> flat      = {{0UZ, 1UZ, 30.f, 30.f}};
-        const auto              level     = compute(flatSizes, flat, {.columnGapPerUnitEdgeSlope = 1.f});
+        const auto              level     = compute(flatSizes, flat, {.columnGapPerUnitEdgeSlope = 1.f}).positions;
         expect(eq(level[1].x - level[0].x - flatSizes[0].width, Options{}.horizontalNodeSpacing)) << "a level connection keeps the plain gap";
 
         const std::vector<Size> sizes = {{100.f, 60.f}, {100.f, 60.f}, {100.f, 60.f}, {100.f, 400.f}};
         const std::vector<Edge> edges = {{Source, Near, 30.f, 30.f}, {Source, Far, 30.f, 30.f}, {Tall, Far, 370.f, 30.f}};
-        const auto              plain = compute(sizes, edges, {.columnGapPerUnitEdgeSlope = 0.f});
-        const auto              wide  = compute(sizes, edges, {.columnGapPerUnitEdgeSlope = 1.f});
+        const auto              plain = compute(sizes, edges, {.columnGapPerUnitEdgeSlope = 0.f}).positions;
+        const auto              wide  = compute(sizes, edges, {.columnGapPerUnitEdgeSlope = 1.f}).positions;
         expectValidLayout(sizes, wide);
         expect(gt(wide[Far].x - wide[Tall].x, plain[Far].x - plain[Tall].x)) << "the rise of the steepest connection widens the gap";
+    };
+
+    "a source sits one column before its nearest target"_test = [] {
+        enum : std::size_t { First, A, B, C, Late };
+        const std::vector<Size> sizes(5UZ, {100.f, 60.f});
+        const std::vector<Edge> edges = {{First, A, 30.f, 30.f}, {A, B, 30.f, 30.f}, {B, C, 30.f, 30.f}, {Late, C, 30.f, 30.f}};
+
+        const auto positions = compute(sizes, edges).positions;
+        expectValidLayout(sizes, positions);
+        expect(eq(positions[Late].x, positions[B].x)) << "the late source shares the column before its target";
+    };
+
+    "a long connection keeps clear of the blocks it passes"_test = [] {
+        enum : std::size_t { A, B, C, D };
+        const std::vector<Size> sizes     = {{100.f, 60.f}, {100.f, 200.f}, {100.f, 200.f}, {100.f, 60.f}};
+        const std::vector<Edge> edges     = {{A, B, 30.f, 100.f}, {B, C, 100.f, 100.f}, {C, D, 100.f, 30.f}, {A, D, 30.f, 30.f}};
+        constexpr float         kStrength = 60.f;
+
+        const auto positions = compute(sizes, edges, {.verticalPortClearance = kStrength}).positions;
+        expectValidLayout(sizes, positions);
+        const float x0 = positions[A].x + sizes[A].width;
+        const float y0 = positions[A].y + 30.f;
+        const float x3 = positions[D].x;
+        const float y3 = positions[D].y + 30.f;
+        for (int i = 0; i <= 100; i++) {
+            const float t = static_cast<float>(i) / 100.f;
+            const float u = 1.f - t;
+            const float x = u * u * u * x0 + 3.f * u * u * t * (x0 + kStrength) + 3.f * u * t * t * (x3 - kStrength) + t * t * t * x3;
+            const float y = u * u * u * y0 + 3.f * u * u * t * y0 + 3.f * u * t * t * y3 + t * t * t * y3;
+            for (const auto block : {B, C}) {
+                const bool inside = x > positions[block].x && x < positions[block].x + sizes[block].width && y > positions[block].y && y < positions[block].y + sizes[block].height;
+                expect(!inside) << "the drawn connection A -> D enters block " << block << " at t = " << t;
+            }
+        }
+    };
+
+    "a bottom input is fed from below, a top input from above"_test = [] {
+        enum : std::size_t { Below, Above, Circle };
+        const std::vector<Size> sizes = {{100.f, 60.f}, {100.f, 60.f}, {40.f, 40.f}};
+        const std::vector<Edge> edges = {{Below, Circle, 30.f, 40.f, 0.f, 1.f}, {Above, Circle, 30.f, 0.f, 0.f, -1.f}};
+
+        const auto positions = compute(sizes, edges).positions;
+        expectValidLayout(sizes, positions);
+        expect(gt(positions[Below].y + 30.f, positions[Circle].y + 40.f)) << "the source of the bottom input lies below it";
+        expect(lt(positions[Above].y + 30.f, positions[Circle].y)) << "the source of the top input lies above it";
+    };
+
+    "a block feeding sinks and one block that carries the path on lines up with that block, not between two"_test = [] {
+        enum : std::size_t { Source, SinkA, SinkB, SinkC, Path, Next };
+        const std::vector<Size> sizes = {kBlock, kBlock, kBlock, kBlock, kBlock, kBlock};
+        const std::vector<Edge> edges = {connect(sizes, Source, SinkA), connect(sizes, Source, SinkB), connect(sizes, Source, Path), connect(sizes, Source, SinkC), connect(sizes, Path, Next)};
+
+        const auto positions = compute(sizes, edges).positions;
+        expectValidLayout(sizes, positions);
+        for (std::size_t i = 0; i < positions.size(); ++i) {
+        }
+        expect(approx(positions[Source].y, positions[Path].y, 0.5f)) << "the source's port is level with the port of the block on the path";
+    };
+
+    "interchangeable inputs take the anchor nearest their source"_test = [] {
+        // a circle's anchors: left, top, bottom
+        const std::vector<Position>             anchors = {{0.f, 20.f}, {20.f, 0.f}, {20.f, 40.f}};
+        const std::vector<std::optional<float>> sources = {300.f, std::nullopt, -100.f};
+
+        const auto order = interchangeableInputOrder(anchors, sources);
+        expect(eq(order.size(), 3UZ)) << fatal;
+        expect(eq(order[1], 2UZ)) << "the highest source feeds the top anchor";
+        expect(eq(order[0], 0UZ)) << "the next one the left anchor";
+        expect(eq(order[2], 1UZ)) << "the unconnected input takes the remaining anchor";
+    };
+
+    "a connection from a narrow block keeps clear of the wider block beside it in its column"_test = [] {
+        enum : std::size_t { In, Split, Tone, Discard, Merge, Out };
+        const std::vector<Size> sizes     = {{60.f, 40.f}, {40.f, 40.f}, {150.f, 180.f}, {60.f, 40.f}, {40.f, 80.f}, {60.f, 40.f}};
+        const std::vector<Edge> edges     = {{In, Split, 20.f, 20.f}, {Split, Discard, 10.f, 20.f}, {Split, Merge, 30.f, 70.f}, {Tone, Merge, 90.f, 10.f}, {Merge, Out, 40.f, 20.f}};
+        constexpr float         kStrength = 60.f;
+
+        const auto  layout    = compute(sizes, edges, {.verticalPortClearance = kStrength});
+        const auto& positions = layout.positions;
+        expectValidLayout(sizes, positions);
+        expect(eq(positions[Tone].x, positions[Split].x)) << fatal << "the source sits in the column of the split, before their common target";
+        for (const auto& [edge, link] : std::views::zip(edges, layout.links)) {
+            for (std::size_t block = 0UZ; block < sizes.size(); block++) {
+                if (block != edge.source && block != edge.target) {
+                    expect(!connectionEntersBlock(link, block, sizes, layout, kStrength)) << "the connection " << edge.source << " -> " << edge.target << " enters block " << block;
+                }
+            }
+        }
+    };
+
+    for (const Topology& topology : {controlLoop(), controlLoopLarge(), loopsInSeries(), iirDirectForm2(), iirDirectForm1(), firDirectForm(), firTransposedForm()}) {
+        test(std::string(topology.name) + ": no block overlaps another, a connection other than a loop's return runs left to right and clear of every block") = [topology] {
+            constexpr float kStrength = 60.f;
+            const auto&     sizes     = topology.sizes;
+            const auto      layout    = layOut(topology, kStrength);
+            const auto&     positions = layout.positions;
+            expectValidLayout(sizes, positions);
+            for (const auto& [edge, link] : std::views::zip(topology.edges, layout.links)) {
+                if (closesLoop(topology, edge)) {
+                    continue;
+                }
+                const bool turned = layout.orientations[edge.source] != Orientation::leftToRight || layout.orientations[edge.target] != Orientation::leftToRight;
+                expect(turned || lt(positions[edge.source].x + sizes[edge.source].width, positions[edge.target].x + (edge.targetDirectionY != 0.f ? sizes[edge.target].width / 2.f : 0.f))) << "the connection " << edge.source << " -> " << edge.target << " runs left to right";
+                for (std::size_t block = 0UZ; block < sizes.size(); block++) {
+                    if (block != edge.source && block != edge.target) {
+                        expect(!connectionEntersBlock(link, block, sizes, layout, kStrength)) << "the connection " << edge.source << " -> " << edge.target << " enters block " << block;
+                    }
+                }
+            }
+        };
+    }
+
+    "a control loop: the forward path on one row, its feedback block below it drawn right to left, the return entering the junction from below"_test = [] {
+        enum : std::size_t { SRC, SUM, D, G, M, SNK };
+        constexpr float kStrength = 60.f;
+        const Topology  loop      = controlLoop();
+        const Layout    layout    = compute(loop.sizes, loop.edges, {.verticalPortClearance = kStrength});
+        expectValidLayout(loop.sizes, layout.positions);
+        expectLoopConvention(loop, layout, {.forwardPath = {SRC, SUM, D, G, SNK}, .feedbackBlocks = {M}, .junction = SUM, .rightBound = layout.positions[G].x + loop.sizes[G].width}, kStrength);
+    };
+
+    "a control loop with a short loop inside its feedback path: the short loop below the feedback block, drawn the other way round"_test = [] {
+        enum : std::size_t { SRC, SUM, D, G, SNK, M, M2, SRC2, SNK2, SNK3, M3 };
+        constexpr float kStrength = 60.f;
+        const Topology  loop      = controlLoopLarge();
+        const Layout    layout    = compute(loop.sizes, loop.edges, {.verticalPortClearance = kStrength});
+        expectValidLayout(loop.sizes, layout.positions);
+        expectLoopConvention(loop, layout, {.forwardPath = {SRC, SUM, D, G, SNK}, .feedbackBlocks = {M}, .junction = SUM, .rightBound = layout.positions[G].x + loop.sizes[G].width}, kStrength);
+        expect(layout.orientations[M2] == Orientation::leftToRight) << "the short loop's feedback block runs against the mirrored M(s): left to right";
+        expect(ge(layout.positions[M2].y, layout.positions[M].y + loop.sizes[M].height)) << "the short loop lies below M(s)";
+        expect(layout.orientations[SNK3] == Orientation::rightToLeft) << "the sink of a mirrored block is mirrored with it";
+    };
+
+    "two loops in series: each adder's feedback gain below the path, between the adder and the next block"_test = [] {
+        enum : std::size_t { SRC, S1, SUM1, S2, S3, SUM2, S4, SNK };
+        constexpr float kStrength = 60.f;
+        const Topology  loops     = loopsInSeries();
+        const Layout    layout    = compute(loops.sizes, loops.edges, {.verticalPortClearance = kStrength});
+        expectValidLayout(loops.sizes, layout.positions);
+        expectLoopConvention(loops, layout, {.forwardPath = {SRC, S1, SUM1, S3, SUM2, SNK}, .feedbackBlocks = {S2}, .junction = SUM1, .rightBound = layout.positions[S3].x}, kStrength);
+        expectLoopConvention(loops, layout, {.forwardPath = {SRC, S1, SUM1, S3, SUM2, SNK}, .feedbackBlocks = {S4}, .junction = SUM2, .rightBound = layout.positions[SNK].x}, kStrength);
+    };
+
+    "IIR direct form II (GR4 qa_Scheduler): the delay line down the middle, the feedback adders summing upwards on its left, the feed-forward adders on its right"_test = [] {
+        enum : std::size_t { SRC, SNK, D1, D2, D3, B0, B1, B2, B3, A1, A2, A3, FB_SUM0, FB_SUM1, FB_SUM2, FF_SUM0, FF_SUM1, FF_SUM2 };
+        constexpr float kStrength = 60.f;
+        const Topology  filter    = iirDirectForm2();
+        const Layout    layout    = layOut(filter, kStrength);
+        expectValidLayout(filter.sizes, layout.positions);
+        using enum Orientation;
+        expectLadder(filter, layout, {.columns = {{FB_SUM0, FB_SUM1, FB_SUM2}, {A1, A2, A3}, {D1, D2, D3}, {B0, B1, B2, B3}, {FF_SUM0, FF_SUM2, FF_SUM1}}, .rows = {{FB_SUM0, B0, FF_SUM0}, {FB_SUM1, A1, B1, FF_SUM2}, {FB_SUM2, A2, B2, FF_SUM1}, {A3, B3}}, .delays = {{D1, 1UZ}, {D2, 2UZ}, {D3, 3UZ}}, .orientations = {{D1, topToBottom}, {D2, topToBottom}, {D3, topToBottom}, {A1, rightToLeft}, {A3, rightToLeft}, {B0, leftToRight}, {B3, leftToRight}, {FB_SUM0, leftToRight}, {FB_SUM1, upwardMirrored}, {FB_SUM2, upwardMirrored}, {FF_SUM0, leftToRight}, {FF_SUM2, upward}, {FF_SUM1, upward}}}, kStrength);
+        expect(lt(layout.positions[SRC].x + filter.sizes[SRC].width, layout.positions[FB_SUM0].x)) << "the input enters the feedback adders from the left";
+        expect(gt(layout.positions[SNK].x, layout.positions[FF_SUM0].x + filter.sizes[FF_SUM0].width)) << "the output leaves the feed-forward adders to the right";
+    };
+
+    "IIR direct form I: the input's delay line and adders, then the output's adders and delay line, all on the rows of their taps"_test = [] {
+        enum : std::size_t { X, ZX1, ZX2, B0, B1, B2, SB0, SB1, SA0, SA1, ZY1, ZY2, A1, A2, Y };
+        constexpr float kStrength = 60.f;
+        const Topology  filter    = iirDirectForm1();
+        const Layout    layout    = layOut(filter, kStrength);
+        expectValidLayout(filter.sizes, layout.positions);
+        using enum Orientation;
+        expectLadder(filter, layout, {.columns = {{ZX1, ZX2}, {B0, B1, B2}, {SB0, SB1}, {SA0, SA1}, {A1, A2}, {ZY1, ZY2}}, .rows = {{B0, SB0, SA0}, {B1, SB1, SA1, A1}, {B2, A2}}, .delays = {{ZX1, 1UZ}, {ZX2, 2UZ}, {ZY1, 1UZ}, {ZY2, 2UZ}}, .orientations = {{ZX1, topToBottom}, {ZY2, topToBottom}, {B1, leftToRight}, {A1, rightToLeft}, {A2, rightToLeft}, {SB0, leftToRight}, {SB1, upward}, {SA0, leftToRight}, {SA1, upwardMirrored}}}, kStrength);
+    };
+
+    "FIR direct and transposed forms keep their left-to-right layout"_test = [] {
+        for (const Topology& filter : {firDirectForm(), firTransposedForm()}) {
+            const Layout layout = layOut(filter, 60.f);
+            expect(std::ranges::all_of(layout.orientations, [](Orientation orientation) { return orientation == Orientation::leftToRight; })) << filter.name << ": no block is turned";
+        }
+    };
+
+    "an earlier layout keeps its vertical order where crossings allow, a new block joins it"_test = [] {
+        enum : std::size_t { Source, A, B, C, Added };
+        const std::vector<Size> sizes = {{100.f, 60.f}, {100.f, 60.f}, {100.f, 60.f}, {100.f, 60.f}, {100.f, 60.f}};
+        const std::vector<Edge> edges = {{.source = Source, .target = A}, {.source = Source, .target = B}, {.source = Source, .target = C}, {.source = Source, .target = Added}};
+        const float             nan   = std::numeric_limits<float>::quiet_NaN();
+
+        const std::vector<float> previousY = {200.f, 400.f, 200.f, 0.f, nan};
+        const auto               positions = compute(sizes, edges, {}, previousY).positions;
+        expectValidLayout(sizes, positions);
+        expect(positions[C].y < positions[B].y && positions[B].y < positions[A].y) << "the targets keep their earlier order, C above B above A";
+        expect(positions[Added].y > positions[C].y) << "the new block starts at its source's height, below the earlier block above it";
     };
 };
 
