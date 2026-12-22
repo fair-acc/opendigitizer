@@ -25,6 +25,9 @@ Browsers without WebUSB, cannot open the dongle; the native build opens it by it
 
     enum class Connection : std::uint8_t { Native, NoWebUSB, Idle, Connecting, Connected };
 
+    static constexpr const char* kWifiIcon  = "\u{f1eb}";
+    static constexpr const char* kSlashIcon = "\u{f715}";
+
     const std::string compatible_type_map = "uint32";
 
     GR_MAKE_REFLECTABLE(ImControlRTL2832Connect, compatible_type_map);
@@ -42,18 +45,51 @@ Browsers without WebUSB, cannot open the dongle; the native build opens it by it
         const Connection connection = Connection::Native;
 #endif
         const std::string   text   = buttonText(connection);
-        const float         button = ImGui::CalcTextSize(text.c_str()).x + 2.f * ImGui::GetStyle().FramePadding.x;
+        const ImVec2        glyph  = iconSize();
+        const float         button = glyph.x + 2.f * ImGui::GetStyle().FramePadding.x;
         const SizeAndLayout layout = prepareDraw(parsedConfig, button, button, 0.f);
 
         drawWithLabel(layout, [&](float width) {
-            imw::Disabled busy(connection != Connection::Idle);
-            if (gr::od::button(text.c_str(), ImVec2(width, 0.f))) {
+            {
+                imw::Disabled busy(connection != Connection::Idle);
+                if (gr::od::button("##connect", ImVec2(width, 0.f))) {
 #if defined(__EMSCRIPTEN__)
-                usb.requestPermission();
+                    usb.requestPermission();
 #endif
+                }
             }
+            drawIcon(connection, ImGui::GetItemRectMin() + (ImGui::GetItemRectSize() - glyph) * .5f);
+            setItemTooltip("%s", text.c_str());
         });
         return gr::work::Status::OK;
+    }
+
+    [[nodiscard]] static ImVec2 iconSize() {
+        imw::Font iconFont(LookAndFeel::instance().fontIconsSolid);
+        return ImGui::CalcTextSize(kWifiIcon);
+    }
+
+    static void drawIcon(Connection connection, ImVec2 position) {
+        imw::Font   iconFont(LookAndFeel::instance().fontIconsSolid);
+        const ImU32 colour   = ImGui::GetColorU32(iconColour(connection));
+        ImDrawList* drawList = ImGui::GetWindowDrawList();
+        drawList->AddText(position, colour, kWifiIcon);
+        if (connection == Connection::Idle || connection == Connection::NoWebUSB) {
+            drawList->AddText(position, colour, kSlashIcon);
+        }
+    }
+
+    [[nodiscard]] static ImVec4 iconColour(Connection connection) {
+        using enum Connection;
+        const Palette& palette = LookAndFeel::instance().palette();
+        switch (connection) {
+        case Native:
+        case NoWebUSB: return ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled);
+        case Idle: return palette.status.error;
+        case Connecting: return palette.status.warning;
+        case Connected: return palette.status.success;
+        }
+        std::unreachable();
     }
 
 #if defined(__EMSCRIPTEN__)
