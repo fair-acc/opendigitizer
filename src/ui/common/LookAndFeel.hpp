@@ -279,20 +279,17 @@ struct ChartStyle {
     float  localisationTagEdgeMargin          = .1f;        // a curve's annotation keeps this fraction of the roi from its edge
     ImVec2 localisationStatusPadding          = {6.f, 6.f}; // status line, from the plot's top-left corner
 
-    float  rdsRounding          = 6.f;
-    ImVec2 rdsPillPadding       = {8.f, 2.f};
-    float  rdsLitAlpha          = .15f; // also of a warning row
-    float  rdsUnlitAlpha        = .06f;
-    float  rdsDotRadius         = 4.f;
-    float  rdsLineWidth         = 2.f;
-    float  rdsGraphHeightLines  = 3.f;
-    float  rdsTwoColumnMinWidth = 640.f; // px
-    float  tunerTouchSize       = 44.f;  // px, the least button height in compact mode
-    float  tunerLabelSpacing    = 56.f;  // px, the least distance between dial labels
-    float  tunerDialMaxLines    = 6.f;   // dial height above the axis, in label lines
-    float  tunerNeedleRadius    = 4.f;
-    float  tunerNeedleWidth     = 3.f;
-    float  tunerMajorTick       = .4f; // of the dial height
+    float rdsProgrammeAlpha   = .07f;
+    float rdsLineWidth        = 2.f;
+    float rdsGraphHeightLines = 5.f;
+    float rdsGroupHeightLines = 8.f;
+    float rdsBarWidth         = .75f;
+    float tunerTouchSize      = 44.f; // px, the least button height in compact mode
+    float tunerLabelSpacing   = 56.f; // px, the least distance between dial labels
+    float tunerDialMaxLines   = 6.f;  // dial height above the axis, in label lines
+    float tunerNeedleRadius   = 4.f;
+    float tunerNeedleWidth    = 3.f;
+    float tunerMajorTick      = .4f; // of the dial height
 
     GR_MAKE_REFLECTABLE(ChartStyle, axisColour, frequencyMarkerColour, gridColour, plotBackground, averageTraceAlpha, axisAlpha, colormapFloorAlpha, gridAlpha, lineWidth, localisationCurveWidth, maxHoldTraceAlpha, minHoldTraceAlpha, rangeFillAlpha, rangeLineWidth, scatterMarkerSize, scatterNewestMarkerSize, tagAlpha);
 };
@@ -698,9 +695,9 @@ struct LookAndFeel {
 
     [[nodiscard]] ImFont* fontOfTypeface(Typeface typeface, ImFont* regular) const noexcept { return typeface == Typeface::Condensed ? fontCondensed : regular; }
 
-    [[nodiscard]] float relativeFontSize(const ImFont* face) const noexcept {
-        const ImFont* normal = fontNormal();
-        return face && normal ? ImGui::GetStyle().FontSizeBase * face->LegacySize / normal->LegacySize : 0.f;
+    [[nodiscard]] float relativeFontSize(const ImFont* face, const ImFont* relativeTo = nullptr) const noexcept {
+        const ImFont* base = relativeTo ? relativeTo : fontNormal();
+        return face && base ? ImGui::GetStyle().FontSizeBase * face->LegacySize / base->LegacySize : 0.f;
     }
 
     theme::Mode themeMode = theme::Mode::Light;

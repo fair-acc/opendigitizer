@@ -16,6 +16,7 @@ struct FontSizes {
     float hostNormalSmall   = 0.f;
     float hostDoubleTiny    = 0.f;
     float hostDoubleSmall   = 0.f;
+    float nestedNormal      = 0.f;
     float hostNormalNoFonts = 0.f;
 };
 } // namespace
@@ -52,6 +53,11 @@ struct TestApp : public test::ImGuiTestApp {
             sizes.hostDoubleSmall = sizeOf(lnf.fontSmall(), 2.f * normalSize);
 
             imw::FontWithSize host(nullptr, normalSize);
+            {
+                imw::FontWithSize small(lnf.fontSmall(), lnf.relativeFontSize(lnf.fontSmall()));
+                imw::FontWithSize normal(lnf.fontNormal(), lnf.relativeFontSize(lnf.fontNormal(), ImGui::GetFont()));
+                sizes.nestedNormal = ImGui::GetFontSize();
+            }
             imw::FontWithSize face(nullptr, LookAndFeel::instance().relativeFontSize(nullptr));
             sizes.hostNormalNoFonts = ImGui::GetFontSize();
         };
@@ -67,6 +73,7 @@ struct TestApp : public test::ImGuiTestApp {
                 ut::expect(ut::approx(sizes.hostNormalSmall, sizes.legacySmall, kTol)) << "standalone small size unchanged";
                 ut::expect(ut::approx(sizes.hostDoubleTiny, 2.f * sizes.legacyTiny, kTol)) << "tiny scales with the host size";
                 ut::expect(ut::approx(sizes.hostDoubleSmall, 2.f * sizes.legacySmall, kTol)) << "small scales with the host size";
+                ut::expect(ut::approx(sizes.nestedNormal, sizes.legacyNormal, kTol)) << "normal text inside a small-font panel keeps its size";
                 ut::expect(ut::approx(sizes.hostNormalNoFonts, sizes.legacyNormal, kTol)) << "unloaded faces keep the current size";
             };
         };

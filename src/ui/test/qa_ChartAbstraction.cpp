@@ -1396,174 +1396,46 @@ int main() {
     };
 #endif
 
-    "RDSView reads the tags of a TagSink"_test = [] {
+    "RDSView follows station tags"_test = [] {
         using gr::digital::RDSDecoder;
-        const auto station = [](std::string_view radioText) { return gr::property_map{{RDSDecoder::kProgrammeIdentificationKey, std::uint16_t{0xD3C3U}}, {RDSDecoder::kProgrammeServiceNameKey, std::string("GR4 RDS")}, {RDSDecoder::kRadioTextKey, std::string(radioText)}}; };
-        gr::Graph  graph;
-        auto&      source = graph.emplaceBlock<gr::testing::TagSource<std::uint8_t>>({{"n_samples_max", gr::Size_t{100U}}, {"mark_tag", false}});
-        source._tags.push_back({10UZ, station("first")});
+        const auto station = [](std::uint16_t pi, std::string name, std::string text, std::uint32_t blocks, std::string title = {}) {
+            return gr::property_map{
+                {RDSDecoder::kProgrammeIdentificationKey, pi},
+                {RDSDecoder::kProgrammeServiceNameKey, name},
+                {RDSDecoder::kRadioTextKey, text},
+                {RDSDecoder::kItemTitleKey, title},
+                {RDSDecoder::kBlockCountsKey, gr::Tensor<std::uint32_t>(gr::data_from, {blocks, 0U, 0U})},
+            };
+        };
+        gr::testing::GraphFixture<> graph;
+        auto&                       source = graph.emplace<gr::testing::TagSource<std::uint8_t>>({{"n_samples_max", gr::Size_t{100U}}, {"mark_tag", false}});
+        source._tags.push_back({10UZ, station(1U, "Radio A", "News", 10U)});
         source._tags.push_back({20UZ, gr::property_map{{"other_key", 1.f}}});
-        source._tags.push_back({30UZ, station("second")});
-        source._tags.push_back({40UZ, gr::property_map{{RDSDecoder::kTrafficEventKey, std::uint16_t{101U}}}});
-        auto& sink = graph.emplaceBlock<TagSink<std::uint8_t>>({{"tag_keys", gr::pmt::Value{std::vector{std::string(RDSDecoder::kProgrammeIdentificationKey), std::string(RDSDecoder::kTrafficEventKey)}}}});
+        source._tags.push_back({30UZ, station(2U, "Radio B", "First song", 20U)});
+        source._tags.push_back({40UZ, station(2U, "Radio B", "Second song", 30U, "Second song")});
+        auto& sink = graph.emplace<TagSink<std::uint8_t>>({{"tag_keys", gr::pmt::Value{std::vector{std::string(RDSDecoder::kProgrammeIdentificationKey)}}}});
         expect(graph.connect<"out", "in">(source, sink).has_value());
-        gr::scheduler::Simple<> scheduler;
-        expect(scheduler.exchange(std::move(graph)).has_value());
-        expect(scheduler.runAndWait().has_value());
-
-        charts::RDSView::Reception reception;
-        std::size_t                kept = 0UZ;
-        for (const auto& [utcSeconds, tagMap] : sink.signalSink()->events()) {
-            expect(eq(reception.add(utcSeconds, tagMap), !tagMap.contains(RDSDecoder::kTrafficEventKey)));
-            ++kept;
-        }
-        expect(sink.signalSink()->signalKind() == SignalKind::Events) << "an RDSView or a LocalisationChart takes it";
-        expect(eq(sink.signalSink()->totalSampleCount(), 100UZ)) << "the stream's samples, for the bit rate";
-        expect(eq(kept, 3UZ));
-        expect(eq(reception.station.programmeServiceName, std::string("GR4 RDS")));
-        expect(eq(reception.station.radioText, std::string("second")));
-        expect(fatal(eq(reception.earlier.size(), 1UZ)));
-        expect(eq(reception.earlier.front().title, std::string("first")));
-        expect(eq(reception.trafficMessages.size(), 1UZ));
+        expect(graph.run().has_value());
+        expect(eq(sink.signalSink()->events().size(), 3UZ));
 
         charts::RDSView view;
         view.init(view.progress);
-        const std::string sinkName(sink.signalSink()->name());
-        view.data_sinks.value = {sinkName};
+        view.data_sinks.value = {std::string(sink.signalSink()->name())};
         expect(eq(view.readEvents(), 100UZ));
-        view.data_sinks.value.clear();
-        expect(eq(view.readEvents(), 0UZ));
-        view.data_sinks.value = {sinkName};
-        expect(eq(view.readEvents(), 100UZ));
-        expect(eq(view._reception.trafficMessages.size(), 1UZ));
-        expect(eq(view._reception.earlier.size(), 1UZ));
-    };
+        auto& reception = view._reception;
+        expect(eq(reception.station.programmeServiceName, std::string("Radio B")));
+        expect(eq(reception.station.radioText, std::string("Second song")));
+        expect(eq(reception.blockCounts[RDSDecoder::kErrorFreeBlocks], 10U)) << "only blocks received on Radio B";
 
-    "RDSView follows tuner feedback"_test = [] {
-        charts::RDSView   view(gr::property_map{{"tune_targets", std::string("Tuner:station_frequency")}});
-        charts::TunerView tuner(gr::property_map{{"station_targets", std::string("RDSPanel:station_frequency")}, {"station_frequency", 90e6}, {"band_min", 90e6}});
-        view.init(view.progress);
-        tuner.init(tuner.progress);
-        gr::MsgPortIn toTuner;
-        gr::MsgPortIn toRds;
-        expect(fatal(view.msgOut.connect(toTuner).has_value()));
-        expect(fatal(tuner.msgOut.connect(toRds).has_value()));
-        const auto deliver = [](gr::MsgPortIn& port, auto& target, std::string_view name, double frequency) {
-            auto messages = port.streamReader().get();
-            expect(fatal(eq(messages.size(), 1UZ)));
-            expect(eq(gr::message::serviceName(messages[0UZ]), name));
-            const auto payload = gr::message::data(messages[0UZ]);
-            expect(fatal(payload.has_value()));
-            const gr::property_map data(*payload);
-            expect(eq(data.value_or<double>("station_frequency", 0.0), frequency));
-            std::ignore = target.settings().setStaged(data);
-            std::ignore = target.settings().applyStagedParameters();
-            expect(messages.consume(messages.size()));
-        };
-        tuner.sendFrequencies();
-        deliver(toRds, view, "RDSPanel", 90e6);
-        view._reception.station.programmeServiceName = "Radio";
-        view.tune(89.3e6);
-        deliver(toTuner, tuner, "Tuner", 89.3e6);
-        tuner.sendFrequencies();
-        expect(eq(toRds.streamReader().available(), 0UZ)) << "the tuner stayed at the lower limit";
-        expect(view.isTuned(90e6));
-        expect(eq(view._reception.station.programmeServiceName, std::string("Radio")));
-
-        view.tune(91e6);
-        expect(view.isTuned(90e6));
-        deliver(toTuner, tuner, "Tuner", 91e6);
-        tuner.sendFrequencies();
-        deliver(toRds, view, "RDSPanel", 91e6);
-        expect(view.isTuned(91e6));
-        expect(view._reception.station.programmeServiceName.empty());
-    };
-
-    "RDSView remembers the original frequency"_test = [] {
-        using gr::digital::RDSDecoder;
-        charts::RDSView view(gr::property_map{{"data_sinks", gr::Tensor<gr::pmt::Value>{"RDS"}}, {"tune_targets", std::string("Tuner:station_frequency")}, {"station_frequency", 89.3e6}});
-        view.init(view.progress);
-        expect(eq(view.readEvents(), 0UZ));
-        auto source = std::make_unique<TagSink<std::uint8_t>>(gr::property_map{{"name", "RDSStation"}, {"signal_name", "RDS"}});
-        source->init(source->progress);
-        const auto sink                = source->signalSink();
-        view._acceptTagsFromUtcSeconds = 0.0;
-        double     utcSeconds          = 0.0;
-        const auto tune                = [&](double frequency) {
-            std::ignore = view.settings().setStaged({{"station_frequency", frequency}});
-            std::ignore = view.settings().applyStagedParameters();
-        };
-        const auto receive = [&](const std::string& name) {
-            utcSeconds = std::max(utcSeconds + 1.0, view._acceptTagsFromUtcSeconds);
-            sink->pushEvent(utcSeconds, {{RDSDecoder::kProgrammeIdentificationKey, std::uint16_t{0xD3C3U}}, {RDSDecoder::kProgrammeServiceNameKey, name}});
-            std::ignore = view.readEvents();
-        };
-        receive("Radio");
-        sink->pushEvent(utcSeconds + 1.0, {{RDSDecoder::kProgrammeIdentificationKey, std::uint16_t{0xD3C3U}}});
-        tune(89.325e6);
-        std::ignore = view.readEvents();
-        expect(eq(view._heardFrequency, 89.3e6)) << "the queued tag predates the tuning move";
-        receive("");
-        expect(fatal(eq(view._heardStations.size(), 1UZ)));
-        expect(eq(view._heardStations.begin()->second.name, std::string("Radio")));
-        for (const double frequency : {89.35e6, 89.375e6}) {
-            tune(frequency);
-            receive("Radio FM");
-        }
-        expect(fatal(eq(view._heardStations.size(), 1UZ)));
-        expect(eq(view._heardStations.begin()->first, 89.3e6));
-        expect(eq(view._heardStations.begin()->second.name, std::string("Radio FM")));
-        expect(view.isCurrentStation(89.3e6, view._heardStations.at(89.3e6)));
-
-        tune(94e6);
-        receive("Radio FM");
-        expect(eq(view._heardStations.size(), 2UZ)) << "the same programme on a different carrier";
-        expect(!view.isCurrentStation(89.3e6, view._heardStations.at(89.3e6)));
-        tune(94.025e6);
-        sink->pushEvent(utcSeconds + 1.0, {{RDSDecoder::kProgrammeIdentificationKey, std::uint16_t{0xD3C3U}}, {RDSDecoder::kTrafficEventKey, std::uint16_t{101U}}});
-        std::ignore = view.readEvents();
-        expect(eq(view._reception.trafficMessages.size(), 1UZ));
-        expect(eq(view._heardFrequency, 94e6));
-        tune(94.05e6);
-        expect(view._reception.station.programmeServiceName.empty()) << "traffic did not extend station reception";
-
-        source.reset();
-        TagSink<std::uint8_t> replacement(gr::property_map{{"name", "RDS"}});
-        replacement.init(replacement.progress);
-        replacement.signalSink()->countSamples(42UZ);
-        expect(eq(view.readEvents(), 42UZ)) << "the replacement is bound by block name";
-    };
-
-    "RDSView resets reception on a PI change"_test = [] {
-        using gr::digital::RDSDecoder;
-        charts::RDSView view(gr::property_map{{"tune_targets", std::string("Tuner:station_frequency")}, {"station_frequency", 89.375e6}});
-        view.init(view.progress);
-        auto&      reception = view._reception;
-        const auto station   = [](std::uint16_t pi, std::uint32_t count, std::uint32_t lost = 0U) {
-            return gr::property_map{
-                  {RDSDecoder::kProgrammeIdentificationKey, pi},
-                  {RDSDecoder::kRadioTextKey, std::string("Song")},
-                  {RDSDecoder::kClockTimeKey, std::int64_t{1234}},
-                  {RDSDecoder::kBlockCountsKey, gr::Tensor<std::uint32_t>(gr::data_from, {count, 0U, lost})},
-            };
-        };
-        expect(reception.add(1.0, station(1, 10)));
-        expect(reception.add(2.0, station(1, 20)));
-        expect(eq(reception.quality.size(), 1UZ));
-        expect(!reception.add(3.0, {{RDSDecoder::kProgrammeIdentificationKey, std::uint16_t{2}}, {RDSDecoder::kTrafficEventKey, std::uint16_t{101}}}));
-        expect(eq(reception.station.programmeIdentification, std::uint16_t{1}));
-        expect(reception.add(4.0, station(2, 30)));
-        expect(reception.quality.empty());
-        expect(eq(reception.radioTextUtcSeconds, 4.0));
-        expect(eq(reception.clockUtcSeconds, 4.0));
-        expect(eq(reception.earlier.size(), 1UZ));
-        expect(eq(reception.trafficMessages.size(), 1UZ));
-        expect(!view.isCurrentStation(89.375e6, {.lastHeardFrequency = 89.375e6, .programmeIdentification = 1U, .name = "Radio"}));
-        expect(reception.add(5.0, station(2, 33, 1)));
-        expect(eq(reception.blockCounts[0], 3U));
-        expect(eq(reception.blockCounts[2], 1U));
-        expect(fatal(eq(reception.quality.size(), 1UZ)));
-        expect(eq(reception.quality.front().errorFreePercent, 75.f));
+        const double start = reception.nowPlayingUtcSeconds;
+        reception.addStation(start + 1.0, station(2U, "Radio B", "Third song", 40U, "Second song"));
+        expect(eq(reception.nowPlayingUtcSeconds, start));
+        expect(fatal(eq(reception.earlier.size(), 2UZ)));
+        expect(eq(reception.earlier.back().title, std::string("First song")));
+        reception.addStation(start + 2.0, station(2U, "Radio B", "Third song", 50U, "Third song"));
+        expect(eq(reception.nowPlayingUtcSeconds, start + 2.0));
+        expect(fatal(eq(reception.earlier.size(), 3UZ)));
+        expect(eq(reception.earlier.back().title, std::string("Second song")));
     };
 
     "TunerView tuning"_test = [] {
@@ -1628,7 +1500,7 @@ int main() {
         expect(messages.consume(messages.size()));
     };
 
-    "Radio controls ignore cancelled touches"_test = [] {
+    "TunerView ignores cancelled touches"_test = [] {
         using Clock   = ManualClock<0>;
         using Handler = TouchHandler<Clock>;
         ImGui::CreateContext();
@@ -1640,11 +1512,9 @@ int main() {
 
         charts::TunerView tuner(gr::property_map{{"station_frequency", 87.5e6}});
         tuner.init(tuner.progress);
-        charts::RDSView rds;
-        ImVec2          arrow, station, dial;
-        bool            bandOpened = false;
-        int             clicks     = 0;
-        const auto      draw       = [&] {
+        ImVec2     arrow, dial;
+        bool       bandOpened = false;
+        const auto draw       = [&] {
             Handler::updateGestures();
             ImGui::NewFrame();
             Handler::endFrame();
@@ -1655,10 +1525,6 @@ int main() {
                 const auto  centre = [] { return (ImGui::GetItemRectMin() + ImGui::GetItemRectMax()) * .5f; };
                 tuner.stepButton(charts::TunerView::kStepUpIcon, 1.0);
                 arrow = centre();
-                if (rds.pill("Station", IM_COL32_WHITE, false, true)) {
-                    ++clicks;
-                }
-                station = centre();
                 tuner.drawDial();
                 dial       = centre();
                 bandOpened = bandOpened || ImGui::IsPopupOpen("##band");
@@ -1698,16 +1564,9 @@ int main() {
         drain();
         expect(eq(tuner.station_frequency.value, 87.6e6));
 
-        touch(SDL_EVENT_FINGER_DOWN, station);
-        touch(SDL_EVENT_FINGER_CANCELED, station);
-        drain();
-        expect(eq(clicks, 0));
-        touch(SDL_EVENT_FINGER_DOWN, station);
-        touch(SDL_EVENT_FINGER_UP, station);
         touch(SDL_EVENT_FINGER_DOWN, dial);
         touch(SDL_EVENT_FINGER_UP, dial);
         drain();
-        expect(eq(clicks, 1));
         expect(tuner.station_frequency.value > 87.6e6);
 
         const ImVec2 otherFrequency{dial.x + 50.f, dial.y};
@@ -1717,12 +1576,14 @@ int main() {
         Clock::advance(LookAndFeel::kLongPressDuration);
         touch(SDL_EVENT_FINGER_UP, otherFrequency);
         drain();
+        expect(Handler::dragReleased);
         const double tuned = tuner.station_frequency.value;
         expect(tuned > beforeDrag);
         touch(SDL_EVENT_FINGER_DOWN, arrow);
         Clock::advance(LookAndFeel::kLongPressDuration);
         touch(SDL_EVENT_FINGER_UP, arrow);
         drain();
+        expect(!Handler::dragReleased);
         expect(eq(tuner.station_frequency.value, tuned));
         expect(!bandOpened);
         touch(SDL_EVENT_FINGER_DOWN, dial);
