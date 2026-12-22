@@ -10,6 +10,7 @@
 #include "../components/AutoHide.hpp"
 #include "../components/ChoiceMenu.hpp"
 #include "../components/ImGuiNotify.hpp"
+#include "../components/SliderAndSpinner.hpp"
 #include "../components/StyledWidgets.hpp"
 #include "../components/SwipeGesture.hpp"
 
@@ -1141,7 +1142,6 @@ inline constexpr const char* kMax        = "\uf067"; // plus
 inline constexpr const char* kCheckOn    = "\uf14a"; // square-check
 inline constexpr const char* kCheckOff   = "\uf0c8"; // square
 inline constexpr const char* kHistory    = "\uf1da"; // clock-rotate-left
-inline constexpr const char* kArrow      = "\uf061"; // arrow-right
 inline constexpr const char* kFormat     = "\uf031"; // font
 inline constexpr const char* kPlacement  = "\uf337"; // left-right
 inline constexpr const char* kTitle      = "\uf1dc"; // heading
@@ -1227,6 +1227,26 @@ inline constexpr std::string_view kChartAxisMenuKey = "axisMenu";
     const auto mode = gr::meta::parseEnum<ChartMode>(it->second.value_or(std::string_view{}));
     assert(mode.has_value() && "unknown chartMode");
     return mode.value_or(ChartMode::View);
+}
+
+struct ChartFrame {
+    ChartMode mode;
+    ImVec2    size;
+};
+
+[[nodiscard]] inline ChartFrame prepareChartFrame(gr::SettingsBase& settings, const gr::property_map& config) {
+    if (settings.changed()) {
+        std::ignore = settings.applyStagedParameters();
+    }
+    const ChartMode mode      = chartModeFrom(config);
+    const float     inset     = mode == ChartMode::Layout ? LookAndFeel::instance().dashboardStyle.layoutModeChartInset : 0.f;
+    const ImVec2    available = chartSizeFrom(config).value_or(ImGui::GetContentRegionAvail());
+    return {.mode = mode, .size = {available.x - 2.f * inset, available.y - 2.f * inset}};
+}
+
+inline void setAndStage(gr::SettingsBase& settings, const gr::property_map& parameters) {
+    std::ignore = settings.set(parameters);
+    std::ignore = settings.setStaged(parameters);
 }
 
 struct ScopedChartStyle {
@@ -1347,14 +1367,6 @@ template<typename E>
     return wheel > 0.0f ? *std::next(it) : *std::prev(it);
 }
 
-inline void onScrollWheel(auto&& apply) {
-    if (ImGui::IsItemHovered()) {
-        if (float wheel = ImGui::GetIO().MouseWheel; wheel != 0.0f) {
-            apply(wheel);
-        }
-    }
-}
-
 } // namespace detail
 
 template<typename TChart>
@@ -1383,52 +1395,6 @@ void drawAutoFitControls(bool& autoFit, TOnToggled&& onToggled, TOnFitOnce&& onF
     if (ImGui::IsItemHovered()) {
         setTooltip("Fit axis to data once, then return to manual mode");
     }
-}
-
-[[nodiscard]] inline double limitSpinnerIncrementForRange(double range) { return (range > 0.0 && range < 1e10) ? range * 0.01 : 0.1; }
-
-template<typename TAssign>
-void drawLimitSpinner(const char* id, double value, double increment, TAssign&& assign) {
-    const auto&       chartStyle = LookAndFeel::instance().chartStyle;
-    const std::string decId      = std::format("\uf146##{}_dec", id);
-    const std::string incId      = std::format("\uf0fe##{}_inc", id);
-    const std::string dragId     = std::format("##{}", id);
-    {
-        imw::Font iconFont(LookAndFeel::instance().fontIconsSolid);
-        if (button(decId.c_str())) {
-            value -= increment;
-            assign(value);
-        }
-    }
-    ImGui::SameLine(0.0f, chartStyle.menuSpinnerSpacing);
-    ImGui::SetNextItemWidth(chartStyle.menuAxisLimitDragWidth);
-    if (ImGui::DragScalar(dragId.c_str(), ImGuiDataType_Double, &value, static_cast<float>(increment * 0.1), nullptr, nullptr, "%.4g")) {
-        assign(value);
-    }
-    suppressSwipeGestureWhileItemActive();
-    detail::onScrollWheel([&](float wheel) {
-        value += static_cast<double>(wheel) * increment;
-        assign(value);
-    });
-    ImGui::SameLine(0.0f, chartStyle.menuSpinnerSpacing);
-    {
-        imw::Font iconFont(LookAndFeel::instance().fontIconsSolid);
-        if (button(incId.c_str())) {
-            value += increment;
-            assign(value);
-        }
-    }
-}
-
-template<typename TSetMin, typename TSetMax>
-void drawLimitSpinners(bool disabled, double minVal, double maxVal, TSetMin&& setMin, TSetMax&& setMax) {
-    imw::Disabled disabledGuard(disabled);
-    const double  increment = limitSpinnerIncrementForRange(std::abs(maxVal - minVal));
-    drawLimitSpinner("min", minVal, increment, setMin);
-    ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
-    menu_icons::iconText(menu_icons::kArrow, "");
-    ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
-    drawLimitSpinner("max", maxVal, increment, setMax);
 }
 
 /// signal sink storage, drag and drop, axes and menus shared by the chart blocks;
@@ -1532,7 +1498,7 @@ struct Chart {
             axisMap.erase("max");
             axisValue = gr::pmt::Value(std::move(axisMap));
             self.ui_constraints.value.insert_or_assign("axes", std::move(updatedAxes));
-            self.setAndStage({{"ui_constraints", self.ui_constraints.value}});
+            setAndStage(self.settings(), {{"ui_constraints", self.ui_constraints.value}});
             return;
         }
     }
@@ -2062,18 +2028,12 @@ struct Chart {
     }
 
     template<typename Self>
-    void setAndStage(this Self& self, const gr::property_map& parameters) {
-        std::ignore = self.settings().set(parameters);
-        std::ignore = self.settings().setStaged(parameters);
-    }
-
-    template<typename Self>
     void persistDataSinks(this Self& self) {
         gr::Tensor<gr::pmt::Value> sinks(gr::extents_from, {self.data_sinks.value.size()});
         for (std::size_t i = 0; i < self.data_sinks.value.size(); ++i) {
             sinks[i] = self.data_sinks.value[i];
         }
-        self.setAndStage({{std::pmr::string("data_sinks"), std::move(sinks)}});
+        setAndStage(self.settings(), {{std::pmr::string("data_sinks"), std::move(sinks)}});
     }
 
     /// null for a sink the chart cannot draw or draws already
@@ -2238,7 +2198,7 @@ struct Chart {
                 }
                 endCombo();
             }
-            detail::onScrollWheel([&](float wheel) {
+            onScrollWheel([&](float wheel) {
                 if (const auto next = detail::enumStepped(current, wheel)) {
                     setter(*next);
                 }
@@ -2350,7 +2310,7 @@ struct Chart {
             applyDisplayValue();
         }
         suppressSwipeGestureWhileItemActive();
-        detail::onScrollWheel([&](float wheel) {
+        onScrollWheel([&](float wheel) {
             displayValue += static_cast<double>(wheel) * step();
             displayValue = std::max(displayValue, minDisplayValue);
             applyDisplayValue();
@@ -2382,7 +2342,7 @@ struct Chart {
             }
             endCombo();
         }
-        detail::onScrollWheel([&](float wheel) {
+        onScrollWheel([&](float wheel) {
             if (const auto next = detail::enumStepped(self._historyDisplayUnit, wheel)) {
                 self._historyDisplayUnit = *next;
             }
@@ -2397,7 +2357,7 @@ struct Chart {
                 self.n_history = samplesAt(stops[static_cast<std::size_t>(std::clamp(std::round(bestIdx), sliderMin, sliderMax))]);
                 scheduleResize();
             }
-            detail::onScrollWheel([&](float wheel) {
+            onScrollWheel([&](float wheel) {
                 bestIdx        = std::clamp(std::round(bestIdx) + ((wheel > 0.0f) ? 1.0f : -1.0f), sliderMin, sliderMax);
                 self.n_history = samplesAt(stops[static_cast<std::size_t>(bestIdx)]);
                 scheduleResize();
@@ -2496,9 +2456,7 @@ struct Chart {
         if constexpr (requires { self.resetRenderState(); }) {
             self.applyPendingRenderReset();
         }
-        if (self.settings().changed()) {
-            std::ignore = self.settings().applyStagedParameters();
-        }
+        const auto [chartMode, plotSize] = prepareChartFrame(self.settings(), config);
         self.removeSinkDraggedAway();
         if (const auto drop = std::exchange(self._pendingDrop, std::nullopt)) {
             std::ignore = self.onSinkAddedFromDnd(*drop);
@@ -2506,17 +2464,12 @@ struct Chart {
         self.syncSinksIfNeeded(self.data_sinks.value);
         self.refreshCapacityIfNeeded();
 
-        const ChartMode chartMode  = chartModeFrom(config);
-        const bool      layoutMode = chartMode == ChartMode::Layout;
-
         bool effectiveShowLegend = false;
         if constexpr (requires { self.show_legend; }) {
             effectiveShowLegend = chartMode == ChartMode::Interaction && self.show_legend.value;
         }
 
-        float  layoutOffset = layoutMode ? LookAndFeel::instance().dashboardStyle.layoutModeChartInset : 0.f;
-        ImVec2 plotSize     = chartSizeFrom(config).value_or(ImGui::GetContentRegionAvail()) - ImVec2(2 * layoutOffset, 2 * layoutOffset);
-        float  legendShown  = 1.f;
+        float legendShown = 1.f;
         if (effectiveShowLegend && LookAndFeel::instance().autoHideLegends) {
             const ImGuiIO& io     = ImGui::GetIO();
             const ImVec2   corner = ImGui::GetCursorScreenPos();
@@ -2634,7 +2587,7 @@ struct Chart {
         }
         constraints.insert_or_assign("axes", std::move(axesVec));
         self.ui_constraints.value = std::move(constraints);
-        self.setAndStage({{"ui_constraints", self.ui_constraints.value}});
+        setAndStage(self.settings(), {{"ui_constraints", self.ui_constraints.value}});
     }
 
     template<typename Self>
@@ -2793,7 +2746,7 @@ struct Chart {
                 if (sliderScalar(label.c_str(), sliderParams) != SliderAction::NotEdited) {
                     field = static_cast<ValueType>(val);
                 }
-                detail::onScrollWheel([&](float wheel) {
+                onScrollWheel([&](float wheel) {
                     if constexpr (kUseLog) {
                         val *= std::pow(1.1f, wheel);
                     } else {
@@ -2806,7 +2759,7 @@ struct Chart {
                     field = static_cast<ValueType>(val);
                 }
                 suppressSwipeGestureWhileItemActive();
-                detail::onScrollWheel([&](float wheel) {
+                onScrollWheel([&](float wheel) {
                     val += wheel * std::max(0.01f, std::abs(val) * 0.05f);
                     field = static_cast<ValueType>(val);
                 });
@@ -2836,7 +2789,7 @@ struct Chart {
                     if (sliderScalar(label.c_str(), sliderParams) != SliderAction::NotEdited) {
                         field = static_cast<ValueType>(val);
                     }
-                    detail::onScrollWheel([&](float wheel) {
+                    onScrollWheel([&](float wheel) {
                         if constexpr (kUseLog) {
                             int newVal = static_cast<int>(std::round(static_cast<float>(val) * std::pow(1.1f, wheel)));
                             if (newVal == val) {
@@ -2853,7 +2806,7 @@ struct Chart {
                         field = static_cast<ValueType>(val);
                     }
                     suppressSwipeGestureWhileItemActive();
-                    detail::onScrollWheel([&](float wheel) {
+                    onScrollWheel([&](float wheel) {
                         val += static_cast<int>(wheel) * std::max(1, std::abs(val) / 20);
                         field = static_cast<ValueType>(val);
                     });

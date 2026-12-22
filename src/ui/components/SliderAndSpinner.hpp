@@ -2,9 +2,16 @@
 #define OPENDIGITIZER_UI_COMPONENTS_SLIDER_AND_SPINNER_HPP_
 
 #include "../common/Imw.hpp"
+#include "../common/LookAndFeel.hpp"
 #include "StyledWidgets.hpp"
+#include "SwipeGesture.hpp"
 
+#include <algorithm>
+#include <cmath>
 #include <format>
+#include <limits>
+#include <string>
+#include <type_traits>
 
 namespace gr::od {
 
@@ -118,6 +125,63 @@ SliderAction sliderAndSpinner(const char* label, T* value, const SliderAndSpinne
         action = SliderAction::SteppedWithSpinner;
     }
     return action;
+}
+
+inline void onScrollWheel(auto&& apply) {
+    if (ImGui::IsItemHovered()) {
+        if (float wheel = ImGui::GetIO().MouseWheel; wheel != 0.0f) {
+            apply(wheel);
+        }
+    }
+}
+
+[[nodiscard]] inline double limitSpinnerIncrementForRange(double range) { return (range > 0.0 && range < 1e10) ? range * 0.01 : 0.1; }
+
+template<typename TAssign>
+void drawLimitSpinner(const char* id, double value, double increment, TAssign&& assign) {
+    const auto&       chartStyle = LookAndFeel::instance().chartStyle;
+    const std::string decId      = std::format("\uf146##{}_dec", id);
+    const std::string incId      = std::format("\uf0fe##{}_inc", id);
+    const std::string dragId     = std::format("##{}", id);
+    {
+        imw::Font iconFont(LookAndFeel::instance().fontIconsSolid);
+        if (button(decId.c_str())) {
+            value -= increment;
+            assign(value);
+        }
+    }
+    ImGui::SameLine(0.0f, chartStyle.menuSpinnerSpacing);
+    ImGui::SetNextItemWidth(chartStyle.menuAxisLimitDragWidth);
+    if (ImGui::DragScalar(dragId.c_str(), ImGuiDataType_Double, &value, static_cast<float>(increment * 0.1), nullptr, nullptr, "%.4g")) {
+        assign(value);
+    }
+    suppressSwipeGestureWhileItemActive();
+    onScrollWheel([&](float wheel) {
+        value += static_cast<double>(wheel) * increment;
+        assign(value);
+    });
+    ImGui::SameLine(0.0f, chartStyle.menuSpinnerSpacing);
+    {
+        imw::Font iconFont(LookAndFeel::instance().fontIconsSolid);
+        if (button(incId.c_str())) {
+            value += increment;
+            assign(value);
+        }
+    }
+}
+
+template<typename TSetMin, typename TSetMax>
+void drawLimitSpinners(bool disabled, double minVal, double maxVal, TSetMin&& setMin, TSetMax&& setMax) {
+    imw::Disabled disabledGuard(disabled);
+    const double  increment = limitSpinnerIncrementForRange(std::abs(maxVal - minVal));
+    drawLimitSpinner("min", minVal, increment, setMin);
+    ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
+    {
+        imw::Font iconFont(LookAndFeel::instance().fontIconsSolid);
+        ImGui::TextUnformatted("\uf061");
+    }
+    ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
+    drawLimitSpinner("max", maxVal, increment, setMax);
 }
 
 } // namespace gr::od
