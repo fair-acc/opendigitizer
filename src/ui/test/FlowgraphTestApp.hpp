@@ -23,6 +23,7 @@
 #include <format>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <source_location>
 #include <string>
 #include <string_view>
@@ -34,9 +35,13 @@ using namespace boost;
 using namespace boost::ut;
 
 struct FlowgraphTestState : public test::TestDashboardRunner {
-    FlowgraphPage flowgraphPage;
-    ToolbarView   toolbar; // need to draw the toolbar since ui control blocks only do things when drawn
+    FlowgraphPage              flowgraphPage;
+    ToolbarView                toolbar;      // need to draw the toolbar since ui control blocks only do things when drawn
+    std::optional<std::string> graphToApply; // as the app's: a test loads it anew with reloadFromYamlString
 
+    FlowgraphTestState() {
+        flowgraphPage.requestApplyGraph = [this](std::string graphYaml) { graphToApply = std::move(graphYaml) + "\ndashboard: { sources: [], plots: [] }\n"; }; // the app keeps its open dashboard's
+    }
     ~FlowgraphTestState() override { FlowgraphTestState::onDashboardAboutToBeUnloaded(); }
 
     void onDashboardLoaded() override { flowgraphPage.setDashboard(dashboard.get()); }
@@ -55,7 +60,9 @@ struct FlowgraphTestState : public test::TestDashboardRunner {
 
         waitUntil(ctx, "the scheduler inspection yields a root block", [this] { return !dashboard->session.graphModel.rootBlock.blockUniqueName.empty(); }, location);
         std::println("\tInspection succeeded, we got a root editor");
-        flowgraphPage.pushEditor("rootBlock node editor", dashboard->session.graphModel, std::addressof(dashboard->session.graphModel.rootBlock));
+        if (flowgraphPage.editorCount() == 0UZ) {
+            flowgraphPage.pushEditor("rootBlock node editor", dashboard->session.graphModel, std::addressof(dashboard->session.graphModel.rootBlock));
+        }
     }
 
     void waitForGraphModelUpdate(ImGuiTestContext* ctx, std::size_t expectedBlockCount) {
@@ -139,7 +146,7 @@ struct FlowgraphTestApp : public test::ImGuiTestApp {
         std::size_t stableFrames = 0UZ;
         test::waitUntil(ctx, "the view of the node editor is unchanged for five frames", [context, &editor, &previous, &stableFrames] {
             const ImRect current = context->GetViewRect();
-            const bool   pending = editor._firstDraw || editor._relayout != FlowgraphEditor::Relayout::Idle || editor.graphModel()->requestedFullUpdate;
+            const bool   pending = editor._firstDraw || editor._relayout != FlowgraphEditor::Relayout::Idle || editor._openingGroup || editor._slide || editor.graphModel()->requestedFullUpdate;
             stableFrames         = (!pending && current.Min == previous.Min && current.Max == previous.Max) ? stableFrames + 1UZ : 0UZ;
             previous             = current;
             return stableFrames >= 5UZ;

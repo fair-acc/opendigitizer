@@ -87,6 +87,10 @@ public:
     }
 
     void receiveMessages(UiGraphModel& model) {
+        if (hasNoWorker()) {
+            std::scoped_lock lock(_startControl->mutex);
+            block().processScheduledMessages();
+        }
         const auto available = _fromScheduler.streamReader().available();
         if (available == 0UZ) {
             return;
@@ -104,6 +108,7 @@ public:
             const auto data = gr::message::data(message);
             if (!data) {
                 _graphExchanging = false;
+                requestFramePacer(); // the previous graph runs on
                 components::Notification::error(std::format("Not processed: {} data: {}\n", gr::message::endpoint(message), data.error().message));
                 continue;
             }
@@ -113,7 +118,9 @@ public:
             }
             _graphExchanging = false;
             if (const std::int32_t* originalState = data->get_if(gr::message::key::kOriginalSchedulerState)) {
-                requestStart(static_cast<gr::lifecycle::State>(*originalState));
+                if (const auto previousState = static_cast<gr::lifecycle::State>(*originalState); previousState != gr::lifecycle::State::STOPPED) {
+                    requestStart(previousState);
+                }
                 model.requestFullUpdate();
             } else {
                 components::Notification::error(std::format("Invalid originalSchedulerState type in {}", gr::message::endpoint(message)));
@@ -173,6 +180,8 @@ private:
             progress->notify_all();
         }
     }
+
+    [[nodiscard]] bool hasNoWorker() const { return !_startQueued && !_scheduler->isProcessing() && state() == gr::lifecycle::State::STOPPED; }
 
     [[nodiscard]] bool pacerMayRun() const { return !_uiUpdateShutdown && !_graphExchanging && schedulerAlive(); }
     [[nodiscard]] bool schedulerAlive() const { return _startQueued || gr::lifecycle::isActive(state()); }
@@ -306,6 +315,8 @@ void GraphSession::receiveMessages() {
     if (_run) {
         _run->receiveMessages(graphModel);
     }
+    graphModel.expireAwaitedSetting(std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count());
+    graphModel.restoreExportsAfterRegroup();
 }
 
 } // namespace gr::od

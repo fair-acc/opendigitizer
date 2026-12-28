@@ -583,9 +583,6 @@ struct TestApp : public FlowgraphTestApp {
                 gState->reloadSubgraph();
                 gState->waitForScheduler(ctx);
                 gState->waitUntil(ctx, "the graph has blocks", [] { return gState->hasBlocks(); });
-                while (gState->flowgraphPage.editorCount() > 1UZ) {
-                    gState->flowgraphPage.popEditor();
-                }
                 ctx->SetRef("Test Window");
 
                 gState->enterSubgraphEditor();

@@ -106,9 +106,6 @@ LayoutMetrics measure(ImGuiTestContext* ctx, const LayoutCase& layoutCase) {
     gState->reloadFromYamlString(grcOf(layoutCase));
     gState->waitForScheduler(ctx);
     gState->waitUntil(ctx, "the graph has blocks", [] { return gState->hasBlocks(); });
-    while (gState->flowgraphPage.editorCount() > 1UZ) {
-        gState->flowgraphPage.popEditor();
-    }
     gState->flowgraphPage.requestRelayout(); // the samples store their positions: the layout is measured as Rearrange makes it
     return measureDrawn(ctx, layoutCase);
 }

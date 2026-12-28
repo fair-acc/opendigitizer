@@ -161,6 +161,9 @@ struct App {
     /// `grc`: the dashboard's .grc as text, else fetched from its storage; with one running, at a later frame, once its
     /// scheduler has stopped: waiting here would block the browser's main thread, which the scheduler may need to stop
     void loadDashboard(const std::shared_ptr<DashboardDescription>& desc, std::optional<std::string> grc = std::nullopt) {
+        if (!grc) {
+            flowgraphPage.undo.reset(); // an applied graph keeps it: the undo of the edit that caused the reload
+        }
         _awaitedDashboard = AwaitedDashboard{.description = desc, .grc = std::move(grc)};
         loadAwaitedDashboard();
     }
@@ -247,6 +250,7 @@ struct App {
         }
         dashboardPage.reset();
         flowgraphPage.setDashboard(nullptr);
+        flowgraphPage.undo.reset();
         loadedDashboard = nullptr;
         dashboard       = {};
     }
@@ -557,6 +561,7 @@ struct App {
         } else if (mainViewMode == ViewMode::FLOWGRAPH) {
             if (dashboard != nullptr && dashboard->isInitialised) {
                 if (previousViewMode != ViewMode::FLOWGRAPH) {
+                    flowgraphPage.undo.reset(); // the dashboard page changes the graph without it
                     dashboard->session.graphModel.requestFullUpdate();
                     dashboard->session.graphModel.requestAvailableBlocksTypesUpdate();
                 }

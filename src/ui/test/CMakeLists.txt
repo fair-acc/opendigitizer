@@ -217,7 +217,8 @@ if(ENABLE_IMGUI_TEST_ENGINE)
     PUBLIC opendigitizer-uilib
            raii_wrapper
            ui_assets
-           ui_test_assets)
+           ui_test_assets
+           ut)
 
   target_compile_definitions(imgui_tests_common PUBLIC OPENDIGITIZER_TEST
                                                        OPENDIGITIZER_BUILD_DIRECTORY="${CMAKE_BINARY_DIR}")

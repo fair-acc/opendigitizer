@@ -4,6 +4,7 @@
 #include "../common/Imw.hpp"
 #include "SheetPopup.hpp"
 #include "StyledWidgets.hpp"
+#include <algorithm>
 #include <imgui.h>
 
 namespace gr::od::components {
@@ -18,7 +19,7 @@ inline float dialogButtonsHeight() {
 inline DialogButton dialogButtons(bool okEnabled = true) {
     // sheet popups will already put the last item at the bottom
     if (!isCurrentPopupASheet()) {
-        ImGui::SetCursorPosY(ImGui::GetCursorPosY() + ImGui::GetContentRegionAvail().y - dialogButtonsHeight());
+        ImGui::SetCursorPosY(ImGui::GetCursorPosY() + std::max(0.f, ImGui::GetContentRegionAvail().y - dialogButtonsHeight()));
     }
     ImGui::Separator();
 

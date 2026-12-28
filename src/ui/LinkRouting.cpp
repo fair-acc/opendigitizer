@@ -70,6 +70,11 @@ namespace {
     return static_cast<std::size_t>(std::ranges::count_if(blocks, [&](const Box& box) { return std::ranges::any_of(std::views::iota(1UZ, points.size()), [&](std::size_t i) { return runEntersBox(points[i - 1UZ], points[i], box); }); }));
 }
 
+[[nodiscard]] std::size_t blocksGrazed(const std::vector<Point>& points, std::span<const Box> blocks, float clearance) { // by a run between the stubs, nearer than `clearance`
+    const auto grown = blocks | std::views::transform([clearance](const Box& box) { return Box{.min = {box.min.x - clearance, box.min.y - clearance}, .max = {box.max.x + clearance, box.max.y + clearance}}; }) | std::ranges::to<std::vector>();
+    return points.size() < 4UZ ? 0UZ : blocksEntered(std::vector(points.begin() + 1, points.end() - 1), grown);
+}
+
 [[nodiscard]] float lengthOf(const std::vector<Point>& points) {
     float length = 0.f;
     for (std::size_t i = 1UZ; i < points.size(); ++i) {
@@ -82,10 +87,11 @@ struct Candidate {
     std::vector<Point> points;
     std::size_t        blocked = 0UZ;
     std::size_t        bends   = 0UZ;
+    std::size_t        grazed  = 0UZ;
     float              length  = 0.f;
 };
 
-// fewest blocks entered, then fewest bends, then shortest; on a tie a run midway between the ports before one beside a port
+// fewest blocks entered, then fewest bends, then fewest blocks passed nearer than the clearance, then shortest; on a tie a run midway between the ports before one beside a port
 [[nodiscard]] std::optional<Candidate> bestRoute(const Link& link, std::span<const Box> blocks, std::size_t maxBends, const Options& options) {
     const Point a = link.source.at + axisOf(link.source.direction) * options.stub;
     const Point b = link.target.at + axisOf(link.target.direction) * options.stub;
@@ -99,13 +105,15 @@ struct Candidate {
         ys.insert(ys.end(), {box.min.y - options.clearance, box.max.y + options.clearance});
     }
 
-    std::vector<std::vector<Point>> shapes{{a, b}, {a, {b.x, a.y}, b}, {a, {a.x, b.y}, b}};
+    std::vector<std::vector<Point>> shapes{{a, b}};
     for (const float x : xs) {
         shapes.push_back({a, {x, a.y}, {x, b.y}, b});
     }
     for (const float y : ys) {
         shapes.push_back({a, {a.x, y}, {b.x, y}, b});
     }
+    shapes.push_back({a, {b.x, a.y}, b});
+    shapes.push_back({a, {a.x, b.y}, b});
     if (maxBends > 2UZ) {
         for (const float x : xs) {
             for (const float y : ys) {
@@ -116,7 +124,7 @@ struct Candidate {
     }
 
     std::optional<Candidate> best;
-    const auto               key = [](const Candidate& c) { return std::tuple{c.blocked, c.bends, c.length}; };
+    const auto               key = [](const Candidate& c) { return std::tuple{c.blocked, c.bends, c.grazed, c.length}; };
     for (auto& shape : shapes) {
         shape.insert(shape.begin(), link.source.at);
         shape.push_back(link.target.at);
@@ -127,6 +135,7 @@ struct Candidate {
         Candidate candidate{.points = std::move(*points)};
         candidate.blocked = blocksEntered(candidate.points, blocks);
         candidate.bends   = candidate.points.size() - 2UZ;
+        candidate.grazed  = blocksGrazed(candidate.points, blocks, options.clearance);
         candidate.length  = lengthOf(candidate.points);
         if (!best || key(candidate) < key(*best)) {
             best = std::move(candidate);
@@ -305,6 +314,32 @@ std::vector<Route> route(std::span<const Link> links, std::span<const Box> block
     assignTracks(routes, links, options);
     addHops(routes, links, options);
     return routes;
+}
+
+std::vector<Point> sharedPrefix(std::span<const std::vector<Point>> paths) {
+    constexpr float kSamePlace = .5f;
+    const auto      isNear     = [](Point a, Point b) { return std::abs(a.x - b.x) < kSamePlace && std::abs(a.y - b.y) < kSamePlace; };
+    if (paths.empty() || std::ranges::any_of(paths, [&](const std::vector<Point>& path) { return path.empty() || !isNear(path.front(), paths.front().front()); })) {
+        return {};
+    }
+    std::vector<Point>       prefix{paths.front().front()};
+    std::vector<std::size_t> heading(paths.size(), 1UZ); // the corner each path runs to next
+    while (std::ranges::all_of(std::views::iota(0UZ, paths.size()), [&](std::size_t i) { return heading[i] < paths[i].size(); })) {
+        const Point at        = prefix.back();
+        const auto  remaining = std::views::iota(0UZ, paths.size()) | std::views::transform([&](std::size_t i) { return std::hypot(paths[i][heading[i]].x - at.x, paths[i][heading[i]].y - at.y); }) | std::ranges::to<std::vector>();
+        if (const auto reached = std::ranges::find_if(remaining, [](float length) { return length < kSamePlace; }); reached != remaining.end()) {
+            ++heading[static_cast<std::size_t>(reached - remaining.begin())];
+            continue;
+        }
+        const auto  directionOf = [&](std::size_t i) { return Point{(paths[i][heading[i]].x - at.x) / remaining[i], (paths[i][heading[i]].y - at.y) / remaining[i]}; };
+        const Point direction   = directionOf(0UZ);
+        if (!std::ranges::all_of(std::views::iota(1UZ, paths.size()), [&](std::size_t i) { return std::abs(directionOf(i).x - direction.x) < 1e-3f && std::abs(directionOf(i).y - direction.y) < 1e-3f; })) {
+            break;
+        }
+        const float step = std::ranges::min(remaining);
+        prefix.push_back({at.x + direction.x * step, at.y + direction.y * step});
+    }
+    return prefix;
 }
 
 } // namespace gr::od::link_routing

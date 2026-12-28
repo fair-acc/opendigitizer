@@ -174,6 +174,7 @@ cmrc_add_resource_library(
   assets/sampleDashboards/FirFilter.grc
   assets/sampleDashboards/IirFilter.grc
   assets/sampleDashboards/PulsedPowerDemo.grc
+  assets/sampleDashboards/Regions.grc
   assets/sampleDashboards/SpectrumRangeDemo.grc
   assets/sampleDashboards/StreamingStress.grc
   assets/sampleDashboards/UIControlledSines.grc

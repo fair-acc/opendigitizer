@@ -145,6 +145,19 @@ void drawGraphPreviewStyleButtons() {
     }
 }
 
+void drawOneOfStackedEditButtons() {
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("Moving a block of stacked branches:");
+    using enum OneOfStackedEdit;
+    for (const auto& [choice, label, toolTip] : {std::tuple{ShownBranch, "Shown branch", "changes the branch drawn, which leaves its stack"}, std::tuple{Refuse, "Refuse", "refused: unstack the case to change one branch"}, std::tuple{Ask, "Ask", "asks each time whether to change the branch drawn"}}) {
+        ImGui::SameLine();
+        if (checkedTextButton(label, "oneOfStackedEdit", choice == gAppState.oneOfStackedEdit)) {
+            gAppState.oneOfStackedEdit = choice;
+        }
+        setItemTooltip("%s", toolTip);
+    }
+}
+
 void drawGraphPreviewMaxCountInput() {
     ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted("Maximum graph previews:");
@@ -415,6 +428,9 @@ void ThemesDialog::drawDetails() {
 
     drawGraphPreviewStyleButtons();
     drawGraphPreviewMaxCountInput();
+    drawOneOfStackedEditButtons();
+    ImGui::Checkbox("Zoom into groups", &gAppState.zoomIntoGroups);
+    setItemTooltip("%s", "zooming in past the closest view enters the group under the pointer, zooming out past the farthest leaves it");
 
     if (const auto warnings = warningsOf(*row); !warnings.empty()) {
         if (ImGui::CollapsingHeader(std::format("Warnings ({})###themeWarnings", warnings.size()).c_str())) {

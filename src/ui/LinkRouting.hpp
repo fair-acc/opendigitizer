@@ -57,6 +57,9 @@ struct Route {
 
 [[nodiscard]] std::vector<Route> route(std::span<const Link> links, std::span<const Box> blocks, Style style, const Options& options = {});
 
+/// the run all paths take together from their common start, up to where the first leaves it; empty if they start apart
+[[nodiscard]] std::vector<Point> sharedPrefix(std::span<const std::vector<Point>> paths);
+
 } // namespace gr::od::link_routing
 
 #endif // OPENDIGITIZER_UI_LINKROUTING_HPP

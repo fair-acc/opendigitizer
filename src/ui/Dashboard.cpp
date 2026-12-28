@@ -520,8 +520,8 @@ std::pair<gr::property_map, gr::property_map> Dashboard::serialise() {
     }
     headerYaml["keyValueTags"] = std::move(keyValueTagsMap);
 
-    auto graphYaml = gr::detail::saveGraphToMap(session.graph(), blockRegistry, gr::BlockSerializationFlags::All & ~gr::BlockSerializationFlags::TagDrivenSettings); // as GR4 saves a graph
-    session.graphModel.saveBlockPositions(graphYaml);
+    auto graphYaml = gr::detail::saveGraphToMap(session.graph(), blockRegistry, gr::BlockSerializationFlags::SavedGraph);
+    session.graphModel.saveUiConstraints(graphYaml);
     removeHiddenBlocksAndConnections(graphYaml, session.graphModel.issuedGraphPreviewIds);
     std::map<std::string, gr::property_map, std::less<>> chartParameters; // by unique name
     if (const auto savedBlocks = graphYaml.get_if<gr::TensorView<gr::pmt::Value>>("blocks")) {

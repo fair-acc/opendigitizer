@@ -274,7 +274,7 @@ int main() {
         expect((eq(newest.rows, 2UZ) && eq(newest.columns, 3UZ)) >> fatal);
         expect(eq(newest.generation, 3U));
         expect(std::ranges::equal(newest.row(1UZ), std::array{21.f, 21.f, 21.f})) << "phase of the newest";
-        expect(eq(newest.columnCoordinates.size(), 3UZ) && eq(newest.columnCoordinates[2], 4.f)) << "non-uniform axis values kept";
+        expect(newest.columnCoordinates.size() == 3UZ && newest.columnCoordinates[2] == 4.f) << "non-uniform axis values kept";
         expect(eq(sink->frame(1U).generation, 2U)) << "clamped to the oldest held";
         expect(std::ranges::equal(sink->frame(1U).row(0UZ), std::array{10.f, 10.f, 10.f}));
     };

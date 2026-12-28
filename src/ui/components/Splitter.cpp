@@ -10,8 +10,8 @@ float splitter(SplitterState& state, ImVec2 space, bool vertical, float size, fl
     float startRatio = state.startRatio;
 
     state.move(defaultRatio, !reset);
-    if (state.isHidden()) {
-        return 0.0f;
+    if (state.isHidden() || reset) { // a closing pane has no handle to drag
+        return state.ratio;
     }
 
     float s = vertical ? space.x : space.y;

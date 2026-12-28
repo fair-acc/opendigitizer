@@ -1298,4 +1298,44 @@ WrappedRows computeFixedBlockWrappingWithGap(std::span<const Size> nodeSizes, fl
     return result;
 }
 
+std::vector<Box> withRoomFor(std::vector<Box> boxes, std::span<const Opening> openings, std::span<const std::pair<std::size_t, std::size_t>> links, Position gap) {
+    const auto isLinked = [links](std::size_t one, std::size_t other) { return std::ranges::any_of(links, [&](const auto& link) { return link == std::pair{one, other} || link == std::pair{other, one}; }); };
+    const auto grow     = [&](std::size_t opened, float growth, float Position::*along, float Position::*across) {
+        const auto start  = [&boxes, along](std::size_t index) { return boxes[index].min.*along; };
+        const auto end    = [&boxes, along](std::size_t index) { return boxes[index].max.*along; };
+        auto       beyond = std::views::iota(0UZ, boxes.size()) | std::views::filter([&, edge = end(opened)](std::size_t index) { return index != opened && start(index) >= edge; }) | std::ranges::to<Indices>();
+        std::ranges::sort(beyond, {}, start);
+
+        boxes[opened].max.*along += growth;
+        std::vector<std::pair<std::size_t, float>> moved{{opened, growth}};
+        for (const std::size_t index : beyond) {
+            float shift = 0.f;
+            for (const auto& [other, otherShift] : moved) {
+                const bool isInLane   = boxes[other].min.*across < boxes[index].max.*across + gap.*across && boxes[index].min.*across < boxes[other].max.*across + gap.*across;
+                const bool keepsOrder = along == &Position::x && end(other) - otherShift <= start(index) && isLinked(other, index);
+                if (isInLane || keepsOrder) {
+                    shift = std::max(shift, std::min(otherShift, end(other) + gap.*along - start(index)));
+                }
+            }
+            if (shift > 0.f) {
+                boxes[index].min.*along += shift;
+                boxes[index].max.*along += shift;
+                moved.emplace_back(index, shift);
+            }
+        }
+    };
+    for (const Opening& opening : openings) {
+        grow(opening.box, opening.growth.width, &Position::x, &Position::y);
+        grow(opening.box, opening.growth.height, &Position::y, &Position::x);
+    }
+    return boxes;
+}
+
+Fit fitInto(Position contentMin, Size contentSize, Size areaSize, float padding) {
+    const float widthScale  = contentSize.width > 0.f ? (areaSize.width - 2.f * padding) / contentSize.width : 1.f;
+    const float heightScale = contentSize.height > 0.f ? (areaSize.height - 2.f * padding) / contentSize.height : 1.f;
+    const float scale       = std::max(0.f, std::min({1.f, widthScale, heightScale}));
+    return {.scale = scale, .offset = {.x = .5f * (areaSize.width - scale * contentSize.width) - scale * contentMin.x, .y = .5f * (areaSize.height - scale * contentSize.height) - scale * contentMin.y}};
+}
+
 } // namespace gr::od::flowgraph_layout
