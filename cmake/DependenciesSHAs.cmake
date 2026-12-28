@@ -18,6 +18,10 @@ set(GIT_SHA_STB
     8b5f1f37b5b75829fc72d38e7b5d4bcbf8a26d55
     CACHE STRING "" FORCE) # master from Sep 2022
 
+set(GIT_SHA_MICROTEX
+    086f4eb740270b28bd0c61a0a359aea9300d61ae
+    CACHE STRING "" FORCE) # openmath as of 2024-08-06
+
 set(GIT_SHA_LUNASVG
     83c58df8103dc7dca423dfd824992af94d49bed6
     CACHE STRING "" FORCE) # v3.5.0

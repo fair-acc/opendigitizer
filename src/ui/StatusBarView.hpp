@@ -21,7 +21,7 @@
 namespace gr::od {
 
 struct StatusBarView {
-    std::string version = "app/grc version";
+    std::string version;
     std::string versionDetails;
 
     PaneBlocks                 _blocks{gr::UICategory::StatusBar};

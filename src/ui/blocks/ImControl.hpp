@@ -52,8 +52,9 @@ struct ImControl : gr::Block<TDerived, gr::Drawable<gr::UICategory::Toolbar, "Im
     std::string label = "value";
     std::string icon;
     std::string tooltip;
+    std::string settings_context; // the context whose values the control sets, e.g. one beam's; empty: the values in use now
 
-    GR_MAKE_REFLECTABLE(ImControl, target_map, label, icon, tooltip);
+    GR_MAKE_REFLECTABLE(ImControl, target_map, label, icon, tooltip, settings_context);
 
     // a changed target invalidates the cached value
     std::string _lastDrawnTarget;
@@ -96,6 +97,9 @@ struct ImControl : gr::Block<TDerived, gr::Drawable<gr::UICategory::Toolbar, "Im
         }
         _lastDrawnTarget = std::move(currentDrawnTarget);
 
+        if (!settings_context.empty()) {
+            return; // the target's live value is the running context's, not necessarily this control's
+        }
         if (!controlledProperty) {
             value = TValue{};
         } else if (const auto converted = tryConvertValue<TValue>(controlledProperty.value)) {
@@ -148,7 +152,7 @@ struct ImControl : gr::Block<TDerived, gr::Drawable<gr::UICategory::Toolbar, "Im
         }
     }
 
-    void sendToTargets(const auto& payload) { toolbar::sendToTargets(this->msgOut, target_map, payload); } // an ill-formed map is reported during settingsChanged()
+    void sendToTargets(const auto& payload) { toolbar::sendToTargets(this->msgOut, target_map, payload, settings_context); } // an ill-formed map is reported during settingsChanged()
 
     void stageValue(const auto& value) { std::ignore = this->settings().setStaged({{"value", value}}); }
     void commitValue(const auto& value) {
@@ -170,7 +174,7 @@ struct ImControl : gr::Block<TDerived, gr::Drawable<gr::UICategory::Toolbar, "Im
             }
         }
         for (auto& [block, settings] : settingsByBlock) {
-            toolbar::sendSettings(this->msgOut, block, std::move(settings));
+            toolbar::sendSettings(this->msgOut, block, std::move(settings), settings_context);
         }
     }
 };

@@ -24,6 +24,7 @@
 #include <gnuradio-4.0/BlockRegistry.hpp>
 #include <gnuradio-4.0/PmtTypeHelpers.hpp>
 #include <gnuradio-4.0/Tag.hpp>
+#include <gnuradio-4.0/formatter/ValueFormatter.hpp>
 
 #include <algorithm>
 #include <array>
@@ -113,6 +114,25 @@ inline constexpr std::size_t kMaxAxisCountOfKind = static_cast<std::size_t>(ImAx
 [[nodiscard]] inline float seriesLineWidth(const SignalSink& sink) { return LookAndFeel::instance().chartStyle.lineWidth.value_or(sink.lineWidth()); }
 
 [[nodiscard]] inline std::string plotLabel(const SignalSink& sink) { return std::format("{}###{}", sink.signalName().empty() ? sink.name() : sink.signalName(), sink.uniqueName()); }
+
+/// the newest DataSet's meta-information values under the sink's legend keys, e.g. "n_a 4, n_b 4"; empty when none is there
+[[nodiscard]] inline std::string legendValues(const SignalSink& sink, const gr::DataSet<float>& newest) {
+    if (newest.meta_information.empty()) {
+        return {};
+    }
+    std::vector<std::string> shown;
+    for (const std::string& key : sink.metadata.legendKeys) {
+        if (const std::optional<gr::pmt::Value> value = newest.meta_information.front().find_value(key)) {
+            shown.push_back(std::format("{} {}", key, *value));
+        }
+    }
+    return gr::join(shown, ", ");
+}
+
+[[nodiscard]] inline std::string plotLabel(const SignalSink& sink, const gr::DataSet<float>& newest) {
+    const std::string values = legendValues(sink, newest);
+    return values.empty() ? plotLabel(sink) : std::format("{} ({})###{}", sink.signalName().empty() ? sink.name() : sink.signalName(), values, sink.uniqueName());
+}
 
 [[nodiscard]] inline std::string findSinkReference(const SignalSink& sink) {
     for (const std::string_view name : {sink.name(), sink.signalName()}) {
@@ -1405,19 +1425,40 @@ struct Chart {
     static constexpr double      kCapacityRefreshIntervalSeconds = 30.0; // refresh before 60s timeout
     static constexpr double      kCapacityDebounceSeconds        = 0.3;  // debounce resize to avoid discontinuities
 
-    struct FrequencyMarkers { // the spectrum charts' range and f0 handles, shared by a chart's frequency panes
+    struct MarkerState { // one axis's range and centre handles, shared by a chart's panes along that axis
         static constexpr std::size_t         kPanes = 2UZ;
         std::optional<std::array<double, 2>> draggedRange; // override the inputs while follow_inputs is false
-        std::optional<double>                draggedF0;
+        std::optional<double>                draggedCentre;
         std::array<bool, kPanes>             rangeHeld{};
-        std::array<bool, kPanes>             f0Held{};
-        std::optional<std::array<ImVec2, 3>> drawnHandles; // pane 0's last draw, screen points on low, high and f0, for tests
-        std::vector<std::string>             drawnLabels;  // pane 0's last draw
+        std::array<bool, kPanes>             centreHeld{};
+        std::array<std::uint8_t, kPanes>     framesFitted{}; // consecutive, up to 2: an auto-fitting axis's limits lag its data by a frame, by two when it fits to the other axis's range
+        std::optional<std::array<ImVec2, 3>> drawnHandles;   // pane 0's last draw, screen points on low, high and centre, for tests
+        std::vector<std::string>             drawnLabels;    // pane 0's last draw
+    };
+
+    struct MarkerSettings { // one axis's range and centre marker: the settings behind them, their keys and their names on the axis
+        RangeStyle                      rangeStyle;
+        double&                         low;
+        double&                         high;
+        double                          minWidth;
+        std::uint32_t                   rangeColor;
+        std::string_view                lowTargets;
+        std::string_view                highTargets;
+        bool                            rangeLabels;
+        MarkerStyle                     centreStyle;
+        double&                         centre;
+        std::uint32_t                   centreColor;
+        std::string_view                centreTargets;
+        bool                            centreLabels;
+        std::array<std::string_view, 3> keys;  // low, high, centre
+        std::array<std::string_view, 3> names; // low, high, centre
+        std::string                     unit;
+        bool                            alongBins; // the axis carries the first sink's DataSet axis: its bins bound placement and snapping
     };
 
     std::vector<std::shared_ptr<SignalSink>> _signalSinks;
     components::AutoHide                     _legendAutoHide;
-    FrequencyMarkers                         _markers;
+    MarkerState                              _markers;
 
     double                                  _lastCapacityRefreshTime = 0.0;
     double                                  _pendingResizeTime       = 0.0;             // 0 = no pending resize
@@ -1651,7 +1692,7 @@ struct Chart {
     }
     template<typename Self>
     [[nodiscard]] double shownF0(this const Self& self) noexcept {
-        return self._markers.draggedF0.value_or(self.f0.value);
+        return self._markers.draggedCentre.value_or(self.f0.value);
     }
     [[nodiscard]] std::optional<std::array<ImVec2, 3>> drawnHandles() const noexcept { return _markers.drawnHandles; }
     [[nodiscard]] std::span<const std::string>         drawnMarkerLabels() const noexcept { return _markers.drawnLabels; }
@@ -1687,37 +1728,40 @@ struct Chart {
     }
 
     template<typename Self>
-    void placeUnsetMarkers(this Self& self, const ImPlotRange& visible) {
-        std::optional<std::array<double, 2>> spectrum;
-        self.withNewestBins([&](std::span<const float> bins) {
-            const auto [lowest, highest] = std::ranges::minmax(bins);
-            spectrum                     = std::array{static_cast<double>(lowest), static_cast<double>(highest)};
-        });
-        if (!spectrum) {
+    void placeUnsetMarkers(this Self& self, const MarkerSettings& s, const ImPlotRange& visible) {
+        std::optional<std::array<double, 2>> extent = std::array{visible.Min, visible.Max};
+        if (s.alongBins) {
+            extent.reset();
+            self.withNewestBins([&](std::span<const float> bins) {
+                const auto [lowest, highest] = std::ranges::minmax(bins);
+                extent                       = std::array{static_cast<double>(lowest), static_cast<double>(highest)};
+            });
+        }
+        if (!extent) {
             return;
         }
-        const double low  = std::max(visible.Min, (*spectrum)[0]);
-        const double high = std::min(visible.Max, (*spectrum)[1]);
-        if (!(high > low)) { // the axis has not fitted the spectrum yet
+        const double low  = std::max(visible.Min, (*extent)[0]);
+        const double high = std::min(visible.Max, (*extent)[1]);
+        if (!(high > low)) { // the axis has not fitted the data yet
             return;
         }
         const double     inset      = LookAndFeel::instance().chartStyle.markerInitialInset * (high - low);
-        const bool       rangeShown = self.range_style.value != RangeStyle::hidden;
+        const bool       rangeShown = s.rangeStyle != RangeStyle::hidden;
         gr::property_map placed;
-        const auto       place = [&](auto& setting, double value, std::string_view key, std::string_view targets) {
-            setting.value                 = value;
+        const auto       place = [&](double& setting, double value, std::string_view key, std::string_view targets) {
+            setting                       = value;
             placed[std::pmr::string(key)] = value;
             toolbar::sendToTargets(self.msgOut, targets, value);
         };
-        if (rangeShown && std::isnan(self.range_min.value)) {
-            place(self.range_min, low + inset, "range_min", self.range_min_targets.value);
+        if (rangeShown && std::isnan(s.low)) {
+            place(s.low, low + inset, s.keys[0], s.lowTargets);
         }
-        if (rangeShown && std::isnan(self.range_max.value)) {
-            place(self.range_max, high - inset, "range_max", self.range_max_targets.value);
+        if (rangeShown && std::isnan(s.high)) {
+            place(s.high, high - inset, s.keys[1], s.highTargets);
         }
-        if (self.f0_style.value != MarkerStyle::hidden && std::isnan(self.f0.value)) {
-            const double centre = 0.5 * (self.range_min.value + self.range_max.value);
-            place(self.f0, std::isfinite(centre) ? centre : 0.5 * (low + high), "f0", self.f0_targets.value);
+        if (s.centreStyle != MarkerStyle::hidden && std::isnan(s.centre)) {
+            const double centre = 0.5 * (s.low + s.high);
+            place(s.centre, std::isfinite(centre) ? centre : 0.5 * (low + high), s.keys[2], s.centreTargets);
         }
         if (!placed.empty()) {
             std::ignore = self.settings().set(placed);
@@ -1726,8 +1770,14 @@ struct Chart {
 
     template<typename Self>
     void drawFrequencyMarkers(this Self& self, std::size_t pane, ImAxis frequencyAxis = ImAxis_X1) {
+        const MarkerSettings frequencyMarkers{.rangeStyle = self.range_style.value, .low = self.range_min.value, .high = self.range_max.value, .minWidth = std::max(0.0, self.range_min_width.value), .rangeColor = self.range_color.value, .lowTargets = self.range_min_targets.value, .highTargets = self.range_max_targets.value, .rangeLabels = self.show_range_labels.value, .centreStyle = self.f0_style.value, .centre = self.f0.value, .centreColor = self.f0_color.value, .centreTargets = self.f0_targets.value, .centreLabels = self.show_f0_labels.value, .keys = {"range_min", "range_max", "f0"}, .names = {"f\u208B", "f\u208A", "f\u2080"}, .unit = "Hz", .alongBins = true};
+        self.drawMarkers(frequencyMarkers, self._markers, pane, frequencyAxis);
+    }
+
+    template<typename Self>
+    void drawMarkers(this Self& self, const MarkerSettings& s, MarkerState& m, std::size_t pane, ImAxis markerAxis) {
         const auto&       look     = LookAndFeel::instance().chartStyle;
-        const bool        onY      = frequencyAxis != ImAxis_X1;
+        const bool        onY      = markerAxis >= ImAxis_Y1;
         const ImPlotRect  limits   = ImPlot::GetPlotLimits();
         const ImPlotRange other    = onY ? limits.X : limits.Y;
         const auto        toPixels = [&](double f, double across) { return onY ? ImPlot::PlotToPixels(across, f) : ImPlot::PlotToPixels(f, across); };
@@ -1736,7 +1786,7 @@ struct Chart {
         const auto        drag     = [&](int id, double* f, ImVec4 col, float width, bool* held) { return onY ? ImPlot::DragLineY(id, f, col, width, ImPlotDragToolFlags_NoFit, nullptr, nullptr, held) : ImPlot::DragLineX(id, f, col, width, ImPlotDragToolFlags_NoFit, nullptr, nullptr, held); };
         const auto        label    = [&](std::string_view name, double f, ImVec4 col) {
             std::array<char, 32> text{};
-            axis::formatMetric(f, text.data(), static_cast<int>(text.size()), const_cast<char*>("Hz"));
+            axis::formatMetric(f, text.data(), static_cast<int>(text.size()), const_cast<char*>(s.unit.c_str()));
             std::string tag = std::format("{} {}", name, text.data());
             if (onY) {
                 ImPlot::TagY(f, col, "%s", tag.c_str());
@@ -1744,23 +1794,29 @@ struct Chart {
                 ImPlot::TagX(f, col, "%s", tag.c_str());
             }
             if (pane == 0UZ) {
-                self._markers.drawnLabels.push_back(std::move(tag));
+                m.drawnLabels.push_back(std::move(tag));
             }
         };
-        auto& m = self._markers;
+        const auto snapped = [&](double f, double atLeast = -std::numeric_limits<double>::infinity()) { return s.alongBins && self.snap_to_bins.value ? self.nearestBin(f, atLeast) : f; };
         if (pane == 0UZ) {
             m.drawnLabels.clear();
         }
-        const bool rangeShown = self.range_style.value != RangeStyle::hidden;
-        const bool f0Shown    = self.f0_style.value != MarkerStyle::hidden;
-        const auto rangeUnset = [&] { return std::isnan(self.range_min.value) || std::isnan(self.range_max.value); };
-        const auto f0Unset    = [&] { return std::isnan(self.f0.value); };
-        if ((rangeShown && rangeUnset()) || (f0Shown && f0Unset())) {
-            self.placeUnsetMarkers(onY ? limits.Y : limits.X);
+        const bool        rangeShown  = s.rangeStyle != RangeStyle::hidden;
+        const bool        centreShown = s.centreStyle != MarkerStyle::hidden;
+        const auto        rangeUnset  = [&] { return std::isnan(s.low) || std::isnan(s.high); };
+        const auto        centreUnset = [&] { return std::isnan(s.centre); };
+        const std::size_t p           = std::min(pane, MarkerState::kPanes - 1UZ);
+        const ImPlotAxis& plotAxis    = ImPlot::GetCurrentPlot()->Axes[markerAxis];
+        const bool        limitsFit   = !plotAxis.FitThisFrame || m.framesFitted[p] >= 2U;
+        const bool        fitsData    = plotAxis.FitThisFrame && plotAxis.FitExtents.Min <= plotAxis.FitExtents.Max; // extents collected while the signals were drawn
+        m.framesFitted[p]             = fitsData ? static_cast<std::uint8_t>(std::min(m.framesFitted[p] + 1, 2)) : std::uint8_t{0};
+        if (limitsFit && ((rangeShown && rangeUnset()) || (centreShown && centreUnset()))) {
+            self.placeUnsetMarkers(s, onY ? limits.Y : limits.X);
         }
+        const int             idBase = onY ? 3 : 0; // an X and a Y marker set share one plot
         std::array<ImVec2, 3> handles{ImVec2{-1.f, -1.f}, ImVec2{-1.f, -1.f}, ImVec2{-1.f, -1.f}};
         bool                  rangeHeld     = false;
-        bool                  f0Held        = false;
+        bool                  centreHeld    = false;
         const auto            stopFollowing = [&] {
             if (self.follow_inputs.value) {
                 self.follow_inputs.value = false;
@@ -1769,10 +1825,10 @@ struct Chart {
         };
 
         if (rangeShown && (m.draggedRange || !rangeUnset())) {
-            const ImVec4 col    = colour(self.range_color.value, look.frequencyMarkerColour);
-            const bool   lines  = self.range_style.value == RangeStyle::lines || self.range_style.value == RangeStyle::both;
-            const bool   shaded = self.range_style.value == RangeStyle::shaded || self.range_style.value == RangeStyle::both;
-            auto [low, high]    = self.shownRange();
+            const ImVec4 col    = colour(s.rangeColor, look.frequencyMarkerColour);
+            const bool   lines  = s.rangeStyle == RangeStyle::lines || s.rangeStyle == RangeStyle::both;
+            const bool   shaded = s.rangeStyle == RangeStyle::shaded || s.rangeStyle == RangeStyle::both;
+            auto [low, high]    = m.draggedRange.value_or(std::array{s.low, s.high});
             if (shaded) {
                 const ImVec2 a = toPixels(low, other.Min);
                 const ImVec2 b = toPixels(high, other.Max);
@@ -1783,15 +1839,14 @@ struct Chart {
             const ImVec4 edge      = lines ? col : ImVec4(col.x, col.y, col.z, look.rangeFillAlpha); // shaded only: faint, still draggable
             bool         lowHeld   = false;
             bool         highHeld  = false;
-            const bool   lowMoved  = drag(0, &low, edge, look.rangeLineWidth, &lowHeld);
-            const bool   highMoved = drag(1, &high, edge, look.rangeLineWidth, &highHeld);
+            const bool   lowMoved  = drag(idBase, &low, edge, look.rangeLineWidth, &lowHeld);
+            const bool   highMoved = drag(idBase + 1, &high, edge, look.rangeLineWidth, &highHeld);
             if (lowMoved || highMoved) {
-                const double minWidth = std::max(0.0, self.range_min_width.value);
-                if (high - low < minWidth) {
+                if (high - low < s.minWidth) {
                     if (lowMoved) {
-                        low = high - minWidth;
+                        low = high - s.minWidth;
                     } else {
-                        high = low + minWidth;
+                        high = low + s.minWidth;
                     }
                 }
                 m.draggedRange = std::array{std::min(low, high), std::max(low, high)};
@@ -1800,18 +1855,18 @@ struct Chart {
             rangeHeld  = lowHeld || highHeld;
             handles[0] = point(low);
             handles[1] = point(high);
-            if (self.show_range_labels.value) {
-                label("f\u208B", low, col);
-                label("f\u208A", high, col);
+            if (s.rangeLabels) {
+                label(s.names[0], low, col);
+                label(s.names[1], high, col);
             }
         }
 
-        if (f0Shown && (m.draggedF0 || !f0Unset())) {
-            const ImVec4 col    = colour(self.f0_color.value, look.frequencyMarkerColour);
-            const bool   dashed = self.f0_style.value == MarkerStyle::dashed;
-            double       f      = self.shownF0();
+        if (centreShown && (m.draggedCentre || !centreUnset())) {
+            const ImVec4 col    = colour(s.centreColor, look.frequencyMarkerColour);
+            const bool   dashed = s.centreStyle == MarkerStyle::dashed;
+            double       f      = m.draggedCentre.value_or(s.centre);
             bool         held   = false;
-            const bool   moved  = drag(2, &f, dashed ? ImVec4(col.x, col.y, col.z, 0.f) : col, look.rangeLineWidth, &held); // dashed: drawn below
+            const bool   moved  = drag(idBase + 2, &f, dashed ? ImVec4(col.x, col.y, col.z, 0.f) : col, look.rangeLineWidth, &held); // dashed: drawn below
             if (dashed) {
                 const ImVec2 from = ImMin(toPixels(f, other.Min), toPixels(f, other.Max));
                 const ImVec2 to   = ImMax(toPixels(f, other.Min), toPixels(f, other.Max));
@@ -1829,36 +1884,31 @@ struct Chart {
                 ImPlot::PopPlotClipRect();
             }
             if (moved) {
-                m.draggedF0 = f;
+                m.draggedCentre = f;
                 stopFollowing();
             }
-            f0Held     = held;
+            centreHeld = held;
             handles[2] = point(f);
-            if (self.show_f0_labels.value) {
-                label("f\u2080", f, col);
+            if (s.centreLabels) {
+                label(s.names[2], f, col);
             }
         }
 
         if (pane == 0UZ) {
             m.drawnHandles = handles;
         }
-        const std::size_t p = std::min(pane, FrequencyMarkers::kPanes - 1UZ);
         if (m.rangeHeld[p] && !rangeHeld && m.draggedRange) {
-            if (self.snap_to_bins.value) {
-                (*m.draggedRange)[0] = self.nearestBin((*m.draggedRange)[0]);
-                (*m.draggedRange)[1] = self.nearestBin((*m.draggedRange)[1], (*m.draggedRange)[0] + std::max(0.0, self.range_min_width.value));
-            }
-            toolbar::sendToTargets(self.msgOut, self.range_min_targets.value, (*m.draggedRange)[0]);
-            toolbar::sendToTargets(self.msgOut, self.range_max_targets.value, (*m.draggedRange)[1]);
+            (*m.draggedRange)[0] = snapped((*m.draggedRange)[0]);
+            (*m.draggedRange)[1] = snapped((*m.draggedRange)[1], (*m.draggedRange)[0] + s.minWidth);
+            toolbar::sendToTargets(self.msgOut, s.lowTargets, (*m.draggedRange)[0]);
+            toolbar::sendToTargets(self.msgOut, s.highTargets, (*m.draggedRange)[1]);
         }
-        if (m.f0Held[p] && !f0Held && m.draggedF0) {
-            if (self.snap_to_bins.value) {
-                *m.draggedF0 = self.nearestBin(*m.draggedF0);
-            }
-            toolbar::sendToTargets(self.msgOut, self.f0_targets.value, *m.draggedF0);
+        if (m.centreHeld[p] && !centreHeld && m.draggedCentre) {
+            *m.draggedCentre = snapped(*m.draggedCentre);
+            toolbar::sendToTargets(self.msgOut, s.centreTargets, *m.draggedCentre);
         }
-        m.rangeHeld[p] = rangeHeld;
-        m.f0Held[p]    = f0Held;
+        m.rangeHeld[p]  = rangeHeld;
+        m.centreHeld[p] = centreHeld;
     }
 
     void plotLegendEntries() const { // enables the legend and its drag and drop on charts that plot no line per sink
@@ -2485,7 +2535,11 @@ struct Chart {
             plotFlags |= ImPlotFlags_NoLegend;
         }
 
-        if (chartMode == ChartMode::Layout) {
+        bool zoomable = true;
+        if constexpr (requires { self.zoomable; }) {
+            zoomable = self.zoomable.value;
+        }
+        if (chartMode == ChartMode::Layout || !zoomable) {
             plotFlags |= ImPlotFlags_NoInputs | ImPlotFlags_NoBoxSelect;
         }
 
@@ -2504,8 +2558,14 @@ struct Chart {
         }
         if constexpr (requires { self.follow_inputs; }) {
             if (self.follow_inputs.value) {
-                self._markers.draggedRange.reset();
-                self._markers.draggedF0.reset();
+                const auto release = [](MarkerState& m) {
+                    m.draggedRange.reset();
+                    m.draggedCentre.reset();
+                };
+                release(self._markers);
+                if constexpr (requires { self._yMarkers; }) {
+                    release(self._yMarkers);
+                }
             }
         }
         if constexpr (requires { self.n_history; }) {

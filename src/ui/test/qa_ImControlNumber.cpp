@@ -53,6 +53,8 @@ struct TestState : test::TestDashboardRunner {
     std::unique_ptr<StandaloneControl<ImControlNumber>> rateControl;
     std::unique_ptr<StandaloneControl<ImControlNumber>> toggleMinAndMaxControl;
     std::unique_ptr<StandaloneControl<ImControlNumber>> doubleConversionTestControl;
+    std::unique_ptr<StandaloneControl<ImControlNumber>> beamTop;
+    bool                                                isBeamTopTargetResolved               = false;
     bool                                                isMinMaxEnabledForToggleMinMaxControl = false;
     float                                               hostWidth                             = kHostSize.x;
 };
@@ -108,6 +110,8 @@ struct TestApp : public test::ImGuiTestApp {
             ImGui::SameLine();
             std::ignore = gState->toggleMinAndMaxControl->block.draw(gState->isMinMaxEnabledForToggleMinMaxControl ? configWithMinMaxHints<double>(0., 0., 10.) : configWithMinMaxHints<double>(0.));
             std::ignore = gState->doubleConversionTestControl->block.draw(configWithMinMaxHints<std::uint64_t>(kUint64ValueThatExceedsDoublePrecision));
+            ImGui::SameLine();
+            std::ignore = gState->beamTop->block.draw(gState->isBeamTopTargetResolved ? configWithMinMaxHints<float>(30.f, 0., 40.) : gr::property_map{});
         };
 
         t->TestFunc = [](ImGuiTestContext* ctx) {
@@ -192,6 +196,21 @@ struct TestApp : public test::ImGuiTestApp {
                 const double maximum = 10.; // the max hint of coarseControl
                 ctx->ItemInputValue("**/##Coarse/##value", "1000");
                 expect(gState->waitUntil(ctx, "value is clamped", [maximum] { return gState->coarseControl->block.value == maximum; }));
+            };
+
+            "a control for one settings context keeps its own value and sets that context's value alone"_test = [&] {
+                expect(eq(gState->beamTop->block.value, 20.)) << "not reset while its target is not resolved yet";
+                gState->isBeamTopTargetResolved = true;
+                ctx->Yield(2);
+                expect(eq(gState->beamTop->block.value, 20.)) << "not the 30 the target runs with now, in another context";
+                ctx->ItemClick("**/##Beam B top/+");
+                expect(gState->waitUntil(ctx, "the step went out", [] { return gState->beamTop->block.value == 21.; })) << fatal;
+                const std::vector<gr::Message> sent = gState->beamTop->takeSent();
+                expect(std::ranges::any_of(sent, [](const gr::Message& message) {
+                    const auto data       = gr::message::data(message);
+                    const auto parameters = data ? data->get_if<gr::ValueMapView>(gr::message::key::kParameters) : std::nullopt;
+                    return gr::message::endpoint(message) == gr::block::property::kSettingsCtx && data->value_or<std::string_view>(gr::tag::kContext.key(), "") == "B" && parameters && parameters->value_or<float>("final_value", 0.f) == 21.f;
+                })) << "a SettingsCtx Set of final_value 21 in context B";
             };
 
             "the toolbar fits its host: natural row, shrunk row, two rows, then without labels"_test = [&] {
@@ -390,6 +409,8 @@ int main(int argc, char* argv[]) {
     state.rateControl                 = std::make_unique<Standalone>(gr::property_map{{"name", "standalone_rate"}, {"label", "Rate"}, {"style", "spinBox"}, {"value", 50.}, {"target_map", "TargetA:rate"}});
     state.toggleMinAndMaxControl      = std::make_unique<Standalone>(gr::property_map{{"name", "standalone_limited"}, {"label", "Limited"}, {"style", "field"}, {"min", -1.}, {"max", 1.}, {"target_map", "TargetA:limited"}});
     state.doubleConversionTestControl = std::make_unique<Standalone>(gr::property_map{{"name", "standalone_double_conversion"}, {"label", "DoubleConversion"}, {"style", "spinBox"}, {"step", 1.}, {"target_map", "TargetA:test_property"}});
+
+    state.beamTop = std::make_unique<Standalone>(gr::property_map{{"name", "standalone_beam_top"}, {"label", "Beam B top"}, {"style", "spinBox"}, {"value", 20.}, {"step", 1.}, {"target_map", "dipole:final_value"}, {"settings_context", "B"}});
 
     state.reload(cmrc::ui_test_assets::get_filesystem(), "examples/qa_controls.grc", "controls");
     const bool result = app.runTests();

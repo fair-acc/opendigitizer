@@ -12,6 +12,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <format>
+#include <ranges>
 #include <string>
 
 #include "App.hpp"
@@ -32,7 +33,7 @@ static inline auto profiler = gr::profiling::null::Profiler{};
 
 void registerDefaultThreadPool() {
     using namespace gr::thread_pool;
-    Manager::instance().replacePool(std::string(kDefaultCpuPoolId), std::make_shared<ThreadPoolWrapper>(std::make_unique<BasicThreadPool>(std::string(kDefaultCpuPoolId), TaskType::CPU_BOUND, 1U, 1U), "CPU"));
+    Manager::instance().replacePool(std::string(kDefaultCpuPoolId), std::make_shared<ThreadPoolWrapper>(std::make_unique<BasicThreadPool>(std::string(kDefaultCpuPoolId), TaskType::CPU_BOUND, 1U, 2U), "CPU"));
 }
 
 static bool pollEventsAndPace(FramePacer& pacer) {
@@ -146,7 +147,8 @@ int main(int argc, char** argv) {
     static App app;
 
     app.init(argc, argv);
-    app.statusBarView.versionDetails = std::format("{}\ngrc: ?", kOpendigitizerVersion);
+    app.statusBarView.version        = std::string(kOpendigitizerBuildTime.substr(0UZ, 10UZ));
+    app.statusBarView.versionDetails = kOpendigitizerVersion | std::views::split(std::string_view(" | ")) | std::views::join_with('\n') | std::ranges::to<std::string>();
     app.reportLaunch(); // before the runtime's postRun, which dismisses a splash screen nobody reported to
 
 #ifdef __EMSCRIPTEN__

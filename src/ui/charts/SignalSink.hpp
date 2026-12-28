@@ -169,6 +169,7 @@ struct SignalSink {
         float         sampleRate       = 1.0f;
         bool          visible          = true;
         std::size_t   datasetIndex     = std::numeric_limits<std::size_t>::max(); // the DataSet row 1D charts draw; out of range: row 0
+        std::vector<std::string> legendKeys{}; // of the newest DataSet's meta information, shown with their values in the legend
     };
 
     struct Config {
@@ -431,14 +432,10 @@ struct SignalSink {
 
     template<typename TDataSet>
     requires std::same_as<std::remove_cvref_t<TDataSet>, gr::DataSet<float>>
-    void pushDataSet(TDataSet&& dataSet) {
+    void pushDataSet(TDataSet&& dataSet, DataSetErrors&& errors = {}) { // empty errors: none, so each DataSet keeps the errors pushed with it
+        pushRecycled(_dataSetErrors, std::move(errors), _capacity);
         pushRecycled(_dataSets, std::forward<TDataSet>(dataSet), _capacity);
         ++_totalSampleCount;
-    }
-
-    void pushDataSet(gr::DataSet<float>&& dataSet, DataSetErrors&& errors) {
-        pushRecycled(_dataSetErrors, std::move(errors), _capacity);
-        pushDataSet(std::move(dataSet));
     }
 
     /// reuses the dropped frames' buffers; every frame counts in the generation, kept or not

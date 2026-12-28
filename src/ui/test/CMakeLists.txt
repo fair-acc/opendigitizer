@@ -136,6 +136,25 @@ target_link_libraries(
           opendigitizer-options)
 add_test(NAME qa_AudioSynthesis COMMAND qa_AudioSynthesis)
 
+add_executable(qa_DataSetSource qa_DataSetSource.cpp)
+target_link_libraries(
+  qa_DataSetSource
+  PRIVATE ut
+          gnuradio4::gnuradio-core
+          gnuradio4::gnuradio-blocklib-core
+          gnuradio4::gnuradio-expression
+          opendigitizer-options)
+add_test(NAME qa_DataSetSource COMMAND qa_DataSetSource)
+
+add_executable(qa_FormatText qa_FormatText.cpp)
+target_link_libraries(
+  PRIVATE ut
+          gnuradio4::gnuradio-core
+          gnuradio4::gnuradio-blocklib-core
+          gnuradio4::gr-testing
+          opendigitizer-options)
+add_test(NAME qa_FormatText COMMAND qa_FormatText)
+
 add_executable(qa_PulsedPowerGrc qa_PulsedPowerGrc.cpp)
 target_link_libraries(
   qa_PulsedPowerGrc
@@ -165,6 +184,7 @@ if(ENABLE_IMGUI_TEST_ENGINE)
     examples/qa_localisation.grc
     examples/qa_subgraph.grc
     examples/qa_yy_scatter.grc
+    examples/qa_xy_markers.grc
     examples/qa_statusbar.grc
     examples/qa_controls.grc
     examples/qa_imcontrol.grc
@@ -255,6 +275,7 @@ if(ENABLE_IMGUI_TEST_ENGINE)
     target_compile_definitions(qa_chart PRIVATE OD_ACOUSTIC_CAMERA)
   endif()
   add_imgui_test(qa_ChartFontSize)
+  add_imgui_test(qa_MarkdownView)
   add_imgui_test(qa_ChartCompatibility)
   add_imgui_test(qa_BlockNeighboursPreview)
   add_imgui_test(qa_Docking)

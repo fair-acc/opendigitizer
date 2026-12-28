@@ -1,3 +1,4 @@
 #include "version.hpp"
 
 const std::string_view kOpendigitizerVersion{"@OPENDIGITIZER_VERSION_INFO@"};
+const std::string_view kOpendigitizerBuildTime{"@OPENDIGITIZER_BUILD_TIME@"};

@@ -51,15 +51,21 @@ inline void publishWidths(const std::string& uniqueName, const ItemWidths& width
     return ItemWidths{.natural = natural, .minimum = storage->GetFloat(ImGui::GetID((uniqueName + "##toolbarMinimum").c_str())), .label = storage->GetFloat(ImGui::GetID((uniqueName + "##toolbarLabel").c_str()))};
 }
 
-inline void sendSettings(gr::MsgPortOutBuiltin& port, const std::string& targetBlock, gr::property_map settings) {
+/// an empty `settingsContext` sets the values in use now, whichever context runs
+inline void sendSettings(gr::MsgPortOutBuiltin& port, const std::string& targetBlock, gr::property_map settings, std::string_view settingsContext = {}) {
     if (targetBlock.empty()) { // an empty service name would address every block
         return;
     }
-    gr::emit<gr::message::Command::Set>(port, std::move(settings), {.endpoint = gr::block::property::kSetting, .serviceName = targetBlock});
+    if (settingsContext.empty()) {
+        gr::emit<gr::message::Command::Set>(port, std::move(settings), {.endpoint = gr::block::property::kSetting, .serviceName = targetBlock});
+        return;
+    }
+    gr::property_map inContext{{std::pmr::string(gr::tag::kContext.key()), std::string(settingsContext)}, {std::pmr::string(gr::message::key::kParameters), std::move(settings)}};
+    gr::emit<gr::message::Command::Set>(port, std::move(inContext), {.endpoint = gr::block::property::kSettingsCtx, .serviceName = targetBlock});
 }
 
 /// sets `payload` on every "BlockA,BlockB:setting" entry of `targetMap`; an ill-formed map sends nothing
-inline void sendToTargets(gr::MsgPortOutBuiltin& port, std::string_view targetMap, const auto& payload) {
+inline void sendToTargets(gr::MsgPortOutBuiltin& port, std::string_view targetMap, const auto& payload, std::string_view settingsContext = {}) {
     const auto targets = TargetMap::fromString(targetMap);
     if (!targets) {
         return;
@@ -68,7 +74,7 @@ inline void sendToTargets(gr::MsgPortOutBuiltin& port, std::string_view targetMa
         if (target.isGlob()) {
             continue;
         }
-        sendSettings(port, target.blockTarget, gr::property_map{{std::pmr::string(target.propertyName), payload}});
+        sendSettings(port, target.blockTarget, gr::property_map{{std::pmr::string(target.propertyName), payload}}, settingsContext);
     }
 }
 } // namespace toolbar

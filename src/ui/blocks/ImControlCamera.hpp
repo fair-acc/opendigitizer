@@ -65,7 +65,7 @@ priority and the camera controls that both the V4L2 and the browser backend offe
 
     void sendToCamera(const std::string& camera, gr::property_map settings) {
         if (!camera.empty()) {
-            toolbar::sendSettings(this->msgOut, camera, std::move(settings));
+            toolbar::sendSettings(this->msgOut, camera, std::move(settings), this->settings_context);
         }
     }
 

@@ -124,11 +124,19 @@ cmrc_add_resource_library(
   assets/layouts/neondusk/NeonDuskDay.svg
   assets/layouts/neondusk/NeonDuskDay_Compact.svg
   assets/layouts/neondusk/NeonDusk_Compact.svg
+  assets/liberation/LiberationMono-Regular.ttf.gz
   assets/noto/NotoSans-Medium-letterlike.ttf
   assets/odglyphs/od-glyphs.ttf
   assets/roboto/Roboto-Medium-subscripts.ttf
   assets/xkcd/xkcd.otf
   assets/xkcd/xkcd-script.ttf)
+cmrc_add_resources(
+  ui_assets
+  WHENCE
+  ../service/rest/assets/img
+  PREFIX
+  assets/opencmw
+  ../service/rest/assets/img/logo_b.svg)
 cmrc_add_resource_library(
   ui_themes
   NAMESPACE
@@ -409,6 +417,11 @@ add_library(
   components/SortFilterTreeModel.hpp
   components/Splitter.cpp
   components/Splitter.hpp
+  common/TextureCache.cpp
+  common/TextureCache.hpp
+  components/MarkdownView.cpp
+  components/MarkdownView.hpp
+  utils/stb_impl.cpp # STB is a library with linking issues -- impl instantiated only here
   components/StyledWidgets.cpp
   components/StyledWidgets.hpp
   components/SwipeGesture.cpp
@@ -430,7 +443,12 @@ add_library(
 target_link_libraries(
   opendigitizer-ui-components
   PRIVATE opendigitizer-options lunasvg
-  PUBLIC opendigitizer-look-and-feel imguidatepicker imgui_toggle)
+  PUBLIC opendigitizer-look-and-feel
+         stb
+         imguidatepicker
+         imgui_toggle
+         opendigitizer-markdown
+         opendigitizer-formula)
 
 add_library(opendigitizer-charts INTERFACE)
 target_sources(
@@ -568,6 +586,8 @@ add_library(
   blocks/DrawableBlockConfig.hpp
   blocks/ToolbarBlock.hpp
   blocks/PianoControl.hpp
+  blocks/DataSetSource.hpp
+  charts/TextChart.hpp
   components/Block.cpp
   components/Block.hpp
   components/BlockNeighboursPreview.cpp
@@ -642,8 +662,7 @@ add_library(
   common/ImGuiHelperSDL.hpp
   common/ImguiXKCD.hpp
   components/AppHeader.cpp
-  components/AppHeader.hpp
-  utils/stb_impl.cpp) # STB is a library with linking issues -- impl instantiated only here
+  components/AppHeader.hpp)
 target_link_libraries(
   ${target_name}lib
   PRIVATE opendigitizer-options

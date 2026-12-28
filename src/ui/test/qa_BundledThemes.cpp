@@ -137,6 +137,25 @@ const boost::ut::suite<"BundledThemes"> bundledThemesTests = [] {
         }
     };
 
+    "an accent mixed half with the ink, as Markdown sets it, reads on every theme's window and popups by WCAG's 4.5:1 for text"_test = [&] {
+        const auto over = [](Rgba colour, Rgba background) {
+            const auto channel = [alpha = colour.a / 255.0](std::uint8_t above, std::uint8_t below) { return static_cast<std::uint8_t>(std::lround(alpha * above + (1.0 - alpha) * below)); };
+            return Rgba{channel(colour.r, background.r), channel(colour.g, background.g), channel(colour.b, background.b), 255U};
+        };
+        for (const BundledTheme& theme : themes) {
+            const auto resolved = resolveTheme(theme.parsed, find(themes, "Default", theme.parsed.mode));
+            const auto ink      = resolved.colour("colors.imgui.Text").value().rgba;
+            const auto window   = over(resolved.colour("colors.imgui.WindowBg").value().rgba, resolved.colour("palette.window.clear").value().rgba);
+            const auto popup    = over(resolved.colour("colors.imgui.PopupBg").value().rgba, window);
+            for (std::size_t index = 0UZ; index < 4UZ; ++index) {
+                Rgba accent = resolved.colour(std::format("palette.highlights.{}", index)).value().rgba;
+                accent.a    = 128U;
+                accent      = over(accent, ink);
+                expect(ge(contrastRatio(accent, window), 4.5) and ge(contrastRatio(accent, popup), 4.5)) << theme.file << index;
+            }
+        }
+    };
+
     "Default's dark signal colours stand out from its window background by WCAG's 3:1 for graphics"_test = [&] {
         const ParsedTheme* defaultTheme = find(themes, "Default", Mode::Dark);
         expect(defaultTheme != nullptr);
