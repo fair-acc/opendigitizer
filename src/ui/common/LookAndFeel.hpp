@@ -584,6 +584,7 @@ struct LookAndFeel {
     ImFont*                fontIconsSolidLarge   = nullptr;
     ImFont*                fontGlyphs            = nullptr; // OpenDigitizer's own glyphs (ProcessorGlyphs.hpp)
     ImFont*                fontCondensed         = nullptr;
+    ImFont*                fontMono              = nullptr; // Markdown code and diagrams; null when its packed face fails to inflate
     std::chrono::seconds   editPaneCloseDelay{15};
     float                  editPaneCloseBarHeight                  = 3.f;
     float                  requiredDragDistanceForWindowUndock     = 30.f;
@@ -665,6 +666,7 @@ struct LookAndFeel {
     float                  mobileBrowserPixelsPerMillimeter         = 160.f / 25.4f;     // mobile browsers *usually* have css px at 1/160 inch (25.4 to convert to mm)
     ImVec2                 sheetMinContentSizeEms                   = ImVec2{16.f, 3.f}; // the x component for a sheet on the right edge, y for the bottom edge
     float                  sheetAnimationDurationSeconds            = .25f;
+    float                  wideBlockMinFontScale                    = .6f;  // a Markdown pane's fenced block or table shrinks down to this to fit, then scrolls sideways
     float                  colorPickerWidthFrameHeightRatio         = 12.f; // default value is taken from ImGui::ColorEdit4() which uses 12*FrameHeight
 
     ThemesDialogStyle themesDialogStyle;

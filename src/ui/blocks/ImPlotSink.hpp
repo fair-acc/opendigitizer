@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <expected>
 #include <format>
@@ -115,14 +116,16 @@ struct ImPlotSink : gr::Block<ImPlotSink<T>, gr::Drawable<gr::UICategory::Conten
     A<std::string, "abscissa unit", gr::Doc<"Unit of measurement of the primary (X) axis">>                                                                           abscissa_unit     = "s";
     A<gr::Size_t, "required buffer size", gr::Doc<"Minimum number of samples to retain">>                                                                             required_size     = kDefaultRequiredSize;
     A<gr::Size_t, "dataset index", gr::Doc<"Index of the dataset, if applicable">>                                                                                    dataset_index     = std::numeric_limits<gr::Size_t>::max();
-    A<gr::Size_t, "history length", gr::Doc<"Number of samples retained for historical visualization">>                                                               n_history         = 3U;
-    A<float, "history offset", gr::Doc<"Time offset for historical data display">, gr::Unit<"s">, gr::Limits<float(0.0), std::numeric_limits<float>::max()>>          history_offset    = 0.01f;
-    A<bool, "plot tags", gr::Doc<"true: draw the timing tags">>                                                                                                       plot_tags         = true;
-    A<gr::Size_t, "max backlog", gr::Limits<0U, 256U>, gr::Doc<"Tensor frames queued for in-order display; 0 = newest only (skipped frames are shown by the chart)">> max_backlog       = 0U;
-    A<bool, "packed colour", gr::Doc<"Tensor<uint32> frames as packed 0xAARRGGBB colour; false: as integer values, colour-mapped (other types ignore it)">>           packed_colour     = true;
+    A<gr::Size_t, "error index", gr::Doc<"DataSet row holding the variance of the drawn row, shown as its ±1σ band; out of range: none">>                             error_index       = std::numeric_limits<gr::Size_t>::max();
+    A<std::vector<std::string>, "legend keys", gr::Doc<"meta-information keys of the newest DataSet, shown with their values in the legend">>                         legend_keys;
+    A<gr::Size_t, "history length", gr::Doc<"Number of samples retained for historical visualization">>                                                               n_history      = 3U;
+    A<float, "history offset", gr::Doc<"Time offset for historical data display">, gr::Unit<"s">, gr::Limits<float(0.0), std::numeric_limits<float>::max()>>          history_offset = 0.01f;
+    A<bool, "plot tags", gr::Doc<"true: draw the timing tags">>                                                                                                       plot_tags      = true;
+    A<gr::Size_t, "max backlog", gr::Limits<0U, 256U>, gr::Doc<"Tensor frames queued for in-order display; 0 = newest only (skipped frames are shown by the chart)">> max_backlog    = 0U;
+    A<bool, "packed colour", gr::Doc<"Tensor<uint32> frames as packed 0xAARRGGBB colour; false: as integer values, colour-mapped (other types ignore it)">>           packed_colour  = true;
 
     GR_MAKE_REFLECTABLE(ImPlotSink, in, visible, signal_name, color, line_style, line_width, signal_quantity, signal_unit, signal_min, signal_max, sample_rate, abscissa_quantity, abscissa_unit, required_size, //
-        dataset_index, n_history, history_offset, plot_tags, max_backlog, packed_colour);
+        dataset_index, error_index, legend_keys, n_history, history_offset, plot_tags, max_backlog, packed_colour);
 
     ManagedColour _colour;
 
@@ -235,7 +238,8 @@ struct ImPlotSink : gr::Block<ImPlotSink<T>, gr::Drawable<gr::UICategory::Conten
             .lineWidth                 = line_width,
             .sampleRate                = sample_rate,
             .visible                   = visible,
-            .datasetIndex              = static_cast<std::size_t>(dataset_index.value)};
+            .datasetIndex              = static_cast<std::size_t>(dataset_index.value),
+            .legendKeys                = legend_keys.value};
         if (_imaginarySink) { // as GR4's FFT names its rows
             const std::string signal            = signal_name.value.empty() ? std::string(this->name.value) : std::string(signal_name.value);
             _imaginarySink->metadata            = _sink->metadata;
@@ -295,6 +299,19 @@ struct ImPlotSink : gr::Block<ImPlotSink<T>, gr::Drawable<gr::UICategory::Conten
     [[nodiscard]] static DataSetErrors errorsOf(const T& dataSet) {
         const auto deviations = [](const auto& values) { return values | std::views::transform([](const auto& x) { return static_cast<float>(gr::uncertainty(x)); }) | std::ranges::to<std::vector>(); };
         return {.signals = deviations(dataSet.signal_values), .axes = dataSet.axis_values | std::views::transform(deviations) | std::ranges::to<std::vector>()};
+    }
+
+    /// none when `varianceRow` is out of range
+    [[nodiscard]] static DataSetErrors deviationsFromVariance(const gr::DataSet<float>& dataSet, std::size_t varianceRow) {
+        if (varianceRow >= dataSet.size()) {
+            return {};
+        }
+        const auto    sigma = dataSet.signalValues(varianceRow) | std::views::transform([](float variance) { return std::sqrt(std::max(variance, 0.f)); }) | std::ranges::to<std::vector>();
+        DataSetErrors errors;
+        for (std::size_t row = 0UZ; row < dataSet.size(); ++row) {
+            errors.signals.append_range(sigma);
+        }
+        return errors;
     }
 
     [[nodiscard]] static Stored toStored(const auto& item) { // a tensor sink's port hands TensorViews; the tensor path never stores here
@@ -430,14 +447,14 @@ struct ImPlotSink : gr::Block<ImPlotSink<T>, gr::Drawable<gr::UICategory::Conten
                 } else {
                     _sink->pushSample(utcSeconds, toStored(sample));
                 }
+            } else if constexpr (kIsDataSet && kHasErrors) {
+                _sink->pushDataSet(toStored(sample), errorsOf(sample));
             } else if constexpr (std::is_same_v<T, gr::DataSet<float>>) {
-                _sink->pushDataSet(sample);
+                _sink->pushDataSet(sample, deviationsFromVariance(sample, static_cast<std::size_t>(error_index.value)));
             } else if constexpr (kIsDataSet) {
-                if constexpr (kHasErrors) {
-                    _sink->pushDataSet(toStored(sample), errorsOf(sample));
-                } else {
-                    _sink->pushDataSet(toStored(sample));
-                }
+                gr::DataSet<float> stored = toStored(sample);
+                DataSetErrors      errors = deviationsFromVariance(stored, static_cast<std::size_t>(error_index.value));
+                _sink->pushDataSet(std::move(stored), std::move(errors));
             }
             ++_samplesSinceTrigger;
 

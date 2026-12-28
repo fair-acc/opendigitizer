@@ -140,7 +140,7 @@ struct PianoControl : ImControl<PianoControl> {
         if (signal_generator_name.value.empty()) {
             return;
         }
-        toolbar::sendSettings(this->msgOut, signal_generator_name.value, gr::property_map{{std::pmr::string("frequency"), noteFrequency(midiNote)}});
+        toolbar::sendSettings(this->msgOut, signal_generator_name.value, gr::property_map{{std::pmr::string("frequency"), noteFrequency(midiNote)}}, this->settings_context);
     }
 };
 

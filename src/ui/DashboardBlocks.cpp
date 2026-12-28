@@ -7,6 +7,7 @@
 #include <implot3d.h>
 
 #include "LogHistory.hpp"
+#include "blocks/DataSetSource.hpp"
 #include "blocks/ImControlCamera.hpp"
 #include "blocks/ImControlChoice.hpp"
 #include "blocks/ImControlColor.hpp"
@@ -39,6 +40,7 @@ void registerDashboardBlocks(gr::BlockRegistry& blockRegistry) {
     registerChart<TensorRowsChart>(blockRegistry);
     registerChart<LocalisationChart>(blockRegistry);
     registerChart<TunerView>(blockRegistry);
+    registerChart<TextChart>(blockRegistry);
     registerVideoBlocks(blockRegistry);
     registerLocalisationBlocks(blockRegistry);
     registerSinkBlocks(blockRegistry);
@@ -55,6 +57,7 @@ void registerDashboardBlocks(gr::BlockRegistry& blockRegistry) {
     registerWithIdPrefix<ImPropertyReadout>(blockRegistry, kDigitizerUiIdPrefix);
     registerWithIdPrefix<SchedulerStateIndicator>(blockRegistry, kDigitizerUiIdPrefix);
     registerWithIdPrefix<PianoControl>(blockRegistry, kOpendigitizerIdPrefix);
+    registerWithIdPrefix<DataSetSource, float>(blockRegistry, kOpendigitizerIdPrefix);
     registerSignalBlocks(blockRegistry);
     gr::blocklib::initGrAudioBlocks(blockRegistry);
 }

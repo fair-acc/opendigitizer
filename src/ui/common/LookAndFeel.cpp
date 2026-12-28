@@ -7,6 +7,7 @@
 #include "TouchHandler.hpp"
 
 #include <cmrc/cmrc.hpp>
+#include <gnuradio-4.0/Compression.hpp>
 #include <implot_internal.h>
 #include <magic_enum.hpp>
 
@@ -15,10 +16,12 @@
 #include <cctype>
 #include <charconv>
 #include <cmath>
+#include <cstddef>
 #include <format>
 #include <memory>
 #include <print>
 #include <ranges>
+#include <span>
 #include <string>
 #include <tuple>
 #include <type_traits>
@@ -526,6 +529,11 @@ void LookAndFeel::loadFonts() {
     {
         const auto antonio                           = cmrc::ui_assets::get_filesystem().open("assets/antonio/Antonio-Bold.ttf");
         LookAndFeel::mutableInstance().fontCondensed = ImGui::GetIO().Fonts->AddFontFromMemoryTTF(const_cast<char*>(antonio.begin()), static_cast<int>(antonio.size()), kFontSizes[FontSizeNormal], &config, rangeLatinPlusExtended.data());
+        const auto                    packedMono     = cmrc::ui_assets::get_filesystem().open("assets/liberation/LiberationMono-Regular.ttf.gz");
+        static std::vector<std::byte> mono           = gr::compression::decompress(std::as_bytes(std::span(packedMono.begin(), packedMono.end())), gr::compression::Format::gzip).value_or(std::vector<std::byte>{}); // the atlas keeps a pointer to it
+        if (!mono.empty()) {
+            LookAndFeel::mutableInstance().fontMono = ImGui::GetIO().Fonts->AddFontFromMemoryTTF(mono.data(), static_cast<int>(mono.size()), kFontSizes[FontSizeNormal], &config, nullptr);
+        }
     }
 
     auto loadIconsFont = [](auto name, float iconFontSize) {

@@ -19,6 +19,8 @@
 #include "charts/LocalisationChart.hpp"
 #include "charts/SpectrumPlot.hpp"
 #include "charts/SpectrumView.hpp"
+#include "charts/TextChart.hpp"
+#include "charts/XYChart.hpp"
 #include "charts/YYChart.hpp"
 #include "components/TunerView.hpp"
 
@@ -28,11 +30,13 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <format>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <ranges>
 #include <string>
+#include <string_view>
 #include <vector>
 
 using namespace gr::od;
@@ -114,6 +118,169 @@ struct TestApp : public test::ImGuiTestApp {
                     return yy != nullptr && yy->drawnMarkers() == 200UZ;
                 }));
                 captureScreenshot(*ctx);
+            };
+
+            "TextChart shows scrollbars for a text that overflows it even at the least size only along the axes its scroll setting offers"_test = [ctx] {
+                std::string text;
+                for (int line = 0; line < 60; ++line) {
+                    text += std::format("line {} {}\\n\\n", line, std::string(300UZ, 'x'));
+                }
+                gState->dashboardPage.reset();
+                gState->reloadFromYamlString(std::format(R"(blocks: []
+connections: []
+dashboard:
+  layout: Free
+  sources: []
+  plots:
+    - name: Caption
+      type: opendigitizer::charts::TextChart
+      parameters:
+        wrap: false
+        text: "{}"
+      sources: []
+      rect: [0, 0, 1, 1]
+)",
+                    text));
+                const auto textPane = []() -> const ImGuiWindow* {
+                    const auto found = std::ranges::find_if(GImGui->Windows, [](const ImGuiWindow* window) { return window->WasActive && std::string_view(window->Name).contains("##text"); });
+                    return found == GImGui->Windows.end() ? nullptr : *found;
+                };
+                struct Row {
+                    charts::TextChart::Scroll scroll;
+                    bool                      across;
+                    bool                      down;
+                };
+                using enum charts::TextChart::Scroll;
+                for (const Row& row : {Row{none, false, false}, Row{vertical, false, true}, Row{horizontal, true, false}, Row{both, true, true}}) {
+                    charts::TextChart* caption = nullptr;
+                    expect(fatal(gState->waitUntil(ctx, "the caption drawn", [&caption] { return (caption = gState->chart<charts::TextChart>("TextChart")) != nullptr; })));
+                    caption->scroll = row.scroll;
+                    expect(gState->waitUntil(ctx, std::format("scrolling {}{}", row.across ? "across" : "", row.down ? " down" : ""), [&] {
+                        const ImGuiWindow* pane = textPane();
+                        return pane != nullptr && pane->ScrollbarX == row.across && pane->ScrollbarY == row.down;
+                    })) << gr::meta::enumName(row.scroll).value_or("");
+                }
+            };
+
+            "TextChart shrinks its text to fit without decoding its pictures again"_test = [ctx] {
+                constexpr std::string_view kLogo = "assets/fair-logo/FAIR_Logo_rgb_72dpi.png";
+                std::string                text  = std::format("![logo]({})\\n\\n", kLogo);
+                for (int line = 0; line < 40; ++line) {
+                    text += std::format("line {} of a caption longer than its pane\\n\\n", line);
+                }
+                gState->dashboardPage.reset();
+                gState->reloadFromYamlString(std::format(R"(blocks: []
+connections: []
+dashboard:
+  layout: Free
+  sources: []
+  plots:
+    - name: Caption
+      type: opendigitizer::charts::TextChart
+      parameters:
+        text: "{}"
+      sources: []
+      rect: [0, 0, 1, 1]
+)",
+                    text));
+                const auto caption = [] { return gState->chart<charts::TextChart>("TextChart"); };
+                const auto logo    = [&]() -> std::shared_ptr<const Picture> {
+                    const charts::TextChart* chart = caption();
+                    return chart == nullptr || chart->_pane.prepared == nullptr || !chart->_pane.prepared->pictures.contains(kLogo) ? nullptr : chart->_pane.prepared->pictures.find(kLogo)->second;
+                };
+                expect(gState->waitUntil(ctx, "the caption drawn with its logo", [&] { return logo() != nullptr; })) << fatal;
+                const std::shared_ptr<const Picture> decoded   = logo();
+                const float                          firstSize = caption()->_pane.prepared->textSize;
+                expect(gState->waitUntil(ctx, "the text shrunk to fit", [&] { return caption()->_pane.prepared->textSize < firstSize; })) << fatal;
+                expect(logo() == decoded) << "the logo decoded once, shared by every size tried";
+            };
+
+            "TextChart joins a paragraph's lines, and keeps them apart with keep_line_breaks"_test = [ctx] {
+                for (const bool keepsLineBreaks : {false, true}) {
+                    gState->dashboardPage.reset();
+                    gState->reloadFromYamlString(std::format(R"(blocks: []
+connections: []
+dashboard:
+  layout: Free
+  sources: []
+  plots:
+    - name: Caption
+      type: opendigitizer::charts::TextChart
+      parameters:
+        text: "first line\nsecond"
+        keep_line_breaks: {}
+      sources: []
+      rect: [0, 0, 1, 1]
+)",
+                        keepsLineBreaks));
+                    const auto prepared = [] {
+                        const charts::TextChart* chart = gState->chart<charts::TextChart>("TextChart");
+                        return chart == nullptr ? nullptr : chart->_pane.prepared;
+                    };
+                    expect(gState->waitUntil(ctx, "the caption drawn", [&prepared] { return prepared() != nullptr; })) << fatal;
+                    const auto isLineBreak = [](const auto& span) { return span.text.contains('\n'); };
+                    const auto caption     = prepared();
+                    expect(caption != nullptr) << fatal;
+                    expect(eq(std::ranges::any_of(caption->document.blocks.front().spans, isLineBreak), keepsLineBreaks));
+                }
+            };
+
+            "TextChart keeps its fitted size and its prepared text over a later event with the same text, and prepares anew only for an event whose picture it shows"_test = [ctx] {
+                std::string text;
+                for (int line = 0; line < 40; ++line) {
+                    text += std::format("line {} of a caption longer than its pane\n\n", line);
+                }
+                gState->dashboardPage.reset();
+                gState->reloadFromYamlString(R"(blocks: []
+connections: []
+dashboard:
+  layout: Free
+  sources: []
+  plots:
+    - name: Caption
+      type: opendigitizer::charts::TextChart
+      parameters:
+        text: ""
+      sources: []
+      rect: [0, 0, 1, 1]
+)");
+                charts::TextChart* caption = nullptr;
+                expect(fatal(gState->waitUntil(ctx, "the caption drawn", [&caption] { return (caption = gState->chart<charts::TextChart>("TextChart")) != nullptr; })));
+                const auto events  = std::make_shared<SignalSink>(SignalSink::Config{.kind = SignalKind::Events, .uniqueName = "captionEvents", .name = "captionEvents", .capacity = 8UZ, .capacityFloor = 0UZ, .doubleSamples = false, .withErrors = false});
+                const auto publish = [&events](double utcSeconds, gr::property_map userData) {
+                    const auto guard = events->dataGuard();
+                    events->pushEvent(utcSeconds, gr::property_map{{std::string(gr::tag::kUserData.shortKey()), std::move(userData)}});
+                };
+                const auto fitted = [&] { // drawn at one size for several frames
+                    float lastSize  = 0.f;
+                    int   unchanged = 0;
+                    return gState->waitUntil(ctx, "the event's text shrunk to fit", [&] {
+                        const bool isShown = caption->_pane.prepared != nullptr && caption->_pane.source.starts_with("line 0");
+                        unchanged          = isShown && std::exchange(lastSize, caption->_fittedSize) == caption->_fittedSize ? unchanged + 1 : 0;
+                        return unchanged >= 5;
+                    });
+                };
+                publish(1.0, {{"text", text}});
+                caption->data_sinks.value = {"captionEvents"};
+                caption->_signalSinks.push_back(events);
+                expect(fitted()) << fatal;
+                const auto  prepared   = caption->_pane.prepared;
+                const float fittedSize = caption->_fittedSize;
+                expect(lt(fittedSize, caption->_fittedStartSize)) << "it had to shrink";
+
+                publish(2.0, {{"text", text}});
+                ctx->Yield(5);
+                expect(caption->_pane.prepared == prepared) << "the same text of a later event is not prepared again";
+                expect(eq(caption->_fittedSize, fittedSize)) << "and keeps its size";
+
+                constexpr std::string_view kBox = R"(<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><rect width="4" height="4"/></svg>)";
+                gr::Tensor<std::uint8_t>   box(gr::extents_from, {kBox.size()});
+                std::ranges::copy(kBox, reinterpret_cast<char*>(box.data()));
+                publish(3.0, {{"text", text + "![box](box)"}, {"box", box}});
+                expect(gState->waitUntil(ctx, "the event's picture shown", [&] { return caption->_pane.prepared->pictures.contains("box"); })) << fatal;
+                const auto withPicture = caption->_pane.prepared->pictures.find("box")->second;
+                publish(4.0, {{"text", text + "![box](box)"}, {"box", box}});
+                expect(gState->waitUntil(ctx, "the later event's picture decoded", [&] { return caption->_pane.prepared->pictures.contains("box") && caption->_pane.prepared->pictures.find("box")->second != withPicture; })) << "a later event may bring another picture under the name";
             };
 
             "the spectrum charts' frequency range and f0 follow their inputs; a drag overrides them, its release sends them snapped to bins, follow_inputs resets them"_test = [ctx] {
@@ -208,6 +375,130 @@ struct TestApp : public test::ImGuiTestApp {
                 chartBlock->setSetting("follow_inputs", gr::pmt::Value(true));
                 expect(gState->waitUntil(ctx, "follow_inputs returns the range and f0 to their inputs", [&] { return chart->shownRange()[1] == 100.3e6 && chart->shownF0() == chart->f0.value; }));
                 captureScreenshot(*ctx);
+            };
+
+            "an XYChart's x and y markers sit at their inputs, labelled in their axes' units; a released x handle sends its value snapped to the samples, a y handle as dragged"_test = [ctx] {
+                gState->dashboardPage.reset();
+                gState->reload(cmrc::ui_test_assets::get_filesystem(), "examples/qa_xy_markers.grc");
+                gState->waitForScheduler(ctx);
+                const auto chart    = [] { return gState->chart<charts::XYChart>("XYChart"); };
+                const auto onScreen = [](const ImVec2& p) { return p.x > 0.f && p.x < ImGui::GetIO().DisplaySize.x && p.y > 0.f && p.y < ImGui::GetIO().DisplaySize.y; };
+                const auto drawn    = [&](const auto& handles) { return handles.transform([&](const auto& h) { return onScreen(h[0]) && onScreen(h[1]) && onScreen(h[2]); }).value_or(false); };
+                expect(gState->waitUntil(ctx, "both ranges and both centres drawn on screen once the data arrived", [&] { return chart() != nullptr && drawn(chart()->_markers.drawnHandles) && drawn(chart()->_yMarkers.drawnHandles); })) << fatal;
+                using Handles             = std::array<ImVec2, 6>;
+                const auto  handlesNow    = [&] { return Handles{(*chart()->_markers.drawnHandles)[0], (*chart()->_markers.drawnHandles)[1], (*chart()->_markers.drawnHandles)[2], (*chart()->_yMarkers.drawnHandles)[0], (*chart()->_yMarkers.drawnHandles)[1], (*chart()->_yMarkers.drawnHandles)[2]}; };
+                Handles     lastHandles   = handlesNow();
+                std::size_t unmovedFrames = 0UZ;
+                expect(gState->waitUntil(ctx, "the handles stay put for ten frames, the axes' labels laid out", [&] {
+                    const Handles now = handlesNow();
+                    unmovedFrames     = std::ranges::equal(now, lastHandles, [](ImVec2 a, ImVec2 b) { return a.x == b.x && a.y == b.y; }) ? unmovedFrames + 1UZ : 0UZ;
+                    lastHandles       = now;
+                    return unmovedFrames >= 10UZ;
+                }));
+                const auto labelled = [](std::span<const std::string> labels, std::string_view expected) { return std::ranges::contains(labels, expected); };
+                expect(labelled(chart()->_markers.drawnLabels, "x\u208B 20s") && labelled(chart()->_markers.drawnLabels, "x\u208A 80s") && labelled(chart()->_markers.drawnLabels, "x\u2080 35s")) << std::format("x₋, x₊ and x₀ in the x axis's seconds, drawn: {}", chart()->_markers.drawnLabels);
+                expect(labelled(chart()->_yMarkers.drawnLabels, "y\u208B 20V") && labelled(chart()->_yMarkers.drawnLabels, "y\u208A 60V") && labelled(chart()->_yMarkers.drawnLabels, "y\u2080 40V")) << std::format("y₋, y₊ and y₀ in the first y axis's volts, drawn: {}", chart()->_yMarkers.drawnLabels);
+                const auto sent = [](std::string_view source) { return gState->dashboard->session.graphModel.recursiveFindBlockByName(source).block->blockSettings.value_or<double>("value", 0.); };
+                const auto drag = [&](std::size_t handle, ImVec2 by) {
+                    const ImVec2 from = handlesNow()[handle];
+                    ctx->MouseTeleportToPos(from);
+                    ctx->MouseDown(ImGuiMouseButton_Left);
+                    ctx->MouseMoveToPos(ImVec2(from.x + by.x, from.y + by.y));
+                    ctx->MouseUp(ImGuiMouseButton_Left);
+                };
+
+                drag(1UZ, ImVec2(-40.f, 0.f));
+                expect(gState->waitUntil(ctx, "the released x₊ sends an earlier time to its target", [&] { return sent("xHigh") > 0. && sent("xHigh") < 80.; })) << fatal;
+                expect(eq(sent("xHigh"), std::round(sent("xHigh")))) << "snapped to a sample of the DataSet's axis";
+                expect(eq(sent("xHigh"), chart()->_markers.draggedRange.value_or(std::array{0., 0.})[1]));
+                expect(gState->waitUntil(ctx, "the released range sends its unmoved edge, x₋ 20 s, too", [&] { return sent("xLow") == 20.; }));
+                expect(eq(sent("xCentre"), 0.)) << "the centre sends nothing";
+
+                drag(5UZ, ImVec2(0.f, -30.f));
+                expect(gState->waitUntil(ctx, "the released y₀ sends a higher value to its target", [&] { return sent("yCentre") > 40.; })) << fatal;
+                expect(eq(sent("yCentre"), chart()->_yMarkers.draggedCentre.value_or(0.))) << "as dragged, a y marker has no samples to snap to";
+                expect(!chart()->follow_inputs.value) << "a drag stops following the inputs";
+                captureScreenshot(*ctx);
+            };
+
+            "an XYChart's unset markers start inset in its axes once fitted to the data, not in the limits before, and send those values"_test = [ctx] {
+                const cmrc::file grcFile = cmrc::ui_test_assets::get_filesystem().open("examples/qa_xy_markers.grc");
+                std::string      grc(grcFile.begin(), grcFile.end());
+                for (const std::string_view line : {"        x_range_min: 20.0\n", "        x_range_max: 80.0\n", "        x0: 35.0\n", "        y_range_min: 20.0\n", "        y_range_max: 60.0\n", "        y0: 40.0\n", "      axes:\n        - axis: X\n          min: 0\n          max: 100\n"}) {
+                    const std::size_t at = grc.find(line);
+                    expect((at != std::string::npos) >> fatal) << line;
+                    grc.erase(at, line.size());
+                }
+                constexpr std::string_view kPlotName = "    - name: Markers\n"; // renamed, so ImPlot starts the plot afresh rather than at the last test's fitted limits
+                grc.replace(grc.find(kPlotName), kPlotName.size(), "    - name: Unset markers\n");
+                gState->dashboardPage.reset();
+                gState->reloadFromYamlString(grc);
+                gState->waitForScheduler(ctx);
+                const auto chart    = [] { return gState->chart<charts::XYChart>("XYChart"); };
+                const auto onScreen = [](const ImVec2& p) { return p.x > 0.f && p.x < ImGui::GetIO().DisplaySize.x && p.y > 0.f && p.y < ImGui::GetIO().DisplaySize.y; };
+                const auto drawn    = [&](const auto& handles) { return handles.transform([&](const auto& h) { return onScreen(h[0]) && onScreen(h[1]) && onScreen(h[2]); }).value_or(false); };
+                expect(gState->waitUntil(ctx, "both ranges and both centres placed and drawn once the data arrived", [&] { return chart() != nullptr && drawn(chart()->_markers.drawnHandles) && drawn(chart()->_yMarkers.drawnHandles); })) << fatal;
+                ctx->Yield(10);
+
+                const double inset = LookAndFeel::instance().chartStyle.markerInitialInset;
+                // Ground truth: both signals' x axis runs over 0 .. 100 s, which the auto-fitting x axis shows unpadded
+                expect(approx(chart()->x_range_min.value, 100. * inset, 1e-9) && approx(chart()->x_range_max.value, 100. * (1. - inset), 1e-9)) << std::format("x: {} .. {}", chart()->x_range_min.value, chart()->x_range_max.value);
+                expect(approx(chart()->x0.value, 50., 1e-9));
+                const std::optional<ImPlotRange> y = chart()->lastDrawnAxisRange(ImAxis_Y1);
+                expect(y.has_value() >> fatal);
+                expect(y->Min <= 0. && y->Max >= 100.) << "the y axis shows the ramp's 0 .. 100 V";
+                expect(approx(chart()->y_range_min.value, y->Min + inset * y->Size(), 1e-9) && approx(chart()->y_range_max.value, y->Max - inset * y->Size(), 1e-9)) << std::format("y: {} .. {} in {} .. {}", chart()->y_range_min.value, chart()->y_range_max.value, y->Min, y->Max);
+                expect(approx(chart()->y0.value, 0.5 * (y->Min + y->Max), 1e-9));
+
+                const auto sent = [](std::string_view source) { return gState->dashboard->session.graphModel.recursiveFindBlockByName(source).block->blockSettings.value_or<double>("value", 0.); };
+                expect(gState->waitUntil(ctx, "the placed values reach their targets", [&] { return sent("xLow") == chart()->x_range_min.value && sent("xHigh") == chart()->x_range_max.value && sent("yLow") == chart()->y_range_min.value && sent("yHigh") == chart()->y_range_max.value && sent("yCentre") == chart()->y0.value; }));
+            };
+
+            "an XYChart set not zoomable keeps its axes under the mouse wheel, its markers still draggable"_test = [ctx] {
+                gState->dashboardPage.reset();
+                gState->reload(cmrc::ui_test_assets::get_filesystem(), "examples/qa_xy_markers.grc");
+                gState->waitForScheduler(ctx);
+                const auto chart    = [] { return gState->chart<charts::XYChart>("XYChart"); };
+                const auto onScreen = [](const ImVec2& p) { return p.x > 0.f && p.x < ImGui::GetIO().DisplaySize.x && p.y > 0.f && p.y < ImGui::GetIO().DisplaySize.y; };
+                expect(gState->waitUntil(ctx, "the x range drawn on screen once the data arrived", [&] { return chart() != nullptr && chart()->_markers.drawnHandles.transform([&](const auto& h) { return onScreen(h[0]) && onScreen(h[1]); }).value_or(false); })) << fatal;
+                const auto handlesNow = [&] { return std::array{(*chart()->_markers.drawnHandles)[0], (*chart()->_markers.drawnHandles)[1]}; };
+                const auto steady     = [&](std::string_view what) {
+                    auto        last      = handlesNow();
+                    std::size_t unchanged = 0UZ;
+                    return gState->waitUntil(ctx, what, [&] {
+                        const auto now = handlesNow();
+                        unchanged      = std::ranges::equal(now, last, [](ImVec2 a, ImVec2 b) { return a.x == b.x && a.y == b.y; }) ? unchanged + 1UZ : 0UZ;
+                        last           = now;
+                        return unchanged >= 10UZ;
+                    });
+                };
+                const auto wheelBetweenHandles = [&] {
+                    const auto [low, high] = handlesNow();
+                    ctx->MouseMoveToPos(ImVec2(0.5f * (low.x + high.x), 0.5f * (low.y + high.y)));
+                    ctx->MouseWheelY(2.f);
+                    ctx->Yield(5);
+                };
+                UiGraphBlock* chartBlock = gState->dashboard->session.graphModel.recursiveFindBlockByName(chart()->name.value).block;
+                expect(chartBlock != nullptr) << fatal;
+                expect(steady("the handles stay put for ten frames"));
+                const auto beforeZoom = handlesNow();
+                wheelBetweenHandles();
+                expect(handlesNow()[0].x != beforeZoom[0].x || handlesNow()[1].x != beforeZoom[1].x) << "by default the wheel zooms, moving the handles";
+
+                chartBlock->setSetting("zoomable", gr::pmt::Value(false));
+                expect(gState->waitUntil(ctx, "the setting reaches the chart", [&] { return !chart()->zoomable.value; })) << fatal;
+                expect(steady("the handles stay put for ten frames once not zoomable"));
+                const auto notZoomed = handlesNow();
+                wheelBetweenHandles();
+                expect(handlesNow()[0].x == notZoomed[0].x && handlesNow()[1].x == notZoomed[1].x) << "the wheel leaves the axes";
+
+                const auto   sent       = [] { return gState->dashboard->session.graphModel.recursiveFindBlockByName("xHigh").block->blockSettings.value_or<double>("value", 0.); };
+                const double sentBefore = sent();
+                ctx->MouseTeleportToPos(notZoomed[1]);
+                ctx->MouseDown(ImGuiMouseButton_Left);
+                ctx->MouseMoveToPos(ImVec2(notZoomed[1].x - 40.f, notZoomed[1].y));
+                ctx->MouseUp(ImGuiMouseButton_Left);
+                expect(gState->waitUntil(ctx, "the released x₊ still sends its value", [&] { return sent() != sentBefore; }));
             };
 
             "LocalisationChart draws the hyperbolas of the arrival events and the position the locator published"_test = [ctx] {

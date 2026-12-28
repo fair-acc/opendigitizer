@@ -1,5 +1,6 @@
 #include "blocks/DrawableBlockConfig.hpp"
 #include "blocks/TargetMap.hpp"
+#include "blocks/ToolbarBlock.hpp"
 
 #include <format>
 #include <string>
@@ -208,6 +209,27 @@ const boost::ut::suite<"target_map"> targetMapTests = [] {
         for (const auto& config : configs) {
             expect(DrawableBlockConfig::fromMap(config.toMap().value_or(gr::property_map{})) == config);
         }
+    };
+
+    "a value for one settings context goes as a SettingsCtx Set naming the context, one for the values in use now as a plain settings Set"_test = [] {
+        gr::MsgPortOutBuiltin toBlocks;
+        gr::MsgPortInBuiltin  received;
+        expect(toBlocks.connect(received).has_value() >> fatal);
+        toolbar::sendToTargets(toBlocks, "ramp:final_value", 35.f, "BEAM_B");
+        toolbar::sendToTargets(toBlocks, "ramp:final_value", 30.f);
+
+        auto& reader   = received.streamReader();
+        auto  messages = reader.get(reader.available());
+        expect(eq(messages.size(), 2UZ) >> fatal);
+        const auto inContext = gr::message::data(messages[0]);
+        expect(eq(gr::message::endpoint(messages[0]), std::string_view(gr::block::property::kSettingsCtx)) && eq(gr::message::serviceName(messages[0]), std::string_view("ramp")));
+        expect(eq(inContext->value_or<std::string_view>(gr::tag::kContext.key(), ""), std::string_view("BEAM_B")));
+        const auto parameters = inContext->get_if<gr::ValueMapView>(gr::message::key::kParameters);
+        expect((parameters && parameters->value_or<float>("final_value", 0.f) == 35.f) >> fatal) << "the value within the context's parameters";
+        const auto byDefault = gr::message::data(messages[1]);
+        expect(eq(gr::message::endpoint(messages[1]), std::string_view(gr::block::property::kSetting)));
+        expect(eq(byDefault->value_or<float>("final_value", 0.f), 30.f));
+        std::ignore = messages.consume(messages.size());
     };
 };
 

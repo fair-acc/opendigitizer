@@ -1,4 +1,5 @@
 #include "DashboardBlocks.hpp"
+#include "RunUntil.hpp"
 #include "TestSinks.hpp"
 #include "TestTouch.hpp"
 #include "blocks/ImPlotSink.hpp"
@@ -7,6 +8,7 @@
 #include "blocks/TagSink.hpp"
 #include "charts/ImageChart.hpp"
 #include "charts/SpectrumHelper.hpp"
+#include "charts/TextChart.hpp"
 #include "components/RDSView.hpp"
 #include "components/TunerView.hpp"
 #include <gnuradio-4.0/test/GraphFixture.hpp>
@@ -15,6 +17,8 @@
 #include <gnuradio-4.0/Graph.hpp>
 #include <gnuradio-4.0/Scheduler.hpp>
 #include <gnuradio-4.0/basic/ConverterBlocks.hpp>
+#include <gnuradio-4.0/basic/FormatText.hpp>
+#include <gnuradio-4.0/basic/PropertyMapSource.hpp>
 #include <gnuradio-4.0/fourier/fft.hpp>
 #include <gnuradio-4.0/testing/TagMonitors.hpp>
 #include <gnuradio-4.0/testing/TensorSource.hpp>
@@ -30,6 +34,7 @@
 #include <format>
 #include <limits>
 #include <memory>
+#include <numbers>
 #include <numeric>
 #include <string>
 #include <string_view>
@@ -360,6 +365,34 @@ int main() {
         expect(eq(values.axis_values[0][1], 1.f));
         expect(eq(errors.axes.size(), 1UZ) >> fatal);
         expect(eq(errors.axes[0][0], 0.01f) && eq(errors.axes[0][1], 0.02f)) << "the x errors";
+    };
+
+    "a DataSet row named by error_index is the variance of the others: its square root is their ±1σ, and without it a DataSet has none"_test = [] {
+        gr::testing::GraphFixture<> graph;
+        auto&                       source  = graph.emplace<DataSetSource<float>>();
+        auto&                       dataSet = source._sets.emplace_back();
+        dataSet.signal_names                = {"B − A", "variance"};
+        dataSet.axis_values                 = {{0.f, 1.f}};
+        dataSet.extents                     = {2};
+        dataSet.signal_values               = {-10.f, 5.f, 0.04f, 0.09f};
+        dataSet.meta_information            = {{{"n_a", gr::Size_t{4}}, {"n_b", gr::Size_t{3}}, {"coverage", 1.f}}};
+        auto& banded                        = graph.emplace<ImPlotSink<gr::DataSet<float>>>({{"name", "difference"}, {"error_index", gr::Size_t{1}}, {"legend_keys", std::vector<std::string>{"n_a", "n_b", "absent"}}});
+        auto& plain                         = graph.emplace<ImPlotSink<gr::DataSet<float>>>({{"name", "plain"}});
+        expect(graph.connect<"out", "in">(source, banded).has_value());
+        expect(graph.connect<"out", "in">(source, plain).has_value());
+        expect(graph.run().has_value());
+
+        const auto& signal = *banded.signalSink();
+        expect((eq(signal.dataSets().size(), 1UZ) && eq(signal.dataSetErrors().size(), 1UZ)) >> fatal);
+        const std::vector<float> sigma = signal.dataSetErrors().back().signals;
+        expect(eq(sigma.size(), 4UZ) >> fatal);
+        expect(approx(sigma[0], 0.2f, 1e-6f) && approx(sigma[1], 0.3f, 1e-6f)) << "σ = √variance at each position";
+        expect(eq(charts::plotLabel(signal, signal.dataSets().back()), std::format("difference (n_a 4, n_b 3)###{}", banded.unique_name))) << "the legend shows the counts, and skips a key the DataSet lacks";
+
+        const auto& unbanded = *plain.signalSink();
+        expect(eq(unbanded.dataSetErrors().size(), unbanded.dataSets().size()) >> fatal) << "each DataSet keeps the errors pushed with it";
+        expect(unbanded.dataSetErrors().back().signals.empty());
+        expect(eq(charts::plotLabel(unbanded, unbanded.dataSets().back()), charts::plotLabel(unbanded))) << "without legend keys, the plain label";
     };
 
     // ground truth by construction: the same uint32 frame, 0xFF0000FF (opaque red) and 1000, read as colour and as values
@@ -1436,6 +1469,73 @@ int main() {
         expect(eq(reception.nowPlayingUtcSeconds, start + 2.0));
         expect(fatal(eq(reception.earlier.size(), 3UZ)));
         expect(eq(reception.earlier.back().title, std::string("Second song")));
+    };
+
+    "TextChart shrinks text that overflows its pane by the overflow, its square root when wrapped, at least 5 % a frame, down to the least size"_test = [] {
+        struct Row {
+            ImVec2 drawn;
+            ImVec2 pane;
+            bool   wraps;
+            float  expected;
+        };
+        constexpr float  kSize    = 20.f;
+        constexpr float  kMinSize = 10.f * 96.f / 72.f;
+        const std::array kRows{Row{{100.f, 50.f}, {200.f, 100.f}, true, kSize}, Row{{400.f, 50.f}, {200.f, 100.f}, true, kSize}, // fits; a wrapped line's width never overflows
+            Row{{100.f, 200.f}, {100.f, 100.f}, true, kSize / std::numbers::sqrt2_v<float>}, Row{{300.f, 50.f}, {200.f, 100.f}, false, kSize * 2.f / 3.f}, Row{{100.f, 101.f}, {100.f, 100.f}, true, kSize * .95f}, Row{{100.f, 1000.f}, {100.f, 100.f}, true, kMinSize}};
+        for (const Row& row : kRows) {
+            expect(approx(charts::TextChart::fittedTextSize(kSize, row.drawn, row.pane, row.wraps, kMinSize), row.expected, 1e-4f)) << row.drawn.x << row.drawn.y << row.wraps;
+        }
+        expect(eq(charts::TextChart::fittedTextSize(kMinSize, {100.f, 1000.f}, {100.f, 100.f}, true, kMinSize), kMinSize)) << "at the least size it stays";
+    };
+
+    "TextChart shows the entry under its key in the user_data of the newest event holding it, a number formatted"_test = [] {
+        const auto                  userData = [](std::string_view key, gr::pmt::Value value) { return gr::property_map{{std::string{gr::tag::kUserData.shortKey()}, gr::property_map{{std::string{key}, std::move(value)}}}}; };
+        const std::vector<DatedMap> events{{1.0, userData("text", std::string("first"))}, {2.0, userData("text", std::string("second"))}, {3.0, userData("other", 1.f)}, {4.0, userData("lane", std::uint32_t{1U})}, {5.0, {{"text", std::string("outside user_data")}}}};
+        const auto                  shown = [&events](std::string_view key) {
+            const DatedMap* holder = charts::TextChart::holderOf(events, key);
+            return holder == nullptr ? std::optional<std::string>{} : charts::TextChart::textOf(*holder, key);
+        };
+        expect(eq(shown("text").value_or(""), std::string("second"))) << "the newest holding the key in its user_data, not the newest";
+        expect(eq(shown("lane").value_or(""), std::string("1")));
+        expect(!shown("missing").has_value()) << "the static text stays";
+        expect(charts::TextChart::holderOf({}, "text") == nullptr);
+    };
+
+    "a PropertyMapSource publishes its values when set, as an event a TextChart reads from an ImPlotSink"_test = [] {
+        gr::Graph graph;
+        auto&     source = graph.emplaceBlock<gr::basic::PropertyMapSource>({{"values", gr::property_map{{std::string{gr::tag::kUserData.shortKey()}, gr::property_map{{"text", std::string("a caption")}}}}}});
+        auto&     sink   = graph.emplaceBlock<ImPlotSink<gr::property_map>>({{"signal_name", std::string("caption")}});
+        expect(fatal(graph.connect<"out", "in">(source, sink).has_value()));
+        gr::scheduler::Simple<> scheduler;
+        test::runUntil(scheduler, std::move(graph), [&sink] {
+            const auto guard = sink.signalSink()->dataGuard();
+            return !sink.signalSink()->events().empty();
+        });
+        const auto guard = sink.signalSink()->dataGuard();
+        expect(eq(sink.signalSink()->events().size(), 1UZ)) << "published within 10 s";
+        const DatedMap* holder = charts::TextChart::holderOf(sink.signalSink()->events(), "text");
+        expect(fatal(holder != nullptr));
+        expect(eq(charts::TextChart::textOf(*holder, "text").value_or(""), std::string("a caption")));
+    };
+
+    "a FormatText block writes a log record's caption into its user_data, keeping its other entries, as a TextChart shows it"_test = [] {
+        gr::Graph              graph;
+        const gr::property_map record{{"log_level", std::string("error")}, {"log_message", std::string("pump stopped")}, {"log_location_line", std::uint32_t{7U}}};
+        auto&                  source    = graph.emplaceBlock<gr::basic::PropertyMapSource>({{"values", gr::property_map{{std::string{gr::tag::kUserData.shortKey()}, record}}}});
+        auto&                  formatter = graph.emplaceBlock<gr::basic::FormatText>({{"format", std::string("**{log_level}** {log_message} (line {log_location_line})")}});
+        auto&                  sink      = graph.emplaceBlock<ImPlotSink<gr::property_map>>({{"signal_name", std::string("caption")}});
+        expect(fatal(graph.connect<"out", "in">(source, formatter).has_value()));
+        expect(fatal(graph.connect<"out", "in">(formatter, sink).has_value()));
+        gr::scheduler::Simple<> scheduler;
+        test::runUntil(scheduler, std::move(graph), [&sink] {
+            const auto guard = sink.signalSink()->dataGuard();
+            return !sink.signalSink()->events().empty();
+        });
+        const auto      guard  = sink.signalSink()->dataGuard();
+        const DatedMap* holder = charts::TextChart::holderOf(sink.signalSink()->events(), "text");
+        expect(fatal(holder != nullptr)) << "formatted within 10 s";
+        expect(eq(charts::TextChart::textOf(*holder, "text").value_or(""), std::string("**error** pump stopped (line 7)")));
+        expect(eq(charts::TextChart::textOf(*holder, "log_message").value_or(""), std::string("pump stopped"))) << "the record's entries stay";
     };
 
     "TunerView tuning"_test = [] {

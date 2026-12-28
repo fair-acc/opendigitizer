@@ -10,6 +10,7 @@
 #include "SpectrumView.hpp"
 #include "SurfacePlot.hpp"
 #include "TensorRowsChart.hpp"
+#include "TextChart.hpp"
 #include "WaterfallPlot.hpp"
 #include "XYChart.hpp"
 #include "YYChart.hpp"

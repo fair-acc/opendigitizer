@@ -1,0 +1,122 @@
+blocks:
+  - id: gr::basic::ClockSource
+    parameters:
+      name: clock
+      sample_rate: 2
+      chunk_size: 1
+      n_samples_max: 0
+  - id: opendigitizer::DataSetSource<float32>
+    parameters:
+      name: ramp
+      expr_string: "t"
+      n_points: !!uint32 101
+      axis_min: 0.0
+      axis_max: 100.0
+      abscissa_quantity: time
+      abscissa_unit: s
+      signal_name: ramp
+  - id: opendigitizer::DataSetSource<float32>
+    parameters:
+      name: parabola
+      expr_string: "t^2"
+      n_points: !!uint32 101
+      axis_min: 0.0
+      axis_max: 100.0
+      abscissa_quantity: time
+      abscissa_unit: s
+      signal_name: parabola
+  - id: opendigitizer::ImPlotSink<gr::DataSet<float32>>
+    parameters:
+      name: rampSink
+      signal_name: ramp
+      signal_quantity: level
+      signal_unit: V
+  - id: opendigitizer::ImPlotSink<gr::DataSet<float32>>
+    parameters:
+      name: parabolaSink
+      signal_name: parabola
+      signal_quantity: power
+      signal_unit: W
+  - id: gr::basic::ValueSource<float64>
+    parameters:
+      name: xLow
+  - id: gr::basic::ValueSource<float64>
+    parameters:
+      name: xHigh
+  - id: gr::basic::ValueSource<float64>
+    parameters:
+      name: xCentre
+  - id: gr::basic::ValueSource<float64>
+    parameters:
+      name: yLow
+  - id: gr::basic::ValueSource<float64>
+    parameters:
+      name: yHigh
+  - id: gr::basic::ValueSource<float64>
+    parameters:
+      name: yCentre
+  - id: gr::testing::NullSink<float64>
+    parameters:
+      name: xLowSink
+  - id: gr::testing::NullSink<float64>
+    parameters:
+      name: xHighSink
+  - id: gr::testing::NullSink<float64>
+    parameters:
+      name: xCentreSink
+  - id: gr::testing::NullSink<float64>
+    parameters:
+      name: yLowSink
+  - id: gr::testing::NullSink<float64>
+    parameters:
+      name: yHighSink
+  - id: gr::testing::NullSink<float64>
+    parameters:
+      name: yCentreSink
+connections:
+  - [clock, out, ramp, in]
+  - [clock, out, parabola, in]
+  - [ramp, out, rampSink, in]
+  - [parabola, out, parabolaSink, in]
+  - [xLow, out, xLowSink, in]
+  - [xHigh, out, xHighSink, in]
+  - [xCentre, out, xCentreSink, in]
+  - [yLow, out, yLowSink, in]
+  - [yHigh, out, yHighSink, in]
+  - [yCentre, out, yCentreSink, in]
+dashboard:
+  layout: Free
+  sources:
+    - name: rampSink
+      block: rampSink
+    - name: parabolaSink
+      block: parabolaSink
+  plots:
+    - name: Markers
+      type: XYChart
+      parameters:
+        max_history_count: !!uint32 1
+        x_range_style: lines
+        x_range_min: 20.0
+        x_range_max: 80.0
+        x_range_min_targets: "xLow:value"
+        x_range_max_targets: "xHigh:value"
+        x0_style: dashed
+        x0: 35.0
+        x0_targets: "xCentre:value"
+        y_range_style: shaded
+        y_range_min: 20.0
+        y_range_max: 60.0
+        y_range_min_targets: "yLow:value"
+        y_range_max_targets: "yHigh:value"
+        y0_style: solid
+        y0: 40.0
+        y0_targets: "yCentre:value"
+      axes:
+        - axis: X
+          min: 0
+          max: 100
+      sources:
+        - rampSink
+        - parabolaSink
+      rect: [0, 0, 1, 1]

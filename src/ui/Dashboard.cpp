@@ -5,6 +5,7 @@
 #include <charconv>
 #include <cstdint>
 #include <fstream>
+#include <map>
 #include <print>
 #include <ranges>
 #include <set>
@@ -522,6 +523,7 @@ std::pair<gr::property_map, gr::property_map> Dashboard::serialise() {
     auto graphYaml = gr::detail::saveGraphToMap(session.graph(), blockRegistry, gr::BlockSerializationFlags::All & ~gr::BlockSerializationFlags::TagDrivenSettings); // as GR4 saves a graph
     session.graphModel.saveBlockPositions(graphYaml);
     removeHiddenBlocksAndConnections(graphYaml, session.graphModel.issuedGraphPreviewIds);
+    std::map<std::string, gr::property_map, std::less<>> chartParameters; // by unique name
     if (const auto savedBlocks = graphYaml.get_if<gr::TensorView<gr::pmt::Value>>("blocks")) {
         std::set<std::string, std::less<>> chartUniqueNames;
         for (const auto& block : session.graph().blocks()) {
@@ -531,7 +533,11 @@ std::pair<gr::property_map, gr::property_map> Dashboard::serialise() {
         }
         gr::Tensor<gr::pmt::Value> blocksWithoutCharts;
         for (const gr::pmt::Value& block : savedBlocks->owned()) {
-            if (!chartUniqueNames.contains(block.value_or(gr::property_map{}).value_or<std::string>("unique_name", {}))) {
+            const auto        saved      = block.value_or(gr::property_map{});
+            const std::string uniqueName = saved.value_or<std::string>("unique_name", {});
+            if (chartUniqueNames.contains(uniqueName)) {
+                chartParameters.emplace(uniqueName, saved.value_or<gr::property_map>("parameters", {}));
+            } else {
                 blocksWithoutCharts.emplace_back(block);
             }
         }
@@ -596,6 +602,12 @@ std::pair<gr::property_map, gr::property_map> Dashboard::serialise() {
             plotSinkBlockNames.emplace_back(sinkName);
         }
         plotMap["sources"] = plotSinkBlockNames;
+
+        gr::property_map& parameters = chartParameters[std::string(w.block->uniqueName())];
+        for (std::string_view savedAbove : {"chart_name", "ui_constraints", "data_sinks"}) { // as the plot's name, axes and sources
+            parameters.erase(savedAbove);
+        }
+        plotMap["parameters"] = std::move(parameters);
         plots.emplace_back(plotMap);
     }
     dashboardYaml["plots"] = plots;

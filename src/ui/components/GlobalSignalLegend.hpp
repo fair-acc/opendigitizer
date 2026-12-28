@@ -80,7 +80,14 @@ struct GlobalSignalLegend {
 
     [[nodiscard]] static std::string sinkLabel(const UiGraphBlock& sink) {
         const std::string signalName = sink.blockSettings.value_or<std::string>("signal_name", std::string{});
-        return signalName.empty() ? sink.blockSettings.value_or<std::string>("name", std::string{}) : signalName;
+        const std::string name       = signalName.empty() ? sink.blockSettings.value_or<std::string>("name", std::string{}) : signalName;
+        const auto        signal     = charts::SinkRegistry::instance().getSink(sink.blockUniqueName);
+        if (signal == nullptr || signal->metadata.legendKeys.empty()) {
+            return name;
+        }
+        const DataGuard   guard  = signal->dataGuard();
+        const std::string values = signal->hasDataSets() ? charts::legendValues(*signal, signal->dataSets().back()) : std::string{};
+        return values.empty() ? name : std::format("{} ({})", name, values);
     }
 
     /// only complex signals have an imaginary part sink

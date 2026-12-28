@@ -2,6 +2,8 @@
 
 #include "SvgRasterizer.hpp"
 
+#include "../common/TextureCache.hpp"
+
 #include <imgui_internal.h>
 
 #include <algorithm>
@@ -22,98 +24,8 @@ namespace gr::od::layout {
 
 namespace {
 
-constexpr float       kMaxMaskPixels          = 4096.f;
-constexpr float       kMaxBoundsPixels        = 1e9f;
-constexpr std::size_t kMaxTextureBytesInFrame = 128UZ << 20UZ;
-
-struct CachedTexture {
-    std::shared_ptr<const void> owner; // keeps the address in the key from being reused while the texture exists
-    ImTextureData*              texture        = nullptr;
-    int                         lastDrawnFrame = 0;
-};
-
-struct MaskTexturesOfContext {
-    std::map<std::string, CachedTexture, std::less<>> drawn;
-    std::vector<ImTextureData*>                       released; // until the renderer backend has destroyed them
-    int                                               frameOfBytes = -1;
-    std::size_t                                       bytesInFrame = 0UZ; // of the textures drawn in frameOfBytes
-};
-
-[[nodiscard]] std::map<ImGuiContext*, MaskTexturesOfContext>& maskTexturesOfContexts() {
-    static std::map<ImGuiContext*, MaskTexturesOfContext> texturesOfContexts;
-    return texturesOfContexts;
-}
-
-void deleteMaskTexture(ImTextureData* texture) {
-    ImGui::UnregisterUserTexture(texture);
-    IM_DELETE(texture);
-}
-
-void releaseMaskTexture(ImTextureData* texture) {
-    // as ImFontAtlas does: the backend destroys only textures unused for a frame, and one it never saw has nothing to destroy
-    texture->WantDestroyNextFrame = true;
-    texture->UnusedFrames         = 1;
-    texture->SetStatus(texture->TexID == ImTextureID_Invalid ? ImTextureStatus_Destroyed : ImTextureStatus_WantDestroy);
-}
-
-void releaseMaskTexturesNotDrawnInLastFrame(ImGuiContext* context, ImGuiContextHook* /*hook*/) {
-    MaskTexturesOfContext& textures = maskTexturesOfContexts()[context];
-    std::erase_if(textures.released, [](ImTextureData* texture) {
-        if (texture->Status != ImTextureStatus_Destroyed) {
-            return false;
-        }
-        deleteMaskTexture(texture);
-        return true;
-    });
-    // the hook runs before NewFrame() counts the new frame: FrameCount is the one of the frame that ended
-    std::erase_if(textures.drawn, [&textures, lastFrame = context->FrameCount](const auto& keyAndTexture) {
-        if (keyAndTexture.second.lastDrawnFrame == lastFrame) {
-            return false;
-        }
-        releaseMaskTexture(keyAndTexture.second.texture);
-        textures.released.push_back(keyAndTexture.second.texture);
-        return true;
-    });
-}
-
-void deleteMaskTexturesOfContext(ImGuiContext* context, ImGuiContextHook* /*hook*/) {
-    const auto found = maskTexturesOfContexts().find(context);
-    for (const auto& [key, maskTexture] : found->second.drawn) {
-        deleteMaskTexture(maskTexture.texture);
-    }
-    for (ImTextureData* texture : found->second.released) {
-        deleteMaskTexture(texture);
-    }
-    maskTexturesOfContexts().erase(found);
-}
-
-[[nodiscard]] MaskTexturesOfContext& maskTexturesOfCurrentContext() {
-    ImGuiContext* context            = ImGui::GetCurrentContext();
-    const auto [textures, isCreated] = maskTexturesOfContexts().try_emplace(context);
-    if (isCreated) {
-        ImGuiContextHook releaseHook;
-        releaseHook.Type     = ImGuiContextHookType_NewFramePre;
-        releaseHook.Callback = &releaseMaskTexturesNotDrawnInLastFrame;
-        ImGui::AddContextHook(context, &releaseHook);
-        ImGuiContextHook shutdownHook;
-        shutdownHook.Type     = ImGuiContextHookType_Shutdown;
-        shutdownHook.Callback = &deleteMaskTexturesOfContext;
-        ImGui::AddContextHook(context, &shutdownHook);
-    }
-    return textures->second;
-}
-
-/// nullptr when `rgba` is empty
-[[nodiscard]] ImTextureData* createTexture(int width, int height, std::span<const std::uint8_t> rgba) {
-    if (rgba.empty()) {
-        return nullptr;
-    }
-    auto* texture = IM_NEW(ImTextureData)();
-    texture->Create(ImTextureFormat_RGBA32, width, height);
-    std::ranges::copy(rgba, static_cast<std::uint8_t*>(texture->GetPixels()));
-    ImGui::RegisterUserTexture(texture);
-    return texture;
-}
+constexpr float kMaxMaskPixels   = 4096.f;
+constexpr float kMaxBoundsPixels = 1e9f;
 
 [[nodiscard]] std::vector<std::uint8_t> whiteOfCoverage(std::span<const std::uint8_t> coverage) {
     std::vector<std::uint8_t> rgba(coverage.size() * 4UZ, 0xFFU);
@@ -121,32 +33,6 @@ void deleteMaskTexturesOfContext(ImGuiContext* context, ImGuiContextHook* /*hook
         rgba[pixel * 4UZ + 3UZ] = coverage[pixel];
     }
     return rgba;
-}
-
-/// kept for this and the next frame; `create` makes it when it is not cached; none beyond the bytes of a frame
-[[nodiscard]] ImTextureData* cachedTexture(std::string key, std::shared_ptr<const void> owner, int width, int height, const std::function<ImTextureData*()>& create) {
-    MaskTexturesOfContext& textures = maskTexturesOfCurrentContext();
-    const int              frame    = ImGui::GetFrameCount();
-    if (std::exchange(textures.frameOfBytes, frame) != frame) {
-        textures.bytesInFrame = 0UZ;
-    }
-    auto found = textures.drawn.find(key);
-    if (found == textures.drawn.end() || found->second.lastDrawnFrame != frame) {
-        const std::size_t bytes = static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4UZ;
-        if (textures.bytesInFrame + bytes > kMaxTextureBytesInFrame) {
-            return nullptr;
-        }
-        textures.bytesInFrame += bytes;
-    }
-    if (found == textures.drawn.end()) {
-        ImTextureData* texture = create();
-        if (texture == nullptr) {
-            return nullptr;
-        }
-        found = textures.drawn.emplace(std::move(key), CachedTexture{.owner = std::move(owner), .texture = texture, .lastDrawnFrame = 0}).first;
-    }
-    found->second.lastDrawnFrame = frame;
-    return found->second.texture;
 }
 
 struct TileEdges {
@@ -212,7 +98,7 @@ void drawLayoutDecorationOfNode(ImDrawList& drawList, const SvgLayout& layout, c
         return;
     }
     const std::string key = std::format("mask {} {} {}x{} {},{} {}x{}", static_cast<const void*>(layout.document.get()), layoutNode.id, boundsWidth, boundsHeight, region.left, region.top, region.width, region.height);
-    if (ImTextureData* texture = cachedTexture(key, layout.document, region.width, region.height, [&] { return createTexture(region.width, region.height, whiteOfCoverage(rasterizeElementToAlphaMask(*layout.document, layoutNode.id, boundsWidth, boundsHeight, region))); })) {
+    if (ImTextureData* texture = cachedTexture(key, layout.document, region.width, region.height, [&] { return whiteOfCoverage(rasterizeElementToAlphaMask(*layout.document, layoutNode.id, boundsWidth, boundsHeight, region)); })) {
         drawList.AddImage(texture->GetTexRef(), visible.Min, visible.Max, ImVec2{0.f, 0.f}, ImVec2{1.f, 1.f}, tint);
     }
 }
@@ -227,7 +113,7 @@ void drawSvgInTones(ImDrawList& drawList, std::string_view source, const ImRect&
     const auto        opaque = [](ImU32 colour) { return colour | IM_COL32_A_MASK; };
     const IconTones   drawn{.ink = opaque(tones.ink), .accent = opaque(tones.accent), .secondAccent = opaque(tones.secondAccent)};
     const std::string key = std::format("svg {:016x} {} {}x{} {:08x} {:08x} {:08x}", std::hash<std::string_view>{}(source), source.size(), width, height, drawn.ink, drawn.accent, drawn.secondAccent);
-    if (ImTextureData* texture = cachedTexture(key, nullptr, width, height, [&] { return createTexture(width, height, rasterizeSvgInTones(source, drawn, width, height)); })) {
+    if (ImTextureData* texture = cachedTexture(key, nullptr, width, height, [&] { return rasterizeSvgInTones(source, drawn, width, height); })) {
         drawList.AddImage(texture->GetTexRef(), target.Min, target.Max, ImVec2{mirrored ? 1.f : 0.f, 0.f}, ImVec2{mirrored ? 0.f : 1.f, 1.f}, IM_COL32(0xFF, 0xFF, 0xFF, tones.ink >> IM_COL32_A_SHIFT & 0xFFU));
     }
 }
@@ -246,7 +132,7 @@ void drawStretched(ImDrawList& drawList, const std::shared_ptr<const Drawing>& d
     for (const std::string& id : hiddenIds) {
         key += std::format(" -{}", id);
     }
-    ImTextureData* texture = cachedTexture(std::move(key), drawing, width, height, [&] { return createTexture(width, height, rasterizeDrawing(*drawing, fills, hiddenIds, width, height)); });
+    ImTextureData* texture = cachedTexture(std::move(key), drawing, width, height, [&] { return rasterizeDrawing(*drawing, fills, hiddenIds, width, height); });
     if (texture == nullptr) {
         return;
     }

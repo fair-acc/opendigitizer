@@ -25,6 +25,9 @@ target_sources(
          ${CMAKE_CURRENT_SOURCE_DIR}/include/stdex/cast.hpp
          ${CMAKE_CURRENT_SOURCE_DIR}/include/stdex/tolower.hpp)
 
+add_subdirectory(markdown)
+add_subdirectory(formula)
+
 if(OPENDIGITIZER_ENABLE_TESTING)
   add_subdirectory(test)
 endif()

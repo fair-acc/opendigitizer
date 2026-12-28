@@ -520,7 +520,8 @@ struct TestApp : public test::ImGuiTestApp {
 
 int main(int argc, char* argv[]) {
     TestState state;
-    gState = std::addressof(state);
+    state.statusBar.version = "2026-12-28"; // as main.cpp sets it: the build date
+    gState                  = std::addressof(state);
 
     auto options             = test::TestOptions::fromArgs(argc, argv);
     options.screenshotPrefix = "app_header";
