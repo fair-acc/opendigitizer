@@ -1,0 +1,103 @@
+blocks:
+  - id: gr::basic::ClockSource
+    parameters:
+      name: clock
+      sample_rate: 2
+      chunk_size: 1
+      n_samples_max: 0
+  - id: opendigitizer::DataSetSource<float32>
+    parameters:
+      name: silence
+      expr_string: "0"
+      n_points: !!uint32 8000
+      axis_min: 0
+      axis_max: 1
+      abscissa_quantity: time
+      abscissa_unit: s
+      signal_name: amplitude
+  - id: opendigitizer::DataSetSource<float32>
+    parameters:
+      name: ideal
+      expr_string: sgn(sin(2 * pi * 2 * t))
+      n_points: !!uint32 8000
+      axis_min: 0
+      axis_max: 1
+      abscissa_quantity: time
+      abscissa_unit: s
+      signal_name: amplitude
+  - id: SUBGRAPH
+    parameters:
+      name: harmonics
+      compute_domain: host
+    scheduler:
+      id: gr::DeviceGroup
+    graph:
+      blocks:
+        - id: gr::basic::Loop<gr::DataSet<float32>>
+          parameters:
+            name: loop
+            max_iterations: !!uint32 5
+        - id: opendigitizer::DataSetExpression<float32>
+          parameters:
+            name: addHarmonic
+            expr_string: x + 4 / pi * sin(2 * pi * (2 * k + 1) * 2 * t) / (2 * k + 1)
+      connections:
+        - [loop, out, addHarmonic, in]
+        - [loop, index, addHarmonic, pass]
+        - [addHarmonic, out, loop, next]
+      exported_ports:
+        - [loop, INPUT, in, in]
+        - [loop, OUTPUT, result, result]
+  - id: opendigitizer::ImPlotSink<gr::DataSet<float32>>
+    parameters:
+      name: partialSumSink
+      signal_name: sum of the first harmonics
+      color: 0x4CC9F0
+      line_width: 2
+  - id: opendigitizer::ImPlotSink<gr::DataSet<float32>>
+    parameters:
+      name: idealSink
+      signal_name: square wave
+      color: 0x808080
+  - id: DigitizerUi::ImControlNumber
+    parameters:
+      name: harmonicsControl
+      label: harmonics
+      value: 5
+      min: 1
+      max: 100
+      step: 1
+      style: sliderSpinner
+      target_map: "loop:max_iterations"
+connections:
+  - [clock, out, silence, in]
+  - [clock, out, ideal, in]
+  - [silence, out, harmonics, in]
+  - [harmonics, result, partialSumSink, in]
+  - [ideal, out, idealSink, in]
+dashboard:
+  layout: Free
+  sources:
+    - name: partialSumSink
+      block: partialSumSink
+    - name: idealSink
+      block: idealSink
+  plots:
+    - name: A square wave from its odd harmonics
+      type: XYChart
+      parameters:
+        max_history_count: !!uint32 1
+      sources:
+        - idealSink
+        - partialSumSink
+      axes:
+        - axis: Y
+          min: -1.4
+          max: 1.4
+      rect: [0, 0, 1, 6]
+    - name: What you see
+      type: opendigitizer::charts::TextChart
+      parameters:
+        text: "Loop: each pass adds the next odd harmonic $\\frac{4}{\\pi} \\frac{\\sin((2k+1)\\omega t)}{2k+1}$, $k$ from the Loop's index. The edges sharpen, but the overshoot stays at 18 % (Gibbs). Try: raise the harmonics."
+      sources: []
+      rect: [0, 6, 1, 1]

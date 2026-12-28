@@ -48,6 +48,7 @@ constexpr ImVec2 kPianoWindowSize{900.f, 240.f};
 struct TestState : TestDashboardRunner {
     ToolbarView                                           view;
     std::unique_ptr<StandaloneControl<ImControlToggle>>   toggle;
+    std::unique_ptr<StandaloneControl<ImControlToggle>>   gainToggle;
     std::unique_ptr<StandaloneControl<ImControlTrigger>>  trigger;
     std::unique_ptr<StandaloneControl<ImControlText>>     text;
     std::unique_ptr<StandaloneControl<ImControlChoice>>   choice;
@@ -134,6 +135,8 @@ struct TestApp : public test::ImGuiTestApp {
                     // the targetValue only marks the control as connected: a control without one draws disabled
                     const auto makeConfig = [](gr::pmt::Value targetValue) { return DrawableBlockConfig{.firstControlledProperty = {.value = std::move(targetValue)}, .showLabel = gState->showLabels}.toMap().value_or(gr::property_map{}); };
                     std::ignore           = gState->toggle->block.draw(makeConfig(false));
+                    ImGui::SameLine();
+                    std::ignore = gState->gainToggle->block.draw(makeConfig(0.f));
                     ImGui::SameLine();
                     std::ignore = gState->trigger->block.draw(makeConfig(false));
                     ImGui::SameLine();
@@ -413,6 +416,14 @@ struct TestApp : public test::ImGuiTestApp {
                     expect(containsMatchingMessage(messagesAfterUncheck, "TargetA", "enabled", false) && containsMatchingMessage(messagesAfterUncheck, "TargetB", "enabled", false)) << "sends false to TargetA and TargetB";
                 };
 
+                "a toggle on a float target sends 1 when checked and 0 when unchecked, as a float"_test = [&] {
+                    std::ignore = gState->gainToggle->takeSent();
+                    ctx->ItemClick("**/##Sound");
+                    expect(containsMatchingMessage(gState->gainToggle->takeSent(), "Speaker", "gain", 1.f)) << "sends 1.f";
+                    ctx->ItemClick("**/##Sound");
+                    expect(containsMatchingMessage(gState->gainToggle->takeSent(), "Speaker", "gain", 0.f)) << "sends 0.f";
+                };
+
                 "trigger sending a message per click"_test = [&] {
                     std::ignore = gState->trigger->takeSent();
                     for (int click = 0; click < 3; ++click) {
@@ -632,9 +643,10 @@ int main(int argc, char* argv[]) {
     registerAppBlocks(registry);
     registerWithIdPrefix<test::UiControlCompatibilityTarget>(registry, kOpendigitizerIdPrefix);
     registerWithIdPrefix<test::UiControlDeviceTarget>(registry, kOpendigitizerIdPrefix);
-    state.toggle  = std::make_unique<StandaloneControl<ImControlToggle>>(gr::property_map{{"name", "standalone_toggle"}, {"label", "Enabled"}, {"value", false}, {"target_map", "TargetA,TargetB:enabled"}});
-    state.trigger = std::make_unique<StandaloneControl<ImControlTrigger>>(gr::property_map{{"name", "standalone_trigger"}, {"label", "Fire"}, {"target_map", "TargetA:fire"}});
-    state.text    = std::make_unique<StandaloneControl<ImControlText>>(gr::property_map{{"name", "standalone_text"}, {"label", "Title"}, {"value", "start"}, {"target_map", "TargetA:caption"}});
+    state.toggle     = std::make_unique<StandaloneControl<ImControlToggle>>(gr::property_map{{"name", "standalone_toggle"}, {"label", "Enabled"}, {"value", false}, {"target_map", "TargetA,TargetB:enabled"}});
+    state.gainToggle = std::make_unique<StandaloneControl<ImControlToggle>>(gr::property_map{{"name", "standalone_gain_toggle"}, {"label", "Sound"}, {"value", false}, {"target_map", "Speaker:gain"}});
+    state.trigger    = std::make_unique<StandaloneControl<ImControlTrigger>>(gr::property_map{{"name", "standalone_trigger"}, {"label", "Fire"}, {"target_map", "TargetA:fire"}});
+    state.text       = std::make_unique<StandaloneControl<ImControlText>>(gr::property_map{{"name", "standalone_text"}, {"label", "Title"}, {"value", "start"}, {"target_map", "TargetA:caption"}});
 
     state.choice  = std::make_unique<StandaloneControl<ImControlChoice>>(gr::property_map{{"name", "standalone_choice"}, {"label", "Waveform"}, {"target_map", "TargetA:shape"}});
     state.readout = std::make_unique<StandaloneControl<ImPropertyReadout>>(gr::property_map{{"name", "standalone_readout"}, {"label", "Reading"}, {"target_map", "TargetA:shape"}});

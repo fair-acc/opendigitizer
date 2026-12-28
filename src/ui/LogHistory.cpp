@@ -66,7 +66,7 @@ LogHistory& logHistory() {
     // never destroyed: threads may still log during static destruction
     alignas(LogHistory) static std::byte storage[sizeof(LogHistory)];
     static LogHistory* const             history = [] {
-        LogHistory* constructed = std::construct_at(reinterpret_cast<LogHistory*>(storage), gr::log::detail::activeBackend());
+        LogHistory* constructed = std::construct_at(reinterpret_cast<LogHistory*>(storage), gr::log::history()); // so a LogSource also publishes what was logged before it started
         gr::log::setBackend(constructed);
         return constructed;
     }();

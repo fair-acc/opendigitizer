@@ -4,6 +4,7 @@
 
 #include <atomic>
 #include <format>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -125,6 +126,9 @@ const suite<"LogHistory"> logHistoryTests = [] {
         expect(eq(records.size(), 1UZ)) << fatal;
         expect(textOf(records[0]) == "status bar test 42");
         expect(&logHistory() == &history) << "installed once";
+        std::string newest;
+        std::ignore = gr::log::history().snapshot([](const gr::log::LogRecord& record, void* text) noexcept { *static_cast<std::string*>(text) = textOf(record); }, &newest);
+        expect(eq(newest, std::string("status bar test 42"))) << "GR4's history, which a LogSource reads, holds it before any LogSource starts";
     };
 };
 

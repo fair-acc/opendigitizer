@@ -251,9 +251,8 @@ struct GlobalSignalLegend {
 
     /// Decide the layout of the signal legend items before drawing.
     /// @param drawAsColumn whether to insert a newline after every item
-    [[nodiscard]] static Layout fitLayout(UiGraphModel& graphModel, ImVec2 maxSize, bool drawAsColumn, bool withAddSignalButton) {
-        std::vector<UiGraphBlock*> sinks = graphModel.recursiveGatherPlotSinks();
-        std::vector<ItemLabels>    labels;
+    [[nodiscard]] static Layout fitLayout(std::vector<UiGraphBlock*> sinks, ImVec2 maxSize, bool drawAsColumn, bool withAddSignalButton) {
+        std::vector<ItemLabels> labels;
         for (const UiGraphBlock* sink : sinks) {
             labels.push_back(itemLabels(*sink));
         }

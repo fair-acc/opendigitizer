@@ -251,6 +251,7 @@ struct TestApp : public test::ImGuiTestApp {
                     return popup != nullptr && !popup->Hidden && popup->ScrollbarY;
                 });
                 if (const ImGuiWindow* popup = frontmostPopupWindow(); popup != nullptr) {
+                    ctx->ScrollToBottom(popup->ID); // a scrolled-out item is not submitted
                     expect(le(ctx->ItemInfo("**/Cancel").RectFull.Max.x, popup->InnerRect.Max.x)) << "the right of the Cancel button is left of the scrollbar";
                 }
                 captureScreenshot(*ctx, screenRect());

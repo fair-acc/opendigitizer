@@ -1,12 +1,29 @@
 #include "ToolbarView.hpp"
 
 #include <algorithm>
+#include <ranges>
+#include <string_view>
 
 #include "common/Imw.hpp"
 #include "common/LookAndFeel.hpp"
 #include "components/StyledWidgets.hpp"
 
 namespace gr::od {
+
+bool anyConditionHolds(UiGraphModel& graphModel, std::string_view conditions) {
+    return std::ranges::any_of(conditions | std::views::split(';'), [&graphModel](auto&& part) {
+        std::string_view condition(part.begin(), part.end());
+        const bool       negated = condition.starts_with('!');
+        condition.remove_prefix(negated ? 1UZ : 0UZ);
+        const std::size_t colon = condition.find(':');
+        if (colon == std::string_view::npos) {
+            return false;
+        }
+        const UiGraphBlock* block = graphModel.recursiveFindBlockByName(condition.substr(0UZ, colon)).block;
+        const bool          value = block != nullptr && block->blockSettings.value_or<bool>(std::string(condition.substr(colon + 1UZ)), false);
+        return value != negated;
+    });
+}
 
 namespace {
 
@@ -136,10 +153,14 @@ void ToolbarView::draw(GraphSession& session, bool schedulerControls, const ImRe
             drawSchedulerControls(session);
         } else {
             DrawableBlockConfig config{.maxWidth = slots[i].width, .showLabel = slots[i].showLabel};
-            if (const UiGraphBlock* uiBlock = session.graphModel.recursiveFindBlockByUniqueName(keys[i]).block) {
+            const UiGraphBlock* uiBlock = session.graphModel.recursiveFindBlockByUniqueName(keys[i]).block;
+            if (uiBlock != nullptr) {
                 session.graphModel.aggregateAndApplyControlledProperties(config, *uiBlock);
             }
+            const bool disabled = uiBlock != nullptr && anyConditionHolds(session.graphModel, uiBlock->blockSettings.value_or<std::string>("disabled_while", std::string{}));
+            ImGui::BeginDisabled(disabled);
             std::ignore = blocks[i - (schedulerControls ? 1UZ : 0UZ)]->draw(config.toMap().value_or(gr::property_map{}));
+            ImGui::EndDisabled();
         }
         ImGui::EndGroup();
         if (!toolbar::publishedWidths(keys[i])) {

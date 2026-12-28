@@ -11,6 +11,11 @@
 // gr-digitizers is a native-only run-time dependency (PicoScope SDK, USB); unavailable under emscripten.
 #include <fair/picoscope/Picoscope.hpp>
 #include <fair/picoscope/Picoscope4000a.hpp>
+
+#include <atomic>
+#include <chrono>
+#include <filesystem>
+#include <fstream>
 #endif
 
 #if !defined(__EMSCRIPTEN__) || defined(OD_WASM_STATIC_BLOCKLIBS)
@@ -37,6 +42,42 @@
 
 namespace gr::od {
 
+#ifndef __EMSCRIPTEN__
+namespace {
+/// opens a PicoScope 4000A only while one is plugged in that no program uses: otherwise PicoSDK's ps4000aOpenUnitProgress
+/// waits on an internal lock for ever, and the dashboard could no longer be closed; the scope is found within a second of being free
+struct Picoscope4000aWhenFree : fair::picoscope::Picoscope4000a {
+    static PICO_STATUS openUnitAsync(std::int16_t* status, const std::string& serialNumber) {
+        static std::atomic<std::chrono::steady_clock::rep> nextScan{0};
+        const auto                                         now = std::chrono::steady_clock::now();
+        if (now.time_since_epoch().count() < nextScan.load()) {
+            return PICO_OK; // the status stays "not open": polled again
+        }
+        const bool isFree = [] {
+            std::error_code error;
+            for (auto entry = std::filesystem::directory_iterator("/sys/bus/usb/devices", error); !error && entry != std::filesystem::directory_iterator{}; entry.increment(error)) {
+                std::string     vendor;
+                std::error_code driverError;
+                if (std::ifstream(entry->path() / "idVendor") >> vendor; vendor == "0ce9") { // Pico Technology, as /etc/udev/rules.d/95-pico.rules of PicoSDK
+                    const std::filesystem::path firstInterface = entry->path().string() + ":1.0";
+                    if (!std::filesystem::exists(firstInterface / "driver", driverError)) { // Linux binds a device in use to its driver "usbfs"
+                        return true;
+                    }
+                }
+            }
+            return static_cast<bool>(error); // when the bus cannot be listed, PicoSDK decides
+        }();
+        if (isFree) {
+            return fair::picoscope::Picoscope4000a::openUnitAsync(status, serialNumber);
+        }
+        nextScan = (now + std::chrono::seconds(1)).time_since_epoch().count();
+        return PICO_OK;
+    }
+};
+static_assert(fair::picoscope::PicoscopeImplementationLike<Picoscope4000aWhenFree>);
+} // namespace
+#endif
+
 // on WASM dynload the Gr* blocklibs arrive as SIDE_MODULE plugins; natively and WASM-static they are linked in and registered here
 void registerAppBlocks(gr::BlockRegistry& blockRegistry) {
 #if !defined(__EMSCRIPTEN__) || defined(OD_WASM_STATIC_BLOCKLIBS)
@@ -62,13 +103,13 @@ void registerAppBlocks(gr::BlockRegistry& blockRegistry) {
 
     // decimating BasicFilterProto variants: the ratio is the Resampling<in,out> template integers, and the gr::filter blocklib registers only the <1,1> identity (used by PulsedPowerDemo.grc)
     std::ignore = blockRegistry.insert<gr::filter::BasicFilterProto<float, gr::Resampling<100UZ, 1UZ, false>>, "gr::filter::BasicFilterProto<float32, gr::Resampling<100, 1, false>>">();
-    std::ignore = blockRegistry.insert<gr::filter::BasicFilterProto<float, gr::Resampling<40UZ, 1UZ, false>>, "gr::filter::BasicFilterProto<float32, gr::Resampling<40, 1, false>>">();
+    std::ignore = blockRegistry.insert<gr::filter::BasicFilterProto<float, gr::Resampling<10UZ, 1UZ, false>>, "gr::filter::BasicFilterProto<float32, gr::Resampling<10, 1, false>>">();
     std::ignore = blockRegistry.insert<gr::filter::BasicFilterProto<float, gr::Resampling<1UZ, 1UZ, false>>, "gr::filter::BasicFilterProto<float32, gr::Resampling<1, 1, false>>">();
     std::ignore = blockRegistry.insert<gr::filter::BasicFilterProto<gr::UncertainValue<float>, gr::Resampling<1UZ, 1UZ, false>>, "gr::filter::BasicFilterProto<gr::UncertainValue<float32>, gr::Resampling<1, 1, false>>">();
 
 #ifndef __EMSCRIPTEN__
-    std::ignore = blockRegistry.insert<fair::picoscope::Picoscope<float, fair::picoscope::Picoscope4000a>>();
-    std::ignore = blockRegistry.insert<fair::picoscope::Picoscope<gr::DataSet<float>, fair::picoscope::Picoscope4000a>>();
+    std::ignore = blockRegistry.insert<fair::picoscope::Picoscope<float, Picoscope4000aWhenFree>, "fair::picoscope::Picoscope<float32, fair::picoscope::Picoscope4000a>">();
+    std::ignore = blockRegistry.insert<fair::picoscope::Picoscope<gr::DataSet<float>, Picoscope4000aWhenFree>, "fair::picoscope::Picoscope<gr::DataSet<float32>, fair::picoscope::Picoscope4000a>">();
 #endif
 }
 

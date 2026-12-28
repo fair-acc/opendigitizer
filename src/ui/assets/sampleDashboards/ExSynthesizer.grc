@@ -268,7 +268,7 @@ blocks:
       ui_constraints:
         x: 1004
         y: 1378
-      n_inputs: 10
+      in: 10
   - id: gr::filter::LowPassFilter<float32>
     parameters:
       name: lowPass
@@ -375,7 +375,7 @@ blocks:
       ui_constraints:
         x: 1998
         y: 1457
-      n_inputs: 2
+      in: 2
 connections:
   - [generatorC3, 0, envelopeC3, 0]
   - [envelopeC3, 0, mixer, [0, 0]]
@@ -403,8 +403,8 @@ connections:
   - [pianoEnvelope, 0, pianoLowPass, 0]
   - [pianoLowPass, 0, outputMixer, [0, 1]]
   - [outputMixer, 0, audioSink, 0]
-  - [lowPass, 0, waveSink, 0]
-  - [lowPass, 0, fft, 0]
+  - [outputMixer, 0, waveSink, 0]
+  - [outputMixer, 0, fft, 0]
   - [fft, 0, fftSink, 0]
 dashboard:
   layout: Row

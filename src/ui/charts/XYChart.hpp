@@ -127,7 +127,7 @@ struct XYChart : gr::Block<XYChart, gr::Drawable<gr::UICategory::Content, "ImGui
 
     explicit XYChart(gr::property_map initParameters = {}) : gr::Block<XYChart, gr::Drawable<gr::UICategory::Content, "ImGui">>(std::move(initParameters)) {}
 
-    gr::work::Result work(std::size_t = std::numeric_limits<std::size_t>::max(), gr::device::DeviceContext& = gr::device::hostBackend()) noexcept { return {0UZ, 0UZ, gr::work::Status::OK}; }
+    gr::work::Result work(std::size_t = std::numeric_limits<std::size_t>::max()) noexcept { return {0UZ, 0UZ, gr::work::Status::OK}; }
 
     void settingsChanged(const gr::property_map& /*oldSettings*/, const gr::property_map& newSettings) { applyChartSettings(newSettings); }
 
@@ -201,13 +201,27 @@ struct XYChart : gr::Block<XYChart, gr::Drawable<gr::UICategory::Content, "ImGui
     }
 
     void setupAxes(const ImVec2& plotSize, bool showGrid = true) {
+        const auto signalRange = [this](const auto& group) { // the union of the ranges its signals give
+            std::optional<std::array<double, 2>> range;
+            for (const auto& sink : _signalSinks) {
+                const auto& own = sink->metadata.valueRange;
+                if (own && std::ranges::contains(group, sink->uniqueName())) {
+                    range = range ? std::array{std::min((*range)[0], (*own)[0]), std::max((*range)[1], (*own)[1])} : *own;
+                }
+            }
+            return range;
+        };
         const auto setup = [&](bool isX, auto& categories, const auto& autoScale, const auto& min, const auto& max) {
             const std::size_t nAxes = axis::activeAxisCount(categories);
             for (std::size_t i = 0; i < categories.size(); ++i) {
-                const auto dashCfg              = parseAxisConfig(this->ui_constraints.value, isX, i);
-                const auto [minLimit, maxLimit] = axisLimits(autoScale.value[i], min.value[i], max.value[i], dashCfg);
-                const auto      axisId          = (isX ? ImAxis_X1 : ImAxis_Y1) + static_cast<int>(i);
-                const AxisScale scale           = dashCfg ? dashCfg->scale.value_or(AxisScale::Linear) : AxisScale::Linear;
+                const auto dashCfg        = parseAxisConfig(this->ui_constraints.value, isX, i);
+                auto [minLimit, maxLimit] = axisLimits(autoScale.value[i], min.value[i], max.value[i], dashCfg);
+                if (const auto range = isX || std::isfinite(minLimit) || std::isfinite(maxLimit) ? std::nullopt : signalRange(_yAxisGroups[i])) {
+                    minLimit = (*range)[0];
+                    maxLimit = (*range)[1];
+                }
+                const auto      axisId = (isX ? ImAxis_X1 : ImAxis_Y1) + static_cast<int>(i);
+                const AxisScale scale  = dashCfg ? dashCfg->scale.value_or(AxisScale::Linear) : AxisScale::Linear;
                 if (categories[i].has_value()) {
                     categories[i]->scale = scale;
                 }
@@ -352,6 +366,11 @@ struct XYChart : gr::Block<XYChart, gr::Drawable<gr::UICategory::Content, "ImGui
             snap.lastRefresh = now;
         }
 
+        if (sink.lineStyle() == LineStyle::None) {
+            ImPlot::SetNextMarkerStyle(ImPlotMarker_Square, seriesLineWidth(sink), sinkColor(sink.color()), 0.f);
+            ImPlot::PlotScatter(plotLabel(sink).c_str(), snap.x.data(), snap.y.data(), static_cast<int>(snap.x.size()));
+            return;
+        }
         ImPlot::SetNextLineStyle(sinkColor(sink.color()), seriesLineWidth(sink));
         ImPlot::PlotLine(plotLabel(sink).c_str(), snap.x.data(), snap.y.data(), static_cast<int>(snap.x.size()));
     }
@@ -400,7 +419,10 @@ struct XYChart : gr::Block<XYChart, gr::Drawable<gr::UICategory::Content, "ImGui
                 return ImPlotPoint(xVal, yVal);
             };
             ImPlot::SetNextLineStyle(lineColor, seriesLineWidth(sink)); // after the error band, whose plot call would take it
-            if (dataCount < 2) {
+            if (dataCount < 2 || sink.lineStyle() == LineStyle::None) {
+                if (sink.lineStyle() == LineStyle::None) {
+                    ImPlot::SetNextMarkerStyle(ImPlotMarker_Square, seriesLineWidth(sink), lineColor, 0.f);
+                }
                 ImPlot::PlotScatterG(label.c_str(), dataSetPoint, &ctx, dataCount);
             } else {
                 ImPlot::PlotLineG(label.c_str(), dataSetPoint, &ctx, dataCount);

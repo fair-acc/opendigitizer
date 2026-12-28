@@ -5,6 +5,7 @@
 #include <memory>
 #include <span>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -26,6 +27,9 @@ struct ToolbarSlot {
 };
 
 [[nodiscard]] std::vector<ToolbarSlot> planToolbar(std::span<const toolbar::ItemWidths> items, float rowWidth, float spacing, std::size_t maxRows = 2UZ);
+
+/// `conditions` as a control's `disabled_while` holds them, "Block:flag;!Block:other": whether any of these boolean settings holds, a `!` negating one
+[[nodiscard]] bool anyConditionHolds(UiGraphModel& graphModel, std::string_view conditions);
 
 struct ToolbarView {
     PaneBlocks                             _blocks{gr::UICategory::Toolbar};

@@ -13,8 +13,8 @@ blocks:
   - id: gr::testing::TagSink<uint16, (gr::testing::ProcessFunction)0>
     parameters:
       name: DummySinkPicoDigital # port needs to be connected or it will block the graph
-      logTags: false
-      logSamples: false
+      log_tags: false
+      log_samples: false
   - id: gr::basic::DataSink<float32>
     parameters:
       name: SinkA
@@ -47,37 +47,37 @@ blocks:
     parameters:
       name: SinkH
       signal_name: TT
-  - id: gr::basic::StreamToDataSet<float32>
+  - id: gr::basic::StreamToDataSet<float32, false>
     parameters:
       name: StreamToDataSetA
       filter: "systemtime"
       n_pre: 10
       n_post: 50
-  - id: gr::basic::StreamToDataSet<float32>
+  - id: gr::basic::StreamToDataSet<float32, false>
     parameters:
       name: StreamToDataSetB
       filter: "systemtime"
       n_pre: 10
       n_post: 50
-  - id: gr::basic::StreamToDataSet<float32>
+  - id: gr::basic::StreamToDataSet<float32, false>
     parameters:
       name: StreamToDataSetC
       filter: "systemtime"
       n_pre: 10
       n_post: 50
-  - id: gr::basic::StreamToDataSet<float32>
+  - id: gr::basic::StreamToDataSet<float32, false>
     parameters:
       name: StreamToDataSetD
       filter: "systemtime"
       n_pre: 10
       n_post: 50
-  - id: gr::basic::StreamToDataSet<float32>
+  - id: gr::basic::StreamToDataSet<float32, false>
     parameters:
       name: StreamToDataSetE
       filter: "systemtime"
       n_pre: 10
       n_post: 50
-  - id: gr::basic::StreamToDataSet<float32>
+  - id: gr::basic::StreamToDataSet<float32, false>
     parameters:
       name: StreamToDataSetF
       filter: "systemtime"
@@ -107,11 +107,22 @@ blocks:
     parameters:
       name: SinkDataSetF
       signal_name: DataSetI3
-  - id: gr::electrical::PowerMetrics<float32, 3>
+  - id: gr::basic::StreamsToTensor<float32>
+    parameters:
+      name: Voltages
+      in: !!uint32 3
+      size: !!uint32 20
+  - id: gr::basic::StreamsToTensor<float32>
+    parameters:
+      name: Currents
+      in: !!uint32 3
+      size: !!uint32 20
+  - id: gr::electrical::PowerMetrics<float32>
     parameters:
       name: PowerMetrics
-      decimation: 1
-  - id: gr::electrical::SystemUnbalance<float32, 3>
+      sample_rate: 1000
+      window_periods: !!uint32 1
+  - id: gr::electrical::SystemUnbalance<float32>
     parameters:
       name: SystemUnbalance
   - id: gr::basic::DataSink<float32>
@@ -149,19 +160,15 @@ connections:
   - [StreamToDataSetF, 1, SinkDataSetF, 0]
   - [Picoscope4000,  [1, 6], SinkG, 0]
   - [Picoscope4000,  [1, 7], SinkH, 0]
-  - [Picoscope4000,  [1, 0], PowerMetrics, [0, 0]]
-  - [Picoscope4000,  [1, 1], PowerMetrics, [0, 1]]
-  - [Picoscope4000,  [1, 2], PowerMetrics, [0, 2]]
-  - [Picoscope4000,  [1, 3], PowerMetrics, [1, 0]]
-  - [Picoscope4000,  [1, 4], PowerMetrics, [1, 1]]
-  - [Picoscope4000,  [1, 5], PowerMetrics, [1, 2]]
-  - [PowerMetrics, [3, 0], SystemUnbalance, [0, 0]]
-  - [PowerMetrics, [3, 1], SystemUnbalance, [0, 1]]
-  - [PowerMetrics, [3, 2], SystemUnbalance, [0, 2]]
-  - [PowerMetrics, [4, 0], SystemUnbalance, [1, 0]]
-  - [PowerMetrics, [4, 1], SystemUnbalance, [1, 1]]
-  - [PowerMetrics, [4, 2], SystemUnbalance, [1, 2]]
-  - [PowerMetrics, [0, 0], SystemUnbalance, [2, 0]]
-  - [PowerMetrics, [0, 1], SystemUnbalance, [2, 1]]
-  - [PowerMetrics, [0, 2], SystemUnbalance, [2, 2]]
+  - [Picoscope4000,  [1, 0], Voltages, "in#0"]
+  - [Picoscope4000,  [1, 1], Voltages, "in#1"]
+  - [Picoscope4000,  [1, 2], Voltages, "in#2"]
+  - [Picoscope4000,  [1, 3], Currents, "in#0"]
+  - [Picoscope4000,  [1, 4], Currents, "in#1"]
+  - [Picoscope4000,  [1, 5], Currents, "in#2"]
+  - [Voltages, out, PowerMetrics, voltage]
+  - [Currents, out, PowerMetrics, current]
+  - [PowerMetrics, voltagePhasor, SystemUnbalance, voltagePhasor]
+  - [PowerMetrics, currentPhasor, SystemUnbalance, currentPhasor]
+  - [PowerMetrics, activePower, SystemUnbalance, activePower]
   - [SystemUnbalance, 0, SinkTotalActivePower, 0]

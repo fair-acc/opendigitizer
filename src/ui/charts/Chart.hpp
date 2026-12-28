@@ -623,9 +623,6 @@ inline void setupAxis(ImAxis axisId, const std::optional<AxisCategory>& category
                 ImPlot::SetupAxisFormat(axisId, formatMetric, nullptr);
             } else if (std::ranges::contains(kLinearUnits, unit)) {
                 ImPlot::SetupAxisFormat(axisId, formatDefault, nullptr);
-            } else if (isX) {
-                constexpr const char* kStr = "s";
-                ImPlot::SetupAxisFormat(axisId, formatMetric, const_cast<void*>(static_cast<const void*>(kStr)));
             } else {
                 ImPlot::SetupAxisFormat(axisId, formatScientific, nullptr);
             }

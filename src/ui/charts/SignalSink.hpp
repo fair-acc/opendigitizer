@@ -20,6 +20,7 @@
 #include <limits>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <ranges>
 #include <span>
 #include <string>
@@ -159,17 +160,19 @@ struct DatedMap {
 /// charts read holding dataGuard(), the metadata without it, and keep it after the block is gone, until they rebind by name.
 struct SignalSink {
     struct Metadata {
-        std::string   signalName{}; // empty: the sink's name
-        std::string   signalQuantity{};
-        std::string   signalUnit{};
-        std::string   abscissaQuantity = "time";
-        std::string   abscissaUnit     = "s";
-        std::uint32_t color            = 0xFFFFFFU;
-        float         lineWidth        = 1.0f;
-        float         sampleRate       = 1.0f;
-        bool          visible          = true;
-        std::size_t   datasetIndex     = std::numeric_limits<std::size_t>::max(); // the DataSet row 1D charts draw; out of range: row 0
-        std::vector<std::string> legendKeys{}; // of the newest DataSet's meta information, shown with their values in the legend
+        std::string                          signalName{}; // empty: the sink's name
+        std::string                          signalQuantity{};
+        std::string                          signalUnit{};
+        std::string                          abscissaQuantity = "time";
+        std::string                          abscissaUnit     = "s";
+        std::uint32_t                        color            = 0xFFFFFFU;
+        float                                lineWidth        = 1.0f;
+        LineStyle                            lineStyle        = LineStyle::Solid;
+        float                                sampleRate       = 1.0f;
+        bool                                 visible          = true;
+        std::size_t                          datasetIndex     = std::numeric_limits<std::size_t>::max(); // the DataSet row 1D charts draw; out of range: row 0
+        std::vector<std::string>             legendKeys{};                                               // of the newest DataSet's meta information, shown with their values in the legend
+        std::optional<std::array<double, 2>> valueRange{};                                               // [min, max] the Y axis spans; empty: it fits the data
     };
 
     struct Config {
@@ -227,6 +230,7 @@ struct SignalSink {
     [[nodiscard]] std::uint32_t    color() const noexcept { return metadata.color; }
     [[nodiscard]] float            sampleRate() const noexcept { return metadata.sampleRate; }
     [[nodiscard]] float            lineWidth() const noexcept { return metadata.lineWidth; }
+    [[nodiscard]] LineStyle        lineStyle() const noexcept { return metadata.lineStyle; }
     [[nodiscard]] bool             drawEnabled() const noexcept { return metadata.visible; }
     [[nodiscard]] std::string_view signalQuantity() const noexcept { return metadata.signalQuantity; }
     [[nodiscard]] std::string_view signalUnit() const noexcept { return metadata.signalUnit; }

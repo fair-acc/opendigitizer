@@ -554,73 +554,12 @@ dashboard:
             };
 
 #if defined(OD_ACOUSTIC_CAMERA) && defined(OD_TRIGGER_BLOCKS)
-            "each localisation dashboard locates its simulated orbiting source in its four broadband layers (the fork arrays add a phase layer), stereo draws its one hyperbola, each shown channel marks its onset"_test = [ctx] {
-                for (const std::string_view array : {"Square", "Tetrahedron", "Line", "Uma16", "Stereo"}) {
-                    gState->dashboardPage.reset();
-                    gState->reload(cmrc::sample_dashboards::get_filesystem(), std::format("assets/sampleDashboards/XtraLocalisation{}.grc", array).c_str());
-                    gState->waitForScheduler(ctx);
-                    const auto                     chart  = [] { return gState->chart<const charts::LocalisationChart>("LocalisationChart"); };
-                    const bool                     stereo = array == "Stereo";
-                    const std::vector<std::size_t> shown  = array == "Stereo" ? std::vector<std::size_t>{0UZ, 1UZ} : array == "Uma16" ? std::vector<std::size_t>{1UZ, 14UZ, 7UZ, 8UZ} : std::vector<std::size_t>{0UZ};
-                    std::array<bool, 4UZ>          layerSeen{};
-                    expect(gState->waitUntil(ctx, std::format("{}: the threshold, correlated, continuous and envelope layers draw {}", array, stereo ? "one hyperbola" : "a published position"), [&] {
-                        const auto* c = chart();
-                        if (c == nullptr || c->drawnLayers().size() != (array == "Square" ? 4UZ : 5UZ)) {
-                            return false;
-                        }
-                        for (std::size_t k = 0UZ; k < layerSeen.size(); ++k) { // each layer at least once: a slow frame rate may never catch all four in one frame
-                            layerSeen[k] = layerSeen[k] || (stereo ? c->drawnLayers()[k].curves == 1UZ : c->drawnPositions()[k].has_value());
-                        }
-                        return std::ranges::all_of(layerSeen, std::identity{});
-                    })) << array;
-                    const auto newest = [](std::string_view name) -> std::optional<gr::DataSet<float>> {
-                        const auto block = gState->findBlockInRootGraph(name);
-                        if (block == nullptr) {
-                            return std::nullopt;
-                        }
-                        const auto*     sink  = static_cast<const ImPlotSink<gr::DataSet<float>>*>(block->raw());
-                        const DataGuard guard = sink->signalSink()->dataGuard();
-                        return sink->signalSink()->dataSets().empty() ? std::nullopt : std::optional(sink->signalSink()->dataSets().back());
-                    };
-                    expect(gState->waitUntil(ctx, std::format("{}: a triggered snapshot and a spectrum", array), [&] { return newest(std::format("snapshotSink{}", shown.front())) && newest("spectrum"); })) << array;
-                    if (array != "Square") { // the fork arrays: the first two band-passed channels against each other
-                        expect(gState->waitUntil(ctx, std::format("{}: the Lissajous view draws its markers", array), [] {
-                            const auto* yy = gState->chart<const charts::YYChart>("YYChart");
-                            return yy != nullptr && yy->drawnMarkers() > 0UZ;
-                        })) << array;
-                    }
-                    const auto onsetAt = [](std::string name) {
-                        return [name = std::move(name)](const gr::DataSet<float>& ds) -> std::optional<std::ptrdiff_t> {
-                            for (const auto& [index, map] : ds.timing_events | std::views::join) {
-                                if (const auto it = map.find(gr::tag::kTriggerName); it != map.end() && it->second.value_or(std::string_view{}) == name) {
-                                    return index;
-                                }
-                            }
-                            return std::nullopt;
-                        };
-                    };
-                    const std::ptrdiff_t rate           = array == "Uma16" ? 48000 : 96000; // Hz: the UMA16v2's maximum, the other soundcards'
-                    const std::ptrdiff_t cut            = rate / 100;                       // n_pre
-                    const std::ptrdiff_t acrossAperture = rate / 1000;                      // 1 ms: 0.34 m, wider than either array
-                    for (const std::size_t c : shown | std::views::drop(1)) {
-                        std::ptrdiff_t onset = 0;
-                        expect(gState->waitUntil(ctx, std::format("{}: audio{}'s snapshot, cut at audio{}'s onset, marks its own", array, c, shown.front()), [&] {
-                            const auto at = newest(std::format("snapshotSink{}", c)).and_then(onsetAt(std::format("audio{}", c)));
-                            onset         = at.value_or(0);
-                            return at.has_value();
-                        })) << array;
-                        expect(std::abs(onset - cut) <= acrossAperture) << std::format("{}: audio{} {} samples from the cut", array, c, onset - cut);
-                    }
-                    captureScreenshot(*ctx);
-                }
-            };
-
             "the array choice switches geometry, simulation and plotted channels live; every array locates its source"_test = [ctx] {
                 gState->dashboardPage.reset();
-                gState->reload(cmrc::sample_dashboards::get_filesystem(), "assets/sampleDashboards/XtraLocalisation.grc");
+                gState->reload(cmrc::sample_dashboards::get_filesystem(), "assets/sampleDashboards/ExLocalisation.grc");
                 gState->waitForScheduler(ctx);
-                const auto chart        = [] { return gState->chart<const charts::LocalisationChart>("LocalisationChart"); };
-                const auto onsetFromCut = [](std::size_t slot, std::size_t channel) -> std::optional<std::ptrdiff_t> {
+                const auto chart   = [] { return gState->chart<const charts::LocalisationChart>("LocalisationChart"); };
+                const auto onsetOf = [](std::size_t slot, std::size_t channel) -> std::optional<std::ptrdiff_t> {
                     const auto block = gState->findBlockInRootGraph(std::format("snapshotSink{}", slot));
                     if (block == nullptr) {
                         return std::nullopt;
@@ -632,7 +571,7 @@ dashboard:
                     }
                     for (const auto& [index, map] : sink->signalSink()->dataSets().back().timing_events | std::views::join) {
                         if (const auto it = map.find(gr::tag::kTriggerName); it != map.end() && it->second.value_or(std::string_view{}) == std::format("audio{}", channel)) {
-                            return index - 1440; // n_pre
+                            return index;
                         }
                     }
                     return std::nullopt;
@@ -641,14 +580,27 @@ dashboard:
                     std::string_view         name;
                     std::size_t              receivers;
                     std::vector<std::size_t> shown;
-                    double                   aperture; // m, between the farthest shown microphones
+                    double                   aperture;   // m, between the farthest shown microphones
+                    double                   sampleRate; // Hz: the UMA16v2's maximum, the other soundcards'
                 };
-                for (const auto& [name, receivers, shown, aperture] : {Preset{"square", 4UZ, {0UZ, 1UZ, 2UZ, 3UZ}, 1.7}, Preset{"stereo", 2UZ, {0UZ, 1UZ}, 0.3}, Preset{"line", 4UZ, {0UZ, 1UZ, 2UZ, 3UZ}, 9.0}, Preset{"line 0.3 m", 4UZ, {0UZ, 1UZ, 2UZ, 3UZ}, 0.3}, Preset{"tetrahedron", 4UZ, {0UZ, 1UZ, 2UZ, 3UZ}, 0.3}, Preset{"UMA16", 16UZ, {1UZ, 14UZ, 7UZ, 8UZ}, 0.18}}) {
+                for (const auto& [name, receivers, shown, aperture, sampleRate] : {Preset{"square", 4UZ, {0UZ, 1UZ, 2UZ, 3UZ}, 1.7, 96000.}, Preset{"stereo", 2UZ, {0UZ, 1UZ}, 0.3, 96000.}, Preset{"line", 4UZ, {0UZ, 1UZ, 2UZ, 3UZ}, 9.0, 96000.}, Preset{"line 0.3 m", 4UZ, {0UZ, 1UZ, 2UZ, 3UZ}, 0.3, 96000.}, Preset{"tetrahedron", 4UZ, {0UZ, 1UZ, 2UZ, 3UZ}, 0.3, 96000.}, Preset{"UMA16", 16UZ, {1UZ, 14UZ, 7UZ, 8UZ}, 0.18, 48000.}}) {
                     if (name != "square") { // the default, applied at start
                         const UiGraphBlock* control = gState->dashboard->session.graphModel.recursiveFindBlockByName("array").block;
                         expect(control != nullptr) << fatal;
                         ctx->ItemClick(test::controlItemId(ctx, "//Test Window/##Toolbar", control->blockUniqueName, "##array"));
                         ctx->ItemClick(std::format("//$FOCUSED/{}", name).c_str());
+                    }
+                    if (name == "square") {
+                        expect(gState->waitUntil(ctx, "the spectrum arrives and the Lissajous view of the first two band-passed channels draws", [] {
+                            const auto  spectrum = gState->findBlockInRootGraph("spectrum");
+                            const auto* yy       = gState->chart<const charts::YYChart>("YYChart");
+                            if (spectrum == nullptr || yy == nullptr || yy->drawnMarkers() == 0UZ) {
+                                return false;
+                            }
+                            const auto*     sink  = static_cast<const ImPlotSink<gr::DataSet<float>>*>(spectrum->raw());
+                            const DataGuard guard = sink->signalSink()->dataGuard();
+                            return !sink->signalSink()->dataSets().empty();
+                        }));
                     }
                     const bool            stereo = name == "stereo";
                     std::array<bool, 4UZ> layerSeen{};
@@ -662,25 +614,31 @@ dashboard:
                         }
                         return std::ranges::all_of(layerSeen, std::identity{});
                     })) << name;
-                    const auto acrossAperture = static_cast<std::ptrdiff_t>(std::ceil(aperture / 343.0 * 48000.0)) + 2; // samples
+                    expect(gState->waitUntil(ctx, std::format("{}: the choice sets the simulation's rate, {} Hz", name, sampleRate), [&] { return gState->dashboard->session.graphModel.recursiveFindBlockByName("simulatedMicrophones").block->blockSettings.value_or<float>("sample_rate", 0.f) == static_cast<float>(sampleRate); })) << name;
+                    const auto cut            = static_cast<std::ptrdiff_t>(0.03 * sampleRate);                            // n_pre: 30 ms
+                    const auto acrossAperture = static_cast<std::ptrdiff_t>(std::ceil(aperture / 343.0 * sampleRate)) + 2; // samples
                     for (std::size_t slot = 1UZ; slot < shown.size(); ++slot) {
                         expect(gState->waitUntil(ctx, std::format("{}: audio{} marks its onset in slot {}, within {} samples of the cut", name, shown[slot], slot, acrossAperture), [&] { //
-                            return onsetFromCut(slot, shown[slot]).transform([&](std::ptrdiff_t fromCut) { return std::abs(fromCut) <= acrossAperture; }).value_or(false);
+                            return onsetOf(slot, shown[slot]).transform([&](std::ptrdiff_t onset) { return std::abs(onset - cut) <= acrossAperture; }).value_or(false);
                         })) << name;
                     }
                     captureScreenshot(*ctx);
                 }
             };
 
-            "the line's band choice 'fork 440 Hz' moves to the 0.3 m line and a struck fork, which the continuous layer locates"_test = [ctx] {
+            "on the 0.3 m line the band choice 'fork 440 Hz' strikes a fork, which the continuous and phase layers locate"_test = [ctx] {
                 gState->dashboardPage.reset();
-                gState->reload(cmrc::sample_dashboards::get_filesystem(), "assets/sampleDashboards/XtraLocalisationLine.grc");
+                gState->reload(cmrc::sample_dashboards::get_filesystem(), "assets/sampleDashboards/ExLocalisation.grc");
                 gState->waitForScheduler(ctx);
-                const auto          chart   = [] { return gState->chart<const charts::LocalisationChart>("LocalisationChart"); };
-                const UiGraphBlock* control = gState->dashboard->session.graphModel.recursiveFindBlockByName("band").block;
-                expect(control != nullptr) << fatal;
-                ctx->ItemClick(test::controlItemId(ctx, "//Test Window/##Toolbar", control->blockUniqueName, "##band"));
-                ctx->ItemClick("//$FOCUSED/fork 440 Hz");
+                const auto chart  = [] { return gState->chart<const charts::LocalisationChart>("LocalisationChart"); };
+                const auto choose = [ctx](std::string_view control, std::string_view choice) {
+                    const UiGraphBlock* block = gState->dashboard->session.graphModel.recursiveFindBlockByName(control).block;
+                    expect(block != nullptr) << fatal << control;
+                    ctx->ItemClick(test::controlItemId(ctx, "//Test Window/##Toolbar", block->blockUniqueName, std::format("##{}", control).c_str()));
+                    ctx->ItemClick(std::format("//$FOCUSED/{}", choice).c_str());
+                };
+                choose("array", "line 0.3 m");
+                choose("band", "fork 440 Hz");
                 constexpr double kOrbitRadius   = 0.2;  // m, LINE_FORK's orbit around (0.2, 0.5)
                 constexpr double kForkTolerance = 0.05; // m, the fork's bound in qa_DelayLocalisation
                 expect(gState->waitUntil(ctx, "the chart's receivers move to the 0.3 m line", [&] {

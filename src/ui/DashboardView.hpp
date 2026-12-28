@@ -78,6 +78,8 @@ struct DashboardView {
     void        drawBar(Mode mode, const Options& options, Result& result);
     void        drawLegendColumn(Mode mode, float height, const Options& options, Result& result);
     static void takeLegendResult(Mode mode, const GlobalSignalLegend::DrawResult& legendResult, Result& result);
+
+    [[nodiscard]] std::vector<UiGraphBlock*> legendSinks() const; // the plot sinks less those only a TextChart shows, as text
 };
 
 void alignForWidth(float width, float alignment = 0.5f) noexcept;

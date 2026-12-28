@@ -32,7 +32,7 @@ blocks:
       ui_constraints:
         x: 374
         y: 204
-      n_ports: 16
+      in: 16
       size: 2048
   - id: gr::localisation::PairCrossCorrelation<float32>
     parameters:

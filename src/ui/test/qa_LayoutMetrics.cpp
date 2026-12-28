@@ -45,16 +45,18 @@ constexpr std::array<std::string_view, 4UZ> kFeedbackGains{"a1_I", "a2_I", "a1_I
 // crossings at most as many as now; no block overlaps another or lies under a connection, no connection leaves or enters against its port
 constexpr std::array kLayoutCases{
     LayoutCase{"DemoDashboard", "assets/sampleDashboards/DemoDashboard.grc", 0UZ},
-    LayoutCase{"ExtendedDemoDashboard", "assets/sampleDashboards/ExtendedDemoDashboard.grc", 9UZ},
+    LayoutCase{"ExtendedDemo", "examples/qa_layout_extended_demo.grc", 0UZ},
     LayoutCase{"UIControlledSines", "assets/sampleDashboards/UIControlledSines.grc", 0UZ},
-    LayoutCase{"PropertyControlDashboard", "assets/sampleDashboards/PropertyControlDashboard.grc", 0UZ},
+    LayoutCase{"PropertyControl", "examples/qa_layout_property_control.grc", 0UZ},
     LayoutCase{"SpectrumRangeDemo", "assets/sampleDashboards/SpectrumRangeDemo.grc", 0UZ},
     LayoutCase{"FMRadio", "assets/sampleDashboards/FMRadio.grc", 0UZ},
     LayoutCase{"BlockOutlines", "examples/qa_layout_block_outlines.grc", 1UZ},
     LayoutCase{"FeedbackLoops", "assets/sampleDashboards/FeedbackLoops.grc", 0UZ, 2UZ, kFeedbackPaths},
     LayoutCase{"IirFilter", "assets/sampleDashboards/IirFilter.grc", 0UZ, 0UZ, kFeedbackGains, 10UZ},
     LayoutCase{"FirFilter", "assets/sampleDashboards/FirFilter.grc", 0UZ},
-    LayoutCase{.name = "XtraLocalisation", .path = "assets/sampleDashboards/XtraLocalisation.grc", .stress = true},
+    LayoutCase{"Regions", "assets/sampleDashboards/Regions.grc", 0UZ},
+    LayoutCase{"ExContextBeams", "assets/sampleDashboards/ExContextBeams.grc", 0UZ},
+    LayoutCase{.name = "ExLocalisation", .path = "assets/sampleDashboards/ExLocalisation.grc", .stress = true},
 };
 
 std::string grcOf(const LayoutCase& layoutCase) {

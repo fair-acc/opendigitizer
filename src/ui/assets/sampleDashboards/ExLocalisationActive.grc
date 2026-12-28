@@ -289,6 +289,8 @@ dashboard:
     - name: Localisation
       type: opendigitizer::charts::LocalisationChart
       parameters:
+        show_legend: false
+        show_status: false
         receiver_names: ["audio0", "audio1", "audio2", "audio3"]
         element_positions: !!float64 [[-0.6, -0.6, 0.0], [0.6, -0.6, 0.0], [-0.6, 0.6, 0.0], [0.6, 0.6, 0.0]]
         roi: [-2.0, 2.0, -2.0, 2.0]

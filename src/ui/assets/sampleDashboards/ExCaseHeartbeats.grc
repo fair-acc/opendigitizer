@@ -1,0 +1,220 @@
+blocks:
+  - id: gr::basic::ClockSource
+    parameters:
+      name: clock
+      sample_rate: 200
+      chunk_size: 10
+      n_samples_max: 0
+  - id: opendigitizer::HeartbeatSource
+    parameters:
+      name: heart
+      sample_rate: 200
+      noise: 0
+      early_beat_probability: 0.2
+  - id: gr::basic::SignalGenerator<float32>
+    parameters:
+      name: noise
+      signal_type: GaussianNoise
+      sample_rate: 200
+      amplitude: 0.05
+  - id: gr::blocks::math::AddPair<float32, std::plus<float32>>
+    parameters:
+      name: electrode
+  - id: gr::filter::BasicFilterProto<float32, gr::Resampling<1, 1, false>>
+    parameters:
+      name: bandPass
+      sample_rate: 200
+      filter_type: IIR
+      filter_response: BANDPASS
+      filter_order: 2
+      f_low: 5
+      f_high: 15
+  - id: gr::filter::fir_filter<float32>
+    parameters:
+      name: derivative
+      b: !!float32 [50, 25, 0, -25, -50]
+  - id: gr::blocks::math::ExpressionSISO<float32>
+    parameters:
+      name: squared
+      expr_string: x * x
+  - id: gr::filter::Average<float32, gr::filter::Statistic::mean, false>
+    parameters:
+      name: integrated
+      n_frames: !!uint32 30
+  - id: opendigitizer::QrsDetector
+    parameters:
+      name: detector
+      sample_rate: 200
+  - id: SUBGRAPH
+    parameters:
+      name: classes
+      compute_domain: host
+    scheduler:
+      id: gr::DeviceGroup
+    graph:
+      blocks:
+        - id: gr::basic::Case<gr::DataSet<float32>>
+          parameters:
+            name: case
+            out: !!uint32 3
+        - id: opendigitizer::DataSetExpression<float32>
+          parameters:
+            name: normal
+            expr_string: x
+        - id: opendigitizer::DataSetExpression<float32>
+          parameters:
+            name: premature
+            expr_string: x
+        - id: opendigitizer::DataSetExpression<float32>
+          parameters:
+            name: afterPause
+            expr_string: x
+      connections:
+        - [case, "out#0", normal, in]
+        - [normal, out, case, "next#0"]
+        - [case, "out#1", premature, in]
+        - [premature, out, case, "next#1"]
+        - [case, "out#2", afterPause, in]
+        - [afterPause, out, case, "next#2"]
+      exported_ports:
+        - [case, INPUT, in, in]
+        - [case, INPUT, select, select]
+        - [case, OUTPUT, result, result]
+        - [normal, OUTPUT, out, normal]
+        - [premature, OUTPUT, out, premature]
+        - [afterPause, OUTPUT, out, afterPause]
+  - id: gr::testing::NullSink<gr::DataSet<float32>>
+    parameters:
+      name: trueBeats
+  - id: gr::testing::NullSink<float32>
+    parameters:
+      name: trueIntervals
+  - id: gr::testing::NullSink<gr::DataSet<float32>>
+    parameters:
+      name: joined
+  - id: opendigitizer::ImPlotSink<gr::DataSet<float32>>
+    parameters:
+      name: normalSink
+      signal_name: normal
+      color: 0x4CC9F0
+  - id: opendigitizer::ImPlotSink<gr::DataSet<float32>>
+    parameters:
+      name: prematureSink
+      signal_name: premature
+      color: 0xF72585
+      line_width: 2
+  - id: opendigitizer::ImPlotSink<gr::DataSet<float32>>
+    parameters:
+      name: afterPauseSink
+      signal_name: after a pause
+      color: 0xFFD166
+      line_width: 2
+  - id: opendigitizer::ImPlotSink<float32>
+    parameters:
+      name: ecgSink
+      signal_name: ECG
+      color: 0x80ED99
+      signal_quantity: voltage
+      signal_unit: mV
+  - id: opendigitizer::ImPlotSink<float32>
+    parameters:
+      name: integratedSink
+      signal_name: integrated
+      color: 0xB0B0B0
+  - id: DigitizerUi::ImControlNumber
+    parameters:
+      name: noiseControl
+      label: noise
+      value: 0.05
+      min: 0
+      max: 0.3
+      step: 0.01
+      style: sliderSpinner
+      target_map: "noise:amplitude"
+  - id: DigitizerUi::ImControlNumber
+    parameters:
+      name: earlyControl
+      label: early beats
+      value: 0.2
+      min: 0
+      max: 0.5
+      step: 0.05
+      style: sliderSpinner
+      target_map: "heart:early_beat_probability"
+connections:
+  - [clock, out, heart, in]
+  - [clock, out, noise, clk]
+  - [heart, out, trueBeats, in]
+  - [heart, rr, trueIntervals, in]
+  - [heart, ecg, electrode, in0]
+  - [noise, out, electrode, in1]
+  - [electrode, out, bandPass, in]
+  - [bandPass, out, derivative, in]
+  - [derivative, out, squared, in]
+  - [squared, out, integrated, in]
+  - [electrode, out, detector, ecg]
+  - [bandPass, out, detector, filtered]
+  - [integrated, out, detector, integrated]
+  - [electrode, out, ecgSink, in]
+  - [integrated, out, integratedSink, in]
+  - [detector, beat, classes, in]
+  - [detector, rhythm, classes, select]
+  - [classes, normal, normalSink, in]
+  - [classes, premature, prematureSink, in]
+  - [classes, afterPause, afterPauseSink, in]
+  - [classes, result, joined, in]
+dashboard:
+  layout: Free
+  sources:
+    - name: normalSink
+      block: normalSink
+    - name: prematureSink
+      block: prematureSink
+    - name: afterPauseSink
+      block: afterPauseSink
+    - name: ecgSink
+      block: ecgSink
+    - name: integratedSink
+      block: integratedSink
+  plots:
+    - name: Beats around their R peak, by rhythm
+      type: XYChart
+      parameters:
+        max_history_count: !!uint32 8
+        history_opacity_decay: 0.12
+      sources:
+        - normalSink
+        - prematureSink
+        - afterPauseSink
+      axes:
+        - axis: X
+          min: -0.25
+          max: 0.45
+        - axis: Y
+          min: -0.6
+          max: 1.4
+      rect: [0, 0, 1, 3]
+    - name: The ECG as it runs
+      type: XYChart
+      parameters:
+        history_seconds: 6.0
+      sources:
+        - ecgSink
+      axes:
+        - axis: Y
+          min: -0.6
+          max: 1.4
+      rect: [0, 3, 1, 2]
+    - name: Its squared slope, integrated over 150 ms
+      type: XYChart
+      parameters:
+        history_seconds: 6.0
+      sources:
+        - integratedSink
+      rect: [0, 5, 1, 1]
+    - name: What you see
+      type: opendigitizer::charts::TextChart
+      parameters:
+        text: "Case of three: the Pan-Tompkins detector finds each heartbeat and its RR interval sends it down one of three lanes: normal, premature (below 92 % of the regular rhythm) or after a pause (above 116 %); a 5–15 Hz band-pass first rejects muscle noise and baseline wander. Try: raise the noise until false beats corrupt the rhythm.\n\nSources: J. Pan and W. J. Tompkins, \"A real-time QRS detection algorithm,\" IEEE Trans. Biomed. Eng., vol. BME-32, no. 3, pp. 230–236, 1985; P. E. McSharry et al., \"A dynamical model for generating synthetic electrocardiogram signals,\" IEEE Trans. Biomed. Eng., vol. 50, no. 3, pp. 289–294, 2003."
+      sources: []
+      rect: [0, 6, 1, 1]

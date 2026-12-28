@@ -2,6 +2,7 @@
 
 #include "blocks/ImPlotSink.hpp"
 #include "blocks/TagSink.hpp"
+#include "blocks/WavReplay.hpp"
 
 #include <complex>
 #include <cstdint>
@@ -13,6 +14,7 @@ void registerSinkBlocks(gr::BlockRegistry& registry) {
     registerStreamSinks<std::complex<float>, std::complex<double>>(registry);
     registerPlotSinks<gr::property_map>(registry);
     registerWithIdPrefix<TagSink, std::uint8_t, float>(registry, kOpendigitizerIdPrefix);
+    registerWithIdPrefix<WavReplay, float>(registry, kOpendigitizerIdPrefix);
 }
 
 } // namespace gr::od

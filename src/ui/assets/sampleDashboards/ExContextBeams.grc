@@ -1,0 +1,232 @@
+blocks:
+  - id: gr::basic::ClockSource
+    parameters:
+      name: machine
+      sample_rate: 1000
+      chunk_size: 20
+      n_samples_max: 0
+      do_zero_order_hold: true
+      repeat_period: !!uint64 3000000000
+      tag_times: !!uint64 [0, 1000000000, 2000000000]
+      tag_values: !!str ["CMD_BP_START/A", "CMD_BP_START/B", "CMD_BP_START/C"]
+  - id: gr::basic::FunctionGenerator<float32>
+    parameters:
+      name: dipole
+      sample_rate: 1000
+      signal_type: Const
+      start_value: 0
+      signal_trigger: "CMD_BP_START"
+    ctx_parameters:
+      - gr:context: "A"
+        gr:ctx_time: !!uint64 0
+        parameters:
+          signal_type: ParabolicRamp
+          start_value: 0
+          final_value: 30
+          duration: 0.5
+          round_off_time: 0.1
+          sample_rate: 1000
+      - gr:context: "B"
+        gr:ctx_time: !!uint64 0
+        parameters:
+          signal_type: ParabolicRamp
+          start_value: 0
+          final_value: 20
+          duration: 0.5
+          round_off_time: 0.1
+          sample_rate: 1000
+      - gr:context: "C"
+        gr:ctx_time: !!uint64 0
+        parameters:
+          signal_type: ParabolicRamp
+          start_value: 0
+          final_value: 10
+          duration: 0.5
+          round_off_time: 0.1
+          sample_rate: 1000
+  - id: SUBGRAPH
+    parameters:
+      name: per beam
+    graph:
+      blocks:
+        - id: gr::basic::Demux<float32, 0, gr::basic::Routing::context>
+          parameters:
+            name: lanes
+            contexts: !!str [A, B, C]
+      exported_ports:
+        - [lanes, INPUT, in, in]
+        - [lanes, OUTPUT, "out#0", beamA]
+        - [lanes, OUTPUT, "out#1", beamB]
+        - [lanes, OUTPUT, "out#2", beamC]
+  - id: gr::basic::SignalGenerator<float32>
+    parameters:
+      name: pickup
+      signal_type: Sin
+      sample_rate: 1000
+      frequency: 50.083333333333336
+      amplitude: 2
+  - id: gr::blocks::math::AddPair<float32, std::plus<float32>>
+    parameters:
+      name: measured
+  - id: gr::basic::StreamToDataSet<float32, false>
+    parameters:
+      name: captureA
+      filter: CMD_BP_START/A
+      n_pre: 0
+      n_post: 900
+  - id: gr::basic::StreamToDataSet<float32, false>
+    parameters:
+      name: captureB
+      filter: CMD_BP_START/B
+      n_pre: 0
+      n_post: 900
+  - id: gr::filter::DataSetAverage<float32>
+    parameters:
+      name: averageA
+      n_frames: !!uint32 4
+  - id: gr::filter::DataSetAverage<float32>
+    parameters:
+      name: averageB
+      n_frames: !!uint32 4
+  - id: gr::filter::OccurrenceDifference<float32>
+    parameters:
+      name: difference
+  - id: opendigitizer::ImPlotSink<gr::DataSet<float32>>
+    parameters:
+      name: differenceSink
+      signal_name: B − A
+      color: 0xF4A261
+      dataset_index: !!uint32 0
+      error_index: !!uint32 1
+      legend_keys: !!str [n_a, n_b]
+  - id: opendigitizer::ImPlotSink<float32>
+    parameters:
+      name: beamASink
+      signal_name: beam A
+      color: 0x4CC9F0
+      signal_quantity: dipole current
+      signal_unit: A
+  - id: opendigitizer::ImPlotSink<float32>
+    parameters:
+      name: beamBSink
+      signal_name: beam B
+      color: 0xF72585
+      signal_quantity: dipole current
+      signal_unit: A
+  - id: opendigitizer::ImPlotSink<float32>
+    parameters:
+      name: beamCSink
+      signal_name: beam C
+      color: 0xFFD166
+      signal_quantity: dipole current
+      signal_unit: A
+  - id: opendigitizer::ImPlotSink<float32>
+    parameters:
+      name: dipoleSink
+      signal_name: all beams
+      color: 0xB0B0B0
+      signal_quantity: dipole current
+      signal_unit: A
+  - id: DigitizerUi::ImControlNumber
+    parameters:
+      name: beamBTop
+      label: beam B top
+      value: 20
+      min: 0
+      max: 40
+      step: 1
+      style: sliderSpinner
+      target_map: "dipole:final_value"
+      settings_context: B
+connections:
+  - [machine, out, dipole, clk]
+  - [dipole, out, per beam, in]
+  - [dipole, out, dipoleSink, in]
+  - [per beam, beamA, beamASink, in]
+  - [per beam, beamB, beamBSink, in]
+  - [per beam, beamC, beamCSink, in]
+  - [machine, out, pickup, clk]
+  - [dipole, out, measured, in0]
+  - [pickup, out, measured, in1]
+  - [measured, out, captureA, in]
+  - [measured, out, captureB, in]
+  - [captureA, out, averageA, in]
+  - [captureB, out, averageB, in]
+  - [averageA, out, difference, a]
+  - [averageB, out, difference, b]
+  - [difference, out, differenceSink, in]
+dashboard:
+  layout: Free
+  sources:
+    - name: beamASink
+      block: beamASink
+    - name: beamBSink
+      block: beamBSink
+    - name: beamCSink
+      block: beamCSink
+    - name: dipoleSink
+      block: dipoleSink
+    - name: differenceSink
+      block: differenceSink
+  plots:
+    - name: Beam A
+      type: XYChart
+      parameters:
+        history_seconds: 3.0
+      sources:
+        - beamASink
+      axes:
+        - axis: Y
+          min: 0
+          max: 42
+      rect: [0, 0, 1, 4]
+    - name: Beam B
+      type: XYChart
+      parameters:
+        history_seconds: 3.0
+      sources:
+        - beamBSink
+      axes:
+        - axis: Y
+          min: 0
+          max: 42
+      rect: [1, 0, 1, 4]
+    - name: Beam C
+      type: XYChart
+      parameters:
+        history_seconds: 3.0
+      sources:
+        - beamCSink
+      axes:
+        - axis: Y
+          min: 0
+          max: 42
+      rect: [2, 0, 1, 4]
+    - name: The continuous stream
+      type: XYChart
+      parameters:
+        history_seconds: 6.0
+      sources:
+        - dipoleSink
+      axes:
+        - axis: Y
+          min: 0
+          max: 42
+      rect: [0, 4, 2, 2]
+    - name: B − A
+      type: XYChart
+      parameters:
+        max_history_count: !!uint32 1
+      sources:
+        - differenceSink
+      axes:
+        - axis: Y
+          min: -15
+          max: 10
+      rect: [2, 4, 1, 2]
+    - name: What you see
+      type: opendigitizer::charts::TextChart
+      parameters:
+        text: "Per context: one accelerator serves beams A, B and C in turn; the dipole ramps to each beam's own top, and a Demux deals each beam to its panel; below, the dipole's continuous stream runs through all three in turn, and B − A is each beam B minus the beam A before it, both averaged over four cycles; a pickup's mains hum, drifting a quarter turn per cycle, averages out and leaves its spread as the ±1σ shading. Try: change beam B's top alone."
+      sources: []
+      rect: [0, 6, 3, 1]
