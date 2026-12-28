@@ -12,6 +12,7 @@
 #include <gnuradio-4.0/Scheduler.hpp>
 
 #include <algorithm>
+#include <map>
 #include <memory>
 #include <string>
 
@@ -39,6 +40,17 @@ struct TestApp : test::ImGuiTestApp {
                 const std::size_t nCharts   = before->uiWindows.size();
                 const std::string graphYaml = gr::pmt::yaml::serialize(app->dashboard->serialise().second);
                 expect(gt(nCharts, 0UZ)) << fatal << "DemoDashboard has charts";
+                const auto chartSettings = [](const Dashboard& ofDashboard) { // as text, in which a NaN equals another
+                    std::map<std::string, std::string> settingOf;
+                    for (const Dashboard::UIWindow& window : ofDashboard.uiWindows) {
+                        for (const auto& [key, value] : window.block->settings().get()) {
+                            settingOf.emplace(std::format("{}: {}", window.window->name, std::string_view(key)), std::format("{}", value));
+                        }
+                        settingOf.erase(std::format("{}: unique_name", window.window->name));
+                    }
+                    return settingOf;
+                };
+                const auto settingsBefore = chartSettings(*before);
 
                 app->applyGraph(graphYaml);
                 expect(app->dashboard.get() == before) << "the running dashboard stays until its scheduler has stopped: Apply does not wait on the frame thread";
@@ -61,6 +73,9 @@ struct TestApp : test::ImGuiTestApp {
                 });
                 expect(typesKnown) << "the block types are requested again for the new graph";
                 expect(eq(app->dashboard->uiWindows.size(), nCharts)) << "the layout's charts";
+                for (const auto& [setting, value] : chartSettings(*app->dashboard)) {
+                    expect(eq(settingsBefore.contains(setting) ? settingsBefore.at(setting) : std::string("none"), value)) << setting;
+                }
                 const auto blocks = app->dashboard->session.graph().blocks();
                 for (const Dashboard::UIWindow& window : app->dashboard->uiWindows) {
                     expect(std::ranges::contains(blocks, window.block)) << window.window->name << ": its chart is a block of the new graph";
@@ -147,7 +162,7 @@ struct TestApp : test::ImGuiTestApp {
                     return !std::ranges::contains(app->dashboard->session.graph().blocks(), plotted.front(), &gr::BlockModel::name);
                 });
 
-                app->flowgraphPage.undo = FlowGraphUndo{.label = "Undo delete", .flowGraph = flowGraphBeforeDelete};
+                app->flowgraphPage.undo = FlowgraphUndo{.label = "Undo delete", .flowGraph = flowGraphBeforeDelete};
                 app->applyGraph(flowGraphBeforeDelete);
                 test::waitUntil(ctx, "the restored dashboard replaces the stopped one", [&app, beforeDelete] {
                     app->loadAwaitedDashboard();

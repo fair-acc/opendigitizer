@@ -471,8 +471,8 @@ void GraphPreviews::select(UiGraphModel& graphModel, std::string_view targetBloc
     }
 
     const std::vector<const UiGraphPort*> sources     = previewSourcePorts(graphModel, targetBlockUniqueName, {});
-    const bool                            isPeekedNow = peek && peek->targetBlockUniqueName == targetBlockUniqueName && peek->portNames.empty();
-    auto                                  preview     = isPeekedNow ? std::exchange(peek, std::nullopt) : sources.empty() ? std::nullopt : requestGraphPreview(graphModel, targetBlockUniqueName, {}, detail::defaultChartKindForPortType(sources.front()->portType), now);
+    const bool                            isPeekedNow = peeks.size() == 1UZ && peeks.front() && peeks.front()->targetBlockUniqueName == targetBlockUniqueName && peeks.front()->portNames.empty();
+    auto                                  preview     = isPeekedNow ? std::exchange(peeks.front(), std::nullopt) : sources.empty() ? std::nullopt : requestGraphPreview(graphModel, targetBlockUniqueName, {}, detail::defaultChartKindForPortType(sources.front()->portType), now);
     if (!preview) {
         return;
     }
@@ -518,7 +518,7 @@ void GraphPreviews::recreatePreviewsWithChangedPorts(UiGraphModel& graphModel, s
 }
 
 void GraphPreviews::makeChartsOfEmplacedPreviews(UiGraphModel& graphModel, const gr::BlockRegistry& registry, std::span<const UiGraphBlock* const> hiddenBlocks) {
-    for (GraphPreview& preview : slotsView() | std::views::filter([](const std::optional<GraphPreview>& slot) { return slot && slot->chart == nullptr; }) | std::views::transform([](std::optional<GraphPreview>& slot) -> GraphPreview& { return *slot; })) {
+    for (GraphPreview& preview : shownPreviewsView() | std::views::filter([](const GraphPreview& shown) { return shown.chart == nullptr; })) {
         const std::vector<const UiGraphPort*> sources       = previewSourcePorts(graphModel, preview.targetBlockUniqueName, preview.portNames);
         const auto                            blocksOfPorts = findPreviewBlocksOfSources(hiddenBlocks, preview, sources);
         if (!blocksOfPorts) {
@@ -532,7 +532,7 @@ void GraphPreviews::makeChartsOfEmplacedPreviews(UiGraphModel& graphModel, const
 }
 
 void GraphPreviews::remakeChartsOfChangedKind(UiGraphModel& graphModel, const gr::BlockRegistry& registry, std::span<const UiGraphBlock* const> hiddenBlocks) {
-    for (GraphPreview& preview : slotsView() | std::views::filter([](const std::optional<GraphPreview>& slot) { return slot.has_value(); }) | std::views::transform([](std::optional<GraphPreview>& slot) -> GraphPreview& { return *slot; })) {
+    for (GraphPreview& preview : shownPreviewsView()) {
         if (!preview.chart || registeredId(preview.chart->typeName()) == detail::chartTypeForPreviewChartKind(preview.chartKind)) {
             continue;
         }
@@ -555,19 +555,31 @@ void GraphPreviews::removeBlocksOfClosedPreviews(UiGraphModel& graphModel, std::
 }
 
 void GraphPreviews::peekAt(UiGraphModel& graphModel, std::string_view targetBlockUniqueName, std::span<const std::string> portNames, std::chrono::steady_clock::time_point now) {
-    const bool isPeeked = peek && peek->targetBlockUniqueName == targetBlockUniqueName && std::ranges::equal(peek->portNames, portNames);
+    using PortNames                           = std::vector<std::string>;
+    const std::vector<PortNames> signalsShown = portNames.size() < 2UZ ? std::vector<PortNames>{PortNames(portNames.begin(), portNames.end())} : portNames | std::views::transform([](const std::string& port) { return PortNames{port}; }) | std::ranges::to<std::vector>();
+    const auto                   isPeekOf     = [&targetBlockUniqueName](const std::optional<GraphPreview>& peek, const PortNames& shown) { return peek && peek->targetBlockUniqueName == targetBlockUniqueName && peek->portNames == shown; };
+    const bool                   isPeeked     = peeks.size() == signalsShown.size() && std::ranges::equal(peeks, signalsShown, isPeekOf);
     if (isPeeked || (portNames.empty() && findPreviewOfBlock(targetBlockUniqueName) != nullptr)) {
         return;
     }
-    const std::vector<const UiGraphPort*> sources = previewSourcePorts(graphModel, targetBlockUniqueName, portNames);
-    peek                                          = sources.empty() ? std::nullopt : requestGraphPreview(graphModel, targetBlockUniqueName, portNames, detail::defaultChartKindForPortType(sources.front()->portType), now); // update() removes the blocks of a replaced peek
+    std::vector<std::optional<GraphPreview>> shownPeeks;
+    for (const PortNames& shown : signalsShown) { // a signal shown already keeps its peek, one that cannot be shown is asked for again, which emplaces nothing
+        if (const auto kept = std::ranges::find_if(peeks, [&](const std::optional<GraphPreview>& peek) { return isPeekOf(peek, shown); }); kept != peeks.end()) {
+            shownPeeks.push_back(std::exchange(*kept, std::nullopt));
+            continue;
+        }
+        const std::vector<const UiGraphPort*> sources = previewSourcePorts(graphModel, targetBlockUniqueName, shown);
+        shownPeeks.push_back(sources.empty() ? std::nullopt : requestGraphPreview(graphModel, targetBlockUniqueName, shown, detail::defaultChartKindForPortType(sources.front()->portType), now));
+    }
+    peeks = std::move(shownPeeks); // update() removes the blocks of a replaced peek
 }
 
-const GraphPreview* GraphPreviews::peeked(std::string_view targetBlockUniqueName, std::span<const std::string> portNames) const {
+std::vector<const GraphPreview*> GraphPreviews::peeked(std::string_view targetBlockUniqueName, std::span<const std::string> portNames) const {
     if (const GraphPreview* whole = portNames.empty() ? findPreviewOfBlock(targetBlockUniqueName) : nullptr) {
-        return whole;
+        return {whole};
     }
-    return peek && peek->targetBlockUniqueName == targetBlockUniqueName && std::ranges::equal(peek->portNames, portNames) ? &*peek : nullptr;
+    const auto ofThisPeek = [&](const std::optional<GraphPreview>& peek) { return peek && peek->targetBlockUniqueName == targetBlockUniqueName && (portNames.empty() ? peek->portNames.empty() : peek->portNames.size() == 1UZ && std::ranges::contains(portNames, peek->portNames.front())); };
+    return peeks | std::views::filter(ofThisPeek) | std::views::transform([](const std::optional<GraphPreview>& peek) { return &*peek; }) | std::ranges::to<std::vector>();
 }
 
 GraphPreviewInteraction GraphPreview::draw(UiGraphModel& graphModel, ImVec2 size, GraphPreviewStyle style) const {

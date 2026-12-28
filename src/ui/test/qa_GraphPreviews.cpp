@@ -208,6 +208,20 @@ struct TestApp : public FlowgraphTestApp {
             };
         });
 
+        registerPreviewTest("a peek at a bus shows each signal in a plot of its own and keeps those while one of its signals cannot be shown", [](ImGuiTestContext* ctx) {
+            std::ignore                           = loadGraphPreviewGraph(ctx);
+            const UiGraphBlock&            source = rootChild("previewSource");
+            const std::vector<std::string> bus{findFirstValidPortForGraphPreview(source)->portName, "noSuchPort"};
+            auto&                          model = gState->dashboard->session.graphModel;
+            graphPreviews().peekAt(model, source.blockUniqueName, bus, std::chrono::steady_clock::now());
+            expect(eq(graphPreviews().peeks.size(), 2UZ) >> fatal) << "a plot for each signal of the bus";
+            expect(graphPreviews().peeks.front().has_value() && !graphPreviews().peeks.back().has_value() >> fatal) << "the port that cannot be shown has none";
+            const std::uint64_t shownId = graphPreviews().peeks.front()->id;
+            graphPreviews().peekAt(model, source.blockUniqueName, bus, std::chrono::steady_clock::now());
+            expect(graphPreviews().peeks.front().has_value() && graphPreviews().peeks.front()->id == shownId) << "the next frame keeps the shown signal's plot instead of asking for a new one";
+            expect(eq(graphPreviews().peeked(source.blockUniqueName, bus).size(), 1UZ)) << "the loupe draws the one shown";
+        });
+
         registerPreviewTest("hidden blocks are not included in yaml serialization", [](ImGuiTestContext* ctx) { // NOSONAR test lambda length
             auto&         editor = loadGraphPreviewGraph(ctx);
             UiGraphBlock& source = rootChild("previewSource");
@@ -994,7 +1008,6 @@ int main(int argc, char* argv[]) {
         UiGraphModel     model;
         gr::property_map data{
             {std::pmr::string(gr::serialization_fields::kBlockUniqueName), "split#1"},
-            {std::pmr::string(gr::serialization_fields::kBlockCategory), "NormalBlock"},
             {"name", "split"},
             {"type_name", "test::Block"},
             {std::pmr::string(gr::serialization_fields::kBlockOutputPorts), gr::property_map{{"out", gr::property_map{{"name", "out"}, {"size", gr::Size_t{2U}}, {"type", "float32"}}}}},

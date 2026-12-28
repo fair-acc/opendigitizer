@@ -419,7 +419,17 @@ void drawBlockGlyph(ImDrawList& drawList, std::string_view glyph, const ImRect& 
     drawList.AddRect(box.Min + ImVec2{line, line}, box.Max - ImVec2{line, line}, ink, side * flowgraph.placeholderGlyphRoundingPerSide, ImDrawFlags_None, line);
 }
 
-void drawOwnBlockOutline(ImDrawList& drawList, std::string_view outline, const ImRect& node, ImU32 border, bool mirrored) { layout::drawSvgInTones(drawList, outline, node, iconTonesWithInk(border), mirrored); }
+void drawOwnBlockOutline(ImDrawList& drawList, std::string_view outline, const ImRect& node, ImU32 border, flowgraph_layout::Orientation orientation) {
+    const layout::ImageTurn turn = [orientation] {
+        switch (orientation) {
+        case flowgraph_layout::Orientation::rightToLeft: return layout::ImageTurn::mirrored;
+        case flowgraph_layout::Orientation::topToBottom: return layout::ImageTurn::diagonal;
+        case flowgraph_layout::Orientation::bottomToTop: return layout::ImageTurn::diagonalUpsideDown;
+        default: return layout::ImageTurn::none;
+        }
+    }();
+    layout::drawSvgInTones(drawList, outline, node, iconTonesWithInk(border), turn);
+}
 
 PortAnchors mirroredAnchors(PortAnchors anchors, float nodeWidth) {
     for (auto* side : {&anchors.inputs, &anchors.outputs}) {

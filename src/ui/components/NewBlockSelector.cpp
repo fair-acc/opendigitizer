@@ -298,6 +298,16 @@ void NewBlockSelector::drawNamespaceTree(const ImVec2& size) {
         _currentlySelectedType.clear();
     }
 
+    if (const auto offeredRecent = recentTypes | std::views::filter([this](const std::string& type) { return data.contains(type); }) | std::ranges::to<std::vector>(); _blockFilter.empty() && !offeredRecent.empty()) {
+        ImGui::TextDisabled("Recent");
+        for (const std::string& type : offeredRecent) {
+            if (selectable(std::format("{}##recent", type).c_str(), type == _currentlySelectedType)) {
+                _currentlySelectedType = type;
+            }
+        }
+        ImGui::Separator();
+    }
+
     auto globalNamespace = std::make_unique<NamespaceOrSymbol>(NamespaceOrSymbol::NamespaceTag{});
     for (const FilteredEntry& entry : filterResults) {
         NamespaceOrSymbol* cursor = globalNamespace.get();
@@ -327,6 +337,9 @@ void NewBlockSelector::draw() {
     auto x = ImGui::GetCursorPosX();
     ImGui::SetCursorPosX(x + 32);
 
+    if (std::exchange(_isOpenRequested, false)) {
+        ImGui::OpenPopup(_windowName.c_str());
+    }
     auto menu = Popup(_windowName.c_str(), PopupOptions{.flags = PopupFlags::WantsExclusiveFocus | PopupFlags::Modal | PopupFlags::WantsMaxSize, .desktopWindowFlags = ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse});
     if (!menu) {
         _wasOpenLastFrame = false;
@@ -366,6 +379,10 @@ void NewBlockSelector::draw() {
     const bool okEnabled    = !_currentlySelectedType.empty();
     const auto dialogResult = components::dialogButtons(okEnabled);
     if (dialogResult == components::DialogButton::Ok && !_currentlySelectedType.empty() && selectedParametrization && _onTypeSelected) {
+        constexpr std::size_t kMaxRecentTypes = 5UZ;
+        std::erase(recentTypes, _currentlySelectedType);
+        recentTypes.insert(recentTypes.begin(), _currentlySelectedType);
+        recentTypes.resize(std::min(recentTypes.size(), kMaxRecentTypes));
         std::string type = _currentlySelectedType;
         if (*selectedParametrization != "default"s) {
             type += *selectedParametrization;

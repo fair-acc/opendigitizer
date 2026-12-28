@@ -12,8 +12,10 @@
 #include <optional>
 #include <random>
 #include <ranges>
+#include <span>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -316,19 +318,18 @@ const boost::ut::suite<"FlowgraphLayout"> layoutTests = [] {
         expect(gt(positions[C].x, positions[B].x + sizes[B].width)) << "the second graph right of the first";
     };
 
-    "a steep connection sets its columns further apart"_test = [] {
+    "a curved connection sets its columns further apart, the more the steeper it is; an angled one, however steep, does not"_test = [] {
         enum : std::size_t { Source, Near, Far, Tall };
-        const std::vector<Size> flatSizes = {{100.f, 60.f}, {100.f, 60.f}};
-        const std::vector<Edge> flat      = {{0UZ, 1UZ, 30.f, 30.f}};
-        const auto              level     = compute(flatSizes, flat, {.columnGapPerUnitEdgeSlope = 1.f}).positions;
-        expect(eq(level[1].x - level[0].x - flatSizes[0].width, Options{}.horizontalNodeSpacing)) << "a level connection keeps the plain gap";
-
-        const std::vector<Size> sizes = {{100.f, 60.f}, {100.f, 60.f}, {100.f, 60.f}, {100.f, 400.f}};
-        const std::vector<Edge> edges = {{Source, Near, 30.f, 30.f}, {Source, Far, 30.f, 30.f}, {Tall, Far, 370.f, 30.f}};
-        const auto              plain = compute(sizes, edges, {.columnGapPerUnitEdgeSlope = 0.f}).positions;
-        const auto              wide  = compute(sizes, edges, {.columnGapPerUnitEdgeSlope = 1.f}).positions;
-        expectValidLayout(sizes, wide);
-        expect(gt(wide[Far].x - wide[Tall].x, plain[Far].x - plain[Tall].x)) << "the rise of the steepest connection widens the gap";
+        const std::vector<Size> sizes  = {{100.f, 60.f}, {100.f, 60.f}, {100.f, 60.f}, {100.f, 400.f}};
+        const auto              gapFor = [&sizes](bool curved, float gapPerSlope) {
+            const std::vector<Edge> edges     = {{Source, Near, 30.f, 30.f}, {.source = Source, .target = Far, .sourcePortY = 30.f, .targetPortY = 30.f, .curved = curved}, {Tall, Far, 370.f, 30.f}};
+            const auto              positions = compute(sizes, edges, {.columnGapPerUnitEdgeSlope = gapPerSlope}).positions;
+            expectValidLayout(sizes, positions);
+            return positions[Far].x - positions[Tall].x - sizes[Tall].width;
+        };
+        expect(eq(gapFor(false, 1.f), Options{}.horizontalNodeSpacing)) << "angled";
+        expect(eq(gapFor(true, 0.f), Options{}.curvedConnectionSpacing)) << "curved, its rise ignored";
+        expect(gt(gapFor(true, 1.f), Options{}.curvedConnectionSpacing)) << "curved";
     };
 
     "a source sits one column before its nearest target"_test = [] {
@@ -494,6 +495,19 @@ const boost::ut::suite<"FlowgraphLayout"> layoutTests = [] {
         expectLadder(filter, layout, {.columns = {{ZX1, ZX2}, {B0, B1, B2}, {SB0, SB1}, {SA0, SA1}, {A1, A2}, {ZY1, ZY2}}, .rows = {{B0, SB0, SA0}, {B1, SB1, SA1, A1}, {B2, A2}}, .delays = {{ZX1, 1UZ}, {ZX2, 2UZ}, {ZY1, 1UZ}, {ZY2, 2UZ}}, .orientations = {{ZX1, topToBottom}, {ZY2, topToBottom}, {B1, leftToRight}, {A1, rightToLeft}, {A2, rightToLeft}, {SB0, leftToRight}, {SB1, upward}, {SA0, leftToRight}, {SA1, upwardMirrored}}}, kStrength);
     };
 
+    "a source drawn with its name and fed by a clock is no delay: the input's delay line of IIR direct form I still turns top to bottom"_test = [] {
+        enum : std::size_t { X, ZX1, ZX2, B0, B1, B2, SB0, SB1, SA0, SA1, ZY1, ZY2, A1, A2, Y, CLOCK };
+        Topology filter = iirDirectForm1();
+        filter.sizes.push_back(kBlock);
+        filter.edges.push_back(connect(filter.sizes, CLOCK, X));
+        std::vector<Frame> frames = framesOf(filter);
+        frames.at(X)              = Frame::named;
+        const Layout layout       = compute(filter.sizes, filter.edges, {.verticalPortClearance = 60.f}, {}, frames);
+        using enum Orientation;
+        expect(layout.orientations[X] == leftToRight) << "the source";
+        expect(layout.orientations[ZX1] == topToBottom && layout.orientations[ZX2] == topToBottom) << "the input's delays";
+    };
+
     "FIR direct and transposed forms keep their left-to-right layout"_test = [] {
         for (const Topology& filter : {firDirectForm(), firTransposedForm()}) {
             const Layout layout = layOut(filter, 60.f);
@@ -513,6 +527,134 @@ const boost::ut::suite<"FlowgraphLayout"> layoutTests = [] {
         expect(positions[C].y < positions[B].y && positions[B].y < positions[A].y) << "the targets keep their earlier order, C above B above A";
         expect(positions[Added].y > positions[C].y) << "the new block starts at its source's height, below the earlier block above it";
     };
+};
+
+const boost::ut::suite<"FlowgraphLayout top to bottom"> topToBottomTests = [] { // NOSONAR test lambda length
+    "a turned block's side port keeps its share of the side it moves to, and upside down it swaps top and bottom"_test = [] {
+        constexpr Size kBox{100.f, 40.f};
+        struct Row {
+            Orientation orientation;
+            float       portY;
+            float       directionY;
+            bool        output;
+            PortPoint   expected;
+        };
+        for (const Row& row : {Row{Orientation::topToBottom, 10.f, 0.f, false, {{25.f, 0.f}, {0.f, -1.f}}}, Row{Orientation::topToBottom, 30.f, 0.f, true, {{75.f, 40.f}, {0.f, 1.f}}}, Row{Orientation::topToBottom, 40.f, 1.f, false, {{100.f, 20.f}, {1.f, 0.f}}}, //
+                 Row{Orientation::bottomToTop, 10.f, 0.f, false, {{25.f, 40.f}, {0.f, 1.f}}}, Row{Orientation::bottomToTop, 30.f, 0.f, true, {{75.f, 0.f}, {0.f, -1.f}}}}) {
+            const PortPoint port = orientedPort(kBox, row.orientation, row.portY, row.directionY, row.output);
+            expect(eq(port.at.x, row.expected.at.x) && eq(port.at.y, row.expected.at.y)) << "port at " << row.portY << (row.output ? " output" : " input");
+            expect(eq(port.direction.x, row.expected.direction.x) && eq(port.direction.y, row.expected.direction.y)) << "direction of port at " << row.portY;
+        }
+    };
+
+    "a turned port is mirrored at the diagonal and keeps its share of the drawn box, and bottom to top it is upside down"_test = [] {
+        struct Row {
+            std::string_view name;
+            PortPoint        declared;
+            Size             declaredSize;
+            Size             drawnSize;
+            Orientation      orientation;
+            PortPoint        expected;
+        };
+        constexpr Size kDeclared{80.f, 40.f};
+        constexpr Size kSwapped{40.f, 80.f};
+        for (const Row& row : {Row{"an output mid-right leaves mid-bottom", {{80.f, 20.f}, {1.f, 0.f}}, kDeclared, kSwapped, Orientation::topToBottom, {{20.f, 80.f}, {0.f, 1.f}}},             //
+                 Row{"upside down it leaves mid-top", {{80.f, 20.f}, {1.f, 0.f}}, kDeclared, kSwapped, Orientation::bottomToTop, {{20.f, 0.f}, {0.f, -1.f}}},                                   //
+                 Row{"an input a quarter down the left enters a quarter along the top", {{0.f, 10.f}, {-1.f, 0.f}}, kDeclared, kSwapped, Orientation::topToBottom, {{10.f, 0.f}, {0.f, -1.f}}}, //
+                 Row{"upside down it enters at the bottom", {{0.f, 10.f}, {-1.f, 0.f}}, kDeclared, kSwapped, Orientation::bottomToTop, {{10.f, 80.f}, {0.f, 1.f}}},                             //
+                 Row{"a port mid-top moves mid-left", {{40.f, 0.f}, {0.f, -1.f}}, kDeclared, kSwapped, Orientation::topToBottom, {{0.f, 40.f}, {-1.f, 0.f}}},                                   //
+                 Row{"a box drawn larger scales the port's place", {{80.f, 20.f}, {1.f, 0.f}}, kDeclared, Size{100.f, 200.f}, Orientation::topToBottom, {{50.f, 200.f}, {0.f, 1.f}}},           //
+                 Row{"a box declared without size puts the port at the centre", {{0.f, 0.f}, {1.f, 0.f}}, Size{0.f, 0.f}, kSwapped, Orientation::topToBottom, {{20.f, 40.f}, {0.f, 1.f}}}}) {
+            const PortPoint port = turnedPort(row.declared, row.declaredSize, row.drawnSize, row.orientation);
+            expect(eq(port.at.x, row.expected.at.x) && eq(port.at.y, row.expected.at.y)) << row.name;
+            expect(eq(port.direction.x, row.expected.direction.x) && eq(port.direction.y, row.expected.direction.y)) << "direction: " << row.name;
+        }
+    };
+
+    "only top to bottom and bottom to top are turned"_test = [] {
+        using enum Orientation;
+        expect(isTurned(topToBottom) && isTurned(bottomToTop));
+        expect(!isTurned(leftToRight) && !isTurned(rightToLeft) && !isTurned(upward) && !isTurned(upwardMirrored));
+    };
+
+    "a chain top to bottom stacks its blocks on one centre line, one spacing apart"_test = [] {
+        const std::vector<Size> sizes = {{100.f, 40.f}, {60.f, 40.f}, {140.f, 40.f}};
+        const std::vector<Edge> edges = {{.source = 0UZ, .target = 1UZ, .sourcePortY = 20.f, .targetPortY = 20.f}, {.source = 1UZ, .target = 2UZ, .sourcePortY = 20.f, .targetPortY = 20.f}};
+        const Options           options{.flow = Flow::topToBottom};
+
+        const Layout layout = compute(sizes, edges, options);
+        expectValidLayout(sizes, layout.positions);
+        for (std::size_t i = 1UZ; i < sizes.size(); ++i) {
+            expect(approx(layout.positions[i].x + sizes[i].width / 2.f, layout.positions[0].x + sizes[0].width / 2.f, 1e-3f)) << "block " << i << " on the first block's centre line";
+            expect(approx(layout.positions[i].y, layout.positions[i - 1UZ].y + sizes[i - 1UZ].height + options.horizontalNodeSpacing, 1e-3f)) << "block " << i << " one spacing below the one before";
+            expect(layout.orientations[i] == Orientation::topToBottom) << "block " << i << " has its input on top";
+        }
+        expect(gt(layout.links[0].target.at.y, layout.links[0].source.at.y)) << "the link runs down";
+        expect(eq(layout.links[0].source.direction.y, 1.f) && eq(layout.links[0].target.direction.y, -1.f)) << "it leaves at the bottom and enters at the top";
+    };
+
+    "top to bottom, an outline turns whole and swaps its box, a rectangle keeps its box for its name, a region's frame never turns"_test = [] {
+        const std::vector<Size>  sizes  = {{80.f, 40.f}, {80.f, 40.f}, {80.f, 40.f}, {80.f, 40.f}};
+        const std::vector<Edge>  edges  = {{.source = 0UZ, .target = 1UZ, .sourcePortY = 20.f, .targetPortY = 20.f}, {.source = 1UZ, .target = 2UZ, .sourcePortY = 20.f, .targetPortY = 20.f}, {.source = 2UZ, .target = 3UZ, .sourcePortY = 20.f, .targetPortY = 20.f}};
+        const std::vector<Frame> frames = {Frame::rectangle, Frame::outline, Frame::rectangle, Frame::fixed};
+
+        const Layout layout = compute(sizes, edges, {.flow = Flow::topToBottom}, {}, frames);
+        expect(std::ranges::all_of(std::span(layout.orientations).first(3UZ), [](Orientation orientation) { return orientation == Orientation::topToBottom; })) << "the rectangles and the outline turn";
+        expect(layout.orientations[3] == Orientation::leftToRight) << "the region's frame keeps its sides";
+        expect(eq(turnedSize(sizes[1], Frame::outline).width, 40.f) && eq(turnedSize(sizes[1], Frame::outline).height, 80.f)) << "the outline's box swaps";
+        expect(eq(turnedSize(sizes[0], Frame::rectangle).width, 80.f)) << "the rectangle's box stays";
+        expect(approx(layout.positions[2].y, layout.positions[1].y + 80.f + Options{}.horizontalNodeSpacing, 1e-3f)) << "the block below the outline clears its swapped height";
+        expect(eq(layout.links[1].source.at.y, layout.positions[1].y + 80.f)) << "the outline's output lies at the bottom of its swapped box";
+    };
+
+    "a control loop top to bottom runs its forward path down one line and its feedback block upside down beside it"_test = [] {
+        enum : std::size_t { SRC, SUM, D, G, M, SNK };
+        const Topology loop   = controlLoop();
+        const Layout   layout = compute(loop.sizes, loop.edges, {.flow = Flow::topToBottom});
+        expectValidLayout(loop.sizes, layout.positions);
+        for (const std::size_t block : {SUM, D, G, SNK}) {
+            expect(gt(layout.positions[block].y, layout.positions[SRC].y)) << "block " << block << " below the source";
+        }
+        expect(layout.orientations[M] == Orientation::bottomToTop) << "the feedback block runs bottom to top";
+        expect(ge(layout.positions[M].x, layout.positions[G].x + loop.sizes[G].width) || ge(layout.positions[G].x, layout.positions[M].x + loop.sizes[M].width)) << "beside the forward path";
+    };
+
+    "packed into a tall area, a wide graph wraps across; into a wide one it stays a single column"_test = [] {
+        std::vector<Size> sizes(12UZ, Size{80.f, 40.f});
+        std::vector<Edge> edges;
+        for (std::size_t i = 0UZ; i + 1UZ < sizes.size(); i += 2UZ) {
+            edges.push_back({.source = i, .target = i + 1UZ, .sourcePortY = 20.f, .targetPortY = 20.f});
+        }
+        const auto spanOf = [&](const Layout& layout) {
+            const auto [left, right] = std::ranges::minmax(layout.positions | std::views::transform(&Position::x));
+            const auto [top, bottom] = std::ranges::minmax(layout.positions | std::views::transform(&Position::y));
+            return Size{right - left, bottom - top};
+        };
+        const Size tall = spanOf(compute(sizes, edges, {.flow = Flow::topToBottom, .packedWidthPerHeight = .45f}));
+        const Size wide = spanOf(compute(sizes, edges, {.flow = Flow::topToBottom, .packedWidthPerHeight = 4.f}));
+        expect(lt(tall.width / std::max(1.f, tall.height), wide.width / std::max(1.f, wide.height))) << "the tall area gets the narrower packing";
+    };
+
+    using Row = std::tuple<std::string_view, std::vector<Position>, Flow>;
+    for (const auto& [name, positions, expected] : {Row{"a chain to the right", {{0.f, 0.f}, {200.f, 0.f}, {400.f, 0.f}}, Flow::leftToRight}, Row{"a chain downwards", {{0.f, 0.f}, {0.f, 100.f}, {0.f, 200.f}}, Flow::topToBottom}, //
+             Row{"a staircase down to the right", {{0.f, 0.f}, {200.f, 100.f}, {400.f, 200.f}}, Flow::leftToRight}, Row{"overlapping blocks", {{0.f, 0.f}, {10.f, 10.f}, {20.f, 20.f}}, Flow::leftToRight}}) {
+        test(std::string("placed as ") + std::string(name) + ", a graph reads as its flow") = [&] {
+            const std::vector<Size> sizes(3UZ, Size{100.f, 60.f});
+            const std::vector<Edge> edges = {{.source = 0UZ, .target = 1UZ}, {.source = 1UZ, .target = 2UZ}};
+            expect(placedFlow(positions, sizes, edges) == expected);
+        };
+    }
+
+    for (const Topology& topology : {controlLoop(), loopsInSeries(), iirDirectForm2(), firDirectForm()}) {
+        for (const Flow flow : {Flow::leftToRight, Flow::topToBottom}) {
+            test(std::string(topology.name) + (flow == Flow::topToBottom ? " laid out top to bottom" : " laid out left to right") + " reads back as its flow") = [topology, flow] {
+                const auto   blockTurns = [flow](Frame frame) { return flow == Flow::topToBottom && frame == Frame::fixed ? Frame::rectangle : frame; }; // a block, not a region's frame
+                const Layout layout     = compute(topology.sizes, topology.edges, {.flow = flow}, {}, framesOf(topology) | std::views::transform(blockTurns) | std::ranges::to<std::vector>());
+                expectValidLayout(topology.sizes, layout.positions);
+                expect(placedFlow(layout.positions, topology.sizes, topology.edges) == flow); // no outline frames: every box drawn as declared
+            };
+        }
+    }
 };
 
 const boost::ut::suite<"FlowgraphLayout wrapped rows"> wrappedRowsTests = [] { // NOSONAR test lambda length
@@ -609,6 +751,82 @@ const boost::ut::suite<"FlowgraphLayout fit"> fitTests = [] {
             expect(eq(fit.offset.y, row.offset.y));
         };
     }
+};
+
+const boost::ut::suite<"FlowgraphLayout frame side"> frameSideTests = [] {
+    "a port meets the side of the frame it points out of, whichever way its block is turned"_test = [] {
+        constexpr Position kFrameMin{.x = 0.f, .y = 0.f};
+        constexpr Position kFrameMax{.x = 100.f, .y = 50.f};
+        constexpr Position kPivot{.x = 30.f, .y = 20.f};
+        for (const auto& [orientation, outward, expected] : std::array{
+                 std::tuple{"an input left to right", Position{.x = -1.f, .y = 0.f}, Position{.x = 0.f, .y = 20.f}},
+                 std::tuple{"an input right to left", Position{.x = 1.f, .y = 0.f}, Position{.x = 100.f, .y = 20.f}},
+                 std::tuple{"an input top to bottom", Position{.x = 0.f, .y = -1.f}, Position{.x = 30.f, .y = 0.f}},
+                 std::tuple{"an input bottom to top", Position{.x = 0.f, .y = 1.f}, Position{.x = 30.f, .y = 50.f}},
+                 std::tuple{"a port pointing more up than sideways", Position{.x = .6f, .y = -.8f}, Position{.x = 30.f, .y = 0.f}},
+             }) {
+            const Position onSide = frameSidePointOf(kFrameMin, kFrameMax, kPivot, outward);
+            expect(eq(onSide.x, expected.x) && eq(onSide.y, expected.y)) << orientation;
+        }
+    };
+};
+
+const boost::ut::suite<"FlowgraphLayout making room"> makingRoomTests = [] {
+    constexpr Position kGap{.x = 50.f, .y = 20.f};
+
+    "a group growing 300 right and 200 down moves what it comes too near just clear of it, what that comes too near in turn, and nothing else"_test = [kGap] {
+        constexpr Box     kGroup{.min = {100.f, 100.f}, .max = {200.f, 150.f}};
+        constexpr Opening kOpening{.box = 0UZ, .growth = {.width = 300.f, .height = 200.f}}; // to (500, 350)
+        struct Row {
+            std::string_view                                 scenario;
+            std::vector<Box>                                 others;
+            std::vector<Position>                            moved;
+            std::vector<std::pair<std::size_t, std::size_t>> links = {};
+        };
+        const std::array rows{
+            Row{"right of it: to the gap", {{{260.f, 110.f}, {320.f, 140.f}}}, {{290.f, 0.f}}},
+            Row{"right of it, nearer than the gap: by the growth, so it stays as near", {{{210.f, 110.f}, {270.f, 140.f}}}, {{300.f, 0.f}}},
+            Row{"far enough right: not at all", {{{560.f, 110.f}, {620.f, 140.f}}}, {{0.f, 0.f}}},
+            Row{"a second one in the way of the first: pushed on", {{{260.f, 110.f}, {320.f, 140.f}}, {{600.f, 110.f}, {660.f, 140.f}}}, {{290.f, 0.f}, {60.f, 0.f}}},
+            Row{"left and above: not at all", {{{0.f, 110.f}, {60.f, 140.f}}, {{120.f, 10.f}, {180.f, 60.f}}}, {{0.f, 0.f}, {0.f, 0.f}}},
+            Row{"below it: down to the gap", {{{120.f, 200.f}, {180.f, 240.f}}}, {{0.f, 170.f}}},
+            Row{"diagonal to it: down only", {{{300.f, 200.f}, {360.f, 240.f}}}, {{0.f, 170.f}}},
+            Row{"diagonal to it and linked from it: right as well, still after its source", {{{300.f, 200.f}, {360.f, 240.f}}}, {{250.f, 0.f}}, {{0UZ, 1UZ}}},
+        };
+        for (const Row& row : rows) {
+            std::vector<Box> boxes{kGroup};
+            boxes.append_range(row.others);
+            const auto opened = withRoomFor(boxes, std::array{kOpening}, row.links, kGap);
+            expect(eq(opened[0].max.x, 500.f) && eq(opened[0].max.y, 350.f)) << row.scenario;
+            for (std::size_t i = 1UZ; i < boxes.size(); ++i) {
+                expect(eq(opened[i].min.x - boxes[i].min.x, row.moved[i - 1UZ].x) && eq(opened[i].min.y - boxes[i].min.y, row.moved[i - 1UZ].y)) << row.scenario << opened[i].min.x << opened[i].min.y;
+            }
+        }
+    };
+
+    "boxes apart stay apart whichever groups are open, in whichever order they opened"_test = [kGap] {
+        std::mt19937 random(7U);
+        const auto   between    = [&random](float low, float high) { return std::uniform_real_distribution<float>(low, high)(random); };
+        const auto   overlap    = [](const Box& a, const Box& b) { return a.min.x + .01f < b.max.x && b.min.x + .01f < a.max.x && a.min.y + .01f < b.max.y && b.min.y + .01f < a.max.y; };
+        const auto   anyOverlap = [&overlap](const std::vector<Box>& boxes) { return std::ranges::any_of(std::views::iota(0UZ, boxes.size()), [&](std::size_t i) { return std::ranges::any_of(boxes | std::views::drop(i + 1UZ), [&](const Box& other) { return overlap(boxes[i], other); }); }); };
+        for (std::size_t graph = 0UZ; graph < 2000UZ; ++graph) {
+            std::vector<Box> boxes;
+            while (boxes.size() < 12UZ) {
+                const Position at{between(0.f, 1500.f), between(0.f, 1000.f)};
+                const Box      box{.min = at, .max = {at.x + between(40.f, 200.f), at.y + between(30.f, 120.f)}};
+                if (std::ranges::none_of(boxes, [&](const Box& other) { return overlap(box, other); })) {
+                    boxes.push_back(box);
+                }
+            }
+            std::vector<std::pair<std::size_t, std::size_t>> links;
+            std::ranges::generate_n(std::back_inserter(links), 10, [&random] { return std::pair{random() % 12UZ, random() % 12UZ}; });
+            std::vector<Opening> openings;
+            for (const std::size_t group : {random() % 4UZ, 4UZ + random() % 4UZ, 8UZ + random() % 4UZ}) {
+                openings.push_back({.box = group, .growth = {.width = between(50.f, 400.f), .height = between(50.f, 300.f)}});
+                expect(!anyOverlap(withRoomFor(boxes, openings, links, kGap))) << "graph" << graph << "with" << openings.size() << "groups open";
+            }
+        }
+    };
 };
 
 int main() { return boost::ut::cfg<boost::ut::override>.run(); }

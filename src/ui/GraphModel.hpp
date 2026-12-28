@@ -158,8 +158,10 @@ struct UiGraphBlock {
 
     std::string blockName;
     std::string blockTypeName;
-    std::string blockCategory;
 
+    // of the block's type, as registered here
+    std::string    typeDescription; // Markdown; empty: none
+    gr::UICategory drawableCategory = gr::UICategory::None;
     std::string    iconGlyphSvg;   // empty: none
     std::string    iconOutlineSvg; // the block's own outline, in place of iconShape; empty: none
     gr::BlockShape iconShape = gr::BlockShape::rectangle;
@@ -186,7 +188,6 @@ struct UiGraphBlock {
     std::map<std::string, StoredSettings, std::less<>> storedSettings; // by context name, "" the default
 
     gr::property_map blockSettings;
-    gr::property_map blockMetaInformation;
 
     std::string computeDomainFallbackReason; // GR4's ComputeDomainFallback for the current run: ran on the host instead; empty: none
     std::string errorText;                   // of the last error reply naming this block; empty: none since it was last selected
@@ -229,7 +230,9 @@ struct UiGraphBlock {
 
     void setSetting(std::string_view keyToUpdate, gr::pmt::Value&& updatedValue);
     void setUiConstraints(gr::property_map constraints); // takes effect now, before GR4 applies the Set
-    void keepUnconfirmedUiConstraints();                 // a reply that predates the Set still reports the old value
+    void setUiConstraint(std::string_view key, gr::pmt::Value value);
+    void resetDefaults();
+    void keepUnconfirmedUiConstraints(); // a reply that predates the Set still reports the old value
     void setBlockData(const gr::property_map& data);
     void setBasicBlockData(const gr::property_map& blockData);
     void setBlockName(std::string newBlockName);
@@ -285,7 +288,7 @@ struct UiGraphBlock {
     void requestBlockUpdate();
 
     void getAllContexts();
-    void listContexts(); // anew: the stored versions, the active context and, when asked again, their settings
+    void refreshContexts(); // the stored versions, the active context and, when asked again, their settings
 
     void setActiveContext(const ContextTime& contextTime);
     void getActiveContext();
@@ -312,12 +315,11 @@ struct SchedulerGraphPair {
     return makeMessage(gr::message::Command::Set, owner.scheduler, std::move(endpoint), std::move(data), std::move(blockMarkedOnError));
 }
 
-/// `block` with every block upstream and every block downstream of it in its own graph; empty for the root
+/// `block` with every block upstream and every block downstream of it along `links`
 [[nodiscard]] std::set<const UiGraphBlock*> signalPathOf(const UiGraphBlock& block, std::span<const std::pair<const UiGraphBlock*, const UiGraphBlock*>> links); // links: source and sink block
 
 // whether the group enclosing `group` exports `group`'s port `portName` in turn; under a scheduler group its exports sit on the scheduler, above the graph
-[[nodiscard]] const UiGraphBlock* exportsHolderOf(const UiGraphBlock& block); // the group, or its scheduler, whose exports name the ports of `block`
-[[nodiscard]] bool                isExportedFurther(const UiGraphBlock& group, std::string_view portName);
+[[nodiscard]] bool isExportedFurther(const UiGraphBlock& group, std::string_view portName);
 
 // how a group of this type runs, in the user's words ("own thread", "with parent")
 [[nodiscard]] std::string runnerTypeOf(const UiGraphBlock& group); // gr::Graph for a group that runs with its parent
@@ -325,6 +327,12 @@ struct SchedulerGraphPair {
 
 // an exported port with its partners outside the group: "in · from source", "out · to fft and 2 more", "out · unconnected"
 [[nodiscard]] std::string exportedPortLabel(std::string_view exportedName, gr::PortDirection direction, std::span<const std::string> partnerNames);
+
+template<typename TBlock>
+requires std::same_as<std::remove_const_t<TBlock>, UiGraphBlock>
+[[nodiscard]] TBlock& graphOf(TBlock& group) { // which holds the group's blocks and links: a scheduler's one child, else the group itself
+    return group.isScheduler() && !group.childBlocks.empty() ? *group.childBlocks.front() : group;
+}
 
 [[nodiscard]] const UiGraphBlock* regionHead(const UiGraphBlock& group); // what makes a group a region: the Loop or Case member of a compute-domain group, or a context Demux taking a plain group's input
 
@@ -410,10 +418,9 @@ struct RegionEdit {
     std::vector<std::pair<RegionEnd, RegionEnd>> links{};
     std::vector<Setting>                         settings{};
 };
-/// why a link the user draws between these ports cannot be, in the user's words; nullopt when it can, or when no region's member is at either end
+/// why a link the user draws between these ports cannot be, in the user's words; nullopt when it can, or when no region's member is at either end; the data types are linkCheck's
 [[nodiscard]] std::optional<std::string>             regionLinkRefusal(const UiGraphPort& source, const UiGraphPort& sink);
 [[nodiscard]] std::expected<RegionEdit, std::string> regionLinkOf(const UiGraphPort& source, const UiGraphPort& sink);
-[[nodiscard]] std::expected<RegionEdit, std::string> regionUnlinkOf(const UiGraphPort& sink);
 /// a member's removal or its move out of the region joins the blocks it linked when it had one linked input and one linked output
 [[nodiscard]] std::expected<RegionEdit, std::string> regionMemberRemovalOf(const UiGraphBlock& member);
 [[nodiscard]] std::expected<RegionEdit, std::string> regionMoveOutOf(const UiGraphBlock& member, float x, float y);
@@ -441,7 +448,7 @@ struct LaneRename {
 [[nodiscard]] std::expected<LaneRename, std::string> laneRenamedOf(const UiGraphBlock& region, std::size_t lane, const std::string& context);
 /// the lane's entry in the head's contexts, its blocks' stored context and `·<context>` names, its result's export and the outside links to it
 [[nodiscard]] std::expected<void, std::string> withLaneRenamed(gr::property_map& flowGraph, const LaneRename& rename);
-[[nodiscard]] std::optional<std::size_t>       constantBranchOf(const UiGraphBlock& region); // the branch a constant selector inside the region always chooses; nullopt for any other selector
+[[nodiscard]] std::optional<std::size_t>       constantBranchOf(const UiGraphBlock& region); // the branch a constant selector inside the region always chooses, branch 0 for a negative or NaN constant; nullopt for any other selector
 [[nodiscard]] std::expected<void, std::string> withRegionEdited(gr::property_map& flowGraph, const RegionEdit& edit);
 /// the edit, repeated on the same blocks and head ports of each other branch stacked with the one it changes; as it was when it moves, adds or sets blocks, or reaches outside its branch
 [[nodiscard]] RegionEdit mirroredInStack(const UiGraphBlock& region, RegionEdit edit);
@@ -452,15 +459,16 @@ struct PastePlace {
     std::string memberUniqueName; // a block of the graph pasted into; empty: the top graph
     float       top = 0.f;        // canvas y of the highest pasted block, the others keeping their distance to it
 };
-/// appends `copied` to the graph `place` names under unused names; refuses links to blocks it does not hold and unknown block types
+/// appends `copied` to the graph `place` names under names unused there, a pasted group's blocks keeping theirs; refuses links to blocks it does not hold and unknown block types
 [[nodiscard]] std::expected<void, std::string> withPasted(gr::property_map& flowGraph, const PastePlace& place, const gr::property_map& copied, const std::map<std::string, std::set<std::string>>& knownBlockTypes);
 
-[[nodiscard]] std::vector<std::string> blocksWithStoredContexts(gr::property_map flowGraph); // by name
-/// the blocks named take those values as their parameters, so a file saved while another context applied loads with the default context's;
+[[nodiscard]] std::vector<std::string> blocksWithStoredContexts(gr::property_map flowGraph); // by unique name
+/// the blocks named by unique name take those values as their parameters, so a file saved while another context applied loads with the default context's;
 /// no stored context carries a block's name or place, which stay as last set
-void withDefaultContextValues(gr::property_map& flowGraph, const std::map<std::string, gr::property_map, std::less<>>& valuesByBlockName);
+void withDefaultContextValues(gr::property_map& flowGraph, const std::map<std::string, gr::property_map, std::less<>>& valuesByUniqueName);
 
-[[nodiscard]] gr::Message replaceBlockMessage(const SchedulerGraphPair& owner, const UiGraphBlock& block, std::string type);
+[[nodiscard]] gr::Message exportPortMessage(const std::string& groupUniqueName, const std::string& innerBlock, gr::PortDirection direction, const std::string& portName, const std::string& exportedName); // an empty `exportedName` unexports
+[[nodiscard]] gr::Message replaceBlockMessage(const SchedulerGraphPair& owner, const UiGraphBlock& block, std::string type, gr::property_map settings);
 
 [[nodiscard]] inline std::optional<SchedulerGraphPair> ownersFor(const UiGraphBlock& block) {
     if (!block.parentBlock) {
@@ -471,6 +479,29 @@ void withDefaultContextValues(gr::property_map& flowGraph, const std::map<std::s
 
 /// the kEmplaceEdge payload the UI sends: minimum buffer 4096, weight 1, name "edge"
 [[nodiscard]] gr::property_map emplaceEdgeData(std::string sourceBlock, std::string sourcePort, std::string destinationBlock, std::string destinationPort);
+
+struct DeclaredPort {
+    std::string name; // "name#i" for member i of a port collection, as GR4 names it
+    std::string type;
+};
+struct DeclaredPorts {
+    std::vector<DeclaredPort> inputs;
+    std::vector<DeclaredPort> outputs;
+};
+/// read from a block the registry makes for the purpose; nullopt when it cannot make one
+[[nodiscard]] std::optional<DeclaredPorts> portsOf(const gr::BlockRegistry& registry, std::string_view type);
+/// the registered gr::blocks::type::converter blocks with one input, of type `from`, and one output, of type `to`: Convert first, then by name
+[[nodiscard]] std::vector<std::string> convertersOf(const gr::BlockRegistry& registry, const std::map<std::string, std::set<std::string>>& knownBlockTypes, std::string_view from, std::string_view to);
+/// the converters a link from `source` to `sink` would go through, none when their data types match or one is unknown; else why it cannot be, in the user's words
+[[nodiscard]] std::expected<std::vector<std::string>, std::string> linkCheck(const UiGraphPort& source, const UiGraphPort& sink, const std::function<std::vector<std::string>(std::string_view from, std::string_view to)>& convertersBetween);
+[[nodiscard]] bool                                                 isOwnSetting(const UiGraphBlock& block, std::string_view key); // one the user gives: not its name, unique name or place
+/// the block's own settings that a block of `type` also has, other than its defaults, for its replacement; nullopt when the registry cannot make one
+[[nodiscard]] std::optional<gr::property_map> settingsKeptOf(const gr::BlockRegistry& registry, const UiGraphBlock& block, std::string_view type);
+/// a member replaced by a block of `type`, with its name, place and `kept` settings, and its links to the ports of the same name `ports` holds
+[[nodiscard]] std::expected<RegionEdit, std::string> regionMemberReplacementOf(const UiGraphBlock& member, const std::string& type, const gr::property_map& kept, const DeclaredPorts& ports);
+
+using BlockPath = std::vector<std::string>;                     // the names of the groups holding a block, outermost first, then its own: GR4 keeps a name unique only within its graph
+[[nodiscard]] BlockPath blockPathOf(const UiGraphBlock& block); // what a reload of the flow-graph file keeps, unlike the unique name
 
 struct UiGraphModel {
     struct AvailableParametrizationsResult {
@@ -523,6 +554,7 @@ struct UiGraphModel {
 
     // one change made of several requests, each sent once the previous one is confirmed; a refusal sends the inverses of the confirmed ones, newest first
     struct RequestSequence {
+        enum class Phase { awaitingReply, awaitingApplied, rollingBack }; // awaitingApplied: a staged setting's reply came, its notification has not
         struct Step {
             gr::Message request;
             gr::Message inverse;
@@ -531,10 +563,9 @@ struct UiGraphModel {
         std::string              markedOnRefusal; // unique name of the block a refusal marks
         std::deque<Step>         steps;
         std::vector<gr::Message> confirmedInverses{};
-        bool                     rollingBack = false;
+        Phase                    phase = Phase::awaitingReply;
         std::string              awaitedRequestID{};
-        bool                     awaitingApplied = false;
-        std::optional<double>    awaitingAppliedSinceSeconds{}; // from the first deadline check
+        std::optional<double>    awaitedSinceSeconds{}; // the reply's or the applied setting's, from the first deadline check
     };
     std::optional<RequestSequence> requestSequence;
     std::uint64_t                  _lastRequestSequenceId = 0;
@@ -553,7 +584,7 @@ struct UiGraphModel {
             std::vector<RequestSequence::Step> relinks;
             bool                               exportSent = false;
         };
-        std::string                           groupUniqueName{}; // the group's until a regrouping reply names the new one
+        std::string                           groupUniqueName{}; // the group's until a regrouping reply names the new one; empty while there is none
         std::optional<UiGraphBlock::StoredXY> groupPlace{};      // the new group's settings may arrive after it
         std::vector<Export>                   exports{};
         std::vector<OuterExport>              outerExports{};
@@ -562,7 +593,9 @@ struct UiGraphModel {
     std::optional<ExportsToRestore> exportsToRestore;
 
     // incremented by destroyed child blocks: a generation that tells the editor its NodeId pointers are invalid
-    std::uint64_t blockDestructionCount = 0;
+    std::uint64_t blockDestructionCount      = 0;
+    std::uint64_t settingsEditCount          = 0; // incremented by each setting, stored setting or context the user edits: a change the flow-graph undo cannot undo
+    std::uint64_t knownBlockTypesUpdateCount = 0; // incremented by each registry answer, which may change knownBlockTypes
 
     std::uint64_t topologyGeneration = 0;
 
@@ -580,20 +613,19 @@ struct UiGraphModel {
 
     void send(gr::message::Command cmd, std::string serviceName, std::string endpoint, gr::property_map data = {}, std::string clientRequestID = {}) { sendMessage(makeMessage(cmd, std::move(serviceName), std::move(endpoint), std::move(data), std::move(clientRequestID))); }
 
-    bool apply(const gr::Message& message); // true if consumed
-    void sendRequestSequence(std::string markedOnRefusal, std::vector<RequestSequence::Step> steps);
-    void renameExportedPort(const UiGraphBlock& group, const UiGraphPort& innerPort, const std::string& oldName, const std::string& newName); // an empty `oldName` exports the port
-    void changeRunner(const UiGraphBlock& group, std::string runnerType);
-    void restoreExportsAfterRegroup();
-    // the request makes `link` anew on `group`'s port `groupPortName`, the inverse removes it
-    [[nodiscard]] RequestSequence::Step relinkStep(const UiGraphBlock& group, const UiGraphEdge& link, const std::string& groupPortName);
-    [[nodiscard]] std::string           producingBlockOf(const UiGraphBlock* block, std::string outputPortName); // through the exports of nested groups
+    bool                      apply(const gr::Message& message);                                                                                                   // true if consumed
+    bool                      sendRequestSequence(std::string markedOnRefusal, std::vector<RequestSequence::Step> steps);                                          // false: refused while another is applied
+    bool                      renameExportedPort(const UiGraphBlock& group, const UiGraphPort& innerPort, const std::string& oldName, const std::string& newName); // an empty `oldName` exports the port; false: nothing sent
+    bool                      changeRunner(const UiGraphBlock& group, std::string runnerType);                                                                     // false: refused, nothing sent
+    void                      restoreExportsAfterRegroup();
+    [[nodiscard]] std::string producingBlockOf(const UiGraphBlock* block, std::string outputPortName); // through the exports of nested groups
     // a block left without downstream for a moment, as while its link is made anew, finishes if `disconnect_on_done`: it is turned off around `steps`
+    [[nodiscard]] std::vector<RequestSequence::Step> turningOffDisconnectOnDone(const std::set<std::string>& upstreamUniqueNames); // of those that have it on; the inverse turns it on again
     [[nodiscard]] std::vector<RequestSequence::Step> keepingUpstreamRunning(const std::set<std::string>& upstreamUniqueNames, std::vector<RequestSequence::Step> steps);
     void                                             sendNextRequestOfSequence();
     void                                             rollBackRequestSequence(std::string_view reason);
-    void                                             expireAwaitedSetting(double nowSeconds);
-    bool isRepeatedError(const gr::Message& message, std::string_view text, std::chrono::steady_clock::time_point now);
+    void                                             expireAwaitedRequest(double nowSeconds);
+    bool                                             isRepeatedError(const gr::Message& message, std::string_view text, std::chrono::steady_clock::time_point now);
 
     void                        onTopologyChanged();
     void                        markUnconnectedInputs();
@@ -637,6 +669,7 @@ struct UiGraphModel {
     }
     FindBlockResult recursiveFindBlockByUniqueName(std::string_view uniqueName);
     FindBlockResult recursiveFindBlockByName(std::string_view name);
+    FindBlockResult findBlockByPath(const BlockPath& path);
 
     [[nodiscard]] UiGraphBlock* rootGraphBlock();
 

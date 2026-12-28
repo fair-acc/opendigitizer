@@ -7,13 +7,11 @@
 #include <imgui_internal.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
-#include <compare>
 #include <cstddef>
 #include <cstdint>
 #include <format>
-#include <functional>
-#include <map>
 #include <memory>
 #include <span>
 #include <string>
@@ -103,10 +101,12 @@ void drawLayoutDecorationOfNode(ImDrawList& drawList, const SvgLayout& layout, c
     }
 }
 
-void drawSvgInTones(ImDrawList& drawList, std::string_view source, const ImRect& target, const IconTones& tones, bool mirrored) {
-    const ImVec2 pixels = target.GetSize() * ImGui::GetIO().DisplayFramebufferScale;
-    const int    width  = static_cast<int>(std::lround(std::clamp(pixels.x, 0.f, kMaxMaskPixels)));
-    const int    height = static_cast<int>(std::lround(std::clamp(pixels.y, 0.f, kMaxMaskPixels)));
+void drawSvgInTones(ImDrawList& drawList, std::string_view source, const ImRect& target, const IconTones& tones, ImageTurn turn) {
+    const bool   swapsSides = turn == ImageTurn::diagonal || turn == ImageTurn::diagonalUpsideDown;
+    const ImVec2 upright    = swapsSides ? ImVec2{target.GetHeight(), target.GetWidth()} : target.GetSize();
+    const ImVec2 pixels     = upright * ImGui::GetIO().DisplayFramebufferScale;
+    const int    width      = static_cast<int>(std::lround(std::clamp(pixels.x, 0.f, kMaxMaskPixels)));
+    const int    height     = static_cast<int>(std::lround(std::clamp(pixels.y, 0.f, kMaxMaskPixels)));
     if (source.empty() || width <= 0 || height <= 0) {
         return;
     }
@@ -114,7 +114,12 @@ void drawSvgInTones(ImDrawList& drawList, std::string_view source, const ImRect&
     const IconTones   drawn{.ink = opaque(tones.ink), .accent = opaque(tones.accent), .secondAccent = opaque(tones.secondAccent)};
     const std::string key = std::format("svg {:016x} {} {}x{} {:08x} {:08x} {:08x}", std::hash<std::string_view>{}(source), source.size(), width, height, drawn.ink, drawn.accent, drawn.secondAccent);
     if (ImTextureData* texture = cachedTexture(key, nullptr, width, height, [&] { return rasterizeSvgInTones(source, drawn, width, height); })) {
-        drawList.AddImage(texture->GetTexRef(), target.Min, target.Max, ImVec2{mirrored ? 1.f : 0.f, 0.f}, ImVec2{mirrored ? 0.f : 1.f, 1.f}, IM_COL32(0xFF, 0xFF, 0xFF, tones.ink >> IM_COL32_A_SHIFT & 0xFFU));
+        using Corners = std::array<ImVec2, 4UZ>;                                                                                                                                                                 // at the target's top left, top right, bottom right, bottom left
+        constexpr std::array<Corners, 4UZ> kUv{Corners{ImVec2{0.f, 0.f}, ImVec2{1.f, 0.f}, ImVec2{1.f, 1.f}, ImVec2{0.f, 1.f}}, Corners{ImVec2{1.f, 0.f}, ImVec2{0.f, 0.f}, ImVec2{0.f, 1.f}, ImVec2{1.f, 1.f}}, //
+            Corners{ImVec2{0.f, 0.f}, ImVec2{0.f, 1.f}, ImVec2{1.f, 1.f}, ImVec2{1.f, 0.f}}, Corners{ImVec2{1.f, 0.f}, ImVec2{1.f, 1.f}, ImVec2{0.f, 1.f}, ImVec2{0.f, 0.f}}};
+        static_assert(kUv.size() == static_cast<std::size_t>(ImageTurn::diagonalUpsideDown) + 1UZ);
+        const Corners& uv = kUv[static_cast<std::size_t>(turn)];
+        drawList.AddImageQuad(texture->GetTexRef(), target.Min, ImVec2{target.Max.x, target.Min.y}, target.Max, ImVec2{target.Min.x, target.Max.y}, uv[0], uv[1], uv[2], uv[3], IM_COL32(0xFF, 0xFF, 0xFF, tones.ink >> IM_COL32_A_SHIFT & 0xFFU));
     }
 }
 

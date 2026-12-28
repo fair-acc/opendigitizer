@@ -73,9 +73,9 @@ struct LayoutMetrics {
 };
 
 struct Run {
-    ImVec2      from, to;
-    const void* sourcePort;
-    std::size_t link;
+    ImVec2             from, to;
+    const UiGraphEdge* edge;
+    std::size_t        link;
 };
 
 [[nodiscard]] bool isVertical(const Run& run) { return std::abs(run.from.x - run.to.x) < 1e-3f && std::abs(run.from.y - run.to.y) >= .5f; } // a hop's arc is neither
@@ -184,7 +184,7 @@ LayoutMetrics measureDrawn(ImGuiTestContext* ctx, const LayoutCase& layoutCase) 
         const ImCubicBezierPoints curve = link->GetCurve();
         Polyline                  line{.points = {}, .source = source, .target = target, .label = std::format("{}->{}", blocks[source]->blockName, blocks[target]->blockName)};
         for (int i = 1; i < link->m_Path.Size; ++i) {
-            runs.push_back({.from = link->m_Path[i - 1], .to = link->m_Path[i], .sourcePort = edge.edgeSourcePort, .link = links.size()});
+            runs.push_back({.from = link->m_Path[i - 1], .to = link->m_Path[i], .edge = &edge, .link = links.size()});
         }
         if (link->m_Path.Size >= 2) { // angled, see link_routing::route()
             for (const ImVec2& corner : link->m_Path) {
@@ -262,7 +262,7 @@ LayoutMetrics measureDrawn(ImGuiTestContext* ctx, const LayoutCase& layoutCase) 
         for (std::size_t j = i + 1UZ; j < runs.size(); ++j) {
             const Run& a = runs[i];
             const Run& b = runs[j];
-            if (a.sourcePort == b.sourcePort) {
+            if (a.edge->edgeSourcePort == b.edge->edgeSourcePort || std::ranges::contains(editor.linksHit(*a.edge), b.edge)) { // a merged bus runs as one
                 continue;
             }
             if ((isHorizontal(a) && isVertical(b) && crossesUnhopped(a, b)) || (isVertical(a) && isHorizontal(b) && crossesUnhopped(b, a))) {

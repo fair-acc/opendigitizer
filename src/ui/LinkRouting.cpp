@@ -6,7 +6,9 @@
 #include <numbers>
 #include <optional>
 #include <ranges>
+#include <set>
 #include <tuple>
+#include <utility>
 
 namespace gr::od::link_routing {
 
@@ -306,14 +308,40 @@ std::vector<Route> route(std::span<const Link> links, std::span<const Box> block
         if (link.curved || (automatic && !(isAligned(link.source.direction, options.alignedTolerance) && isAligned(link.target.direction, options.alignedTolerance)))) {
             continue;
         }
-        auto best = bestRoute(link, blocks, automatic ? options.maxCleanBends : std::numeric_limits<std::size_t>::max(), options);
-        if (best && !(automatic && (best->blocked > 0UZ || best->bends > options.maxCleanBends))) {
+        const Point       chord        = {link.target.at.x - link.source.at.x, link.target.at.y - link.source.at.y};
+        const auto        dot          = [](Point a, Point b) { return a.x * b.x + a.y * b.y; };
+        const bool        facesOneWay  = dot(link.source.direction, link.target.direction) > .99f; // into a feedback path: a C either way
+        const bool        runsForward  = !facesOneWay && dot(chord, link.source.direction) >= 0.f;
+        const std::size_t allowedBends = automatic && !runsForward ? options.maxCleanBends : std::numeric_limits<std::size_t>::max();
+        auto              best         = bestRoute(link, blocks, allowedBends, options);
+        if (best && !(automatic && (best->blocked > 0UZ || best->bends > allowedBends))) {
             routes[i].corners = std::move(best->points);
         }
     }
     assignTracks(routes, links, options);
     addHops(routes, links, options);
     return routes;
+}
+
+bool isCrossedBy(std::span<const Point> path, std::span<const Point> stroke) {
+    const auto turn     = [](Point from, Point to, Point point) { return (to.x - from.x) * (point.y - from.y) - (to.y - from.y) * (point.x - from.x); };
+    const auto isWithin = [](Point a, Point b, Point point) { return std::min(a.x, b.x) <= point.x && point.x <= std::max(a.x, b.x) && std::min(a.y, b.y) <= point.y && point.y <= std::max(a.y, b.y); };
+    const auto meet     = [&](Point p0, Point p1, Point q0, Point q1) {
+        const float p0Side   = turn(q0, q1, p0);
+        const float p1Side   = turn(q0, q1, p1);
+        const float q0Side   = turn(p0, p1, q0);
+        const float q1Side   = turn(p0, p1, q1);
+        const bool  straddle = ((p0Side > 0.f && p1Side < 0.f) || (p0Side < 0.f && p1Side > 0.f)) && ((q0Side > 0.f && q1Side < 0.f) || (q0Side < 0.f && q1Side > 0.f));
+        return straddle || (p0Side == 0.f && isWithin(q0, q1, p0)) || (p1Side == 0.f && isWithin(q0, q1, p1)) || (q0Side == 0.f && isWithin(p0, p1, q0)) || (q1Side == 0.f && isWithin(p0, p1, q1));
+    };
+    for (const auto& [p0, p1] : std::views::zip(path, path | std::views::drop(1))) {
+        for (const auto& [q0, q1] : std::views::zip(stroke, stroke | std::views::drop(1))) {
+            if (meet(p0, p1, q0, q1)) {
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 std::vector<Point> sharedPrefix(std::span<const std::vector<Point>> paths) {
@@ -340,6 +368,66 @@ std::vector<Point> sharedPrefix(std::span<const std::vector<Point>> paths) {
         prefix.push_back({at.x + direction.x * step, at.y + direction.y * step});
     }
     return prefix;
+}
+
+namespace {
+
+[[nodiscard]] std::size_t signalCountOf(std::span<const BusLink> links, std::span<const std::size_t> indices) {
+    return (indices | std::views::transform([&](std::size_t index) { return links[index].signal; }) | std::ranges::to<std::set>()).size();
+}
+
+template<typename TKey>
+void appendByKey(std::vector<std::pair<TKey, std::vector<std::size_t>>>& byKey, const TKey& key, std::size_t index) { // in the order the keys first appear
+    const auto found = std::ranges::find(byKey, key, [](const auto& entry) { return entry.first; });
+    (found == byKey.end() ? byKey.emplace_back(key, std::vector<std::size_t>{}).second : found->second).push_back(index);
+}
+
+} // namespace
+
+std::vector<std::vector<std::size_t>> busCandidates(std::span<const BusLink> links) {
+    using Side             = std::tuple<std::size_t, float, float, std::string_view, std::string_view>;
+    const auto nameStartOf = [](std::string_view portName) {
+        const std::string_view name = portName.substr(0UZ, portName.find('#'));
+        return name.substr(0UZ, name.starts_with("in") ? 2UZ : 3UZ);
+    };
+    std::vector<std::pair<Side, std::vector<std::size_t>>> bySide;
+    for (std::size_t index = 0UZ; index < links.size(); ++index) {
+        if (const BusLink& link = links[index]; link.isMergeable) {
+            appendByKey(bySide, Side{link.sourceBlock, link.direction.x, link.direction.y, link.valueType, nameStartOf(link.portName)}, index);
+        }
+    }
+    return bySide | std::views::values | std::views::filter([&](const std::vector<std::size_t>& indices) { return signalCountOf(links, indices) >= kBusMinimumSignals; }) | std::ranges::to<std::vector>();
+}
+
+std::vector<std::vector<std::size_t>> busesRunningTogether(std::span<const std::vector<std::size_t>> candidates, std::span<const BusLink> links, std::span<const Route> routes, const Options& options) {
+    const auto runsTogether = [&](std::span<const std::size_t> indices) {
+        const auto paths = indices | std::views::transform([&](std::size_t index) { return routes[index].corners; }) | std::ranges::to<std::vector>();
+        return lengthOf(sharedPrefix(paths)) >= 1.5f * options.stub;
+    };
+    std::vector<std::vector<std::size_t>> kept;
+    for (const auto& indices : candidates) {
+        if (runsTogether(indices)) {
+            kept.push_back(indices);
+            continue;
+        }
+        std::vector<std::pair<std::size_t, std::vector<std::size_t>>> byTarget;
+        for (const std::size_t index : indices) {
+            appendByKey(byTarget, links[index].targetBlock, index);
+        }
+        std::vector<std::size_t> others;
+        for (auto& [target, intoTarget] : byTarget) {
+            if (signalCountOf(links, intoTarget) >= kBusMinimumSignals) {
+                kept.push_back(std::move(intoTarget));
+            } else {
+                others.append_range(intoTarget);
+            }
+        }
+        std::ranges::sort(others);
+        if (signalCountOf(links, others) >= kBusMinimumSignals && runsTogether(others)) {
+            kept.push_back(std::move(others));
+        }
+    }
+    return kept;
 }
 
 } // namespace gr::od::link_routing

@@ -117,6 +117,8 @@ public:
                 continue;
             }
             _graphExchanging = false;
+            model.requestSequence.reset(); // of the graph replaced: its blocks answer no more
+            model.exportsToRestore.reset();
             if (const std::int32_t* originalState = data->get_if(gr::message::key::kOriginalSchedulerState)) {
                 if (const auto previousState = static_cast<gr::lifecycle::State>(*originalState); previousState != gr::lifecycle::State::STOPPED) {
                     requestStart(previousState);
@@ -315,7 +317,7 @@ void GraphSession::receiveMessages() {
     if (_run) {
         _run->receiveMessages(graphModel);
     }
-    graphModel.expireAwaitedSetting(std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count());
+    graphModel.expireAwaitedRequest(std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count());
     graphModel.restoreExportsAfterRegroup();
 }
 

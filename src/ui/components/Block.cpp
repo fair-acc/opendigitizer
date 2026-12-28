@@ -292,8 +292,10 @@ static std::string contextLabel(std::string_view context) { return context.empty
 
 static bool isStoredContext(const UiGraphBlock& block, std::string_view context) { return context.empty() || std::ranges::contains(block.contexts, context, &UiGraphBlock::ContextTime::context); }
 
+[[nodiscard]] static std::vector<UiGraphBlock*> twinsOf(const BlockControlsPanelContext& panelContext, const UiGraphBlock& block) { return panelContext.stackTwinsOf ? panelContext.stackTwinsOf(block) : std::vector<UiGraphBlock*>{}; }
+
 [[nodiscard]] static std::vector<UiGraphBlock*> blocksAnEditReaches(const BlockControlsPanelContext& panelContext, UiGraphBlock& block) { // the block, and the same block of its other tabs when asked for
-    std::vector<UiGraphBlock*> reached = panelContext.editsReachAlike && panelContext.stackTwinsOf ? panelContext.stackTwinsOf(block) : std::vector<UiGraphBlock*>{};
+    std::vector<UiGraphBlock*> reached = panelContext.editsReachAlike ? twinsOf(panelContext, block) : std::vector<UiGraphBlock*>{};
     reached.push_back(&block);
     return reached;
 }
@@ -403,7 +405,7 @@ void drawTypeName(const UiGraphBlock& block, ImVec2 at, float right, float size)
     ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(), at, ImVec2{right, at.y + textSize.y}, right, begin, end, &textSize);
 }
 
-[[nodiscard]] std::string describedInMarkdown(const UiGraphBlock& block) { return std::format("`{}`\n\n{}", block.blockTypeName, markdownOfBlockDescription(gr::getProperty<std::string>(block.blockMetaInformation, "description").value_or(""))); }
+[[nodiscard]] std::string describedInMarkdown(const UiGraphBlock& block) { return std::format("`{}`\n\n{}", block.blockTypeName, markdownOfBlockDescription(block.typeDescription)); }
 
 /// wrapped at the sheet's width, else at `kDescriptionEms` in a window that widens for a diagram up to the screen's width
 void drawDescription(MarkdownPane& pane, std::string markdown) {
@@ -458,7 +460,7 @@ void drawBlockPropertiesEditor(BlockControlsPanelContext& panelContext, UiGraphB
         ImGui::Dummy(ImVec2{0.f, typeSize});
     }
 
-    if (const auto twins = panelContext.stackTwinsOf ? panelContext.stackTwinsOf(*block) : std::vector<UiGraphBlock*>{}; !twins.empty()) {
+    if (const auto twins = twinsOf(panelContext, *block); !twins.empty()) {
         ImGui::Checkbox(isLaneBlock(*block) ? "Edit all alike lanes" : "Edit all alike branches", &panelContext.editsReachAlike);
         setItemTooltip("%s", std::format("a value, context or reset edited here also reaches {}", twins | std::views::transform(&UiGraphBlock::blockName) | std::views::join_with(std::string_view(", ")) | std::ranges::to<std::string>()).c_str());
     }
@@ -470,7 +472,11 @@ void drawBlockPropertiesEditor(BlockControlsPanelContext& panelContext, UiGraphB
         if (auto combo = ComboBox("##baseTypeCombo", typeParams.parametrization.c_str(), 0)) {
             for (const auto& availableParametrization : *typeParams.availableParametrizations) {
                 if (const auto owner = ownersFor(*block); selectable(availableParametrization.c_str(), availableParametrization == typeParams.parametrization) && owner) {
-                    block->ownerGraph->sendMessage(replaceBlockMessage(*owner, *block, typeParams.baseType + availableParametrization));
+                    if (panelContext.replaceBlock) {
+                        panelContext.replaceBlock(*block, typeParams.baseType + availableParametrization);
+                    } else {
+                        block->ownerGraph->sendMessage(replaceBlockMessage(*owner, *block, typeParams.baseType + availableParametrization, {}));
+                    }
                 }
                 if (availableParametrization == typeParams.parametrization) {
                     ImGui::SetItemDefaultFocus();
@@ -563,14 +569,14 @@ void blockControlsPanel(BlockControlsPanelContext& panelContext, const ImVec2& p
         panelContext.close();
         return;
     }
-    std::vector<UiGraphBlock*> reachable = panelContext.stackTwinsOf ? panelContext.stackTwinsOf(*block) : std::vector<UiGraphBlock*>{}; // each its own context known before an edit reaches it
+    std::vector<UiGraphBlock*> reachable = twinsOf(panelContext, *block); // each its own context known before an edit reaches it
     reachable.push_back(block);
     if (const std::string region = block->parentBlock == nullptr ? std::string{} : block->parentBlock->blockName; panelContext.editsReachAlikeSetFor != region) {
         panelContext.editsReachAlike       = isLaneBlock(*block); // alike lanes stay alike, a case's branch is edited alone
         panelContext.editsReachAlikeSetFor = region;
     }
     if (panelContext.contextsListedFor != block->blockUniqueName && block->ownerGraph) {
-        std::ranges::for_each(reachable, &UiGraphBlock::listContexts);
+        std::ranges::for_each(reachable, &UiGraphBlock::refreshContexts);
         panelContext.contextsListedFor         = block->blockUniqueName;
         panelContext.activeContextAskedSeconds = ImGui::GetTime();
     } else if (ImGui::GetTime() - panelContext.activeContextAskedSeconds > 1. && block->ownerGraph) { // a context tag may switch it any time
@@ -917,13 +923,12 @@ void blockSettingsControls(BlockControlsPanelContext& panelContext, UiGraphBlock
     }
     ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
     if (imw::Disabled appliesNow(!live); smallButton("Reset all") && block->ownerGraph) {
-        for (const UiGraphBlock* resetBlock : blocksAnEditReaches(panelContext, *block)) {
-            block->ownerGraph->send(gr::message::Command::Set, resetBlock->blockUniqueName, gr::block::property::kResetDefaults);
-        }
+        std::ranges::for_each(blocksAnEditReaches(panelContext, *block), &UiGraphBlock::resetDefaults);
     }
     if (ImGui::IsItemHovered()) {
         setTooltip("Reset all settings to defaults");
     }
+    ImGui::Dummy(ImVec2{0.f, ImGui::GetFrameHeight()}); // the status bar slides in when the pointer nears the window's bottom edge
 }
 
 void BlockControlsPanelContext::blockClicked(UiGraphBlock* block) {

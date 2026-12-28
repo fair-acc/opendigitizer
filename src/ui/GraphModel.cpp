@@ -22,12 +22,14 @@
 #include <cstdint>
 #include <format>
 #include <functional>
+#include <iterator>
 #include <limits>
 #include <memory>
 #include <random>
 #include <ranges>
 #include <set>
 #include <span>
+#include <utility>
 
 #include "MapUtils.hpp"
 #include "charts/BlockTypes.hpp"
@@ -55,6 +57,18 @@ constexpr std::string_view                  kStoredSettingsRequest = "stored:"; 
 constexpr std::string_view                  kStoredSettingEdit     = "store:";
 constexpr std::array<std::string_view, 3UZ> kSettingsOutsideContexts{"name", "unique_name", "ui_constraints"}; // a block's identity, links and place
 
+constexpr std::string_view kLoopType            = "gr::basic::Loop"; // a region's head, without its template arguments
+constexpr std::string_view kCaseType            = "gr::basic::Case";
+constexpr std::string_view kPassThroughType     = "gr::testing::Copy";                  // a new body's or branch's one block, without its template arguments
+constexpr std::string_view kSelectorType        = "gr::basic::SignalGenerator<uint32>"; // of the constant selector a new case gets
+constexpr std::string_view kDeviceGroupType     = "gr::DeviceGroup";
+constexpr std::string_view kBlockTypesNotLoaded = "The block types are not loaded yet: refresh the graph from the canvas menu.";
+
+[[nodiscard]] const gr::module::InstanceEntry* registeredType(const gr::BlockRegistry::Snapshot& registered, std::string_view typeName) {
+    const gr::module::InstanceEntry* block = registered.entry(typeName, gr::BlockRegistry::EntryKind::block);
+    return block != nullptr ? block : registered.entry(typeName, gr::BlockRegistry::EntryKind::scheduler);
+}
+
 [[nodiscard]] bool isStoredPerContext(const gr::od::UiGraphBlock& block, std::string_view key) {
     const bool hasLinkedInput = block.parentBlock != nullptr && std::ranges::any_of(block.parentBlock->childEdges, [&block](const gr::od::UiGraphEdge& edge) { return edge.edgeDestinationPort->ownerBlock == &block; });
     const bool followsTags    = hasLinkedInput && std::ranges::contains(gr::tag::kDefaultTags, key); // a stored value would stop it following its tag
@@ -64,6 +78,14 @@ constexpr std::array<std::string_view, 3UZ> kSettingsOutsideContexts{"name", "un
 [[nodiscard]] bool isHiddenByIssuedGraphPreview(const gr::property_map& parameters, const std::set<std::uint64_t>& issuedGraphPreviewIds) {
     const auto previewId = gr::getProperty<std::uint64_t>(parameters, "ui_constraints", kGraphPreviewIdUiConstraintsKey);
     return previewId && issuedGraphPreviewIds.contains(*previewId) && gr::getProperty<bool>(parameters, "ui_constraints", kHiddenBlockUiConstraintsKey).value_or(false);
+}
+
+[[nodiscard]] const gr::od::UiGraphBlock* exportsHolderOf(const gr::od::UiGraphBlock& block) { // the group, or its scheduler, whose exports name the ports of `block`
+    const gr::od::UiGraphBlock* graph = block.parentBlock;
+    if (graph == nullptr) {
+        return nullptr;
+    }
+    return graph->parentBlock != nullptr && graph->parentBlock->isScheduler() ? graph->parentBlock : graph;
 }
 
 [[nodiscard]] bool isSavedLink(const gr::od::UiGraphEdge& edge) { // a preview's hidden blocks and their links are left out of the file a structural edit rewrites
@@ -189,7 +211,7 @@ void UiGraphBlock::emplaceEdge(const gr::property_map& data) {
 }
 
 void UiGraphBlock::setSchedulerGraph(const gr::property_map& data) {
-    assert(blockCategory == "ScheduledBlockGroup");
+    assert(isScheduler());
     const auto& children = gr::getProperty<gr::property_map>(data, "children"s).value_or(gr::property_map{});
     assert(children.size() == 1 && "Schedulers contain only a single child -- the graph");
 
@@ -209,10 +231,6 @@ void UiGraphBlock::setSchedulerGraph(const gr::property_map& data) {
 }
 
 void UiGraphBlock::setGraphChildren(const gr::property_map& data) {
-    if (blockCategory == "NormalBlock") {
-        return;
-    }
-
     std::set<std::string> childrenUniqueNames;
 
     if (data.contains("children"s)) {
@@ -309,6 +327,7 @@ void UiGraphBlock::setSetting(std::string_view keyToUpdate, gr::pmt::Value&& upd
     if (!ownerGraph) {
         return;
     }
+    ++ownerGraph->settingsEditCount;
 
     if (keyToUpdate == "name" && updatedValue.is_string() && updatedValue.value_or(std::string_view{}) != blockName) {
         const std::string validName = sanitizeUserInputtedName(updatedValue.value_or(std::string_view{}));
@@ -327,15 +346,39 @@ void UiGraphBlock::setUiConstraints(gr::property_map constraints) {
     ownerGraph->send(gr::message::Command::Set, blockUniqueName, gr::block::property::kSetting, {{"ui_constraints", std::move(constraints)}});
 }
 
+void UiGraphBlock::setUiConstraint(std::string_view key, gr::pmt::Value value) {
+    auto unconfirmed = unconfirmedUiConstraints.value_or(gr::property_map{});
+    unconfirmed.insert_or_assign(key, value);
+    auto constraints = gr::getProperty<gr::property_map>(blockSettings, "ui_constraints").value_or(gr::property_map{});
+    constraints.insert_or_assign(key, std::move(value));
+    setUiConstraints(std::move(constraints));
+    unconfirmedUiConstraints = std::move(unconfirmed); // only the key set here: the block's other entries follow its replies
+}
+
+void UiGraphBlock::resetDefaults() {
+    ownerGraph->send(gr::message::Command::Set, blockUniqueName, gr::block::property::kResetDefaults);
+    setSetting("name", gr::pmt::Value(blockName)); // the defaults are the values at load, the name and the place among them
+    setUiConstraints(gr::getProperty<gr::property_map>(blockSettings, "ui_constraints").value_or(gr::property_map{}));
+    ownerGraph->send(gr::message::Command::Get, blockUniqueName, gr::block::property::kSetting); // GR4 sends no reply to a reset
+}
+
 void UiGraphBlock::keepUnconfirmedUiConstraints() {
     if (!unconfirmedUiConstraints) {
         return;
     }
-    if (gr::getProperty<gr::property_map>(blockSettings, "ui_constraints").value_or(gr::property_map{}) == *unconfirmedUiConstraints) {
+    auto       reported   = gr::getProperty<gr::property_map>(blockSettings, "ui_constraints").value_or(gr::property_map{});
+    const auto isReported = [&reported](const auto& entry) {
+        const auto found = reported.find(entry.first);
+        return found != reported.end() && (*found).second == entry.second;
+    };
+    if (std::ranges::all_of(*unconfirmedUiConstraints, isReported)) {
         unconfirmedUiConstraints.reset();
-    } else {
-        blockSettings.insert_or_assign(std::pmr::string("ui_constraints"), *unconfirmedUiConstraints);
+        return;
     }
+    for (const auto& [key, value] : *unconfirmedUiConstraints) {
+        reported.insert_or_assign(key, value);
+    }
+    blockSettings.insert_or_assign(std::pmr::string("ui_constraints"), std::move(reported));
 }
 
 void UiGraphBlock::setBlockData(const gr::property_map& data) {
@@ -406,52 +449,36 @@ void UiGraphBlock::setBasicBlockData(const gr::property_map& blockData) {
         updateFieldFrom(blockTypeName, blockData, {}, gr::serialization_fields::kBlockId);
     }
 
-    // the meta information holds the exported ports
-    if (auto metaInformation = gr::getProperty<gr::property_map>(blockData, gr::serialization_fields::kBlockMetaInformation); metaInformation.has_value()) {
-
-        blockMetaInformation   = *metaInformation;
-        auto readExportedPorts = [this](auto& destination, const std::string& key) {
-            auto it = blockMetaInformation.find(key);
-            if (it == blockMetaInformation.end()) {
-                return;
+    const auto readExportedPorts = [&blockData](auto& destination, std::string_view key) {
+        const auto exported = gr::getProperty<gr::property_map>(blockData, key);
+        if (!exported) {
+            return;
+        }
+        destination.clear();
+        for (const auto& [subBlockName, portMappingsValue] : *exported) {
+            const auto portMappings = portMappingsValue.template get_if<gr::property_map>();
+            if (!portMappings) {
+                continue;
             }
-
-            destination.clear();
-            auto map = it->second.get_if<gr::property_map>();
-            if (!map) {
-                return;
-            }
-
-            for (const auto& [subBlockName, portMappingsValue] : *map) {
-                const auto portMappings = portMappingsValue.template get_if<gr::property_map>();
-                if (!portMappings) {
+            for (const auto& [portName, portMappingValue] : *portMappings) {
+                const auto portMapping = portMappingValue.template get_if<gr::property_map>();
+                if (!portMapping) {
                     continue;
                 }
-                for (const auto& [portName, portMappingValue] : *portMappings) {
-                    const auto portMapping = portMappingValue.template get_if<gr::property_map>();
-                    if (!portMapping) {
-                        continue;
-                    }
-                    if (auto portIt = portMapping->find("exportedName"); portIt != portMapping->end()) {
-                        destination[std::string(subBlockName)].insert(PortNameMapper{std::string(portName), portIt->second.value_or(std::string())});
-                    }
+                if (auto portIt = portMapping->find("exportedName"); portIt != portMapping->end()) {
+                    destination[std::string(subBlockName)].insert(PortNameMapper{std::string(portName), portIt->second.value_or(std::string())});
                 }
             }
-        };
-
-        readExportedPorts(exportedInputPorts, "exportedInputPorts"s);
-        readExportedPorts(exportedOutputPorts, "exportedOutputPorts"s);
-    }
+        }
+    };
+    readExportedPorts(exportedInputPorts, "exportedInputPorts");
+    readExportedPorts(exportedOutputPorts, "exportedOutputPorts");
 
     blockSettings.erase(std::pmr::string(gr::serialization_fields::kBlockUniqueName));
     updateBlockSettingsMetaInformation();
 
-    updateFieldFrom(blockCategory, blockData, blockCategory, "block_category"s);
-
     const gr::BlockRegistry::Snapshot registered = gr::globalBlockRegistry().snapshot();
-    auto                              blockTypes = registered.blocks();
-    const auto                        type       = std::ranges::find_if(blockTypes, [this](const gr::module::InstanceEntry& entry) { return (entry.name.empty() ? entry.typeName : entry.name) == blockTypeName; });
-    if (type != std::ranges::end(blockTypes)) {
+    if (const gr::module::InstanceEntry* type = registeredType(registered, blockTypeName)) {
         const auto inertSvgOf = [this](std::string_view svg) {
             if (!gr::isInertSvg(svg)) {
                 gr::log::warning("an icon of block type {} is not an inert SVG of at most {} bytes: not shown", blockTypeName, gr::kMaxIconSvgBytes);
@@ -459,10 +486,11 @@ void UiGraphBlock::setBasicBlockData(const gr::property_map& blockData) {
             }
             return std::string(svg);
         };
-        const gr::module::InstanceEntry& entry = *type;
-        iconGlyphSvg                           = inertSvgOf(entry.glyph);
-        iconOutlineSvg                         = inertSvgOf(entry.outline);
-        iconShape                              = entry.shape;
+        typeDescription  = std::string(type->facts->description);
+        drawableCategory = type->facts->drawableCategory;
+        iconGlyphSvg     = inertSvgOf(type->glyph);
+        iconOutlineSvg   = inertSvgOf(type->outline);
+        iconShape        = type->shape;
     }
 
     if (!storedXY) {
@@ -660,18 +688,20 @@ void UiGraphBlock::setActiveContext(const ContextTime& contextTime) { ownerGraph
 
 void UiGraphBlock::getActiveContext() { ownerGraph->send(gr::message::Command::Get, blockUniqueName, gr::block::property::kActiveContext, {}, "active"); }
 
-void UiGraphBlock::listContexts() {
+void UiGraphBlock::refreshContexts() {
     storedSettings.clear();
     getAllContexts();
     getActiveContext();
 }
 
 void UiGraphBlock::addContext(const std::string& context) {
+    ++ownerGraph->settingsEditCount;
     ownerGraph->send(gr::message::Command::Set, blockUniqueName, gr::block::property::kSettingsCtx, {{"gr:context", context}}, "add");
     getStoredSettings(context);
 }
 
 void UiGraphBlock::removeContext(const ContextTime& contextTime) {
+    ++ownerGraph->settingsEditCount;
     storedSettings.erase(contextTime.context);
     ownerGraph->send(gr::message::Command::Disconnect, blockUniqueName, gr::block::property::kSettingsCtx, {{"gr:context", contextTime.context}, {"gr:ctx_time", contextTime.time}}, "rm");
 }
@@ -682,6 +712,7 @@ void UiGraphBlock::getStoredSettings(const std::string& context) {
 }
 
 void UiGraphBlock::setStoredSetting(const std::string& context, std::string_view key, gr::pmt::Value&& value) {
+    ++ownerGraph->settingsEditCount;
     const auto storesNot = [this, key](const std::string& name) {
         const auto stored = storedSettings.find(name);
         return stored != storedSettings.end() && stored->second.settings && !stored->second.settings->contains(key);
@@ -733,59 +764,34 @@ bool UiGraphBlock::hasOwnSettings() const {
 }
 
 void UiGraphBlock::updateBlockSettingsMetaInformation() {
-    const auto findMeta = [this](std::string_view key, std::string_view attr) -> std::optional<gr::pmt::Value> {
-        const auto it = blockMetaInformation.find(std::format("{}::{}", key, attr));
-        if (it == blockMetaInformation.end()) {
-            return std::nullopt;
+    using gr::settings::SettingFacts;
+    const gr::BlockRegistry::Snapshot   registered = gr::globalBlockRegistry().snapshot();
+    const gr::module::InstanceEntry*    type       = registeredType(registered, blockTypeName);
+    const std::span<const SettingFacts> own        = type != nullptr ? type->facts->settings : std::span<const SettingFacts>{};
+    const auto                          factsOf    = [own](std::string_view key) -> const SettingFacts* {
+        for (const std::span<const SettingFacts> settings : {own, gr::module::inheritedSettingFacts()}) {
+            if (const auto found = std::ranges::find(settings, key, &SettingFacts::name); found != settings.end()) {
+                return std::to_address(found);
+            }
         }
-        return gr::pmt::Value(it->second);
+        return nullptr;
     };
+    const auto asDouble = [](const SettingFacts::Limit& limit) { return std::visit(gr::meta::overloaded{[](std::monostate) { return std::optional<double>{}; }, [](auto bound) { return std::optional<double>(static_cast<double>(bound)); }}, limit); };
 
     blockSettingsMetaInformation.clear();
-
     for (const auto& [settingKey, _] : blockSettings) {
-        std::string description{settingKey};
-        std::string unit;
-        bool        isVisible = false;
-
-        if (const auto v = findMeta(settingKey, "description"); v && v->is_string()) {
-            description = v->value_or(std::string{});
+        const std::string        key(settingKey);
+        SettingsMetaInformation& meta  = blockSettingsMetaInformation[key];
+        const SettingFacts*      facts = factsOf(key);
+        meta.description               = facts == nullptr || facts->description.empty() ? key : std::string(facts->description);
+        if (facts == nullptr) {
+            continue; // the size of a port list, or a type not registered here
         }
-        if (const auto v = findMeta(settingKey, "unit"); v && v->is_string()) {
-            unit = v->value_or(std::string{});
-        }
-        if (const auto v = findMeta(settingKey, "visible")) {
-            if (const auto* b = v->get_if<bool>()) {
-                isVisible = *b;
-            }
-        }
-
-        const auto extractDouble = [&](std::string_view attr) -> std::optional<double> {
-            std::optional<double> result;
-            if (const auto v = findMeta(settingKey, attr)) {
-                gr::pmt::ValueVisitor([&result]<typename T>(const T& number) {
-                    if constexpr (std::is_arithmetic_v<T> && !std::same_as<T, bool>) {
-                        result = static_cast<double>(number);
-                    }
-                }).visit(*v);
-            }
-            return result;
-        };
-        std::optional<double> minVal = extractDouble("min");
-        std::optional<double> maxVal = extractDouble("max");
-
-        std::vector<std::string> enumValues;
-        if (const auto v = findMeta(settingKey, "enum_values")) {
-            if (const auto tensor = v->get_if<gr::TensorView<gr::pmt::Value>>()) {
-                for (const auto& elem : *tensor) {
-                    if (auto sv = elem.value_or(std::string_view{}); sv.data() != nullptr) {
-                        enumValues.emplace_back(sv);
-                    }
-                }
-            }
-        }
-
-        blockSettingsMetaInformation.insert_or_assign(std::string(settingKey), SettingsMetaInformation{.unit = std::move(unit), .description = std::move(description), .isVisible = isVisible, .minValue = minVal, .maxValue = maxVal, .enumValues = std::move(enumValues)});
+        meta.unit      = std::string(facts->unit);
+        meta.isVisible = facts->visible;
+        meta.minValue  = asDouble(facts->min);
+        meta.maxValue  = asDouble(facts->max);
+        meta.enumValues.assign(facts->enumValues.begin(), facts->enumValues.end());
     }
 }
 
@@ -813,6 +819,29 @@ UiGraphModel::FindBlockResult UiGraphModel::recursiveFindBlockByName(std::string
         return VisitorResult::Recurse;
     });
     return out;
+}
+
+UiGraphModel::FindBlockResult UiGraphModel::findBlockByPath(const BlockPath& path) {
+    FindBlockResult out{};
+    recursiveForEachBlock([&out, &path](const FindBlockResult& element) {
+        if (blockPathOf(*element.block) == path) {
+            out = element;
+            return VisitorResult::Break;
+        }
+        return VisitorResult::Recurse;
+    });
+    return out;
+}
+
+gr::od::BlockPath gr::od::blockPathOf(const UiGraphBlock& block) {
+    BlockPath path;
+    for (const UiGraphBlock* at = &block; at->parentBlock != nullptr; at = at->parentBlock) {
+        if (!at->parentBlock->isScheduler()) { // a scheduler's own graph has no name in the file
+            path.push_back(at->blockName);
+        }
+    }
+    std::ranges::reverse(path);
+    return path;
 }
 
 UiGraphBlock* UiGraphModel::rootGraphBlock() {
@@ -1046,50 +1075,6 @@ void gr::od::removeHiddenBlocksAndConnections(gr::property_map& serializedGraph,
     serializedGraph["connections"] = std::move(visibleConnections);
 }
 
-void UiGraphModel::saveUiConstraints(gr::property_map& graphData) {
-    const auto blocksView = graphData.get_if<gr::TensorView<gr::pmt::Value>>("blocks");
-    if (!blocksView) {
-        return;
-    }
-    auto blocks = blocksView->owned();
-    for (auto& blockValue : blocks) {
-        if (!blockValue.is_map()) {
-            continue;
-        }
-        auto       block    = blockValue.value_or(gr::property_map{});
-        const auto found    = recursiveFindBlockByUniqueName(block.value_or<std::string>("unique_name", {}));
-        const auto position = found ? found.block->storedXY : std::nullopt;
-        const bool isPlaced = position && std::isfinite(position->x) && std::isfinite(position->y);
-        if (isPlaced || (found && found.block->unconfirmedUiConstraints)) {
-            const auto scheduler   = block.get_if<gr::ValueMapView>("scheduler");
-            auto       settings    = scheduler ? scheduler->owned() : block;
-            auto       parameters  = settings.value_or<gr::property_map>("parameters", {});
-            auto       constraints = parameters.value_or<gr::property_map>("ui_constraints", {});
-            for (const auto& [key, value] : found.block->unconfirmedUiConstraints.value_or(gr::property_map{})) {
-                constraints.insert_or_assign(key, value); // GR4 may save before it applies the Set
-            }
-            if (isPlaced) {
-                constraints["x"] = position->x;
-                constraints["y"] = position->y;
-            }
-            parameters["ui_constraints"] = std::move(constraints);
-            settings["parameters"]       = std::move(parameters);
-            if (scheduler) {
-                block["scheduler"] = std::move(settings);
-            } else {
-                block = std::move(settings);
-            }
-        }
-        if (const auto nestedGraphView = block.get_if<gr::ValueMapView>("graph")) {
-            auto nestedGraph = nestedGraphView->owned();
-            saveUiConstraints(nestedGraph);
-            block["graph"] = std::move(nestedGraph);
-        }
-        blockValue = std::move(block);
-    }
-    graphData["blocks"] = std::move(blocks);
-}
-
 std::string UiGraphBlock::uiControlCompatibleTypeMap() const { return blockSettings.value_or<std::string>("compatible_type_map", std::string{}); }
 
 std::string UiGraphBlock::propertyTypeName(std::string_view property) const {
@@ -1132,17 +1117,9 @@ BlockPropertyHints UiGraphBlock::propertyHints(std::string_view property) const 
     return {.min = meta->second.minValue, .max = meta->second.maxValue, .choices = meta->second.enumValues};
 }
 
-bool UiGraphBlock::isUiControl() const {
-    using namespace std::string_view_literals;
-    const auto drawable = blockMetaInformation.get_if<gr::property_map_view>("Drawable"sv);
-    if (!drawable) {
-        return false;
-    }
-    const auto category = drawable->get_if<std::string_view>("Category"sv);
-    return category && *category == "Toolbar"sv;
-}
+bool UiGraphBlock::isUiControl() const { return drawableCategory == gr::UICategory::Toolbar; }
 
-bool UiGraphBlock::isViewOnlyUiControl() const { return blockMetaInformation.find_value(std::string("viewonly_ui_control"), std::pmr::get_default_resource()).value_or(gr::pmt::Value{}).value_or(false); }
+bool UiGraphBlock::isViewOnlyUiControl() const { return blockTypeName.ends_with("::ImPropertyReadout"); }
 
 namespace {
 gr::property_map edgeDataFromEmplaceReply(const gr::property_map& reply) {
@@ -1185,13 +1162,13 @@ bool UiGraphModel::apply(const gr::Message& message) {
     const auto             confirmStep     = [this] {
         RequestSequence::Step step = std::move(requestSequence->steps.front());
         requestSequence->steps.pop_front();
-        requestSequence->awaitingApplied = false;
-        if (!requestSequence->rollingBack) {
+        if (requestSequence->phase != RequestSequence::Phase::rollingBack) {
+            requestSequence->phase = RequestSequence::Phase::awaitingReply;
             requestSequence->confirmedInverses.push_back(std::move(step.inverse));
         }
         sendNextRequestOfSequence();
     };
-    if (requestSequence && requestSequence->awaitingApplied && payload && gr::message::endpoint(message) == block::kSetting && serviceName == gr::message::serviceName(requestSequence->steps.front().request)) {
+    if (requestSequence && requestSequence->phase == RequestSequence::Phase::awaitingApplied && payload && gr::message::endpoint(message) == block::kSetting && serviceName == gr::message::serviceName(requestSequence->steps.front().request)) {
         const gr::property_map requested(gr::message::data(requestSequence->steps.front().request).value_or(gr::ValueMapView{}));
         const gr::property_map applied(*payload);
         if (std::ranges::all_of(requested, [&applied](const auto& entry) {
@@ -1201,16 +1178,23 @@ bool UiGraphModel::apply(const gr::Message& message) {
             confirmStep();
         }
     }
-    if (exportsToRestore && requestSequence && payload && clientRequestID == requestSequence->awaitedRequestID && gr::message::endpoint(message) == scheduler::kBlocksGrouped) {
-        exportsToRestore->groupUniqueName = gr::property_map(*payload).value_or<std::string>(std::string_view(gr::message::key::kUniqueName), {});
+    if (exportsToRestore && payload) {
+        const std::string_view replied   = gr::message::endpoint(message);
+        const std::string      groupName = gr::property_map(*payload).value_or<std::string>(std::string_view(gr::message::key::kUniqueName), {});
+        if (replied == scheduler::kBlocksGrouped && requestSequence && clientRequestID == requestSequence->awaitedRequestID) {
+            exportsToRestore->groupUniqueName = groupName;
+        } else if ((replied == scheduler::kBlocksUngrouped || replied == scheduler::kBlockRemoved) && groupName == exportsToRestore->groupUniqueName) {
+            exportsToRestore->groupUniqueName.clear();
+        }
     }
     if (requestSequence && !clientRequestID.empty() && clientRequestID == requestSequence->awaitedRequestID) {
-        if (payload && requestSequence->steps.front().confirmedWhenApplied && rootSchedulerRunning && !requestSequence->rollingBack) {
-            requestSequence->awaitingApplied             = true;
-            requestSequence->awaitingAppliedSinceSeconds = std::nullopt;
+        const bool rollingBack = requestSequence->phase == RequestSequence::Phase::rollingBack;
+        if (payload && requestSequence->steps.front().confirmedWhenApplied && rootSchedulerRunning && !rollingBack) {
+            requestSequence->phase               = RequestSequence::Phase::awaitingApplied;
+            requestSequence->awaitedSinceSeconds = std::nullopt;
         } else if (payload) {
             confirmStep();
-        } else if (!requestSequence->rollingBack) {
+        } else if (!rollingBack) {
             rollBackRequestSequence(payload.error().message);
             return false;
         } else {
@@ -1286,8 +1270,6 @@ bool UiGraphModel::apply(const gr::Message& message) {
     // no message processing before the initial graph contents
     if (rootBlock.blockUniqueName.empty()) {
         if (endpoint == scheduler::kSchedulerInspected) {
-            assert(gr::getProperty<std::string>(data, "block_category").value_or(std::string{}) == "ScheduledBlockGroup");
-
             // SchedulerInspected is special: knowing nothing of the flowgraph yet, its root scheduler is the top-level one
             rootBlock.blockCategoryInfo = UiGraphBlock::SchedulerBlockInfo{};
             rootBlock.blockUniqueName   = serviceName;
@@ -1305,6 +1287,7 @@ bool UiGraphModel::apply(const gr::Message& message) {
 
     if (endpoint == graph::kRegistryBlockTypes) { // the registry's, whichever graph answers
         updateKnownTypeMap(knownBlockTypes, data);
+        ++knownBlockTypesUpdateCount;
         return true;
     }
     if (endpoint == graph::kRegistrySchedulerTypes) {
@@ -1348,6 +1331,7 @@ bool UiGraphModel::apply(const gr::Message& message) {
                 replacement->storedXY = position;
             }
         }
+        requestFullUpdate(); // the reply lists none of the links GR4 carries over to the replacement
 
     } else if (endpoint == graph::kBlockInspected) {
         withBlock(uniqueName(), "requested an unknown block to be updated", [&data](UiGraphBlock& block) { block.setBlockData(data); });
@@ -1428,8 +1412,10 @@ bool UiGraphModel::apply(const gr::Message& message) {
                 block.getActiveContext();
             });
         } else if (clientRequestID.starts_with(kStoredSettingsRequest)) {
-            withBlock(serviceName, "sent the stored settings of an unknown block", [&data, context = std::string(clientRequestID.substr(kStoredSettingsRequest.size()))](UiGraphBlock& block) { //
-                block.storedSettings[context].settings = data.find_value(gr::message::key::kParameters).value_or(gr::pmt::Value{}).value_or(gr::property_map{});
+            withBlock(serviceName, "sent the stored settings of an unknown block", [&data, context = clientRequestID.substr(kStoredSettingsRequest.size())](UiGraphBlock& block) {
+                if (context.empty() || block.storedSettings.contains(context)) { // not of a context removed since
+                    block.storedSettings[std::string(context)].settings = data.find_value(gr::message::key::kParameters).value_or(gr::pmt::Value{}).value_or(gr::property_map{});
+                }
             });
         } else if (clientRequestID.starts_with(kStoredSettingEdit)) {
             withBlock(serviceName, "stored a setting of an unknown block", [&data, context = std::string(clientRequestID.substr(kStoredSettingEdit.size()))](UiGraphBlock& block) {
@@ -1544,44 +1530,64 @@ void UiGraphBlock::applySettings(const gr::property_map& data) {
     }
 }
 
-void UiGraphModel::sendRequestSequence(std::string markedOnRefusal, std::vector<RequestSequence::Step> steps) {
+bool UiGraphModel::sendRequestSequence(std::string markedOnRefusal, std::vector<RequestSequence::Step> steps) {
     if (requestSequence) {
         components::Notification::warning("The previous change is still being applied, try again.");
-        return;
+        return false;
     }
     requestSequence.emplace(RequestSequence{.markedOnRefusal = std::move(markedOnRefusal), .steps = std::move(steps) | std::views::as_rvalue | std::ranges::to<std::deque>()});
     sendNextRequestOfSequence();
+    return true;
 }
 
-std::vector<UiGraphModel::RequestSequence::Step> UiGraphModel::keepingUpstreamRunning(const std::set<std::string>& upstreamUniqueNames, std::vector<RequestSequence::Step> steps) {
+std::vector<UiGraphModel::RequestSequence::Step> UiGraphModel::turningOffDisconnectOnDone(const std::set<std::string>& upstreamUniqueNames) {
     const auto setDisconnectOnDone       = [](const std::string& uniqueName, bool value) { return makeMessage(gr::message::Command::Set, uniqueName, gr::block::property::kStagedSetting, {{"disconnect_on_done", value}}); };
     const auto finishesWithoutDownstream = [this](const std::string& uniqueName) {
         const FindBlockResult found = recursiveFindBlockByUniqueName(uniqueName);
         return found ? gr::getProperty<bool>(found.block->blockSettings, "disconnect_on_done").value_or(true) : true;
     };
-    const auto                         finishing = upstreamUniqueNames | std::views::filter(finishesWithoutDownstream) | std::ranges::to<std::vector>();
-    std::vector<RequestSequence::Step> kept;
-    for (const std::string& uniqueName : finishing) {
-        kept.push_back({.request = setDisconnectOnDone(uniqueName, false), .inverse = setDisconnectOnDone(uniqueName, true), .confirmedWhenApplied = true});
+    std::vector<RequestSequence::Step> turnedOff;
+    for (const std::string& uniqueName : upstreamUniqueNames | std::views::filter(finishesWithoutDownstream)) {
+        turnedOff.push_back({.request = setDisconnectOnDone(uniqueName, false), .inverse = setDisconnectOnDone(uniqueName, true), .confirmedWhenApplied = true});
     }
+    return turnedOff;
+}
+
+std::vector<UiGraphModel::RequestSequence::Step> UiGraphModel::keepingUpstreamRunning(const std::set<std::string>& upstreamUniqueNames, std::vector<RequestSequence::Step> steps) {
+    std::vector<RequestSequence::Step> kept         = turningOffDisconnectOnDone(upstreamUniqueNames);
+    const std::size_t                  nKeptRunning = kept.size();
     kept.append_range(std::move(steps) | std::views::as_rvalue);
-    for (const std::string& uniqueName : finishing) {
-        kept.push_back({.request = setDisconnectOnDone(uniqueName, true), .inverse = setDisconnectOnDone(uniqueName, false)});
+    for (std::size_t i = 0UZ; i < nKeptRunning; ++i) {
+        kept.push_back({.request = kept[i].inverse, .inverse = kept[i].request});
     }
     return kept;
 }
 
-namespace {
-gr::Message exportPortMessage(const std::string& groupUniqueName, const std::string& innerBlock, gr::PortDirection direction, const std::string& portName, const std::string& exportedName) { // an empty `exportedName` unexports
+gr::Message gr::od::exportPortMessage(const std::string& groupUniqueName, const std::string& innerBlock, gr::PortDirection direction, const std::string& portName, const std::string& exportedName) {
     const std::string directionName = direction == gr::PortDirection::INPUT ? "input" : "output";
-    return makeMessage(gr::message::Command::Set, groupUniqueName, gr::graph::property::kSubgraphExportPort, {{gr::message::key::kUniqueName, innerBlock}, {gr::message::key::kPortDirection, directionName}, {gr::message::key::kPortName, portName}, {gr::message::key::kExportedName, exportedName}, {gr::message::key::kExportFlag, !exportedName.empty()}});
+    return makeMessage(gr::message::Command::Set, groupUniqueName, gr::graph::property::kSubgraphExportPort, {{gr::message::key::kUniqueName, innerBlock}, {gr::message::key::kPortDirection, directionName}, {gr::message::key::kPortName, portName}, {gr::message::key::kExportedName, exportedName}, {gr::message::key::kExportFlag, !exportedName.empty()}}, innerBlock);
+}
+
+namespace {
+// the request makes `link` anew on `group`'s port `groupPortName`, the inverse removes it
+UiGraphModel::RequestSequence::Step relinkStep(const UiGraphBlock& group, const UiGraphEdge& link, const std::string& groupPortName) {
+    const SchedulerGraphPair owner      = ownersFor(group).value();
+    const auto               portNameOf = [&](const UiGraphPort& end) { return end.ownerBlock == &group ? groupPortName : end.portName; };
+    const std::string&       source     = link.edgeSourcePort->ownerBlock->blockUniqueName;
+    const std::string&       sink       = link.edgeDestinationPort->ownerBlock->blockUniqueName;
+    gr::property_map         emplaced   = emplaceEdgeData(source, portNameOf(*link.edgeSourcePort), sink, portNameOf(*link.edgeDestinationPort));
+    emplaced.insert_or_assign(std::string_view(gr::message::key::kMinBufferSize), link.edgeMinBufferSize);
+    emplaced.insert_or_assign(std::string_view(gr::message::key::kWeight), link.edgeWeight);
+    emplaced.insert_or_assign(std::string_view(gr::message::key::kEdgeName), link.edgeName);
+    return {.request = toScheduler(owner, gr::scheduler::property::kEmplaceEdge, std::move(emplaced)), //
+        .inverse     = toScheduler(owner, gr::scheduler::property::kRemoveEdge, {{gr::message::key::kDestinationBlock, sink}, {gr::message::key::kDestinationPort, portNameOf(*link.edgeDestinationPort)}})};
 }
 } // namespace
 
-void UiGraphModel::renameExportedPort(const UiGraphBlock& group, const UiGraphPort& innerPort, const std::string& oldName, const std::string& newName) {
+bool UiGraphModel::renameExportedPort(const UiGraphBlock& group, const UiGraphPort& innerPort, const std::string& oldName, const std::string& newName) {
     const std::optional<SchedulerGraphPair> owner = ownersFor(group);
     if (!owner || innerPort.ownerBlock == nullptr) {
-        return;
+        return false;
     }
     const std::string&                 innerBlock    = innerPort.ownerBlock->blockUniqueName;
     const auto                         exportMessage = [&](const std::string& exportedName) { return exportPortMessage(group.blockUniqueName, innerBlock, innerPort.portDirection, innerPort.portName, exportedName); };
@@ -1601,20 +1607,7 @@ void UiGraphModel::renameExportedPort(const UiGraphBlock& group, const UiGraphPo
     for (const UiGraphEdge* link : links) {
         steps.push_back(relinkStep(group, *link, newName));
     }
-    sendRequestSequence(innerBlock, keepingUpstreamRunning(upstream, std::move(steps)));
-}
-
-UiGraphModel::RequestSequence::Step UiGraphModel::relinkStep(const UiGraphBlock& group, const UiGraphEdge& link, const std::string& groupPortName) {
-    const SchedulerGraphPair owner      = ownersFor(group).value();
-    const auto               portNameOf = [&](const UiGraphPort& end) { return end.ownerBlock == &group ? groupPortName : end.portName; };
-    const std::string&       source     = link.edgeSourcePort->ownerBlock->blockUniqueName;
-    const std::string&       sink       = link.edgeDestinationPort->ownerBlock->blockUniqueName;
-    gr::property_map         emplaced   = emplaceEdgeData(source, portNameOf(*link.edgeSourcePort), sink, portNameOf(*link.edgeDestinationPort));
-    emplaced.insert_or_assign(std::string_view(gr::message::key::kMinBufferSize), link.edgeMinBufferSize);
-    emplaced.insert_or_assign(std::string_view(gr::message::key::kWeight), link.edgeWeight);
-    emplaced.insert_or_assign(std::string_view(gr::message::key::kEdgeName), link.edgeName);
-    return {.request = toScheduler(owner, gr::scheduler::property::kEmplaceEdge, std::move(emplaced)), //
-        .inverse     = toScheduler(owner, gr::scheduler::property::kRemoveEdge, {{gr::message::key::kDestinationBlock, sink}, {gr::message::key::kDestinationPort, portNameOf(*link.edgeDestinationPort)}})};
+    return sendRequestSequence(innerBlock, keepingUpstreamRunning(upstream, std::move(steps)));
 }
 
 std::string UiGraphModel::producingBlockOf(const UiGraphBlock* block, std::string outputPortName) {
@@ -1629,11 +1622,15 @@ std::string UiGraphModel::producingBlockOf(const UiGraphBlock* block, std::strin
     return block == nullptr ? std::string{} : block->blockUniqueName;
 }
 
-void UiGraphModel::changeRunner(const UiGraphBlock& group, std::string runnerType) {
+bool UiGraphModel::changeRunner(const UiGraphBlock& group, std::string runnerType) {
     const std::optional<SchedulerGraphPair> owner = ownersFor(group);
-    if (!owner || requestSequence || exportsToRestore) {
+    if (!owner) {
+        components::Notification::warning(std::format("{} is in no scheduler's graph: its runner stays.", group.blockName));
+        return false;
+    }
+    if (requestSequence || exportsToRestore) {
         components::Notification::warning("The previous change is still being applied, try again.");
-        return;
+        return false;
     }
     const UiGraphBlock* const                  holder = exportsHolderOf(group);
     std::vector<ExportsToRestore::OuterExport> outerExports;
@@ -1650,14 +1647,13 @@ void UiGraphModel::changeRunner(const UiGraphBlock& group, std::string runnerTyp
     }
     if (std::ranges::any_of(outerExports, [holder](const auto& outer) { return isExportedFurther(*holder, outer.names.exportedName); })) {
         components::Notification::warning(std::format("A port of {} is exported two groups further, which a new runner cannot keep.", group.blockName));
-        return;
+        return false;
     }
-    const bool holdsNoBlocks = group.childBlocks.empty() || (group.isScheduler() && group.childBlocks.front()->childBlocks.empty());
-    if (holdsNoBlocks) {
+    const UiGraphBlock& memberGraph = graphOf(group);
+    if (memberGraph.childBlocks.empty()) {
         components::Notification::warning(std::format("{} holds no blocks to group anew.", group.blockName));
-        return;
+        return false;
     }
-    const UiGraphBlock&        memberGraph = group.isScheduler() ? *group.childBlocks.front() : group;
     gr::Tensor<gr::pmt::Value> members(gr::extents_from, {memberGraph.childBlocks.size()});
     std::ranges::transform(memberGraph.childBlocks, members.begin(), [](const auto& member) { return gr::pmt::Value(member->blockUniqueName); });
     const auto placeOf = [](const UiGraphBlock& block) { // `storedXY` follows the editor, `ui_constraints` only the last save
@@ -1675,7 +1671,7 @@ void UiGraphModel::changeRunner(const UiGraphBlock& group, std::string runnerTyp
     }
     const auto groupMessage = [&](std::string type) {
         gr::property_map properties;
-        if (group.isScheduler() && type != "gr::Graph" && type != "gr::DeviceGroup") { // schedulers share their settings, a graph and a device group have none of them
+        if (group.isScheduler() && type != "gr::Graph" && type != kDeviceGroupType) { // schedulers share their settings, a graph and a device group have none of them
             for (const auto& [key, value] : group.blockSettings) {
                 if (key != "unique_name" && !key.starts_with('_')) {
                     properties.insert_or_assign(key, value);
@@ -1707,18 +1703,13 @@ void UiGraphModel::changeRunner(const UiGraphBlock& group, std::string runnerTyp
     const std::string currentType = runnerTypeOf(group);
     steps.push_back({.request = toScheduler(*owner, gr::scheduler::property::kUngroupBlocks, {{gr::message::key::kUniqueName, group.blockUniqueName}}), .inverse = groupMessage(currentType)});
     steps.push_back({.request = groupMessage(std::move(runnerType)), .inverse = {}});
-    const std::size_t nChangeSteps = steps.size();
-    steps                          = keepingUpstreamRunning(upstream, std::move(steps));
-    const std::size_t nKeptRunning = (steps.size() - nChangeSteps) / 2UZ;
 
-    exportsToRestore = ExportsToRestore{.groupUniqueName = group.blockUniqueName, .groupPlace = group.storedXY, .exports = {}, .outerExports = std::move(outerExports), .resumeDisconnectOnDone = {}};
-    for (RequestSequence::Step& turnOff : steps | std::views::take(nKeptRunning)) {
-        turnOff.inverse = {}; // an outer link is missing until the restore: it turns them on again
+    exportsToRestore                             = ExportsToRestore{.groupUniqueName = group.blockUniqueName, .groupPlace = group.storedXY, .exports = {}, .outerExports = std::move(outerExports), .resumeDisconnectOnDone = {}};
+    std::vector<RequestSequence::Step> turnedOff = turningOffDisconnectOnDone(upstream);
+    for (RequestSequence::Step& turnOff : turnedOff) { // an outer link is missing until the restore: it turns them on again
+        exportsToRestore->resumeDisconnectOnDone.push_back(std::exchange(turnOff.inverse, {}));
     }
-    for (RequestSequence::Step& turnOn : steps | std::views::drop(steps.size() - nKeptRunning)) {
-        exportsToRestore->resumeDisconnectOnDone.push_back(std::move(turnOn.request));
-    }
-    steps.resize(steps.size() - nKeptRunning);
+    steps.insert(steps.begin(), std::make_move_iterator(turnedOff.begin()), std::make_move_iterator(turnedOff.end()));
     for (const auto& [direction, exports] : {std::pair{gr::PortDirection::INPUT, &group.exportedInputPorts}, std::pair{gr::PortDirection::OUTPUT, &group.exportedOutputPorts}}) {
         for (const auto& [blockUniqueName, names] : *exports) {
             for (const UiGraphBlock::PortNameMapper& name : names) {
@@ -1726,7 +1717,7 @@ void UiGraphModel::changeRunner(const UiGraphBlock& group, std::string runnerTyp
             }
         }
     }
-    sendRequestSequence(group.blockUniqueName, std::move(steps));
+    return sendRequestSequence(group.blockUniqueName, std::move(steps));
 }
 
 void UiGraphModel::restoreExportsAfterRegroup() {
@@ -1738,8 +1729,11 @@ void UiGraphModel::restoreExportsAfterRegroup() {
         std::ranges::for_each(exportsToRestore->resumeDisconnectOnDone, [this](gr::Message& turnOn) { sendMessage(std::move(turnOn)); });
         exportsToRestore.reset();
     };
-    if (group == nullptr) {
+    if (exportsToRestore->groupUniqueName.empty()) {
         finish();
+        return;
+    }
+    if (group == nullptr) { // a nested scheduler shows its new group only with its own inspection
         return;
     }
     if (!group->storedXY) {
@@ -1751,8 +1745,7 @@ void UiGraphModel::restoreExportsAfterRegroup() {
     if (!exportsToRestore->exports.empty()) {
         const ExportsToRestore::Export saved = exportsToRestore->exports.back();
         exportsToRestore->exports.pop_back();
-        UiGraphBlock&       memberGraph = group->isScheduler() ? *group->childBlocks.front() : *group;
-        const UiGraphBlock* member      = memberGraph.findBlockByUniqueName(saved.blockUniqueName);
+        const UiGraphBlock* member      = graphOf(*group).findBlockByUniqueName(saved.blockUniqueName);
         const auto          currentName = [&] {
             const auto& exports  = saved.direction == gr::PortDirection::INPUT ? group->exportedInputPorts : group->exportedOutputPorts;
             const auto  ofMember = exports.find(saved.blockUniqueName);
@@ -1800,25 +1793,36 @@ void UiGraphModel::rollBackRequestSequence(std::string_view reason) {
         marked.block->errorSinceSeconds = uiSeconds();
     }
     components::Notification::error(std::format("Received an error: {}\n", reason));
-    requestSequence->rollingBack = true;
-    const auto hasInverse        = [](const gr::Message& inverse) { return !gr::message::endpoint(inverse).empty(); };
-    requestSequence->steps       = requestSequence->confirmedInverses | std::views::reverse | std::views::filter(hasInverse) | std::views::transform([](const gr::Message& inverse) { return RequestSequence::Step{.request = inverse, .inverse = {}}; }) | std::ranges::to<std::deque>();
+    requestSequence->phase = RequestSequence::Phase::rollingBack;
+    const auto hasInverse  = [](const gr::Message& inverse) { return !gr::message::endpoint(inverse).empty(); };
+    requestSequence->steps = requestSequence->confirmedInverses | std::views::reverse | std::views::filter(hasInverse) | std::views::transform([](const gr::Message& inverse) { return RequestSequence::Step{.request = inverse, .inverse = {}}; }) | std::ranges::to<std::deque>();
     sendNextRequestOfSequence();
 }
 
-void UiGraphModel::expireAwaitedSetting(double nowSeconds) {
+void UiGraphModel::expireAwaitedRequest(double nowSeconds) {
     constexpr double kAppliedSettingTimeoutSeconds = 2.;
-    if (!requestSequence || !requestSequence->awaitingApplied) {
+    constexpr double kReplyTimeoutSeconds          = 5.;
+    if (!requestSequence) {
         return;
     }
-    const double sinceSeconds                    = requestSequence->awaitingAppliedSinceSeconds.value_or(nowSeconds);
-    requestSequence->awaitingAppliedSinceSeconds = sinceSeconds;
-    if (nowSeconds - sinceSeconds < kAppliedSettingTimeoutSeconds) {
+    const double sinceSeconds            = requestSequence->awaitedSinceSeconds.value_or(nowSeconds);
+    requestSequence->awaitedSinceSeconds = sinceSeconds;
+    const bool awaitsApplied             = requestSequence->phase == RequestSequence::Phase::awaitingApplied;
+    if (nowSeconds - sinceSeconds < (awaitsApplied ? kAppliedSettingTimeoutSeconds : kReplyTimeoutSeconds)) {
         return;
     }
-    requestSequence->awaitingApplied = false;
-    requestSequence->confirmedInverses.push_back(std::move(requestSequence->steps.front().inverse)); // staged already: undone with the rest
     const std::string blockName(gr::message::serviceName(requestSequence->steps.front().request));
+    if (requestSequence->phase == RequestSequence::Phase::rollingBack) {
+        components::Notification::error(std::format("Could not undo a refused change: {} did not answer\n", blockName));
+        requestSequence.reset();
+        requestFullUpdate();
+        return;
+    }
+    if (!awaitsApplied) { // perhaps never applied: its inverse could be refused, which would end the roll-back
+        rollBackRequestSequence(std::format("{} did not answer in time; the change is undone", blockName));
+        return;
+    }
+    requestSequence->confirmedInverses.push_back(std::move(requestSequence->steps.front().inverse)); // staged already: undone with the rest
     rollBackRequestSequence(std::format("{} is idle and did not apply its setting; nothing was changed", blockName));
 }
 
@@ -1827,18 +1831,11 @@ void UiGraphModel::sendNextRequestOfSequence() {
         requestSequence.reset();
         return;
     }
-    requestSequence->awaitedRequestID = std::format("sequence {}", ++_lastRequestSequenceId);
-    gr::Message& request              = requestSequence->steps.front().request;
+    requestSequence->awaitedRequestID    = std::format("sequence {}", ++_lastRequestSequenceId);
+    requestSequence->awaitedSinceSeconds = std::nullopt;
+    gr::Message& request                 = requestSequence->steps.front().request;
     request.insert_or_assign(std::string_view(gr::message::key::kClientRequestID), requestSequence->awaitedRequestID);
     sendMessage(request);
-}
-
-const UiGraphBlock* gr::od::exportsHolderOf(const UiGraphBlock& block) {
-    const UiGraphBlock* graph = block.parentBlock;
-    if (graph == nullptr) {
-        return nullptr;
-    }
-    return graph->parentBlock != nullptr && graph->parentBlock->isScheduler() ? graph->parentBlock : graph;
 }
 
 bool gr::od::isExportedFurther(const UiGraphBlock& group, std::string_view portName) {
@@ -1867,18 +1864,94 @@ gr::property_map gr::od::emplaceEdgeData(std::string sourceBlock, std::string so
     };
 }
 
+std::optional<gr::od::DeclaredPorts> gr::od::portsOf(const gr::BlockRegistry& registry, std::string_view type) {
+    const auto made = registry.create(type, {});
+    if (!made || *made == nullptr) {
+        return std::nullopt;
+    }
+    const auto declaredOf = [](gr::BlockModel::DynamicPorts& ports) {
+        std::vector<DeclaredPort> declared;
+        for (const auto& portOrCollection : ports) {
+            if (const auto* port = std::get_if<gr::DynamicPort>(&portOrCollection)) {
+                declared.push_back({.name = std::string(port->metaInfo.name), .type = port->typeName()});
+                continue;
+            }
+            const auto& collection = std::get<gr::BlockModel::NamedPortCollection>(portOrCollection);
+            for (const auto& [member, port] : std::views::zip(std::views::iota(0UZ), collection.ports)) {
+                declared.push_back({.name = std::format("{}#{}", collection.name, member), .type = port.typeName()});
+            }
+        }
+        return declared;
+    };
+    return DeclaredPorts{.inputs = declaredOf((*made)->dynamicInputPorts()), .outputs = declaredOf((*made)->dynamicOutputPorts())};
+}
+
+std::vector<std::string> gr::od::convertersOf(const gr::BlockRegistry& registry, const std::map<std::string, std::set<std::string>>& knownBlockTypes, std::string_view from, std::string_view to) {
+    constexpr std::string_view kConverterNamespace = "gr::blocks::type::converter::";
+    std::vector<std::string>   converters;
+    for (const auto& [baseType, parametrizations] : knownBlockTypes) {
+        if (!baseType.starts_with(kConverterNamespace)) {
+            continue;
+        }
+        for (const std::string& parametrization : parametrizations) {
+            const std::string type  = baseType + parametrization;
+            const auto        ports = portsOf(registry, type);
+            if (ports && ports->inputs.size() == 1UZ && ports->outputs.size() == 1UZ && ports->inputs.front().type == from && ports->outputs.front().type == to) {
+                converters.push_back(type);
+            }
+        }
+    }
+    const auto isPlainCast = [kConverterNamespace](const std::string& type) { return withoutTemplateArguments(type) == std::format("{}Convert", kConverterNamespace); };
+    std::ranges::sort(converters, {}, [&isPlainCast](const std::string& type) { return std::pair{!isPlainCast(type), type}; });
+    return converters;
+}
+
+bool gr::od::isOwnSetting(const UiGraphBlock& block, std::string_view key) { return block.blockSettingsMetaInformation.contains(std::string(key)) && !std::ranges::contains(kSettingsOutsideContexts, key); }
+
+std::optional<gr::property_map> gr::od::settingsKeptOf(const gr::BlockRegistry& registry, const UiGraphBlock& block, std::string_view type) {
+    const auto made = registry.create(type, {});
+    if (!made || *made == nullptr) {
+        return std::nullopt;
+    }
+    std::ignore                      = (*made)->settings().init(); // a block outside a graph stores its defaults only here
+    const gr::property_map& defaults = (*made)->settings().defaultParameters();
+    gr::property_map        kept;
+    for (const auto& [key, value] : block.blockSettings) {
+        if (const auto byDefault = defaults.find(key); isOwnSetting(block, key) && byDefault != defaults.end() && (*byDefault).second != value) {
+            kept.insert_or_assign(key, value);
+        }
+    }
+    return kept;
+}
+
+std::expected<std::vector<std::string>, std::string> gr::od::linkCheck(const UiGraphPort& source, const UiGraphPort& sink, const std::function<std::vector<std::string>(std::string_view from, std::string_view to)>& convertersBetween) {
+    if (source.portDirection != gr::PortDirection::OUTPUT || sink.portDirection != gr::PortDirection::INPUT) {
+        return std::unexpected("A link runs from an output to an input.");
+    }
+    if (auto refusal = regionLinkRefusal(source, sink)) {
+        return std::unexpected(std::move(*refusal));
+    }
+    if (source.portType.empty() || sink.portType.empty() || source.portType == sink.portType) {
+        return std::vector<std::string>{};
+    }
+    auto converters = convertersBetween(source.portType, sink.portType);
+    if (converters.empty()) {
+        return std::unexpected(std::format("'{}' {} gives {} where '{}' {} takes {}, and no registered converter turns one into the other.", source.ownerBlock->blockName, source.portName, source.portType, sink.ownerBlock->blockName, sink.portName, sink.portType));
+    }
+    return converters;
+}
+
 std::unique_ptr<UiGraphBlock> UiGraphModel::makeGraphBlock(UiGraphBlock* parent, const gr::property_map& blockData, const std::string& ownerSchedulerUniqueName, const std::string& ownerGraphUniqueName) {
     auto newBlock = std::make_unique<UiGraphBlock>(/*owner*/ this, /*parentBlock*/ parent);
     updateFieldFrom(newBlock->blockUniqueName, blockData, {}, gr::serialization_fields::kBlockUniqueName);
-    updateFieldFrom(newBlock->blockCategory, blockData, {}, gr::serialization_fields::kBlockCategory);
 
-    const bool runsMembersFromItsWork = gr::getProperty<std::string>(blockData, "scheduler", "id").value_or(std::string{}) == "gr::DeviceGroup"; // no scheduler endpoints: its members are reached like a graph's
-    if (newBlock->blockCategory == "TransparentBlockGroup" || runsMembersFromItsWork) {
+    const auto runner = gr::getProperty<std::string>(blockData, "scheduler", "id");
+    if (runner && *runner != kDeviceGroupType) { // a device group has no scheduler endpoints: its members are reached like a graph's
+        newBlock->blockCategoryInfo = UiGraphBlock::SchedulerBlockInfo{};
+
+    } else if (runner || blockData.contains("graph"s) || blockData.contains("children"s)) {
         newBlock->blockCategoryInfo = UiGraphBlock::GraphBlockInfo{//
             .ownerSchedulerUniqueName = ownerSchedulerUniqueName};
-
-    } else if (newBlock->blockCategory == "ScheduledBlockGroup") {
-        newBlock->blockCategoryInfo = UiGraphBlock::SchedulerBlockInfo{};
 
     } else {
         newBlock->blockCategoryInfo = UiGraphBlock::NormalBlockInfo{//
@@ -1891,12 +1964,13 @@ std::unique_ptr<UiGraphBlock> UiGraphModel::makeGraphBlock(UiGraphBlock* parent,
     return newBlock;
 }
 
-gr::Message gr::od::replaceBlockMessage(const SchedulerGraphPair& owner, const UiGraphBlock& block, std::string type) {
-    gr::property_map replacement{{gr::message::key::kUniqueName, block.blockUniqueName}, {gr::message::key::kType, std::move(type)}, {gr::message::key::kProperties, gr::property_map{{"name", block.blockName}}}};
+gr::Message gr::od::replaceBlockMessage(const SchedulerGraphPair& owner, const UiGraphBlock& block, std::string type, gr::property_map settings) {
+    settings.insert_or_assign(std::string_view("name"), block.blockName);
+    gr::property_map replacement{{gr::message::key::kUniqueName, block.blockUniqueName}, {gr::message::key::kType, std::move(type)}, {gr::message::key::kProperties, std::move(settings)}};
     return toScheduler(owner, gr::scheduler::property::kReplaceBlock, std::move(replacement), block.blockUniqueName);
 }
 
-std::string gr::od::runnerTypeOf(const UiGraphBlock& group) { return group.isGraph() && group.blockTypeName != "gr::DeviceGroup" ? "gr::Graph" : group.blockTypeName; }
+std::string gr::od::runnerTypeOf(const UiGraphBlock& group) { return group.isGraph() && group.blockTypeName != kDeviceGroupType ? "gr::Graph" : group.blockTypeName; }
 
 std::string gr::od::runnerName(std::string_view groupType) {
     const auto afterLastColon = [](std::string_view name) {
@@ -1909,7 +1983,7 @@ std::string gr::od::runnerName(std::string_view groupType) {
     if (baseType == "gr::Graph") {
         return "with parent";
     }
-    if (baseType == "gr::DeviceGroup") {
+    if (baseType == kDeviceGroupType) {
         return "on its compute domain";
     }
     if (const auto policy = gr::meta::parseEnum<gr::scheduler::ExecutionPolicy>(policyName)) {
@@ -2015,13 +2089,27 @@ gr::Tensor<gr::pmt::Value> fieldsOf(const gr::pmt::Value& row) {
 
 std::string textOf(const gr::Tensor<gr::pmt::Value>& fields, std::size_t index) { return index < fields.size() ? fields.data()[index].value_or(std::string{}) : std::string{}; }
 
-gr::pmt::Value linkValue(const gr::od::BlockPort& from, const gr::od::BlockPort& to) {
-    gr::Tensor<gr::pmt::Value> fields;
-    for (const std::string& field : {from.block, from.port, to.block, to.port}) {
-        fields.push_back(gr::pmt::Value(field));
+gr::pmt::Value rowOf(std::initializer_list<std::string> fields) {
+    gr::Tensor<gr::pmt::Value> row;
+    for (const std::string& field : fields) {
+        row.push_back(gr::pmt::Value(field));
     }
-    return gr::pmt::Value(std::move(fields));
+    return gr::pmt::Value(std::move(row));
 }
+
+gr::pmt::Value linkValue(const gr::od::BlockPort& from, const gr::od::BlockPort& to) { return rowOf({from.block, from.port, to.block, to.port}); }
+
+gr::od::BlockPort blockPortOf(const gr::od::UiGraphPort& port) { return {port.ownerBlock->blockName, port.portName}; }
+
+std::size_t branchIndexOf(const gr::od::UiGraphPort& headPort) { return headPort.subIndex.value_or(0UZ); }
+
+bool isKnownType(const std::map<std::string, std::set<std::string>>& knownBlockTypes, std::string_view type) {
+    const std::size_t split = type.find('<');
+    const auto        known = knownBlockTypes.find(std::string(type.substr(0UZ, split)));
+    return known != knownBlockTypes.end() && known->second.contains(split == std::string_view::npos ? std::string{} : std::string(type.substr(split)));
+}
+
+bool isConstantSelector(const gr::od::UiGraphBlock& block) { return block.blockTypeName == kSelectorType && gr::getProperty<std::string>(block.blockSettings, "signal_type").value_or("") == "Const"; }
 
 std::string unusedName(const std::set<std::string>& taken, const std::string& wanted) {
     std::string name = wanted;
@@ -2035,8 +2123,8 @@ bool isContextDemux(std::string_view type) { return type.starts_with("gr::basic:
 
 std::pair<std::string, std::string> headTypeOf(gr::od::RegionKind kind, std::string_view sampleType) { // base type and parametrization, as knownBlockTypes holds them
     switch (kind) {
-    case gr::od::RegionKind::Loop: return {"gr::basic::Loop", std::format("<{}>", sampleType)};
-    case gr::od::RegionKind::Case: return {"gr::basic::Case", std::format("<{}>", sampleType)};
+    case gr::od::RegionKind::Loop: return {std::string(kLoopType), std::format("<{}>", sampleType)};
+    case gr::od::RegionKind::Case: return {std::string(kCaseType), std::format("<{}>", sampleType)};
     case gr::od::RegionKind::PerContext: return {"gr::basic::Demux", std::format("<{}, 0, gr::basic::Routing::context>", sampleType)};
     }
     std::unreachable();
@@ -2073,8 +2161,9 @@ std::expected<void, std::string> editLaneContexts(gr::Tensor<gr::pmt::Value>& me
         return edited;
     }
     headParameters["contexts"] = std::move(contexts);
-    headBlock["parameters"]    = std::move(headParameters);
-    *head                      = gr::pmt::Value(std::move(headBlock));
+    headParameters.erase("out"); // follows from the contexts
+    headBlock["parameters"] = std::move(headParameters);
+    *head                   = gr::pmt::Value(std::move(headBlock));
     return {};
 }
 
@@ -2124,6 +2213,34 @@ std::optional<std::expected<void, std::string>> editGraphHolding(gr::property_ma
     return std::nullopt;
 }
 
+// in the graph map holding that block, the top graph for an empty name
+std::expected<void, std::string> editGraphOf(gr::property_map& flowGraph, const std::string& blockUniqueName, const GraphEdit& edit) {
+    if (blockUniqueName.empty()) {
+        return edit(flowGraph);
+    }
+    return editGraphHolding(flowGraph, blockUniqueName, edit).value_or(std::unexpected(std::format("The flow graph does not hold '{}'.", blockUniqueName)));
+}
+
+void editParametersOf(gr::property_map& block, const auto& edit) { // a group run by a scheduler keeps them under `scheduler`, which GR4 reads last
+    const bool inScheduler = block.contains("scheduler");
+    auto       holder      = inScheduler ? block.value_or<gr::property_map>("scheduler", {}) : gr::property_map{};
+    auto&      owner       = inScheduler ? holder : block;
+    auto       parameters  = owner.value_or<gr::property_map>("parameters", {});
+    edit(parameters);
+    owner["parameters"] = std::move(parameters);
+    if (inScheduler) {
+        block["scheduler"] = std::move(holder);
+    }
+}
+
+void editUiConstraintsOf(gr::property_map& block, const auto& edit) {
+    editParametersOf(block, [&edit](gr::property_map& parameters) {
+        auto constraints = parameters.value_or<gr::property_map>("ui_constraints", {});
+        edit(constraints);
+        parameters["ui_constraints"] = std::move(constraints);
+    });
+}
+
 void visitBlocksOf(gr::property_map& graph, const std::function<void(gr::property_map&)>& visit) {
     auto blocks = listOf(graph, "blocks");
     for (auto& blockValue : blocks) {
@@ -2140,17 +2257,37 @@ void visitBlocksOf(gr::property_map& graph, const std::function<void(gr::propert
 }
 } // namespace
 
+void UiGraphModel::saveUiConstraints(gr::property_map& graphData) {
+    visitBlocksOf(graphData, [this](gr::property_map& block) {
+        const auto found    = recursiveFindBlockByUniqueName(block.value_or<std::string>("unique_name", {}));
+        const auto position = found ? found.block->storedXY : std::nullopt;
+        const bool isPlaced = position && std::isfinite(position->x) && std::isfinite(position->y);
+        if (!isPlaced && !(found && found.block->unconfirmedUiConstraints)) {
+            return;
+        }
+        editUiConstraintsOf(block, [&](gr::property_map& constraints) {
+            for (const auto& [key, value] : found.block->unconfirmedUiConstraints.value_or(gr::property_map{})) {
+                constraints.insert_or_assign(key, value); // GR4 may save before it applies the Set
+            }
+            if (isPlaced) {
+                constraints["x"] = position->x;
+                constraints["y"] = position->y;
+            }
+        });
+    });
+}
+
 std::vector<std::string> gr::od::blocksWithStoredContexts(gr::property_map flowGraph) {
     std::vector<std::string> names;
     visitBlocksOf(flowGraph, [&names](gr::property_map& block) {
         if (!listOf(block, "ctx_parameters").empty()) {
-            names.push_back(block.value_or<gr::property_map>("parameters", {}).value_or<std::string>("name", {}));
+            names.push_back(block.value_or<std::string>("unique_name", {}));
         }
     });
     return names;
 }
 
-void gr::od::withDefaultContextValues(gr::property_map& flowGraph, const std::map<std::string, gr::property_map, std::less<>>& valuesByBlockName) {
+void gr::od::withDefaultContextValues(gr::property_map& flowGraph, const std::map<std::string, gr::property_map, std::less<>>& valuesByUniqueName) {
     const auto isOutsideContexts = [](const auto& entry) { return std::ranges::contains(kSettingsOutsideContexts, std::string_view(entry.first)); };
     visitBlocksOf(flowGraph, [&](gr::property_map& block) {
         auto contexts = listOf(block, "ctx_parameters");
@@ -2166,8 +2303,8 @@ void gr::od::withDefaultContextValues(gr::property_map& flowGraph, const std::ma
         }
 
         auto       parameters = block.value_or<gr::property_map>("parameters", {});
-        const auto values     = valuesByBlockName.find(parameters.value_or<std::string>("name", {}));
-        if (values == valuesByBlockName.end()) {
+        const auto values     = valuesByUniqueName.find(block.value_or<std::string>("unique_name", {}));
+        if (values == valuesByUniqueName.end()) {
             return;
         }
         for (const auto& entry : values->second | std::views::filter(std::not_fn(isOutsideContexts))) {
@@ -2181,10 +2318,10 @@ const gr::od::UiGraphBlock* gr::od::regionHead(const UiGraphBlock& group) {
     if (!group.isGraph()) {
         return nullptr;
     }
-    const bool isDeviceGroup = group.blockTypeName == "gr::DeviceGroup";
+    const bool isDeviceGroup = group.blockTypeName == kDeviceGroupType;
     const auto isHead        = [&](const auto& member) {
         if (isDeviceGroup) {
-            return member->blockTypeName.starts_with("gr::basic::Loop<") || member->blockTypeName.starts_with("gr::basic::Case<");
+            return withoutTemplateArguments(member->blockTypeName) == kLoopType || withoutTemplateArguments(member->blockTypeName) == kCaseType;
         }
         const auto exported = group.exportedInputPorts.find(member->blockUniqueName);
         return isContextDemux(member->blockTypeName) && exported != group.exportedInputPorts.end() && std::ranges::contains(exported->second, "in", &UiGraphBlock::PortNameMapper::internalName);
@@ -2203,10 +2340,10 @@ std::string_view gr::od::regionNounOf(RegionKind kind) {
 }
 
 gr::od::RegionKind gr::od::regionKindOf(const UiGraphBlock& head) {
-    if (head.blockTypeName.starts_with("gr::basic::Loop<")) {
+    if (withoutTemplateArguments(head.blockTypeName) == kLoopType) {
         return RegionKind::Loop;
     }
-    return head.blockTypeName.starts_with("gr::basic::Case<") ? RegionKind::Case : RegionKind::PerContext;
+    return withoutTemplateArguments(head.blockTypeName) == kCaseType ? RegionKind::Case : RegionKind::PerContext;
 }
 
 std::vector<std::string> gr::od::laneContextsOf(const UiGraphBlock& head) {
@@ -2234,13 +2371,12 @@ std::expected<gr::od::RegionPlan, std::string> gr::od::regionPlanOf(std::span<co
         }
     }
     for (const auto& child : parent.childBlocks) {
-        if (std::ranges::count(parent.childBlocks, child->blockName, [](const auto& other) { return other->blockName; }) > 1) {
+        if (std::ranges::count(parent.childBlocks, child->blockName, &UiGraphBlock::blockName) > 1) {
             return std::unexpected(std::format("Two blocks here are named '{}': rename one first.", child->blockName));
         }
     }
     const auto indexOf  = [members](const UiGraphBlock* block) { return static_cast<std::size_t>(std::ranges::distance(members.begin(), std::ranges::find(members, block))); };
     const auto isMember = [&](const UiGraphBlock* block) { return indexOf(block) < members.size(); };
-    const auto portOf   = [](const UiGraphPort& port) { return BlockPort{port.ownerBlock->blockName, port.portName}; };
 
     std::vector<const UiGraphEdge*> incoming;
     std::vector<const UiGraphEdge*> outgoing;
@@ -2267,14 +2403,14 @@ std::expected<gr::od::RegionPlan, std::string> gr::od::regionPlanOf(std::span<co
         return std::unexpected("The blocks take values from more than one outside port: a region has one input.");
     }
 
-    RegionPlan plan{.kind = kind, .memberUniqueName = members.front()->blockUniqueName, .regionName = "region", .source = portOf(source)};
+    RegionPlan plan{.kind = kind, .memberUniqueName = members.front()->blockUniqueName, .regionName = "region", .source = blockPortOf(source)};
     for (const std::size_t chain : std::set(chainOf.begin(), chainOf.end())) {
         const auto         inChain      = [&](const UiGraphBlock* block) { return isMember(block) && chainOf[indexOf(block)] == chain; };
         auto               chainMembers = members | std::views::filter(inChain);
         const std::string  firstName    = (*chainMembers.begin())->blockName;
         RegionPlan::Branch branch{.members = chainMembers | std::views::transform(&UiGraphBlock::blockName) | std::ranges::to<std::vector>()};
         for (const UiGraphEdge* edge : incoming | std::views::filter([&](const UiGraphEdge* e) { return inChain(e->edgeDestinationPort->ownerBlock); })) {
-            branch.entries.push_back(portOf(*edge->edgeDestinationPort));
+            branch.entries.push_back(blockPortOf(*edge->edgeDestinationPort));
         }
         if (branch.entries.empty()) {
             return std::unexpected(std::format("'{}' takes no value from outside: each chain starts at the region's input.", firstName));
@@ -2299,12 +2435,12 @@ std::expected<gr::od::RegionPlan, std::string> gr::od::regionPlanOf(std::span<co
             }
             exit = unlinked.front();
         }
-        branch.exit = portOf(*exit);
+        branch.exit = blockPortOf(*exit);
         if (kind != RegionKind::PerContext && exit->portType != source.portType) { // a lane's result leaves the region, a loop's or branch's returns into its head
             return std::unexpected(std::format("'{}' hands back {} where the region takes {}.", exit->ownerBlock->blockName, exit->portType, source.portType));
         }
         for (const UiGraphEdge* edge : leaving) {
-            plan.sinks.push_back(portOf(*edge->edgeDestinationPort));
+            plan.sinks.push_back(blockPortOf(*edge->edgeDestinationPort));
         }
         plan.branches.insert(leaving.empty() ? plan.branches.end() : plan.branches.begin(), std::move(branch));
     }
@@ -2318,14 +2454,13 @@ std::expected<gr::od::RegionPlan, std::string> gr::od::regionPlanOf(std::span<co
     const auto [baseType, parametrization] = headTypeOf(kind, source.portType);
     const auto known                       = knownBlockTypes.find(baseType);
     if (knownBlockTypes.empty()) {
-        return std::unexpected("The block types are not loaded yet: refresh the graph from the canvas menu.");
+        return std::unexpected(std::string(kBlockTypesNotLoaded));
     }
     if (known == knownBlockTypes.end() || !known->second.contains(parametrization)) {
         return std::unexpected(std::format("{} has no {} version.", baseType, parametrization));
     }
-    const auto generators = knownBlockTypes.find("gr::basic::SignalGenerator");
-    if (kind == RegionKind::Case && (generators == knownBlockTypes.end() || !generators->second.contains("<uint32>"))) {
-        return std::unexpected("A case needs gr::basic::SignalGenerator<uint32> to select its branch.");
+    if (kind == RegionKind::Case && !isKnownType(knownBlockTypes, kSelectorType)) {
+        return std::unexpected(std::format("A case needs {} to select its branch.", kSelectorType));
     }
     plan.headType = baseType + parametrization;
     for (const std::string& live : members | std::views::transform(&UiGraphBlock::liveContextsSeen) | std::views::join) {
@@ -2360,14 +2495,7 @@ std::expected<void, std::string> gr::od::withRegion(gr::property_map& flowGraph,
         const bool                 isLanes  = plan.kind == RegionKind::PerContext;
         const std::string          headName = unusedName(memberNames, std::string(regionNounOf(plan.kind)));
         gr::Tensor<gr::pmt::Value> exportedPorts;
-        const auto                 exportPort = [&exportedPorts](const std::string& block, const char* direction, const std::string& port, const std::string& name) {
-            gr::Tensor<gr::pmt::Value> exported;
-            for (const std::string& field : {block, std::string(direction), port, name}) {
-                exported.push_back(gr::pmt::Value(field));
-            }
-            exportedPorts.push_back(gr::pmt::Value(std::move(exported)));
-        };
-        exportPort(headName, "INPUT", "in", "in");
+        exportedPorts.push_back(rowOf({headName, "INPUT", "in", "in"}));
         std::string resultName = "result";
         if (isLanes) { // the chain once per context, each copy named for its context; the stored contexts of its blocks come along
             const RegionPlan::Branch& chain = plan.branches.front();
@@ -2401,7 +2529,7 @@ std::expected<void, std::string> gr::od::withRegion(gr::property_map& flowGraph,
                 for (const BlockPort& entry : chain.entries) {
                     laneLinks.push_back(linkValue({headName, std::format("out#{}", k)}, renamed(entry)));
                 }
-                exportPort(renamed(chain.exit).block, "OUTPUT", chain.exit.port, laneNameOf(chain.exit.port, {}, context));
+                exportedPorts.push_back(rowOf({renamed(chain.exit).block, "OUTPUT", chain.exit.port, laneNameOf(chain.exit.port, {}, context)}));
             }
             resultName  = laneNameOf(chain.exit.port, {}, contexts.front());
             innerBlocks = std::move(laneBlocks);
@@ -2409,7 +2537,7 @@ std::expected<void, std::string> gr::od::withRegion(gr::property_map& flowGraph,
             innerBlocks.push_back(gr::pmt::Value(gr::property_map{{"id", plan.headType}, {"parameters", gr::property_map{{"name", headName}, {"contexts", std::move(contextList)}}}}));
         } else {
             gr::property_map headParameters{{"name", headName}};
-            headParameters[isCase ? "n_branches" : "max_iterations"] = isCase ? static_cast<gr::Size_t>(plan.branches.size()) : gr::Size_t{1U};
+            headParameters[isCase ? "out" : "max_iterations"] = isCase ? static_cast<gr::Size_t>(plan.branches.size()) : gr::Size_t{1U};
             innerBlocks.push_back(gr::pmt::Value(gr::property_map{{"id", plan.headType}, {"parameters", std::move(headParameters)}}));
             for (const auto& [k, branch] : std::views::zip(std::views::iota(0UZ), plan.branches)) {
                 const std::string collectionIndex = isCase ? std::format("#{}", k) : std::string{};
@@ -2422,12 +2550,12 @@ std::expected<void, std::string> gr::od::withRegion(gr::property_map& flowGraph,
                 auto taken = memberNames;
                 taken.insert(headName);
                 const std::string selectorName = unusedName(taken, "selector");
-                innerBlocks.push_back(gr::pmt::Value(gr::property_map{{"id", std::string("gr::basic::SignalGenerator<uint32>")}, {"parameters", gr::property_map{{"name", selectorName}, {"signal_type", std::string("Const")}, {"amplitude", 0.f}, {"sample_rate", kSelectorSampleRate}}}}));
+                innerBlocks.push_back(gr::pmt::Value(gr::property_map{{"id", std::string(kSelectorType)}, {"parameters", gr::property_map{{"name", selectorName}, {"signal_type", std::string("Const")}, {"amplitude", 0.f}, {"sample_rate", kSelectorSampleRate}}}}));
                 gr::Tensor<gr::pmt::Value> selectLink = linkValue({selectorName, "out"}, {headName, "select"}).value_or(gr::Tensor<gr::pmt::Value>{});
                 selectLink.push_back(gr::pmt::Value(gr::Size_t{1U})); // GR4 rounds it up to one page, 1024 values: a changed selector reaches the case after those, not after 65536
                 innerLinks.push_back(gr::pmt::Value(std::move(selectLink)));
             }
-            exportPort(headName, "OUTPUT", "result", "result");
+            exportedPorts.push_back(rowOf({headName, "OUTPUT", "result", "result"}));
         }
         gr::property_map placement{{"folded", plan.folded}}; // in place of its blocks, as a group is: opened inline, its frame makes room
         for (const char* axis : {"x", "y"}) {
@@ -2445,7 +2573,7 @@ std::expected<void, std::string> gr::od::withRegion(gr::property_map& flowGraph,
             auto parameters              = region.value_or<gr::property_map>("parameters", {});
             parameters["compute_domain"] = std::string("host");
             region["parameters"]         = std::move(parameters);
-            region["scheduler"]          = gr::property_map{{"id", std::string("gr::DeviceGroup")}};
+            region["scheduler"]          = gr::property_map{{"id", std::string(kDeviceGroupType)}};
         }
         outerBlocks.push_back(gr::pmt::Value(std::move(region)));
         if (!plan.source.block.empty()) {
@@ -2458,29 +2586,27 @@ std::expected<void, std::string> gr::od::withRegion(gr::property_map& flowGraph,
         graph["connections"] = std::move(outerLinks);
         return {};
     };
-    if (plan.memberUniqueName.empty()) {
-        return edit(flowGraph);
-    }
-    return editGraphHolding(flowGraph, plan.memberUniqueName, edit).value_or(std::unexpected(std::format("The flow graph does not hold '{}'.", plan.memberUniqueName)));
+    return editGraphOf(flowGraph, plan.memberUniqueName, edit);
 }
 
 std::expected<void, std::string> gr::od::withNewRegion(gr::property_map& flowGraph, RegionKind kind, const std::string& memberUniqueName, float x, float y, const std::map<std::string, std::set<std::string>>& knownBlockTypes) {
-    const bool                                       isCase   = kind == RegionKind::Case;
-    const auto                                       headType = headTypeOf(kind, "float32");
-    std::vector<std::pair<std::string, std::string>> needed{headType, {"gr::testing::Copy", "<float32>"}};
+    const bool isCase                              = kind == RegionKind::Case;
+    const auto [headBaseType, headParametrization] = headTypeOf(kind, "float32");
+    const std::string        headType              = headBaseType + headParametrization;
+    const std::string        passThroughType       = std::format("{}<float32>", kPassThroughType);
+    std::vector<std::string> needed{headType, passThroughType};
     if (isCase) {
-        needed.emplace_back("gr::basic::SignalGenerator", "<uint32>");
+        needed.emplace_back(kSelectorType);
     }
-    for (const auto& [base, parametrization] : needed) {
-        const auto known = knownBlockTypes.find(base);
-        if (known == knownBlockTypes.end() || !known->second.contains(parametrization)) {
+    for (const std::string& type : needed) {
+        if (!isKnownType(knownBlockTypes, type)) {
             if (knownBlockTypes.empty()) {
-                return std::unexpected("The block types are not loaded yet: refresh the graph from the canvas menu.");
+                return std::unexpected(std::string(kBlockTypesNotLoaded));
             }
-            return std::unexpected(std::format("A new {} needs {}{}, which is not known.", regionNounOf(kind), base, parametrization));
+            return std::unexpected(std::format("A new {} needs {}, which is not known.", regionNounOf(kind), type));
         }
     }
-    RegionPlan plan{.kind = kind, .memberUniqueName = memberUniqueName, .headType = headType.first + headType.second, .regionName = {}, .source = {}, .folded = false};
+    RegionPlan plan{.kind = kind, .memberUniqueName = memberUniqueName, .headType = headType, .regionName = {}, .source = {}, .folded = false};
     const auto addBody = [&](gr::property_map& graph) -> std::expected<void, std::string> {
         auto       blocks = listOf(graph, "blocks");
         const auto taken  = blocks | std::views::transform(blockNameOf) | std::ranges::to<std::set>();
@@ -2488,14 +2614,13 @@ std::expected<void, std::string> gr::od::withNewRegion(gr::property_map& flowGra
         for (const std::size_t branch : std::views::iota(0UZ, isCase ? 2UZ : 1UZ)) {
             const std::string      name = unusedName(taken, isCase ? std::format("branch {}", branch) : std::string("body"));
             const gr::property_map place{{"x", x}, {"y", y + 100.f * static_cast<float>(branch)}};
-            blocks.push_back(gr::pmt::Value(gr::property_map{{"id", std::string("gr::testing::Copy<float32>")}, {"parameters", gr::property_map{{"name", name}, {"ui_constraints", place}}}}));
+            blocks.push_back(gr::pmt::Value(gr::property_map{{"id", passThroughType}, {"parameters", gr::property_map{{"name", name}, {"ui_constraints", place}}}}));
             plan.branches.push_back({.members = {name}, .entries = {{name, "in"}}, .exit = {name, "out"}});
         }
         graph["blocks"] = std::move(blocks);
         return {};
     };
-    const auto added = memberUniqueName.empty() ? addBody(flowGraph) : editGraphHolding(flowGraph, memberUniqueName, addBody).value_or(std::unexpected(std::format("The flow graph does not hold '{}'.", memberUniqueName)));
-    return added.and_then([&] { return withRegion(flowGraph, plan); });
+    return editGraphOf(flowGraph, memberUniqueName, addBody).and_then([&] { return withRegion(flowGraph, plan); });
 }
 
 std::expected<gr::od::RegionRemoval, std::string> gr::od::regionRemovalOf(const UiGraphBlock& region) {
@@ -2509,13 +2634,10 @@ std::expected<gr::od::RegionRemoval, std::string> gr::od::regionRemovalOf(const 
         }
     }
     for (const auto& member : region.childBlocks) {
-        if (member.get() != head && std::ranges::contains(region.parentBlock->childBlocks, member->blockName, [](const auto& other) { return other->blockName; })) {
+        if (member.get() != head && std::ranges::contains(region.parentBlock->childBlocks, member->blockName, &UiGraphBlock::blockName)) {
             return std::unexpected(std::format("'{}' is also a name outside the region: rename one first.", member->blockName));
         }
     }
-    const auto portOf   = [](const UiGraphPort& port) { return BlockPort{port.ownerBlock->blockName, port.portName}; };
-    const auto branchOf = [](const UiGraphPort& port) { return port.subIndex.value_or(0UZ); };
-
     std::map<std::size_t, std::vector<BlockPort>> entriesOf;
     std::map<std::size_t, BlockPort>              exitOf;
     std::vector<std::string>                      droppedNames{head->blockName};
@@ -2528,15 +2650,15 @@ std::expected<gr::od::RegionRemoval, std::string> gr::od::regionRemovalOf(const 
         if (sink->ownerBlock == head && sink->portName == "select") {
             const UiGraphBlock& selector     = *source->ownerBlock;
             const auto          linksOfBlock = std::ranges::count_if(region.childEdges | std::views::filter(isSavedLink), [&selector](const UiGraphEdge& other) { return other.edgeSourcePort->ownerBlock == &selector || other.edgeDestinationPort->ownerBlock == &selector; });
-            if (selector.blockTypeName == "gr::basic::SignalGenerator<uint32>" && gr::getProperty<std::string>(selector.blockSettings, "signal_type").value_or("") == "Const" && linksOfBlock == 1) {
+            if (isConstantSelector(selector) && linksOfBlock == 1) {
                 droppedNames.push_back(selector.blockName);
             }
             continue;
         }
         if (source->ownerBlock == head && source->portName.starts_with("out")) {
-            entriesOf[branchOf(*source)].push_back(portOf(*sink));
+            entriesOf[branchIndexOf(*source)].push_back(blockPortOf(*sink));
         } else if (sink->ownerBlock == head && sink->portName.starts_with("next")) {
-            exitOf[branchOf(*sink)] = portOf(*source);
+            exitOf[branchIndexOf(*sink)] = blockPortOf(*source);
         } else if (source->ownerBlock == head || sink->ownerBlock == head) {
             return std::unexpected(std::format("The head's '{}' port is linked: unlink it first.", source->ownerBlock == head ? source->portName : sink->portName));
         }
@@ -2556,13 +2678,13 @@ std::expected<gr::od::RegionRemoval, std::string> gr::od::regionRemovalOf(const 
         const std::string&  internalName = member->portName;
         if (memberBlock != head) {
             const BlockPort memberPort{memberBlock->blockName, internalName};
-            removal.links.emplace_back(fromRegion ? memberPort : portOf(*edge.edgeSourcePort), fromRegion ? portOf(*edge.edgeDestinationPort) : memberPort);
+            removal.links.emplace_back(fromRegion ? memberPort : blockPortOf(*edge.edgeSourcePort), fromRegion ? blockPortOf(*edge.edgeDestinationPort) : memberPort);
         } else if (!fromRegion && internalName == "in") {
             for (const BlockPort& entry : entriesOf | std::views::values | std::views::join) {
-                removal.links.emplace_back(portOf(*edge.edgeSourcePort), entry);
+                removal.links.emplace_back(blockPortOf(*edge.edgeSourcePort), entry);
             }
         } else if (fromRegion && internalName == "result" && exitOf.contains(0UZ)) {
-            removal.links.emplace_back(exitOf.at(0UZ), portOf(*edge.edgeDestinationPort));
+            removal.links.emplace_back(exitOf.at(0UZ), blockPortOf(*edge.edgeDestinationPort));
         } else {
             return std::unexpected(std::format("The head's '{}' port is linked outside, and no block of branch 0 can take it over.", internalName));
         }
@@ -2597,7 +2719,7 @@ std::expected<void, std::string> gr::od::withoutRegion(gr::property_map& flowGra
         graph["connections"] = std::move(links);
         return {};
     };
-    return editGraphHolding(flowGraph, removal.regionUniqueName, edit).value_or(std::unexpected(std::format("The flow graph does not hold '{}'.", removal.regionUniqueName)));
+    return editGraphOf(flowGraph, removal.regionUniqueName, edit);
 }
 
 std::vector<std::vector<const gr::od::UiGraphBlock*>> gr::od::branchesOf(const UiGraphBlock& region) {
@@ -2642,7 +2764,7 @@ std::vector<std::vector<std::size_t>> gr::od::branchStacksOf(const UiGraphBlock&
         std::ranges::sort(parts.begin() + static_cast<std::ptrdiff_t>(branch.size()), parts.end());
         return parts;
     };
-    const auto                            isPassThrough = [head](std::span<const UiGraphBlock* const> branch) { return regionKindOf(*head) == RegionKind::Case && branch.size() == 1UZ && branch.front()->blockTypeName.starts_with("gr::testing::Copy<"); }; // a case's branch still to be filled: kept in view
+    const auto                            isPassThrough = [head](std::span<const UiGraphBlock* const> branch) { return regionKindOf(*head) == RegionKind::Case && branch.size() == 1UZ && withoutTemplateArguments(branch.front()->blockTypeName) == kPassThroughType; }; // a case's branch still to be filled: kept in view
     std::vector<std::vector<std::string>> shapes;
     std::vector<std::vector<std::size_t>> stacks;
     for (const auto& [index, branch] : std::views::zip(std::views::iota(0UZ), branches)) {
@@ -2761,7 +2883,7 @@ gr::od::UiGraphPort* gr::od::memberPortOf(const UiGraphPort& regionPort) {
     const bool    isInput = regionPort.portDirection == gr::PortDirection::INPUT;
     for (const auto& [memberUniqueName, names] : isInput ? group->exportedInputPorts : group->exportedOutputPorts) {
         const auto    exported = std::ranges::find(names, regionPort.portName, &UiGraphBlock::PortNameMapper::exportedName);
-        UiGraphBlock* member   = exported == names.end() ? nullptr : group->findBlockByUniqueName(memberUniqueName);
+        UiGraphBlock* member   = exported == names.end() ? nullptr : graphOf(*group).findBlockByUniqueName(memberUniqueName);
         if (member == nullptr) {
             continue;
         }
@@ -2838,6 +2960,11 @@ std::expected<std::optional<std::pair<gr::od::RegionEnd, gr::od::RegionEnd>>, st
 bool linksOnlyOutside(bool isLanesHead, std::string_view port) { return port == "in" || (!isLanesHead && port == "result"); }
 bool linksOnlyInside(bool isLanesHead, std::string_view port) { return isLanesHead ? port == "out" || port.starts_with("out#") : !linksOnlyOutside(false, port); } // a Demux's `evtIn` and `unmatched` link either way
 
+std::string onlyInsideRefusal(std::string_view block, std::string_view port) { return std::format("'{}' {} links only inside its region.", block, port); }
+std::string onlyOutsideRefusal(std::string_view head, std::string_view port) { return std::format("'{}' {} links only outside its region.", head, port); }
+std::string feedsItselfRefusal(std::string_view head, std::string_view from, std::string_view to) { return std::format("'{}' cannot feed itself: put a block between {} and {}.", head, from, to); }
+std::string throughOutsideRefusal(std::string_view outside, std::string_view region) { return std::format("'{}' would take from '{}' and feed it again: a region cannot run through a block outside it.", outside, region); }
+
 bool isHeadPortOnlyInside(const gr::od::UiGraphPort& port) {
     const gr::od::UiGraphBlock* region = regionOfMember(*port.ownerBlock);
     return region != nullptr && gr::od::regionHead(*region) == port.ownerBlock && linksOnlyInside(gr::od::regionKindOf(*port.ownerBlock) == gr::od::RegionKind::PerContext, port.portName);
@@ -2853,22 +2980,19 @@ std::optional<std::string> gr::od::regionLinkRefusal(const UiGraphPort& source, 
     if (sourceRegion != nullptr && sinkRegion != nullptr && sourceRegion != sinkRegion) {
         return std::format("'{}' and '{}' are in two regions: link the regions' own ports.", source.ownerBlock->blockName, sink.ownerBlock->blockName);
     }
-    if (source.portType != sink.portType) {
-        return std::format("'{}' {} gives {} where '{}' {} takes {}.", source.ownerBlock->blockName, source.portName, source.portType, sink.ownerBlock->blockName, sink.portName, sink.portType);
-    }
     const UiGraphBlock& region   = sourceRegion != nullptr ? *sourceRegion : *sinkRegion;
     const bool          crossing = sourceRegion != sinkRegion;
     const UiGraphBlock* head     = regionHead(region);
     for (const UiGraphPort* port : {&source, &sink}) {
         if (crossing && isHeadPortOnlyInside(*port)) {
-            return std::format("'{}' {} links only inside its region.", port->ownerBlock->blockName, port->portName);
+            return onlyInsideRefusal(port->ownerBlock->blockName, port->portName);
         }
         if (!crossing && port->ownerBlock == head && linksOnlyOutside(regionKindOf(*head) == RegionKind::PerContext, port->portName)) {
-            return std::format("'{}' {} links only outside its region.", head->blockName, port->portName);
+            return onlyOutsideRefusal(head->blockName, port->portName);
         }
     }
     if (source.ownerBlock == head && sink.ownerBlock == head) {
-        return std::format("'{}' cannot feed itself: put a block between {} and {}.", head->blockName, source.portName, sink.portName);
+        return feedsItselfRefusal(head->blockName, source.portName, sink.portName);
     }
     if (crossing && sinkRegion == nullptr && isExportedFurther(*sink.ownerBlock, sink.portName)) {
         return std::format("'{}' {} is a port of the group: unexport it first.", sink.ownerBlock->blockName, sink.portName);
@@ -2891,11 +3015,7 @@ std::optional<std::string> gr::od::regionLinkRefusal(const UiGraphPort& source, 
     const bool          fromOutside = sourceRegion == nullptr;
     const UiGraphBlock* outside     = fromOutside ? source.ownerBlock : sink.ownerBlock;
     if (crossing && (fromOutside ? reaches(&region, outside) : reaches(outside, &region))) {
-        return std::format("'{}' would take from '{}' and feed it again: a region cannot run through a block outside it.", outside->blockName, region.blockName);
-    }
-    const auto links = regionLinksOf(region);
-    if (const auto feeding = std::ranges::find(links, &sink, [](const auto& link) { return static_cast<const UiGraphPort*>(link.second); }); feeding != links.end()) {
-        return std::format("'{}' {} already takes '{}' {}: unlink it first.", sink.ownerBlock->blockName, sink.portName, feeding->first->ownerBlock->blockName, feeding->first->portName);
+        return throughOutsideRefusal(outside->blockName, region.blockName);
     }
     return std::nullopt;
 }
@@ -2908,15 +3028,13 @@ std::expected<gr::od::RegionEdit, std::string> gr::od::regionLinkOf(const UiGrap
     if (region == nullptr) {
         return std::unexpected("Neither block is in a region.");
     }
-    return RegionEdit{.regionUniqueName = region->blockUniqueName, .links = {{endOf(source, *region), endOf(sink, *region)}}};
-}
-
-std::expected<gr::od::RegionEdit, std::string> gr::od::regionUnlinkOf(const UiGraphPort& sink) {
-    const UiGraphBlock* region = regionOfMember(*sink.ownerBlock);
-    if (region == nullptr) {
-        return std::unexpected(std::format("'{}' is not in a region.", sink.ownerBlock->blockName));
+    RegionEdit edit{.regionUniqueName = region->blockUniqueName, .links = {{endOf(source, *region), endOf(sink, *region)}}};
+    const bool isFedInside  = std::ranges::contains(regionLinksOf(*region), &sink, [](const auto& link) { return static_cast<const UiGraphPort*>(link.second); });
+    const bool isFedOutside = std::ranges::contains(region->parentBlock->childEdges, &sink, [](const UiGraphEdge& edge) { return static_cast<const UiGraphPort*>(edge.edgeDestinationPort); });
+    if (isFedInside || isFedOutside) {
+        edit.unlinkedSinks.push_back(endOf(sink, *region));
     }
-    return RegionEdit{.regionUniqueName = region->blockUniqueName, .unlinkedSinks = {endOf(sink, *region)}};
+    return edit;
 }
 
 std::expected<gr::od::RegionEdit, std::string> gr::od::regionMemberRemovalOf(const UiGraphBlock& member) {
@@ -2943,13 +3061,39 @@ std::expected<gr::od::RegionEdit, std::string> gr::od::regionMemberRemovalOf(con
     return edit;
 }
 
+std::expected<gr::od::RegionEdit, std::string> gr::od::regionMemberReplacementOf(const UiGraphBlock& member, const std::string& type, const gr::property_map& kept, const DeclaredPorts& ports) {
+    const UiGraphBlock* region = regionOfMember(member);
+    if (region == nullptr) {
+        return std::unexpected(std::format("'{}' is not in a region.", member.blockName));
+    }
+    if (regionHead(*region) == &member) {
+        return std::unexpected(std::format("'{}' runs the region: it keeps its type.", member.blockName));
+    }
+    gr::property_map parameters = kept;
+    parameters.insert_or_assign(std::string_view("name"), member.blockName);
+    if (member.storedXY) {
+        parameters.insert_or_assign(std::string_view("ui_constraints"), gr::property_map{{"x", member.storedXY->x}, {"y", member.storedXY->y}});
+    }
+    RegionEdit edit{.regionUniqueName = region->blockUniqueName, .removedMembers = {member.blockName}, .addedMembers = {gr::pmt::Value(gr::property_map{{"id", type}, {"parameters", std::move(parameters)}})}};
+    const auto hasPort = [](const std::vector<DeclaredPort>& declared, const std::string& name) { return std::ranges::contains(declared, name, &DeclaredPort::name); };
+    for (const auto& [source, sink] : regionLinksOf(*region)) {
+        const bool fromMember = source->ownerBlock == &member;
+        const bool toMember   = sink->ownerBlock == &member;
+        const bool keepsPort  = (!fromMember || hasPort(ports.outputs, source->portName)) && (!toMember || hasPort(ports.inputs, sink->portName)); // a port the new type lacks loses its link
+        if ((fromMember || toMember) && keepsPort) {
+            edit.links.emplace_back(endOf(*source, *region), endOf(*sink, *region));
+        }
+    }
+    return edit;
+}
+
 std::expected<gr::od::RegionEdit, std::string> gr::od::regionMoveOutOf(const UiGraphBlock& member, float x, float y) {
     auto edit = regionMemberRemovalOf(member);
     if (!edit) {
         return edit;
     }
     const UiGraphBlock& region = *member.parentBlock;
-    if (std::ranges::contains(region.parentBlock->childBlocks, member.blockName, [](const auto& other) { return other->blockName; })) {
+    if (std::ranges::contains(region.parentBlock->childBlocks, member.blockName, &UiGraphBlock::blockName)) {
         return std::unexpected(std::format("'{}' is also a name outside the region: rename one first.", member.blockName));
     }
     edit->removedMembers.clear();
@@ -2974,7 +3118,7 @@ std::expected<gr::od::RegionEdit, std::string> gr::od::regionMoveInOf(const UiGr
     if (inputs.front()->portType != splicedSource.portType || outputs.front()->portType != splicedSink.portType) {
         return std::unexpected(std::format("'{}' takes {} and gives {}, the link carries {}.", block.blockName, inputs.front()->portType, outputs.front()->portType, splicedSource.portType));
     }
-    if (std::ranges::contains(region->childBlocks, block.blockName, [](const auto& other) { return other->blockName; })) {
+    if (std::ranges::contains(region->childBlocks, block.blockName, &UiGraphBlock::blockName)) {
         return std::unexpected(std::format("'{}' is also a name inside the region: rename one first.", block.blockName));
     }
     std::vector<std::pair<UiGraphPort*, UiGraphPort*>> outsideLinks;
@@ -2998,22 +3142,23 @@ std::expected<gr::od::RegionEdit, std::string> gr::od::regionMoveInOf(const UiGr
 
 std::expected<gr::od::RegionEdit, std::string> gr::od::branchAddedOf(const UiGraphBlock& region, const std::map<std::string, std::set<std::string>>& knownBlockTypes, float x, float y) {
     const UiGraphBlock* head = regionHead(region);
-    if (head == nullptr || !head->blockTypeName.starts_with("gr::basic::Case<")) {
+    if (head == nullptr || withoutTemplateArguments(head->blockTypeName) != kCaseType) {
         return std::unexpected(std::format("'{}' is not a case.", region.blockName));
     }
-    const std::string parametrization = head->blockTypeName.substr(std::string_view("gr::basic::Case").size());
-    const auto        copies          = knownBlockTypes.find("gr::testing::Copy");
-    if (copies == knownBlockTypes.end() || !copies->second.contains(parametrization)) {
-        return std::unexpected(std::format("A new branch passes its value on through gr::testing::Copy{}, which is not known.", parametrization));
+    const std::string passThroughType = std::format("{}{}", kPassThroughType, std::string_view(head->blockTypeName).substr(kCaseType.size()));
+    if (!isKnownType(knownBlockTypes, passThroughType)) {
+        return std::unexpected(std::format("A new branch passes its value on through {}, which is not known.", passThroughType));
     }
     const std::size_t branch = branchesOf(region).size();
-    const std::string name   = unusedName(region.childBlocks | std::views::transform([](const auto& member) { return member->blockName; }) | std::ranges::to<std::set>(), std::format("branch {}", branch));
+    const std::string name   = unusedName(region.childBlocks | std::views::transform(&UiGraphBlock::blockName) | std::ranges::to<std::set>(), std::format("branch {}", branch));
     gr::property_map  constraints{{"x", x}, {"y", y}};
     RegionEdit        edit{.regionUniqueName = region.blockUniqueName};
-    edit.addedMembers.push_back(gr::pmt::Value(gr::property_map{{"id", std::format("gr::testing::Copy{}", parametrization)}, {"parameters", gr::property_map{{"name", name}, {"ui_constraints", std::move(constraints)}}}}));
+    edit.addedMembers.push_back(gr::pmt::Value(gr::property_map{{"id", passThroughType}, {"parameters", gr::property_map{{"name", name}, {"ui_constraints", std::move(constraints)}}}}));
     edit.links.emplace_back(RegionEnd{.block = head->blockName, .port = std::format("out#{}", branch), .inside = true}, RegionEnd{.block = name, .port = "in", .inside = true});
     edit.links.emplace_back(RegionEnd{.block = name, .port = "out", .inside = true}, RegionEnd{.block = head->blockName, .port = std::format("next#{}", branch), .inside = true});
-    edit.settings.push_back({.member = head->blockName, .key = "n_branches", .value = gr::pmt::Value(static_cast<gr::Size_t>(branch + 1UZ))});
+    for (const char* portList : {"out", "next"}) {
+        edit.settings.push_back({.member = head->blockName, .key = portList, .value = gr::pmt::Value(static_cast<gr::Size_t>(branch + 1UZ))});
+    }
     return edit;
 }
 
@@ -3058,12 +3203,14 @@ gr::od::UiGraphBlock* caseSelectorOf(const gr::od::UiGraphBlock& region) {
 std::optional<std::size_t> gr::od::constantBranchOf(const UiGraphBlock& region) {
     const UiGraphBlock* selector   = caseSelectorOf(region);
     const bool          isInside   = selector != nullptr && selector->parentBlock == &region;
-    const bool          isConstant = isInside && selector->blockTypeName == "gr::basic::SignalGenerator<uint32>" && gr::getProperty<std::string>(selector->blockSettings, "signal_type").value_or("") == "Const";
+    const bool          isConstant = isInside && isConstantSelector(*selector);
     if (!isConstant) {
         return std::nullopt;
     }
-    const float amplitude = gr::getProperty<float>(selector->blockSettings, "amplitude").value_or(0.f);
-    return static_cast<std::size_t>(amplitude + gr::getProperty<float>(selector->blockSettings, "offset").value_or(0.f)); // a constant is amplitude + offset
+    const float     amplitude           = gr::getProperty<float>(selector->blockSettings, "amplitude").value_or(0.f);
+    const float     constant            = amplitude + gr::getProperty<float>(selector->blockSettings, "offset").value_or(0.f); // a constant is amplitude + offset
+    constexpr float kLargestBranchIndex = 4294967040.f;                                                                        // the largest float below 2^32, which the selector's uint32 output and a 32-bit size_t hold
+    return static_cast<std::size_t>(constant >= 0.f ? std::min(constant, kLargestBranchIndex) : 0.f);                          // NaN and negatives choose branch 0
 }
 
 std::expected<gr::od::RegionEdit, std::string> gr::od::branchRemovalOf(const UiGraphBlock& region, std::size_t branch) {
@@ -3082,14 +3229,13 @@ std::expected<gr::od::RegionEdit, std::string> gr::od::branchRemovalOf(const UiG
             edit.removedMembers.push_back(member->blockName);
         }
     }
-    const auto branchOf = [](const UiGraphPort& port) { return port.subIndex.value_or(0UZ); };
     for (const auto& [source, sink] : regionLinksOf(region)) {
         const bool fromBranchStart = source->ownerBlock == head && source->portName.starts_with("out#");
         const bool intoBranchEnd   = sink->ownerBlock == head && sink->portName.starts_with("next#");
         if ((!fromBranchStart && !intoBranchEnd) || std::ranges::contains(edit.removedMembers, (fromBranchStart ? sink : source)->ownerBlock->blockName)) {
             continue;
         }
-        const std::size_t k = branchOf(fromBranchStart ? *source : *sink);
+        const std::size_t k = branchIndexOf(fromBranchStart ? *source : *sink);
         if (k < branch) {
             continue;
         }
@@ -3101,6 +3247,7 @@ std::expected<gr::od::RegionEdit, std::string> gr::od::branchRemovalOf(const UiG
             edit.links.emplace_back(fromBranchStart ? renumbered : endOf(*source, region), fromBranchStart ? endOf(*sink, region) : renumbered);
         }
     }
+    edit.settings.push_back({.member = head->blockName, .key = "out", .value = gr::pmt::Value(static_cast<gr::Size_t>(branches.size() - 1UZ))});
     if (regionKindOf(*head) == RegionKind::PerContext) {
         const auto contexts = laneContextsOf(*head);
         if (branch >= contexts.size()) {
@@ -3116,7 +3263,7 @@ std::expected<gr::od::RegionEdit, std::string> gr::od::branchRemovalOf(const UiG
         edit.settings.push_back({.member = head->blockName, .key = "contexts", .value = gr::pmt::Value(std::move(kept))});
         return edit;
     }
-    edit.settings.push_back({.member = head->blockName, .key = "n_branches", .value = gr::pmt::Value(static_cast<gr::Size_t>(branches.size() - 1UZ))});
+    edit.settings.push_back({.member = head->blockName, .key = "next", .value = gr::pmt::Value(static_cast<gr::Size_t>(branches.size() - 1UZ))});
     const UiGraphBlock* selector = caseSelectorOf(region);
     if (const auto chosen = constantBranchOf(region)) {
         if (*chosen >= branch) {
@@ -3250,14 +3397,12 @@ std::expected<void, std::string> gr::od::withRegionEdited(gr::property_map& flow
                 return std::unexpected(std::format("'{}' is also a name {} the region: rename one first.", move.block, move.inside ? "inside" : "outside"));
             }
             std::erase_if(links, touches(move.block, !move.inside));
-            auto block                   = found->first.value_or(gr::property_map{});
-            auto parameters              = block.value_or<gr::property_map>("parameters", {});
-            auto constraints             = parameters.value_or<gr::property_map>("ui_constraints", {});
-            constraints["x"]             = move.x;
-            constraints["y"]             = move.y;
-            parameters["ui_constraints"] = std::move(constraints);
-            block["parameters"]          = std::move(parameters);
-            *found                       = {gr::pmt::Value(std::move(block)), move.inside};
+            auto block = found->first.value_or(gr::property_map{});
+            editUiConstraintsOf(block, [&move](gr::property_map& constraints) {
+                constraints["x"] = move.x;
+                constraints["y"] = move.y;
+            });
+            *found = {gr::pmt::Value(std::move(block)), move.inside};
         }
         for (const gr::pmt::Value& block : edit.addedMembers) {
             flatBlocks.emplace_back(block, true);
@@ -3273,16 +3418,14 @@ std::expected<void, std::string> gr::od::withRegionEdited(gr::property_map& flow
             if (found == flatBlocks.end()) {
                 return std::unexpected(std::format("The region holds no '{}'.", setting.member));
             }
-            auto block              = found->first.value_or(gr::property_map{});
-            auto parameters         = block.value_or<gr::property_map>("parameters", {});
-            parameters[setting.key] = setting.value;
-            block["parameters"]     = std::move(parameters);
-            found->first            = gr::pmt::Value(std::move(block));
+            auto block = found->first.value_or(gr::property_map{});
+            editParametersOf(block, [&setting](gr::property_map& parameters) { parameters[setting.key] = setting.value; });
+            found->first = gr::pmt::Value(std::move(block));
         }
 
         const auto                                    headIt      = std::ranges::find_if(flatBlocks, [](const auto& block) {
             const std::string type = block.first.value_or(gr::property_map{}).template value_or<std::string>("id", {});
-            return block.second && (type.starts_with("gr::basic::Loop<") || type.starts_with("gr::basic::Case<") || isContextDemux(type));
+            return block.second && (withoutTemplateArguments(type) == kLoopType || withoutTemplateArguments(type) == kCaseType || isContextDemux(type));
         });
         const std::string                             headName    = headIt == flatBlocks.end() ? std::string{} : blockNameOf(headIt->first);
         const bool                                    isLanesHead = headIt != flatBlocks.end() && isContextDemux(headIt->first.value_or(gr::property_map{}).value_or<std::string>("id", {}));
@@ -3299,16 +3442,16 @@ std::expected<void, std::string> gr::od::withRegionEdited(gr::property_map& flow
             const FlatEnd* insideEnd = link.from.inside ? &link.from : &link.to;
             const bool     crossing  = link.from.inside != link.to.inside;
             if (crossing && insideEnd->block == headName && linksOnlyInside(isLanesHead, portKeyOf(insideEnd->port))) {
-                return std::unexpected(std::format("'{}' {} links only inside its region.", headName, portKeyOf(insideEnd->port)));
+                return std::unexpected(onlyInsideRefusal(headName, portKeyOf(insideEnd->port)));
             }
             const bool inside = link.from.inside && link.to.inside;
             for (const FlatEnd* end : {&link.from, &link.to}) {
                 if (inside && end->block == headName && linksOnlyOutside(isLanesHead, portKeyOf(end->port))) {
-                    return std::unexpected(std::format("'{}' {} links only outside its region.", headName, portKeyOf(end->port)));
+                    return std::unexpected(onlyOutsideRefusal(headName, portKeyOf(end->port)));
                 }
             }
             if (inside && link.from.block == headName && link.to.block == headName) {
-                return std::unexpected(std::format("'{}' cannot feed itself: put a block between {} and {}.", headName, portKeyOf(link.from.port), portKeyOf(link.to.port)));
+                return std::unexpected(feedsItselfRefusal(headName, portKeyOf(link.from.port), portKeyOf(link.to.port)));
             }
         }
         std::vector<std::string> fedFromRegion;
@@ -3321,7 +3464,7 @@ std::expected<void, std::string> gr::od::withRegionEdited(gr::property_map& flow
             for (const FlatLink& link : links) {
                 if (!link.from.inside && link.from.block == fedFromRegion[next]) {
                     if (link.to.inside) {
-                        return std::unexpected(std::format("'{}' would take from '{}' and feed it again: a region cannot run through a block outside it.", fedFromRegion[next], regionName));
+                        return std::unexpected(throughOutsideRefusal(fedFromRegion[next], regionName));
                     }
                     if (!std::ranges::contains(fedFromRegion, link.to.block)) {
                         fedFromRegion.push_back(link.to.block);
@@ -3378,11 +3521,7 @@ std::expected<void, std::string> gr::od::withRegionEdited(gr::property_map& flow
         }
         gr::Tensor<gr::pmt::Value> exportRows;
         for (const Export& e : exports) {
-            gr::Tensor<gr::pmt::Value> row;
-            for (const std::string& field : {e.block, e.direction, e.port, e.name}) {
-                row.push_back(gr::pmt::Value(field));
-            }
-            exportRows.push_back(gr::pmt::Value(std::move(row)));
+            exportRows.push_back(rowOf({e.block, e.direction, e.port, e.name}));
         }
         body["blocks"]         = std::move(innerBlocks);
         body["connections"]    = std::move(innerLinks);
@@ -3402,7 +3541,7 @@ std::expected<void, std::string> gr::od::withRegionEdited(gr::property_map& flow
         graph["connections"] = std::move(outerLinks);
         return {};
     };
-    return editGraphHolding(flowGraph, edit.regionUniqueName, rewrite).value_or(std::unexpected(std::format("The flow graph does not hold '{}'.", edit.regionUniqueName)));
+    return editGraphOf(flowGraph, edit.regionUniqueName, rewrite);
 }
 
 std::expected<void, std::string> gr::od::withLaneAdded(gr::property_map& flowGraph, const LaneCopy& copy) {
@@ -3463,7 +3602,7 @@ std::expected<void, std::string> gr::od::withLaneAdded(gr::property_map& flowGra
         graph["blocks"]        = std::move(blocks);
         return {};
     };
-    return editGraphHolding(flowGraph, copy.regionUniqueName, edit).value_or(std::unexpected(std::format("The flow graph does not hold '{}'.", copy.regionUniqueName)));
+    return editGraphOf(flowGraph, copy.regionUniqueName, edit);
 }
 
 std::expected<gr::od::LaneRename, std::string> gr::od::laneRenamedOf(const UiGraphBlock& region, std::size_t lane, const std::string& context) {
@@ -3471,8 +3610,9 @@ std::expected<gr::od::LaneRename, std::string> gr::od::laneRenamedOf(const UiGra
     if (head == nullptr || regionKindOf(*head) != RegionKind::PerContext) {
         return std::unexpected(std::format("'{}' is not lanes per context.", region.blockName));
     }
-    auto otherContexts = laneContextsOf(*head);
-    if (lane >= otherContexts.size()) {
+    auto       otherContexts = laneContextsOf(*head);
+    const auto branches      = branchesOf(region);
+    if (lane >= otherContexts.size() || lane >= branches.size()) { // a context just named in the head's settings has no port yet
         return std::unexpected(std::format("'{}' has no lane {}.", region.blockName, lane));
     }
     const std::string previous = otherContexts[lane];
@@ -3484,9 +3624,9 @@ std::expected<gr::od::LaneRename, std::string> gr::od::laneRenamedOf(const UiGra
         return std::unexpected(std::format("Another lane of '{}' runs '{}', or a context that matches it as well.", region.blockName, context));
     }
     const std::string suffix  = std::format("\u00b7{}", previous);
-    const auto        members = branchesOf(region)[lane] | std::views::transform(&UiGraphBlock::blockName) | std::ranges::to<std::vector<std::string>>();
+    const auto        members = branches[lane] | std::views::transform(&UiGraphBlock::blockName) | std::ranges::to<std::vector<std::string>>();
     for (const std::string& member : members | std::views::filter([&suffix](const std::string& name) { return name.ends_with(suffix); })) {
-        if (const std::string renamed = laneNameOf(member, previous, context); std::ranges::contains(region.childBlocks, renamed, [](const auto& block) { return block->blockName; })) {
+        if (const std::string renamed = laneNameOf(member, previous, context); std::ranges::contains(region.childBlocks, renamed, &UiGraphBlock::blockName)) {
             return std::unexpected(std::format("'{}' is already a name in the region: rename it first.", renamed));
         }
     }
@@ -3571,7 +3711,7 @@ std::expected<void, std::string> gr::od::withLaneRenamed(gr::property_map& flowG
         graph["connections"] = std::move(outsideLinks);
         return {};
     };
-    return editGraphHolding(flowGraph, regionUniqueName, edit).value_or(std::unexpected(std::format("The flow graph does not hold '{}'.", regionUniqueName)));
+    return editGraphOf(flowGraph, regionUniqueName, edit);
 }
 
 std::expected<gr::property_map, std::string> gr::od::copyOf(gr::property_map flowGraph, std::span<const std::string> uniqueNames) {
@@ -3601,7 +3741,7 @@ std::expected<gr::property_map, std::string> gr::od::copyOf(gr::property_map flo
         copied = gr::property_map{{"blocks", std::move(blocks)}, {"connections", std::move(links)}};
         return {};
     };
-    return editGraphHolding(flowGraph, uniqueNames.front(), copy).value_or(std::unexpected(std::format("The flow graph does not hold '{}'.", uniqueNames.front()))).transform([&copied] { return std::move(copied); });
+    return editGraphOf(flowGraph, uniqueNames.front(), copy).transform([&copied] { return std::move(copied); });
 }
 
 std::expected<void, std::string> gr::od::withPasted(gr::property_map& flowGraph, const PastePlace& place, const gr::property_map& copied, const std::map<std::string, std::set<std::string>>& knownBlockTypes) {
@@ -3614,20 +3754,22 @@ std::expected<void, std::string> gr::od::withPasted(gr::property_map& flowGraph,
         if (id == "SUBGRAPH") {
             return std::ranges::all_of(listOf(block.value_or<gr::property_map>("graph", {}), "blocks"), self);
         }
-        const auto split = id.find('<');
-        const auto known = knownBlockTypes.find(id.substr(0UZ, split));
-        return known != knownBlockTypes.end() && known->second.contains(split == std::string::npos ? std::string{} : id.substr(split));
+        return isKnownType(knownBlockTypes, id);
     };
     const auto linksPastedBlocks = [&copiedNames](const gr::pmt::Value& link) {
         const auto fields = fieldsOf(link);
         return fields.size() >= 4UZ && copiedNames.contains(textOf(fields, 0UZ)) && copiedNames.contains(textOf(fields, 2UZ));
     };
-    const auto isUiControl = [](const gr::pmt::Value& block) { return gr::getProperty<std::string>(block.value_or(gr::property_map{}), "meta_information", "Drawable", "Category").value_or("") == "Toolbar"; };
+    const gr::BlockRegistry::Snapshot registered  = gr::globalBlockRegistry().snapshot();
+    const auto                        isUiControl = [&registered](const gr::pmt::Value& block) {
+        const gr::module::InstanceEntry* type = registeredType(registered, gr::getProperty<std::string>(block.value_or(gr::property_map{}), "id").value_or(""));
+        return type != nullptr && type->facts->drawableCategory == gr::UICategory::Toolbar;
+    };
     if (copiedBlocks.empty() || copiedNames.size() != copiedBlocks.size() || copiedNames.contains("")) {
         return std::unexpected("The clipboard holds no blocks to paste, each with a name of its own.");
     }
     if (knownBlockTypes.empty()) {
-        return std::unexpected("The block types are not loaded yet: refresh the graph from the canvas menu.");
+        return std::unexpected(std::string(kBlockTypesNotLoaded));
     }
     if (!std::ranges::all_of(copiedBlocks, isKnown)) {
         return std::unexpected("The clipboard holds a block type this flow graph does not know.");
@@ -3639,31 +3781,17 @@ std::expected<void, std::string> gr::od::withPasted(gr::property_map& flowGraph,
         return std::unexpected("UI control blocks belong to the top graph only.");
     }
 
-    const auto editConstraints = [](gr::property_map block, const auto& edit) { // where saveUiConstraints keeps a block's place
-        const bool inScheduler = block.contains("scheduler");
-        auto       holder      = inScheduler ? block.value_or<gr::property_map>("scheduler", {}) : block;
-        auto       parameters  = holder.value_or<gr::property_map>("parameters", {});
-        auto       constraints = parameters.value_or<gr::property_map>("ui_constraints", {});
-        edit(constraints);
-        parameters["ui_constraints"] = std::move(constraints);
-        holder["parameters"]         = std::move(parameters);
-        if (!inScheduler) {
-            return holder;
-        }
-        block["scheduler"] = std::move(holder);
-        return block;
-    };
-    const auto topOf = [&editConstraints](this const auto& self, const gr::Tensor<gr::pmt::Value>& blocks) -> float {
+    const auto topOf = [](this const auto& self, const gr::Tensor<gr::pmt::Value>& blocks) -> float {
         float top = std::numeric_limits<float>::infinity();
         for (const gr::pmt::Value& value : blocks) {
-            const auto block = value.value_or(gr::property_map{});
-            std::ignore      = editConstraints(block, [&top](const gr::property_map& constraints) { top = std::min(top, gr::getProperty<float>(constraints, "y").value_or(top)); });
-            top              = std::min(top, self(listOf(block.value_or<gr::property_map>("graph", {}), "blocks")));
+            auto block = value.value_or(gr::property_map{});
+            editUiConstraintsOf(block, [&top](const gr::property_map& constraints) { top = std::min(top, gr::getProperty<float>(constraints, "y").value_or(top)); });
+            top = std::min(top, self(listOf(block.value_or<gr::property_map>("graph", {}), "blocks")));
         }
         return top;
     };
-    const auto shifted = [&editConstraints](this const auto& self, gr::property_map block, float dy) -> gr::property_map {
-        block = editConstraints(std::move(block), [dy](gr::property_map& constraints) {
+    const auto shifted = [](this const auto& self, gr::property_map block, float dy) -> gr::property_map {
+        editUiConstraintsOf(block, [dy](gr::property_map& constraints) {
             if (const auto y = gr::getProperty<float>(constraints, "y")) {
                 constraints["y"] = *y + dy;
             }
@@ -3716,8 +3844,5 @@ std::expected<void, std::string> gr::od::withPasted(gr::property_map& flowGraph,
         graph["connections"] = std::move(links);
         return {};
     };
-    if (place.memberUniqueName.empty()) {
-        return paste(flowGraph);
-    }
-    return editGraphHolding(flowGraph, place.memberUniqueName, paste).value_or(std::unexpected(std::format("The flow graph does not hold '{}'.", place.memberUniqueName)));
+    return editGraphOf(flowGraph, place.memberUniqueName, paste);
 }

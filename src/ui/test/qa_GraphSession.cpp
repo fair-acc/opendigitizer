@@ -99,7 +99,7 @@ struct ArrivalSink : gr::Block<ArrivalSink> {
     gr::work::Status processBulk(gr::InputSpanLike auto& input) {
         const auto now = std::chrono::steady_clock::now();
         if (_lastArrival) {
-            longestPauseMs = std::max(longestPauseMs.load(), std::chrono::duration_cast<std::chrono::milliseconds>(now - *_lastArrival).count());
+            longestPauseMs = std::max<std::int64_t>(longestPauseMs, std::chrono::duration_cast<std::chrono::milliseconds>(now - *_lastArrival).count());
         }
         _lastArrival = now;
         ++nDeliveries;
@@ -342,8 +342,16 @@ connections:
         expect(graph.has_value()) << fatal << (graph ? std::string{} : graph.error().message);
         GraphSession session;
         session.emplaceGraph(std::move(**graph));
-        std::this_thread::sleep_for(std::chrono::milliseconds(500)); // start-up frames settle
-        const std::uint64_t requestsBefore = globalFramePacer().requestCount();
+        waitUntil("the scheduler is RUNNING", [&] { return hasState(session, State::RUNNING); });
+        const auto    startedAt      = std::chrono::steady_clock::now();
+        std::uint64_t requestsBefore = globalFramePacer().requestCount();
+        for (auto quietSince = startedAt; std::chrono::steady_clock::now() - quietSince < std::chrono::milliseconds(500) && std::chrono::steady_clock::now() - startedAt < std::chrono::seconds(10);) { // start-up frames settle
+            if (const std::uint64_t requests = globalFramePacer().requestCount(); requests != requestsBefore) {
+                requestsBefore = requests;
+                quietSince     = std::chrono::steady_clock::now();
+            }
+            std::this_thread::yield();
+        }
         std::this_thread::sleep_for(std::chrono::seconds(1));
         expect(le(globalFramePacer().requestCount() - requestsBefore, std::uint64_t{2})) << "frames requested in a second without data";
     };
@@ -367,6 +375,18 @@ connections:
         ui.waitUntil("the scheduler is RUNNING", [&] { return hasState(ui.session, State::RUNNING); });
         ui.setGrc(kReplacementGrc);
         ui.waitUntil("the UI model shows the new graph and the scheduler runs again", [&] { return ui.showsReplacementGraph() && hasState(ui.session, State::RUNNING); });
+    };
+
+    "a .grc set while a change of several requests is under way ends that change with the graph it was for"_test = [] {
+        UiSide ui;
+        ui.waitUntil("the scheduler runs", [&] { return hasState(ui.session, State::RUNNING); });
+        UiGraphModel& model    = ui.session.graphModel;
+        model.requestSequence  = UiGraphModel::RequestSequence{.markedOnRefusal = "replaced#1", .steps = {UiGraphModel::RequestSequence::Step{}}, .awaitedRequestID = "never answered"};
+        model.exportsToRestore = UiGraphModel::ExportsToRestore{.groupUniqueName = "replaced#1"};
+        ui.setGrc(kReplacementGrc);
+        ui.waitUntil("the UI model shows the new graph", [&] { return ui.showsReplacementGraph(); });
+        expect(!model.requestSequence.has_value()) << "no step waits for a block that is gone";
+        expect(!model.exportsToRestore.has_value()) << "and no export is restored on the new graph";
     };
 
     "from sending a .grc until its reply the UI side keeps off the graph, also when it is set again and again"_test = [] {
