@@ -207,7 +207,7 @@ blocks:
     parameters:
       name: RemoteTagContext
       remote_uri: /GnuRadio/Acquisition?channelNameFilter=Saw10k&acquisitionModeFilter=continuous
-  - id: opendigitizer::TagToSample<float32>
+  - id: gr::basic::TagToSample<float32>
     parameters:
       name: TagToSampleContext
       key_filter: "gr:context"

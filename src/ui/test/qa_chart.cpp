@@ -16,7 +16,6 @@
 
 #include "blocks/ImControlValue.hpp"
 #include "blocks/ImPlotSink.hpp"
-#include "blocks/ValueSource.hpp"
 #include "charts/LocalisationChart.hpp"
 #include "charts/SpectrumPlot.hpp"
 #include "charts/SpectrumView.hpp"
@@ -325,9 +324,7 @@ struct TestApp : public test::ImGuiTestApp {
                 }
             };
 
-            // disabled until the switchable dashboard's channel routing keeps its outputs aligned under load:
-            // under software rendering (CI's llvmpipe) its Selectors (back_pressure false) drop samples per output, and the "line" preset's envelope layer never locates; passes on a GPU
-            skip / "the array choice switches geometry, simulation and plotted channels live; every array locates its source"_test = [ctx] {
+            "the array choice switches geometry, simulation and plotted channels live; every array locates its source"_test = [ctx] {
                 gState->dashboardPage.reset();
                 gState->reload(cmrc::sample_dashboards::get_filesystem(), "assets/sampleDashboards/XtraLocalisation.grc");
                 gState->waitForScheduler(ctx);

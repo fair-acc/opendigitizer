@@ -236,6 +236,26 @@ void Dashboard::load() {
     }
 }
 
+namespace {
+
+/// `grcData` with the block types of OpenDigitizer 1.0 that have moved to GR4 under their names there
+std::string withMovedBlockTypes(std::string_view grcData) {
+    constexpr std::array<std::pair<std::string_view, std::string_view>, 2UZ> kMovedBlockTypes{{{"opendigitizer::StridedWindow<", "gr::basic::StridedWindow<"}, {"opendigitizer::TagToSample<", "gr::basic::TagToSample<"}}};
+    std::string                                                              renamed(grcData);
+    for (const auto& [former, current] : kMovedBlockTypes) {
+        std::size_t at = renamed.find(former);
+        if (at != std::string::npos) {
+            gr::log::warning("the block type {}…> is now {}…>: save the dashboard, as the next release no longer reads the former name", former, current);
+        }
+        for (; at != std::string::npos; at = renamed.find(former, at + current.size())) {
+            renamed.replace(at, former.size(), current);
+        }
+    }
+    return renamed;
+}
+
+} // namespace
+
 void Dashboard::loadAndThen(std::string_view grcData, std::function<void(gr::Graph&&)> assignScheduler) {
     const auto publishLoadResult = [this](bool loaded, std::string_view error) {
         if (browserTestHooks()) {
@@ -250,7 +270,7 @@ void Dashboard::loadAndThen(std::string_view grcData, std::function<void(gr::Gra
         }
     };
     try {
-        const auto yaml = gr::pmt::yaml::deserialize(grcData);
+        const auto yaml = gr::pmt::yaml::deserialize(withMovedBlockTypes(grcData));
         if (!yaml) {
             fail(std::format("Could not parse yaml: {}:{}\n{}", yaml.error().message, yaml.error().line, grcData));
             return;
@@ -499,7 +519,7 @@ std::pair<gr::property_map, gr::property_map> Dashboard::serialise() {
     }
     headerYaml["keyValueTags"] = std::move(keyValueTagsMap);
 
-    auto graphYaml = gr::detail::saveGraphToMap(session.graph(), blockRegistry);
+    auto graphYaml = gr::detail::saveGraphToMap(session.graph(), blockRegistry, gr::BlockSerializationFlags::All & ~gr::BlockSerializationFlags::TagDrivenSettings); // as GR4 saves a graph
     session.graphModel.saveBlockPositions(graphYaml);
     removeHiddenBlocksAndConnections(graphYaml, session.graphModel.issuedGraphPreviewIds);
     if (const auto savedBlocks = graphYaml.get_if<gr::TensorView<gr::pmt::Value>>("blocks")) {

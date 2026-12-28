@@ -47,6 +47,12 @@ cmake -S . -B build -DEMCMAKE_COMMAND=`which emcmake` && cmake --build build
 This will compile the native UI, the WebAssemblyUI (in a subbuild), and the service which includes the wasm artifacts in its
 assets.
 
+To install the native UI together with the GNU Radio 4 it was built with (libraries, headers and CMake package):
+
+```shell
+cmake --install build --prefix ~/.local
+```
+
 ## Running
 
 Running the service for webassembly UI

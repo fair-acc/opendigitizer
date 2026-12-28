@@ -60,7 +60,7 @@ struct TunerView : gr::Block<TunerView, gr::Drawable<gr::UICategory::Content, "I
     double              _sentStation = std::numeric_limits<double>::quiet_NaN();
     std::optional<Band> _bandEdit;
 
-    gr::work::Result work(std::size_t = std::numeric_limits<std::size_t>::max(), gr::device::DeviceContext& = gr::device::hostBackend()) noexcept { return {0UZ, 0UZ, gr::work::Status::OK}; }
+    gr::work::Result work(std::size_t = std::numeric_limits<std::size_t>::max()) noexcept { return {0UZ, 0UZ, gr::work::Status::OK}; }
 
     void settingsChanged(const gr::property_map& oldSettings, const gr::property_map& newSettings) {
         const auto restore = [&oldSettings](std::string_view key, double& field) { field = oldSettings.value_or<double>(key, field); };

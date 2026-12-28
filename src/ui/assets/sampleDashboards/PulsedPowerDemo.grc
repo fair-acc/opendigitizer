@@ -56,7 +56,7 @@ blocks:
       f_low: 40000.0
   # spectrum path: take one 2^19-sample window of the raw 4 MS/s current twice per second (stride = sample_rate/2),
   # so the FFT runs on the full bandwidth (0-2 MHz) at ~2 Hz without filtering or per-sample cost on skipped data.
-  - id: opendigitizer::StridedWindow<float32>
+  - id: gr::basic::StridedWindow<float32>
     parameters:
       name: CurrentWindow
       ui_constraints:

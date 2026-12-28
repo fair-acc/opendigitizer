@@ -10,7 +10,7 @@ blocks:
       signal_type: Saw
       frequency: 130.813
       amplitude: 0.08
-  - id: opendigitizer::GainEnvelope<float32>
+  - id: gr::audio::GainEnvelope<float32>
     parameters:
       name: envelopeC3
       ui_constraints:
@@ -32,7 +32,7 @@ blocks:
       signal_type: Saw
       frequency: 116.541
       amplitude: 0.08
-  - id: opendigitizer::GainEnvelope<float32>
+  - id: gr::audio::GainEnvelope<float32>
     parameters:
       name: envelopeBb2
       ui_constraints:
@@ -54,7 +54,7 @@ blocks:
       signal_type: Saw
       frequency: 207.652
       amplitude: 0.08
-  - id: opendigitizer::GainEnvelope<float32>
+  - id: gr::audio::GainEnvelope<float32>
     parameters:
       name: envelopeAb3
       ui_constraints:
@@ -76,7 +76,7 @@ blocks:
       signal_type: Saw
       frequency: 293.665
       amplitude: 0.08
-  - id: opendigitizer::GainEnvelope<float32>
+  - id: gr::audio::GainEnvelope<float32>
     parameters:
       name: envelopeD4
       ui_constraints:
@@ -98,7 +98,7 @@ blocks:
       signal_type: Saw
       frequency: 349.228
       amplitude: 0.08
-  - id: opendigitizer::GainEnvelope<float32>
+  - id: gr::audio::GainEnvelope<float32>
     parameters:
       name: envelopeF4
       ui_constraints:
@@ -120,7 +120,7 @@ blocks:
       signal_type: Saw
       frequency: 391.995
       amplitude: 0.08
-  - id: opendigitizer::GainEnvelope<float32>
+  - id: gr::audio::GainEnvelope<float32>
     parameters:
       name: envelopeG4
       ui_constraints:
@@ -142,7 +142,7 @@ blocks:
       signal_type: Saw
       frequency: 415.305
       amplitude: 0.08
-  - id: opendigitizer::GainEnvelope<float32>
+  - id: gr::audio::GainEnvelope<float32>
     parameters:
       name: envelopeAb4
       ui_constraints:
@@ -164,7 +164,7 @@ blocks:
       signal_type: Saw
       frequency: 493.883
       amplitude: 0.08
-  - id: opendigitizer::GainEnvelope<float32>
+  - id: gr::audio::GainEnvelope<float32>
     parameters:
       name: envelopeB4
       ui_constraints:
@@ -186,7 +186,7 @@ blocks:
       signal_type: Saw
       frequency: 622.254
       amplitude: 0.08
-  - id: opendigitizer::GainEnvelope<float32>
+  - id: gr::audio::GainEnvelope<float32>
     parameters:
       name: envelopeEb5
       ui_constraints:
@@ -208,7 +208,7 @@ blocks:
       signal_type: Saw
       frequency: 659.255
       amplitude: 0.08
-  - id: opendigitizer::GainEnvelope<float32>
+  - id: gr::audio::GainEnvelope<float32>
     parameters:
       name: envelopeE5
       ui_constraints:
@@ -269,7 +269,7 @@ blocks:
         x: 1004
         y: 1378
       n_inputs: 10
-  - id: opendigitizer::LowPassFilter<float32>
+  - id: gr::filter::LowPassFilter<float32>
     parameters:
       name: lowPass
       ui_constraints:
@@ -328,7 +328,7 @@ blocks:
       abscissa_unit: Hz
       signal_quantity: magnitude
       signal_unit: dB
-  - id: opendigitizer::SineOscillator<float32>
+  - id: gr::audio::SineOscillator<float32>
     parameters:
       name: pianoGenerator
       ui_constraints:
@@ -339,7 +339,7 @@ blocks:
       frequency: 440.0
       amplitude: 0.15
       portamento: 0.05
-  - id: opendigitizer::GainEnvelope<float32>
+  - id: gr::audio::GainEnvelope<float32>
     parameters:
       name: pianoEnvelope
       ui_constraints:

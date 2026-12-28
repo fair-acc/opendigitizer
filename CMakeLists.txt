@@ -68,6 +68,10 @@ set(OD_WASM_GNURADIO4_PREFIX
     "${DEFAULT_OD_WASM_GNURADIO4_PREFIX}"
     CACHE PATH "Installed Emscripten gnuradio4 prefix for the ui-wasm ExternalProject")
 
+include(GNUInstallDirs)
+set(CMAKE_INSTALL_RPATH "$ORIGIN/../${CMAKE_INSTALL_LIBDIR}")
+set(CMAKE_INSTALL_RPATH_USE_LINK_PATH ON) # a GR4 or vendor library outside the prefix is found where it was linked
+
 set(WITH_DOCS OFF)
 set(SDL_TEST OFF)
 

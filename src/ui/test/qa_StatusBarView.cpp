@@ -43,7 +43,7 @@ struct ForeignStatusBlock : gr::Block<ForeignStatusBlock, gr::Drawable<gr::UICat
 
     GR_MAKE_REFLECTABLE(ForeignStatusBlock);
 
-    gr::work::Result work(std::size_t = std::numeric_limits<std::size_t>::max(), gr::device::DeviceContext& = gr::device::hostBackend()) noexcept { return {0UZ, 0UZ, gr::work::Status::OK}; }
+    gr::work::Result work(std::size_t = std::numeric_limits<std::size_t>::max()) noexcept { return {0UZ, 0UZ, gr::work::Status::OK}; }
 
     gr::work::Status draw(const gr::property_map& = {}) noexcept {
         ++drawCount;
@@ -56,7 +56,7 @@ struct TestStatusText : gr::Block<TestStatusText, gr::Drawable<gr::UICategory::S
 
     GR_MAKE_REFLECTABLE(TestStatusText);
 
-    gr::work::Result work(std::size_t = std::numeric_limits<std::size_t>::max(), gr::device::DeviceContext& = gr::device::hostBackend()) noexcept { return {0UZ, 0UZ, gr::work::Status::OK}; }
+    gr::work::Result work(std::size_t = std::numeric_limits<std::size_t>::max()) noexcept { return {0UZ, 0UZ, gr::work::Status::OK}; }
 
     gr::work::Status draw(const gr::property_map& = {}) noexcept {
         ImGui::SmallButton(name.value.c_str());

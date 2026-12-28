@@ -10,17 +10,11 @@ namespace gr::od {
 namespace {
 constexpr inline std::string_view kToolkit = "ImGui";
 
-std::string toolkitOf(const gr::BlockModel& block) {
-    const gr::property_map& metaInformation = block.metaInformation();
-    const auto              drawable        = metaInformation.find_value(std::string("Drawable"), std::pmr::get_default_resource());
-    if (!drawable) {
-        return {};
-    }
-    const auto drawableInfo = drawable->get_if<gr::property_map>();
-    if (!drawableInfo) {
-        return {};
-    }
-    return drawableInfo->find_value(std::string("Toolkit"), std::pmr::get_default_resource()).value_or(gr::pmt::Value{}).value_or(std::string());
+/// the module of a live block stays attached, so its type's facts outlive the snapshot
+const gr::module::TypeFacts* factsOf(const gr::BlockModel& block) {
+    const gr::BlockRegistry::Snapshot registered = gr::globalBlockRegistry().snapshot();
+    const gr::module::InstanceEntry*  type       = registered.entry(block.typeName(), gr::BlockRegistry::EntryKind::block);
+    return type != nullptr ? type->facts : nullptr;
 }
 } // namespace
 
@@ -37,10 +31,11 @@ const std::vector<std::shared_ptr<gr::BlockModel>>& PaneBlocks::of(const GraphSe
     }
 
     for (const auto& block : session.graph().blocks()) {
-        if (block->uiCategory() != _category) {
+        const gr::module::TypeFacts* facts = factsOf(*block);
+        if (facts == nullptr || facts->drawableCategory != _category) {
             continue;
         }
-        if (const std::string toolkit = toolkitOf(*block); toolkit != kToolkit) {
+        if (const std::string_view toolkit = facts->drawableToolkit; toolkit != kToolkit) {
             gr::log::warning("{} block '{}' is drawn with toolkit '{}', not '{}': not shown", gr::meta::enumName(_category).value_or(""), block->uniqueName(), toolkit, kToolkit);
             continue;
         }
@@ -54,8 +49,12 @@ std::shared_ptr<gr::BlockModel> findDrawableBlock(const GraphSession& session, g
         return nullptr;
     }
     const auto blocks = session.graph().blocks();
-    const auto found  = std::ranges::find_if(blocks, [&](const auto& block) { return block->uniqueName() == uniqueName && block->uiCategory() == category && toolkitOf(*block) == kToolkit; });
-    return found == blocks.end() ? nullptr : *found;
+    const auto found  = std::ranges::find_if(blocks, [uniqueName](const auto& block) { return block->uniqueName() == uniqueName; });
+    if (found == blocks.end()) {
+        return nullptr;
+    }
+    const gr::module::TypeFacts* facts = factsOf(**found);
+    return facts != nullptr && facts->drawableCategory == category && facts->drawableToolkit == kToolkit ? *found : nullptr;
 }
 
 } // namespace gr::od

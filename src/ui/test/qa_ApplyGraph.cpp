@@ -64,6 +64,20 @@ struct TestApp : test::ImGuiTestApp {
                 }
                 app->closeDashboard();
             };
+
+            "a dashboard saved by OpenDigitizer 1.0 loads the block types that moved to GR4 since, warning of their new names"_test = [] {
+                const auto  file = cmrc::sample_dashboards::get_filesystem().open("assets/sampleDashboards/DemoDashboard.grc");
+                std::string saved(file.begin(), file.end());
+                const auto  at = saved.find("gr::basic::StridedWindow<float32>");
+                expect(fatal(at != std::string::npos)) << "DemoDashboard cuts windows for its spectra";
+                saved.replace(at, std::string_view("gr::basic::").size(), "opendigitizer::");
+                logHistory().clear();
+                gState->reloadFromYamlString(saved, "saved by 1.0");
+                std::size_t nWindows = 0UZ;
+                gr::graph::forEachBlock<gr::block::Category::NormalBlock>(gState->dashboard->session.graph(), [&nWindows](const auto& block) { nWindows += block->typeName().starts_with("gr::basic::StridedWindow<") ? 1UZ : 0UZ; });
+                expect(eq(nWindows, 1UZ));
+                expect(std::ranges::any_of(logHistory().snapshot(), [](const gr::log::LogRecord& record) { return std::string_view(record.text, record.textLength).contains("is now gr::basic::StridedWindow<"); }));
+            };
         };
     }
 };

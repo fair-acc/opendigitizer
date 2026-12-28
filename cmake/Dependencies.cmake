@@ -5,11 +5,14 @@ include(${CMAKE_CURRENT_LIST_DIR}/CompileGr4Release.cmake)
 find_package(gnuradio4 4.0.0 QUIET)
 if(NOT gnuradio4_FOUND)
   message(STATUS "Pre-built gnuradio4 not found, fetching and building from source...")
+  if(EMSCRIPTEN)
+    set(GR4_EXCLUDE_FROM_ALL EXCLUDE_FROM_ALL)
+  endif() # natively GR4 is part of `all`, as it is installed beside the UI
   FetchContent_Declare(
     gnuradio4
     GIT_REPOSITORY https://github.com/fair-acc/gnuradio4.git
     GIT_TAG ${GIT_SHA_GNURADIO4}
-    OVERRIDE_FIND_PACKAGE SYSTEM EXCLUDE_FROM_ALL)
+    OVERRIDE_FIND_PACKAGE SYSTEM ${GR4_EXCLUDE_FROM_ALL})
   list(APPEND FETCH_CONTENT_MAIN_TARGETS gnuradio4)
 endif()
 

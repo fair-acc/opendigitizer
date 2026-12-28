@@ -49,7 +49,6 @@ blocks:
   - id: gr::blocks::fileio::WavSink<float32>
     parameters:
       name: recorder
-      uri: ./qa_layout_block_outlines.wav
       sample_rate: 1000
   - id: gr::blocks::math::Log10<float32>
     parameters:
@@ -76,7 +75,7 @@ connections:
   - [demux, [0, 1], mux, [0, 1]]
   - [tone, 0, mux, [0, 0]]
   - [mux, 0, plotSink, 0]
-  - [mux, 0, recorder, 0]
+  - [mux, 0, recorder, [0, 0]]
   - [limiter, 0, log, 0]
   - [log, 0, tagFilter, 0]
   - [tagFilter, 0, monitor, 0]

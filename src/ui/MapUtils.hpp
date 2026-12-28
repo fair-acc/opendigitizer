@@ -29,8 +29,6 @@ inline void printMap(const gr::property_map& map, std::size_t maxLevel = -1UZ, s
         std::print("{}{} -> ", std::string(4 * level, ' '), k);
         if (k.ends_with("documentation")) {
             std::println("...");
-        } else if (k.ends_with("meta_information")) {
-            std::println("...");
         } else {
             auto visitorFunction = gr::meta::overloaded(
                 [level, maxLevel](const gr::property_map& sub) {

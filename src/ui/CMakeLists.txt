@@ -465,8 +465,11 @@ target_link_libraries(
             gnuradio4::vir
             od-video
             od-localisation)
-target_compile_definitions(opendigitizer-charts INTERFACE GR_MAX_WASM_THREAD_COUNT=${GR_MAX_WASM_THREAD_COUNT})
-if(NOT EMSCRIPTEN)
+if(EMSCRIPTEN) # an installed GR4 exports its own thread limit; the limit has to match PTHREAD_POOL_SIZE above
+  target_compile_options(
+    opendigitizer-charts
+    INTERFACE "SHELL:-UGR_MAX_WASM_THREAD_COUNT -DGR_MAX_WASM_THREAD_COUNT=${GR_MAX_WASM_THREAD_COUNT}")
+else()
   target_compile_definitions(opendigitizer-charts INTERFACE GL_GLEXT_PROTOTYPES)
 endif()
 
@@ -549,8 +552,6 @@ add_library(
   UniqueNameRegistry.hpp
   blocks/RemoteSource.hpp
   blocks/SchedulerStateIndicator.hpp
-  blocks/StridedWindow.hpp
-  blocks/TagToSample.hpp
   blocks/ImControl.hpp
   blocks/ImControlCamera.hpp
   blocks/ImControlDevice.hpp
@@ -566,11 +567,7 @@ add_library(
   blocks/TargetMap.hpp
   blocks/DrawableBlockConfig.hpp
   blocks/ToolbarBlock.hpp
-  blocks/GainEnvelope.hpp
-  blocks/LowPassFilter.hpp
   blocks/PianoControl.hpp
-  blocks/SineOscillator.hpp
-  blocks/ValueSource.hpp
   components/Block.cpp
   components/Block.hpp
   components/BlockNeighboursPreview.cpp
@@ -681,6 +678,8 @@ add_library(opendigitizer::ui-app ALIAS ${target_name}lib)
 target_sources(${target_name} PRIVATE main.cpp)
 if(NOT OPENDIGITIZER_BUILD_UI_APP)
   set_target_properties(${target_name} PROPERTIES EXCLUDE_FROM_ALL ON)
+elseif(NOT EMSCRIPTEN)
+  install(TARGETS ${target_name})
 endif()
 target_link_libraries(${target_name} PRIVATE ${target_name}lib opendigitizer-options)
 
