@@ -329,7 +329,7 @@ To tune from this panel, set `tune_targets` to "Tuner:station_frequency" and fee
     double                         _acceptTagsFromUtcSeconds = 0.0;
     std::map<double, HeardStation> _heardStations;
 
-    gr::work::Result work(std::size_t = std::numeric_limits<std::size_t>::max(), gr::device::DeviceContext& = gr::device::hostBackend()) noexcept { return {0UZ, 0UZ, gr::work::Status::OK}; }
+    gr::work::Result work(std::size_t = std::numeric_limits<std::size_t>::max()) noexcept { return {0UZ, 0UZ, gr::work::Status::OK}; }
 
     void settingsChanged(const gr::property_map& oldSettings, const gr::property_map& /*newSettings*/) {
         const double previous = oldSettings.value_or<double>("station_frequency", station_frequency.value);

@@ -58,7 +58,7 @@ The x axis and the trace names are the frame's gr:axis_* coordinates, else the x
         return !tagged && lag_columns && sampleRate > 0.f ? lagAxis(frame.columns, static_cast<double>(sampleRate)) : frame.axes[1];
     }
 
-    gr::work::Result work(std::size_t = std::numeric_limits<std::size_t>::max(), gr::device::DeviceContext& = gr::device::hostBackend()) noexcept { return {0UZ, 0UZ, gr::work::Status::OK}; }
+    gr::work::Result work(std::size_t = std::numeric_limits<std::size_t>::max()) noexcept { return {0UZ, 0UZ, gr::work::Status::OK}; }
 
     void settingsChanged(const gr::property_map& /*oldSettings*/, const gr::property_map& newSettings) { applyChartSettings(newSettings); }
 

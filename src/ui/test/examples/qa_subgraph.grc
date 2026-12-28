@@ -2,7 +2,6 @@ connections:  []
 blocks:
   - scheduler:
       id:  "gr::scheduler::Simple<gr::scheduler::ExecutionPolicy::singleThreaded>"
-    block_category:  "ScheduledBlockGroup"
     parameters:
       name: "simpleScheduler"
     name:  "gr::scheduler::Simple<gr::scheduler::ExecutionPolicy::singleThreaded>"

@@ -19,6 +19,8 @@
 #include <cmath>
 #include <format>
 #include <memory>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 using namespace gr::od;
@@ -35,7 +37,7 @@ struct ForeignToolbarBlock : gr::Block<ForeignToolbarBlock, gr::Drawable<gr::UIC
 
     GR_MAKE_REFLECTABLE(ForeignToolbarBlock);
 
-    gr::work::Result work(std::size_t = std::numeric_limits<std::size_t>::max(), gr::device::DeviceContext& = gr::device::hostBackend()) noexcept { return {0UZ, 0UZ, gr::work::Status::OK}; }
+    gr::work::Result work(std::size_t = std::numeric_limits<std::size_t>::max()) noexcept { return {0UZ, 0UZ, gr::work::Status::OK}; }
 
     gr::work::Status draw(const gr::property_map& = {}) noexcept {
         ++drawCount;
@@ -97,6 +99,27 @@ const boost::ut::suite<"planToolbar"> planTests = [] {
         items.insert(items.end(), sliders.begin(), sliders.end());
         const auto slots = planToolbar(items, 500.f, 10.f);
         expect(slotIs(slots[0], 0UZ, 40.f, true) && slotIs(slots[1], 0UZ, 100.f + 130.f / 3.f, true));
+    };
+};
+
+const boost::ut::suite<"anyConditionHolds"> disabledWhileTests = [] {
+    "a control is disabled while any of its conditions holds, a `!` negating one; a block or setting that is not there holds never, and negated always"_test = [] {
+        UiGraphModel model;
+        for (const auto& [name, settings] : {std::pair{"recorder", gr::property_map{{"recording", true}}}, std::pair{"chooser", gr::property_map{{"forwards_live", false}}}}) {
+            auto block           = std::make_unique<UiGraphBlock>(&model, &model.rootBlock);
+            block->blockName     = name;
+            block->blockSettings = settings;
+            model.rootBlock.childBlocks.push_back(std::move(block));
+        }
+        struct Row {
+            std::string_view conditions;
+            bool             holds;
+        };
+        for (const Row& row : {Row{"recorder:recording", true}, Row{"!recorder:recording", false}, Row{"chooser:forwards_live", false}, Row{"!chooser:forwards_live", true}, //
+                 Row{"chooser:forwards_live;recorder:recording", true}, Row{"chooser:forwards_live;!recorder:recording", false},                                             //
+                 Row{"ghost:recording", false}, Row{"!ghost:recording", true}, Row{"recorder:missing", false}, Row{"recorder", false}, Row{"", false}}) {
+            expect(eq(anyConditionHolds(model, row.conditions), row.holds)) << std::format("'{}'", row.conditions);
+        }
     };
 };
 

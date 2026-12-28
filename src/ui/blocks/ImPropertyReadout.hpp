@@ -22,10 +22,7 @@ struct ImPropertyReadout : ImControl<ImPropertyReadout> {
 
     GR_MAKE_REFLECTABLE(ImPropertyReadout, compatible_type_map);
 
-    explicit ImPropertyReadout(gr::property_map initParameters = {}) : ImControl<ImPropertyReadout>(std::move(initParameters)) {
-        // a UI control normally locks its target properties to editing by the control; a readout does not write
-        this->meta_information.value.insert_or_assign(std::string_view{"viewonly_ui_control"}, true);
-    }
+    using ImControl<ImPropertyReadout>::ImControl;
 
     gr::work::Status draw(const gr::property_map& config = {}) noexcept {
         const auto          parsedConfig = DrawableBlockConfig::fromMap(config);

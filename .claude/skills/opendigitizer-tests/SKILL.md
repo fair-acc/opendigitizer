@@ -26,3 +26,8 @@ c) (rarest) This is correct, iff the task cannot easily be verified as completed
 deterministic. the only known example of this is the node editor which may take 2 frames to resolve the positions of
 nodes, hence some `ctx->Yield(2)` in some tests. The only time it really makes sense to do is when dealing with
 third-party code, otherwise a function to observe the state of progress can be added, as in item b) of this list
+
+## variants
+
+A UI test runs once; both `DIGITIZER_DARK_MODE` values come from the CI environment, not duplicated test code. A touch
+variant only where the gesture differs from the mouse; a capture only for a new visual.

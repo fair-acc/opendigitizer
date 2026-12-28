@@ -7,7 +7,6 @@
 #include <implot3d.h>
 
 #include "LogHistory.hpp"
-#include "blocks/GainEnvelope.hpp"
 #include "blocks/ImControlCamera.hpp"
 #include "blocks/ImControlChoice.hpp"
 #include "blocks/ImControlColor.hpp"
@@ -18,11 +17,8 @@
 #include "blocks/ImControlTrigger.hpp"
 #include "blocks/ImControlValue.hpp"
 #include "blocks/ImPropertyReadout.hpp"
-#include "blocks/LowPassFilter.hpp"
 #include "blocks/PianoControl.hpp"
 #include "blocks/SchedulerStateIndicator.hpp"
-#include "blocks/SineOscillator.hpp"
-#include "blocks/ValueSource.hpp"
 #include "charts/Charts.hpp"
 #include "components/ImGuiNotify.hpp"
 #include "components/SignalColours.hpp"
@@ -52,17 +48,13 @@ void registerDashboardBlocks(gr::BlockRegistry& blockRegistry) {
     registerWithIdPrefix<ImControlTrigger>(blockRegistry, kDigitizerUiIdPrefix);
     registerWithIdPrefix<ImControlText>(blockRegistry, kDigitizerUiIdPrefix);
     registerWithIdPrefix<ImControlValue, float, double>(blockRegistry, kOpendigitizerIdPrefix);
-    registerWithIdPrefix<ValueSource, float, double>(blockRegistry, kOpendigitizerIdPrefix);
     registerWithIdPrefix<ImControlCamera>(blockRegistry, kDigitizerUiIdPrefix);
     registerWithIdPrefix<ImControlDevice>(blockRegistry, kDigitizerUiIdPrefix);
     registerWithIdPrefix<ImControlChoice>(blockRegistry, kDigitizerUiIdPrefix);
     registerWithIdPrefix<ImControlColor>(blockRegistry, kDigitizerUiIdPrefix);
     registerWithIdPrefix<ImPropertyReadout>(blockRegistry, kDigitizerUiIdPrefix);
     registerWithIdPrefix<SchedulerStateIndicator>(blockRegistry, kDigitizerUiIdPrefix);
-    registerWithIdPrefix<GainEnvelope, float, int16_t>(blockRegistry, kOpendigitizerIdPrefix);
-    registerWithIdPrefix<LowPassFilter, float>(blockRegistry, kOpendigitizerIdPrefix);
     registerWithIdPrefix<PianoControl>(blockRegistry, kOpendigitizerIdPrefix);
-    registerWithIdPrefix<SineOscillator, float>(blockRegistry, kOpendigitizerIdPrefix);
     registerSignalBlocks(blockRegistry);
     gr::blocklib::initGrAudioBlocks(blockRegistry);
 }

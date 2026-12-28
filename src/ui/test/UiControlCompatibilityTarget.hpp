@@ -32,7 +32,7 @@ struct UiControlCompatibilityTarget : gr::Block<UiControlCompatibilityTarget> {
 
     GR_MAKE_REFLECTABLE(UiControlCompatibilityTarget, low_range, high_range, overlapping_both_high_and_low_range, float64_number, int32_number, shape, other_shape, color, color_unit_number, rgb_unit_number, hz_unit_number, no_unit_number, color_unit_float);
 
-    gr::work::Result work(std::size_t = std::numeric_limits<std::size_t>::max(), gr::device::DeviceContext& = gr::device::hostBackend()) noexcept { return {0UZ, 0UZ, gr::work::Status::OK}; }
+    gr::work::Result work(std::size_t = std::numeric_limits<std::size_t>::max()) noexcept { return {0UZ, 0UZ, gr::work::Status::OK}; }
 };
 
 struct UiControlDeviceTarget : gr::Block<UiControlDeviceTarget> {

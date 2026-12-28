@@ -30,8 +30,9 @@
     {"name": "Busse, Alexander"}
   ],
   "related_identifiers": [
-    {"relation": "isSupplementTo", "identifier": "https://github.com/fair-acc/opendigitizer", "scheme": "url"},
-    {"relation": "references", "identifier": "10.5281/zenodo.19010697", "scheme": "doi"},
-    {"relation": "references", "identifier": "10.5281/zenodo.19007383", "scheme": "doi"}
-  ]
+    {"relation": "isSupplementTo", "identifier": "https://github.com/fair-acc/opendigitizer", "scheme": "url", "resource_type": "software"},
+    {"relation": "references", "identifier": "10.5281/zenodo.19010697", "scheme": "doi", "resource_type": "software"},
+    {"relation": "references", "identifier": "10.5281/zenodo.19007383", "scheme": "doi", "resource_type": "software"}
+  ],
+  "grants": [{"id": "10.13039/501100000780::101275935"}]
 }

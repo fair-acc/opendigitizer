@@ -130,7 +130,6 @@ add_test(NAME qa_DashboardPreview COMMAND qa_DashboardPreview)
 
 add_executable(qa_AudioSynthesis qa_AudioSynthesis.cpp)
 target_link_libraries(
-  qa_AudioSynthesis
   PRIVATE ut
           gnuradio4::gnuradio-core
           gnuradio4::gnuradio-blocklib-core

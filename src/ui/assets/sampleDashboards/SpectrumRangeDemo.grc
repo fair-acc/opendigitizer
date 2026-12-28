@@ -68,21 +68,21 @@ blocks:
       step: 1e3
       style: slider
       target_map: "spectrum,spectrumPlot:f0"
-  - id: opendigitizer::ValueSource<float64>
+  - id: gr::basic::ValueSource<float64>
     parameters:
       name: fminSource
       ui_constraints:
         x: 855
         y: 16
       value: 99.8e6
-  - id: opendigitizer::ValueSource<float64>
+  - id: gr::basic::ValueSource<float64>
     parameters:
       name: fmaxSource
       ui_constraints:
         x: 16
         y: 290
       value: 100.2e6
-  - id: opendigitizer::ValueSource<float64>
+  - id: gr::basic::ValueSource<float64>
     parameters:
       name: f0Source
       ui_constraints:

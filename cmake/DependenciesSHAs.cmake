@@ -1,6 +1,6 @@
 set(GIT_SHA_GNURADIO4
-    b58de3828fd9ba1fc32917b7874a38329d184bc6
-    CACHE STRING "" FORCE) # main as of 2026-12-22
+    6f651b9ddbe6b9fec5d6bda296dcc291f369853f
+    CACHE STRING "" FORCE) # main as of 2027-01-01
 
 set(GIT_SHA_OPENCMW_CPP
     07f3d9e5b2ff58b06afdaaaa105d2bc1d9c12841

@@ -19,7 +19,7 @@ struct SchedulerStateIndicator : gr::Block<SchedulerStateIndicator, gr::Drawable
 
     GR_MAKE_REFLECTABLE(SchedulerStateIndicator);
 
-    gr::work::Result work(std::size_t = std::numeric_limits<std::size_t>::max(), gr::device::DeviceContext& = gr::device::hostBackend()) noexcept { return {0UZ, 0UZ, gr::work::Status::OK}; }
+    gr::work::Result work(std::size_t = std::numeric_limits<std::size_t>::max()) noexcept { return {0UZ, 0UZ, gr::work::Status::OK}; }
 
     gr::work::Status draw(const gr::property_map& = {}) noexcept {
         using enum gr::lifecycle::State;

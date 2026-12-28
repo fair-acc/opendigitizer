@@ -190,7 +190,7 @@ Tags on the optional `clk` input go unmerged onto the next frame; its end-of-str
         _camera.emplace<std::monostate>();
     }
 
-    gr::work::Result work(std::size_t requestedWork = std::numeric_limits<std::size_t>::max(), [[maybe_unused]] gr::device::DeviceContext& computeBackend = gr::device::hostBackend()) noexcept {
+    gr::work::Result work(std::size_t requestedWork = std::numeric_limits<std::size_t>::max()) noexcept {
         if (gr::lifecycle::isActive(this->state())) { // before ioTaskDone(): the IO task's last status still reaches the settings
             this->applyChangedSettings(false);        // a custom work() bypasses the base class apply; only the IO thread publishes on `out`
             if (_statusChanged.load(std::memory_order_acquire) || std::chrono::steady_clock::now() - _lastStatusPush > std::chrono::seconds(1)) {
