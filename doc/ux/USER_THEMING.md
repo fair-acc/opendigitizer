@@ -78,6 +78,7 @@ colours; changing a step changes every key that refers to it, inherited keys inc
 
 Block glyphs use three tones: `currentColor` takes the text colour, GR4's placeholders `#1a73e8` and `#d9480f` take
 `palette.flowgraph.glyphAccent` and `glyphSecondAccent`.
+The branches of a case region take `palette.flowgraph.caseLanes` in turn for their lane's border, label and fill.
 
 Font files and sizes are not themeable. Numbers are clamped to their range; unknown keys and bad values are dropped with
 a warning.

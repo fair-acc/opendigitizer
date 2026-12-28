@@ -50,9 +50,9 @@ inline void install() {
     };
 }
 
-/// the clipboard's text, for `takePasted()`; the browser may ask the user first
+/// the clipboard's text, for `takePasted()`, empty when the browser refuses it; the browser may ask the user first
 inline void requestPaste() {
-    MAIN_THREAD_EM_ASM({ navigator.clipboard?.readText().then((text) => { globalThis.odClipboard.text = text; globalThis.odClipboard.pasted = text; }, (error) => console.warn("paste from the clipboard: " + error.message)); });
+    MAIN_THREAD_EM_ASM({ navigator.clipboard?.readText().then((text) => { globalThis.odClipboard.text = text; globalThis.odClipboard.pasted = text; }, (error) => { console.warn("paste from the clipboard: " + error.message); globalThis.odClipboard.pasted = ""; }); });
 }
 
 [[nodiscard]] inline std::optional<std::string> takePasted() {

@@ -5,9 +5,11 @@
 
 #include <boost/ut.hpp>
 
+#include <GraphModel.hpp>
 #include <charts/SinkRegistry.hpp>
 
 #include <cmrc/cmrc.hpp>
+#include <gnuradio-4.0/Scheduler.hpp>
 
 #include <algorithm>
 #include <memory>
@@ -53,6 +55,11 @@ struct TestApp : test::ImGuiTestApp {
                     return gr::lifecycle::isActive(app->dashboard->session.state());
                 });
 
+                const bool typesKnown = test::waitUntil(ctx, "the new graph knows its block types, for the next paste or group", [&app] {
+                    app->dashboard->session.receiveMessages();
+                    return !app->dashboard->session.graphModel.knownBlockTypes.empty();
+                });
+                expect(typesKnown) << "the block types are requested again for the new graph";
                 expect(eq(app->dashboard->uiWindows.size(), nCharts)) << "the layout's charts";
                 const auto blocks = app->dashboard->session.graph().blocks();
                 for (const Dashboard::UIWindow& window : app->dashboard->uiWindows) {
@@ -77,6 +84,86 @@ struct TestApp : test::ImGuiTestApp {
                 gr::graph::forEachBlock<gr::block::Category::NormalBlock>(gState->dashboard->session.graph(), [&nWindows](const auto& block) { nWindows += block->typeName().starts_with("gr::basic::StridedWindow<") ? 1UZ : 0UZ; });
                 expect(eq(nWindows, 1UZ));
                 expect(std::ranges::any_of(logHistory().snapshot(), [](const gr::log::LogRecord& record) { return std::string_view(record.text, record.textLength).contains("is now gr::basic::StridedWindow<"); }));
+            };
+
+            "removing a loop region through Apply keeps the dashboard's charts, each fed again"_test = [ctx] {
+                auto app = std::make_unique<App>();
+                gState->reload(cmrc::sample_dashboards::get_filesystem(), "assets/sampleDashboards/Regions.grc", "Regions");
+                gState->waitForScheduler(ctx);
+                app->dashboard              = std::move(gState->dashboard);
+                const Dashboard*  before    = app->dashboard.get();
+                const std::size_t nCharts   = before->uiWindows.size();
+                gr::property_map  graph     = app->dashboard->serialise().second;
+                const auto        isRegion  = [](const gr::pmt::Value& block) { return block.value_or(gr::property_map{}).value_or<gr::property_map>("parameters", {}).value_or<std::string>("name", {}) == "attenuate"; };
+                const auto        blockList = graph.get_if<gr::TensorView<gr::pmt::Value>>("blocks");
+                expect(blockList.has_value()) << fatal;
+                const gr::Tensor<gr::pmt::Value> blocks = blockList->owned();
+                const auto                       region = std::ranges::find_if(blocks, isRegion);
+                expect(region != blocks.end()) << fatal << "Regions has the loop region 'attenuate'";
+                const RegionRemoval removal{.regionUniqueName = region->value_or(gr::property_map{}).value_or<std::string>("unique_name", {}), .droppedNames = {"loop"}, .links = {{{"sine", "out"}, {"gain", "in"}}, {{"gain", "out"}, {"attenuated", "in"}}}};
+                expect(withoutRegion(graph, removal).has_value()) << fatal;
+                graph.erase("dashboard");
+
+                app->applyGraph(gr::pmt::yaml::serialize(graph));
+                test::waitUntil(ctx, "the new dashboard replaces the stopped one", [&app, before] {
+                    app->loadAwaitedDashboard();
+                    return app->dashboard.get() != before;
+                });
+                test::waitUntil(ctx, "the new graph runs", [&app] {
+                    app->dashboard->session.receiveMessages();
+                    return gr::lifecycle::isActive(app->dashboard->session.state());
+                });
+                expect(eq(app->dashboard->uiWindows.size(), nCharts)) << "the layout's charts";
+                test::waitUntil(ctx, "every chart's sources have data again", [&app] {
+                    app->dashboard->session.receiveMessages();
+                    return std::ranges::all_of(app->dashboard->uiWindows, [](const Dashboard::UIWindow& window) {
+                        return std::ranges::all_of(grc_compat::getBlockSinkNames(window.block.get()), [](const std::string& sinkName) {
+                            const auto sink = charts::SinkRegistry::instance().findSink([&sinkName](const auto& s) { return s.name() == sinkName; });
+                            return sink != nullptr && sink->totalSampleCount() > 0UZ;
+                        });
+                    });
+                });
+                app->closeDashboard();
+            };
+
+            "an undone delete of a plotted sink feeds its chart again, survives the reload it causes, and is gone once the user loads a dashboard"_test = [ctx] {
+                auto app = std::make_unique<App>();
+                gState->reload(cmrc::sample_dashboards::get_filesystem(), "assets/sampleDashboards/DemoDashboard.grc", "DemoDashboard");
+                gState->waitForScheduler(ctx);
+                app->dashboard                = std::move(gState->dashboard);
+                Dashboard*       beforeDelete = app->dashboard.get();
+                gr::property_map graph        = beforeDelete->serialise().second;
+                graph.erase("dashboard");
+                const std::string flowGraphBeforeDelete = gr::pmt::yaml::serialize(graph);
+                expect(!beforeDelete->uiWindows.empty()) << fatal;
+                const std::vector<std::string> plotted = grc_compat::getBlockSinkNames(beforeDelete->uiWindows.front().block.get());
+                expect(!plotted.empty()) << fatal << "the first chart plots a sink";
+                const auto blocks = app->dashboard->session.graph().blocks();
+                const auto sink   = std::ranges::find(blocks, plotted.front(), &gr::BlockModel::name);
+                expect(sink != blocks.end()) << fatal;
+                app->dashboard->session.sendToScheduler(gr::scheduler::property::kRemoveBlock, {{gr::message::key::kUniqueName, std::string((*sink)->uniqueName())}});
+                test::waitUntil(ctx, "the sink is deleted", [&app, &plotted] {
+                    app->dashboard->session.receiveMessages();
+                    return !std::ranges::contains(app->dashboard->session.graph().blocks(), plotted.front(), &gr::BlockModel::name);
+                });
+
+                app->flowgraphPage.undo = FlowGraphUndo{.label = "Undo delete", .flowGraph = flowGraphBeforeDelete};
+                app->applyGraph(flowGraphBeforeDelete);
+                test::waitUntil(ctx, "the restored dashboard replaces the stopped one", [&app, beforeDelete] {
+                    app->loadAwaitedDashboard();
+                    return app->dashboard.get() != beforeDelete;
+                });
+                expect(app->flowgraphPage.undo.has_value()) << "the undo, as a redo, survives the reload";
+                const bool fedAgain = test::waitUntil(ctx, "the chart's sink has data again", [&app, &plotted] {
+                    app->dashboard->session.receiveMessages();
+                    const auto restored = charts::SinkRegistry::instance().findSink([&plotted](const auto& s) { return s.name() == plotted.front(); });
+                    return restored != nullptr && restored->totalSampleCount() > 0UZ && std::ranges::contains(grc_compat::getBlockSinkNames(app->dashboard->uiWindows.front().block.get()), plotted.front());
+                });
+                expect(fedAgain) << "the chart plots the restored sink";
+
+                app->loadDashboard(app->dashboard->description);
+                expect(!app->flowgraphPage.undo.has_value()) << "a dashboard the user loads starts without an undo";
+                app->closeDashboard();
             };
         };
     }

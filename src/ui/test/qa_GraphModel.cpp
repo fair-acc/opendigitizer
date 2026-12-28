@@ -9,6 +9,7 @@
 #include <components/ImGuiNotify.hpp>
 
 #include <blocks/ImPlotSink.hpp>
+#include <charts/SinkRegistry.hpp>
 
 #include <gnuradio-4.0/AtomicRef.hpp>
 #include <gnuradio-4.0/Scheduler.hpp>
@@ -21,6 +22,7 @@
 #include <boost/ut.hpp>
 
 #include <array>
+#include <chrono>
 #include <format>
 #include <limits>
 #include <string>
@@ -57,6 +59,17 @@ struct TestApp : public test::ImGuiTestApp {
         std::string scheduler;
         std::string graph;
     };
+
+    static gr::property_map blockData(const std::string& uniqueName, gr::property_map inputPorts, gr::property_map outputPorts) {
+        return gr::property_map{
+            {std::pmr::string(gr::serialization_fields::kBlockUniqueName), uniqueName},
+            {std::pmr::string(gr::serialization_fields::kBlockCategory), "NormalBlock"},
+            {"name", uniqueName},
+            {"type_name", "test::Block"},
+            {std::pmr::string(gr::serialization_fields::kBlockInputPorts), std::move(inputPorts)},
+            {std::pmr::string(gr::serialization_fields::kBlockOutputPorts), std::move(outputPorts)},
+        };
+    }
 
     static UiGraphBlock* rootGraph() {
         auto& rootChildren = gState->dashboard->session.graphModel.rootBlock.childBlocks;
@@ -225,6 +238,222 @@ struct TestApp : public test::ImGuiTestApp {
                     expect(!model.isRepeatedError(message, "B", start + 2 * window)) << "another text";
                     expect(!model.isRepeatedError(message, "A", start + 4 * window)) << "after a quiet window";
                 };
+                "an error reply marks the block its request names, else the block that replied, else none"_test = [] {
+                    struct Row {
+                        std::string_view replier;
+                        std::string_view requestNamed;
+                        std::string_view marked;
+                    };
+                    for (const Row& row : {Row{.replier = "scheduler#1", .requestNamed = "generator#1", .marked = "generator#1"}, Row{.replier = "generator#1", .requestNamed = "", .marked = "generator#1"}, Row{.replier = "generator#1", .requestNamed = "rm", .marked = "generator#1"}, Row{.replier = "scheduler#1", .requestNamed = "", .marked = ""}}) {
+                        UiGraphModel model;
+                        model.sendMessage               = [](gr::Message) {};
+                        model.rootBlock.blockUniqueName = "root";
+                        model.rootBlock.childBlocks.push_back(model.makeGraphBlock(&model.rootBlock, blockData("generator#1", {}, {}), "scheduler#1", "root"));
+                        const UiGraphBlock& generator = *model.rootBlock.childBlocks.back();
+
+                        gr::Message request = makeMessage(gr::message::Command::Set, std::string(row.replier), gr::scheduler::property::kReplaceBlock, {}, std::string(row.requestNamed));
+                        expect(!model.apply(gr::toErrorReply(request, "refused")));
+                        expect(eq(generator.errorText.empty(), row.marked.empty())) << std::format("replied by '{}', request naming '{}'", row.replier, row.requestNamed);
+                    }
+                };
+                "GR4's warning of inputs without a connection marks their block once, also when it comes before the blocks, and an output's marks none"_test = [] {
+                    for (const auto& [port, blocksKnown, marked] : {std::tuple{"input", true, true}, std::tuple{"input", false, true}, std::tuple{"output", true, false}}) {
+                        UiGraphModel model;
+                        model.sendMessage               = [](gr::Message) {};
+                        model.rootBlock.blockUniqueName = "root";
+                        const auto loadBlocks           = [&model] {
+                            model.rootBlock.childBlocks.push_back(model.makeGraphBlock(&model.rootBlock, blockData("recorder#1", {}, {}), "scheduler#1", "root"));
+                            model.onTopologyChanged();
+                        };
+                        ImGui::notifications.clear();
+                        if (blocksKnown) {
+                            loadBlocks();
+                        }
+                        for (const char* index : {"#4", "#5"}) {
+                            const gr::property_map warning{{std::pmr::string(gr::message::key::kWarning), std::format("block 'recorder#1': mandatory {} port 'in{}' is not connected", port, index)}};
+                            expect(model.apply(makeMessage(gr::message::Command::Notify, "scheduler#1", "start()", warning)));
+                        }
+                        if (!blocksKnown) {
+                            loadBlocks();
+                        }
+                        const std::string& shown = model.rootBlock.childBlocks.back()->errorText;
+                        expect(eq(shown.contains("in#4") && shown.contains("in#5"), marked)) << std::format("{} ports, blocks {} known: '{}'", port, blocksKnown ? "already" : "not yet", shown);
+                        expect(eq(ImGui::notifications.size(), marked ? 1UZ : 0UZ)) << "one notification for the block";
+                    }
+                };
+                "a request sequence sends each request after the previous reply, and a refusal undoes the confirmed ones, newest first"_test = [] {
+                    struct Row {
+                        std::string_view         replies; // '+' confirms the awaited request, '-' refuses it
+                        std::vector<std::string> sent;
+                        bool                     marked;
+                        bool                     reloaded;
+                    };
+                    for (const Row& row : {Row{.replies = "+++", .sent = {"a", "b", "c"}, .marked = false, .reloaded = false}, //
+                             Row{.replies = "++-++", .sent = {"a", "b", "c", "undo b", "undo a"}, .marked = true, .reloaded = false}, Row{.replies = "+--", .sent = {"a", "b", "undo a"}, .marked = true, .reloaded = true}}) {
+                        UiGraphModel             model;
+                        std::vector<gr::Message> sent;
+                        model.sendMessage               = [&sent](gr::Message message) { sent.push_back(std::move(message)); };
+                        model.rootBlock.blockUniqueName = "root";
+                        model.rootBlock.childBlocks.push_back(model.makeGraphBlock(&model.rootBlock, blockData("generator#1", {}, {}), "scheduler#1", "root"));
+                        const auto step = [](std::string name) { return UiGraphModel::RequestSequence::Step{.request = makeMessage(gr::message::Command::Set, "root", name), .inverse = makeMessage(gr::message::Command::Set, "root", "undo " + name)}; };
+                        model.sendRequestSequence("generator#1", {step("a"), step("b"), step("c")});
+
+                        gr::Message unrelated = makeMessage(gr::message::Command::Set, "scheduler#1", "a", {}, "another request");
+                        std::ignore           = model.apply(gr::toErrorReply(unrelated, "refused"));
+                        expect(eq(std::ranges::count_if(sent, [](const gr::Message& message) { return gr::message::endpoint(message) != gr::scheduler::property::kSchedulerInspect; }), 1)) << "a reply to another request leaves the sequence waiting";
+
+                        const auto isRequest = [](const gr::Message& message) { return gr::message::endpoint(message) != gr::scheduler::property::kSchedulerInspect; };
+                        for (const char reply : row.replies) {
+                            gr::Message awaited = *std::ranges::find_last_if(sent, isRequest).begin();
+                            std::ignore         = model.apply(reply == '+' ? gr::toReply(awaited, {}) : gr::toErrorReply(awaited, "refused"));
+                        }
+                        const auto requests = sent | std::views::filter(isRequest) | std::views::transform([](const gr::Message& message) { return std::string(gr::message::endpoint(message)); }) | std::ranges::to<std::vector>();
+                        expect(requests == row.sent) << std::format("replies {}: sent {}", row.replies, requests);
+                        expect(!model.requestSequence.has_value()) << "the sequence ends";
+                        expect(eq(!model.rootBlock.childBlocks.back()->errorText.empty(), row.marked)) << "a refusal marks the block named";
+                        expect(eq(model.requestedFullUpdate, row.reloaded)) << "a refused undo reloads the whole graph";
+                    }
+                };
+                "a staged setting confirms its step once a running block notifies it applied, and rolls back if the block stays idle"_test = [] {
+                    struct Row {
+                        bool                     running;
+                        std::string_view         events; // 'o': notification of the old value, 'a': of the applied value, 't': the deadline passes
+                        std::vector<std::string> sentAfterReply;
+                    };
+                    for (const Row& row : {Row{.running = true, .events = "", .sentAfterReply = {}}, Row{.running = true, .events = "o", .sentAfterReply = {}}, Row{.running = true, .events = "oa", .sentAfterReply = {"next"}}, //
+                             Row{.running = false, .events = "", .sentAfterReply = {"next"}}, Row{.running = true, .events = "t", .sentAfterReply = {"undo staged"}}}) {
+                        UiGraphModel             model;
+                        std::vector<gr::Message> sent;
+                        model.sendMessage               = [&sent](gr::Message message) { sent.push_back(std::move(message)); };
+                        model.rootBlock.blockUniqueName = "root";
+                        model.rootBlock.childBlocks.push_back(model.makeGraphBlock(&model.rootBlock, blockData("generator#1", {}, {}), "scheduler#1", "root"));
+                        model.rootSchedulerRunning = row.running;
+                        const gr::Message staged   = makeMessage(gr::message::Command::Set, "generator#1", gr::block::property::kStagedSetting, {{"disconnect_on_done", false}});
+                        model.sendRequestSequence("generator#1", {{.request = staged, .inverse = makeMessage(gr::message::Command::Set, "generator#1", "undo staged"), .confirmedWhenApplied = true}, {.request = makeMessage(gr::message::Command::Set, "root", "next"), .inverse = {}}});
+                        const std::size_t sentBeforeReply = sent.size();
+                        const auto        requestsSent    = [&sent, sentBeforeReply] { return sent | std::views::drop(sentBeforeReply) | std::views::transform([](const gr::Message& message) { return std::string(gr::message::endpoint(message)); }) | std::views::filter([](const std::string& endpoint) { return endpoint != gr::scheduler::property::kSchedulerInspect; }) | std::ranges::to<std::vector>(); };
+                        std::ignore                       = model.apply(gr::toReply(sent.back(), {{"disconnect_on_done", false}}));
+                        for (const char event : row.events) {
+                            if (event == 't') {
+                                model.expireAwaitedSetting(0.);
+                                expect(requestsSent().empty()) << "the deadline starts at the first check";
+                                model.expireAwaitedSetting(60.);
+                                continue;
+                            }
+                            gr::Message notification = makeMessage(gr::message::Command::Notify, "generator#1", gr::block::property::kSetting, {{"disconnect_on_done", event == 'o'}, {"name", "generator"}}, "UI");
+                            std::ignore              = model.apply(notification);
+                        }
+                        const auto requests = requestsSent();
+                        expect(requests == row.sentAfterReply) << std::format("running {}, events '{}': sent {}", row.running, row.events, requests);
+                    }
+                };
+                "a runner change ungroups and regroups under the same name, regroups with the old runner if refused, unexports a port the enclosing group exports until the restore, and is refused for a group without blocks"_test = [] {
+                    struct Row {
+                        std::string_view         replies; // '+' confirms the awaited request, '-' refuses it
+                        bool                     exportedFurther;
+                        bool                     empty;
+                        std::vector<std::string> sentTypes; // "ungroup", "unexport", else the runner each GroupBlocks asks for
+                        std::string              restoredGroup;
+                        std::size_t              outerExports;
+                    };
+                    for (const Row& row : {
+                             Row{.replies = "++", .exportedFurther = false, .empty = false, .sentTypes = {"ungroup", "new::Runner"}, .restoredGroup = "group#2", .outerExports = 0UZ},
+                             Row{.replies = "+-+", .exportedFurther = false, .empty = false, .sentTypes = {"ungroup", "new::Runner", "test::Block"}, .restoredGroup = "group#2", .outerExports = 0UZ},
+                             Row{.replies = "+++", .exportedFurther = true, .empty = false, .sentTypes = {"unexport", "ungroup", "new::Runner"}, .restoredGroup = "group#2", .outerExports = 1UZ},
+                             Row{.replies = "+-", .exportedFurther = true, .empty = false, .sentTypes = {"unexport", "ungroup"}, .restoredGroup = "group#1", .outerExports = 1UZ},
+                             Row{.replies = "", .exportedFurther = false, .empty = true, .sentTypes = {}, .restoredGroup = "", .outerExports = 0UZ},
+                         }) {
+                        UiGraphModel             model;
+                        std::vector<gr::Message> sent;
+                        model.sendMessage                 = [&sent](gr::Message message) { sent.push_back(std::move(message)); };
+                        model.rootBlock.blockUniqueName   = "root";
+                        model.rootBlock.blockCategoryInfo = UiGraphBlock::SchedulerBlockInfo{};
+                        model.rootBlock.childBlocks.push_back(model.makeGraphBlock(&model.rootBlock, blockData("group#1", gr::property_map{{"in", gr::property_map{{"type", "float32"}}}}, {}), "scheduler#1", "root"));
+                        UiGraphBlock& group = *model.rootBlock.childBlocks.back();
+                        if (!row.empty) {
+                            group.childBlocks.push_back(model.makeGraphBlock(&group, blockData("member#1", {}, {}), "scheduler#1", "group#1"));
+                        }
+                        group.exportedInputPorts["member#1"].insert({.internalName = "in", .exportedName = "custom"});
+                        if (row.exportedFurther) {
+                            model.rootBlock.exportedInputPorts["group#1"].insert({.internalName = "in", .exportedName = "outer_in"});
+                        }
+                        const auto isRequest = [](const gr::Message& message) { return gr::message::endpoint(message) != gr::scheduler::property::kSchedulerInspect; };
+                        model.changeRunner(group, "new::Runner");
+                        for (const char reply : row.replies) {
+                            gr::Message awaited   = *std::ranges::find_last_if(sent, isRequest).begin();
+                            const bool  isRegroup = gr::message::endpoint(awaited) == gr::scheduler::property::kGroupBlocks;
+                            gr::Message answer    = reply == '+' ? gr::toReply(awaited, gr::property_map{{gr::message::key::kUniqueName, std::string("group#2")}}) : gr::toErrorReply(awaited, "refused");
+                            if (isRegroup) {
+                                answer.insert_or_assign(std::string_view(gr::message::key::kEndpoint), std::string_view(gr::scheduler::property::kBlocksGrouped));
+                            }
+                            std::ignore = model.apply(answer);
+                        }
+                        const auto typeOf = [](const gr::Message& message) {
+                            const std::string_view endpoint = gr::message::endpoint(message);
+                            return endpoint == gr::scheduler::property::kUngroupBlocks ? std::string("ungroup") : endpoint == gr::graph::property::kSubgraphExportPort ? std::string("unexport") : gr::property_map(*gr::message::data(message)).value_or<std::string>(std::string_view(gr::message::key::kType), {});
+                        };
+                        const auto sentTypes = sent | std::views::filter(isRequest) | std::views::transform(typeOf) | std::ranges::to<std::vector>();
+                        expect(sentTypes == row.sentTypes) << std::format("replies {}: sent {}", row.replies, sentTypes);
+                        const auto nameOf     = [](const gr::Message& message) { return gr::property_map(*gr::message::data(message)).value_or<gr::property_map>(std::string_view(gr::message::key::kProperties), {}).value_or<std::string>("name", {}); };
+                        const auto isGrouping = [](const gr::Message& message) { return gr::message::endpoint(message) == gr::scheduler::property::kGroupBlocks; };
+                        expect(std::ranges::all_of(sent | std::views::filter(isGrouping), [&](const gr::Message& message) { return nameOf(message) == "group#1"; })) << "each regrouping keeps the group's name";
+                        expect(eq(model.exportsToRestore.has_value(), !row.restoredGroup.empty())) << "the exports wait to be restored";
+                        if (model.exportsToRestore) {
+                            expect(model.exportsToRestore->groupUniqueName == row.restoredGroup) << "the new group is the one the reply names";
+                            expect(model.exportsToRestore->exports.size() == 1UZ && model.exportsToRestore->exports.front().names.exportedName == "custom");
+                            expect(eq(model.exportsToRestore->outerExports.size(), row.outerExports)) << "the enclosing group's export waits to be restored too";
+                        }
+                    }
+                };
+                "a runner change carries a scheduler's own settings to another scheduler but not to a graph, and back to the scheduler if refused"_test = [] {
+                    for (const std::string_view newRunner : {"new::Runner", "gr::Graph"}) {
+                        UiGraphModel             model;
+                        std::vector<gr::Message> sent;
+                        model.sendMessage                 = [&sent](gr::Message message) { sent.push_back(std::move(message)); };
+                        model.rootBlock.blockUniqueName   = "root";
+                        model.rootBlock.blockCategoryInfo = UiGraphBlock::SchedulerBlockInfo{};
+                        model.rootBlock.childBlocks.push_back(model.makeGraphBlock(&model.rootBlock, blockData("group#1", {}, {}), "scheduler#1", "root"));
+                        UiGraphBlock& group     = *model.rootBlock.childBlocks.back();
+                        group.blockCategoryInfo = UiGraphBlock::SchedulerBlockInfo{};
+                        group.blockSettings     = gr::property_map{{"timeout_ms", gr::Size_t(5)}, {"unique_name", "group#1"}, {"_internal", true}};
+                        group.childBlocks.push_back(model.makeGraphBlock(&group, blockData("graph#1", {}, {}), "group#1", "group#1"));
+                        group.childBlocks.back()->childBlocks.push_back(model.makeGraphBlock(group.childBlocks.back().get(), blockData("member#1", {}, {}), "group#1", "graph#1"));
+                        model.changeRunner(group, std::string(newRunner));
+                        expect(!sent.empty()) << fatal;
+                        std::ignore         = model.apply(gr::toReply(sent.back(), gr::property_map{}));
+                        const auto grouping = std::ranges::find_if(sent, [](const gr::Message& message) { return gr::message::endpoint(message) == gr::scheduler::property::kGroupBlocks; });
+                        expect(grouping != sent.end()) << fatal << "the group is grouped anew";
+                        const auto properties = gr::property_map(*gr::message::data(*grouping)).value_or<gr::property_map>(std::string_view(gr::message::key::kProperties), {});
+                        expect(eq(properties.contains("timeout_ms"), newRunner != "gr::Graph")) << std::format("to {}: {}", newRunner, properties);
+                        expect(!properties.contains("unique_name") && !properties.contains("_internal")) << "neither its identity nor internal state";
+                        std::ignore            = model.apply(gr::toErrorReply(sent.back(), "refused"));
+                        const auto regroupedAs = gr::property_map(*gr::message::data(sent.back())).value_or<gr::property_map>(std::string_view(gr::message::key::kProperties), {});
+                        expect(eq(gr::message::endpoint(sent.back()), std::string_view(gr::scheduler::property::kGroupBlocks)) && regroupedAs.contains("timeout_ms")) << "the old scheduler comes back with its settings";
+                    }
+                };
+                "a group's port is exported further when the enclosing group, or the scheduler owning its graph, exports it"_test = [] {
+                    for (const bool underScheduler : {false, true}) {
+                        for (const bool exported : {false, true}) {
+                            UiGraphModel model;
+                            model.sendMessage               = [](gr::Message) {};
+                            model.rootBlock.blockUniqueName = "root";
+                            model.rootBlock.childBlocks.push_back(model.makeGraphBlock(&model.rootBlock, blockData("outer#1", {}, {}), "scheduler#1", "root"));
+                            UiGraphBlock& outer = *model.rootBlock.childBlocks.back();
+                            UiGraphBlock* graph = &outer;
+                            if (underScheduler) {
+                                outer.blockCategoryInfo = UiGraphBlock::SchedulerBlockInfo{};
+                                outer.childBlocks.push_back(model.makeGraphBlock(&outer, blockData("graph#1", {}, {}), "outer#1", "outer#1"));
+                                graph = outer.childBlocks.back().get();
+                            }
+                            graph->childBlocks.push_back(model.makeGraphBlock(graph, blockData("group#1", {}, {}), "scheduler#1", graph->blockUniqueName));
+                            if (exported) {
+                                outer.exportedInputPorts["group#1"].insert({.internalName = "in", .exportedName = "outer_in"});
+                            }
+                            expect(eq(isExportedFurther(*graph->childBlocks.back(), "in"), exported)) << std::format("under a scheduler: {}", underScheduler);
+                            expect(!isExportedFurther(*graph->childBlocks.back(), "out"));
+                        }
+                    }
+                };
                 "a block's ComputeDomainFallback is kept until its compute_domain changes"_test = [] {
                     UiGraphModel model;
                     model.sendMessage               = [](gr::Message) {};
@@ -240,6 +469,219 @@ struct TestApp : public test::ImGuiTestApp {
                     const gr::property_map newDomain{{"compute_domain", "host"}};
                     expect(model.apply(makeMessage(gr::message::Command::Notify, "root", gr::block::property::kSetting, newDomain)));
                     expect(model.rootBlock.computeDomainFallbackReason.empty()) << "a new compute_domain clears it";
+                };
+            };
+        }
+        {
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "flowgraph", "flow-graph file edits: regions, copy and paste");
+            t->TestFunc  = [](ImGuiTestContext*) {
+                const auto listOf  = [](const gr::property_map& graph, std::string_view key) { return gr::getProperty<gr::Tensor<gr::pmt::Value>>(graph, std::string(key)).value_or(gr::Tensor<gr::pmt::Value>{}); };
+                const auto linksOf = [&listOf](const gr::property_map& graph, std::string_view key = "connections") {
+                    std::set<std::string> links;
+                    for (const gr::pmt::Value& link : listOf(graph, key)) {
+                        const auto  fields = link.get_if<gr::TensorView<gr::pmt::Value>>()->owned();
+                        std::string text;
+                        for (const gr::pmt::Value& field : fields | std::views::take(4)) {
+                            text += field.is_string() ? field.value_or(std::string{}) : std::to_string(field.value_or(std::int64_t{-1}));
+                            text += ' ';
+                        }
+                        links.insert(text + std::format("({} fields)", fields.size()));
+                    }
+                    return links;
+                };
+                const auto nameOf  = [](const gr::pmt::Value& block) { return gr::getProperty<std::string>(block.value_or(gr::property_map{}), "parameters", "name").value_or(std::string{}); };
+                const auto namesOf = [&](const gr::property_map& graph) { return listOf(graph, "blocks") | std::views::transform(nameOf) | std::ranges::to<std::set>(); };
+                const auto innerOf = [&](const gr::property_map& graph, const std::string& regionName) {
+                    const auto blocks = listOf(graph, "blocks");
+                    const auto region = std::ranges::find(blocks, regionName, nameOf);
+                    return region == blocks.end() ? gr::property_map{} : region->value_or(gr::property_map{}).value_or<gr::property_map>("graph", {});
+                };
+
+                "a block grouped as a loop moves with its head into a region linked in its place, other links kept as written"_test = [&] {
+                    auto flowGraph = gr::pmt::yaml::deserialize(R"(blocks:
+  - { id: "gr::basic::SignalGenerator<float32>", unique_name: "source#1", parameters: { name: source } }
+  - { id: "gr::testing::Copy<float32>", unique_name: "middle#2", parameters: { name: middle } }
+  - { id: "gr::testing::Copy<float32>", unique_name: "after#3", parameters: { name: after } }
+  - { id: "gr::testing::Copy<float32>", unique_name: "tail#4", parameters: { name: tail } }
+connections:
+  - [source, 0, middle, 0]
+  - [middle, 0, after, 0]
+  - [after, 0, tail, 0, !!uint32 8192]
+)");
+                    expect(flowGraph.has_value()) << fatal;
+                    const RegionPlan plan{.kind = RegionKind::Loop, .memberUniqueName = "middle#2", .headType = "gr::basic::Loop<float32>", .regionName = "region", .source = {"source", "out"}, .sinks = {{"after", "in"}}, .branches = {{.members = {"middle"}, .entries = {{"middle", "in"}}, .exit = {"middle", "out"}}}};
+                    expect(withRegion(*flowGraph, plan).has_value()) << fatal;
+                    expect(namesOf(*flowGraph) == std::set<std::string>{"source", "after", "tail", "region"});
+                    expect(linksOf(*flowGraph) == std::set<std::string>{"after 0 tail 0 (5 fields)", "source out region in (4 fields)", "region result after in (4 fields)"});
+                    const auto inner = innerOf(*flowGraph, "region");
+                    expect(namesOf(inner) == std::set<std::string>{"middle", "loop"});
+                    expect(linksOf(inner) == std::set<std::string>{"loop out middle in (4 fields)", "middle out loop next (4 fields)"});
+                    expect(linksOf(inner, "exported_ports") == std::set<std::string>{"loop INPUT in in (4 fields)", "loop OUTPUT result result (4 fields)"});
+                };
+
+                "a removed region's blocks join its parent graph without the blocks it drops, linked as the removal names, other links kept as written"_test = [&] {
+                    auto flowGraph = gr::pmt::yaml::deserialize(R"(blocks:
+  - { id: "gr::basic::SignalGenerator<float32>", unique_name: "source#1", parameters: { name: source } }
+  - id: SUBGRAPH
+    unique_name: "region#5"
+    parameters: { name: region }
+    scheduler: { id: "gr::DeviceGroup" }
+    graph:
+      blocks:
+        - { id: "gr::basic::Case<float32>", unique_name: "case#6", parameters: { name: case } }
+        - { id: "gr::testing::Copy<float32>", unique_name: "first#7", parameters: { name: first } }
+        - { id: "gr::testing::Copy<float32>", unique_name: "second#8", parameters: { name: second } }
+        - { id: "gr::basic::SignalGenerator<uint32>", unique_name: "selector#9", parameters: { name: selector } }
+      connections:
+        - [selector, 0, case, select]
+        - [case, [1, 0], first, 0]
+        - [first, 0, second, 0, !!uint32 8192]
+        - [second, out, case, "next#0"]
+      exported_ports:
+        - [case, INPUT, in, in]
+        - [case, OUTPUT, result, result]
+  - { id: "gr::testing::Copy<float32>", unique_name: "after#3", parameters: { name: after } }
+connections:
+  - [source, 0, region, in]
+  - [region, result, after, 0]
+)");
+                    expect(flowGraph.has_value()) << fatal;
+                    const RegionRemoval removal{.regionUniqueName = "region#5", .droppedNames = {"case", "selector"}, .links = {{{"source", "out"}, {"first", "in"}}, {{"second", "out"}, {"after", "in"}}}};
+                    expect(withoutRegion(*flowGraph, removal).has_value()) << fatal;
+                    expect(namesOf(*flowGraph) == std::set<std::string>{"source", "first", "second", "after"});
+                    expect(linksOf(*flowGraph) == std::set<std::string>{"first 0 second 0 (5 fields)", "source out first in (4 fields)", "second out after in (4 fields)"});
+                };
+
+                "a file saved while another context applied takes the default context's values for the blocks named, also inside a region, and keeps their other values and every other block's"_test = [&] {
+                    auto flowGraph = gr::pmt::yaml::deserialize(R"(blocks:
+  - { id: "gr::basic::SignalGenerator<float32>", unique_name: "source#1", parameters: { name: source, amplitude: !!float32 5, frequency: !!float64 2 }, ctx_parameters: [ { "gr:context": calibration, parameters: { amplitude: !!float32 5 } } ] }
+  - id: SUBGRAPH
+    unique_name: "region#5"
+    parameters: { name: region }
+    graph:
+      blocks:
+        - { id: "gr::basic::SignalGenerator<float32>", unique_name: "inner#6", parameters: { name: inner, amplitude: !!float32 7 }, ctx_parameters: [ { "gr:context": calibration, parameters: { amplitude: !!float32 7 } } ] }
+        - { id: "gr::testing::Copy<float32>", unique_name: "copy#7", parameters: { name: copy }, ctx_parameters: [] }
+  - { id: "gr::testing::Copy<float32>", unique_name: "after#3", parameters: { name: after } }
+)");
+                    expect(flowGraph.has_value()) << fatal;
+                    expect(blocksWithStoredContexts(*flowGraph) == std::vector<std::string>{"source", "inner"});
+                    withDefaultContextValues(*flowGraph, {{"source", gr::property_map{{"amplitude", 1.f}}}, {"inner", gr::property_map{{"amplitude", 3.f}}}});
+                    const auto parametersOf = [&](const gr::property_map& graph, std::string_view name) {
+                        const auto blocks = listOf(graph, "blocks");
+                        const auto block  = std::ranges::find(blocks, name, nameOf);
+                        return block == blocks.end() ? gr::property_map{} : block->value_or(gr::property_map{}).value_or<gr::property_map>("parameters", {});
+                    };
+                    expect(eq(parametersOf(*flowGraph, "source").value_or<float>("amplitude", 0.f), 1.f) && eq(parametersOf(*flowGraph, "source").value_or<double>("frequency", 0.), 2.));
+                    expect(eq(parametersOf(innerOf(*flowGraph, "region"), "inner").value_or<float>("amplitude", 0.f), 3.f));
+                    expect(!parametersOf(*flowGraph, "after").contains("amplitude"));
+                };
+
+                "a region whose blocks are not in the flow graph is refused, leaving it unchanged"_test = [&] {
+                    gr::property_map flowGraph{{"blocks", gr::Tensor<gr::pmt::Value>{}}};
+                    expect(!withoutRegion(flowGraph, RegionRemoval{.regionUniqueName = "missing#1", .droppedNames = {"loop"}, .links = {}}).has_value());
+                    expect(namesOf(flowGraph).empty());
+                };
+
+                constexpr std::string_view kChainWithGroup = R"(blocks:
+  - { id: "gr::basic::SignalGenerator<float32>", unique_name: "source#1", parameters: { name: source } }
+  - { id: "gr::testing::Copy<float32>", unique_name: "a#2", parameters: { name: a, ui_constraints: { x: !!float32 10, y: !!float32 20 } } }
+  - { id: "gr::testing::Copy<float32>", unique_name: "b#3", parameters: { name: b } }
+  - id: SUBGRAPH
+    unique_name: "group#4"
+    parameters: { name: group }
+    scheduler: { id: "gr::scheduler::Simple" }
+    graph:
+      blocks:
+        - { id: "gr::testing::Copy<float32>", unique_name: "inner#5", parameters: { name: inner } }
+      connections: []
+connections:
+  - [source, 0, a, 0]
+  - [a, 0, b, 0, !!uint32 8192]
+  - [b, 0, group, in]
+)";
+
+                "copied blocks carry the links among them and not those to the blocks left out"_test = [&] {
+                    const auto flowGraph = gr::pmt::yaml::deserialize(kChainWithGroup);
+                    expect(flowGraph.has_value()) << fatal;
+                    const auto copied = copyOf(*flowGraph, std::vector<std::string>{"a#2", "b#3"});
+                    expect(copied.has_value()) << fatal;
+                    expect(namesOf(*copied) == std::set<std::string>{"a", "b"});
+                    expect(linksOf(*copied) == std::set<std::string>{"a 0 b 0 (5 fields)"});
+                };
+
+                const std::map<std::string, std::set<std::string>> kKnownTypes{{"gr::basic::SignalGenerator", {"<float32>"}}, {"gr::testing::Copy", {"<float32>"}}};
+
+                "pasted blocks join the graph under unused names, linked among themselves, the highest at the given height and the others at their distance to it"_test = [&] {
+                    auto flowGraph = gr::pmt::yaml::deserialize(kChainWithGroup);
+                    expect(flowGraph.has_value()) << fatal;
+                    const auto copied = copyOf(*flowGraph, std::vector<std::string>{"a#2", "b#3"});
+                    expect(copied.has_value()) << fatal;
+                    expect(withPasted(*flowGraph, PastePlace{.memberUniqueName = "", .top = 300.f}, *copied, kKnownTypes).has_value()) << fatal;
+                    expect(namesOf(*flowGraph) == std::set<std::string>{"source", "a", "b", "group", "a 2", "b 2"});
+                    expect(linksOf(*flowGraph) == std::set<std::string>{"source 0 a 0 (4 fields)", "a 0 b 0 (5 fields)", "b 0 group in (4 fields)", "a 2 0 b 2 0 (5 fields)"});
+                    const auto blocks    = listOf(*flowGraph, "blocks");
+                    const auto pasted    = std::ranges::find(blocks, std::string("a 2"), nameOf)->value_or(gr::property_map{}).value_or<gr::property_map>("parameters", {});
+                    const auto pastedAtX = gr::getProperty<float>(pasted, "ui_constraints", "x");
+                    const auto pastedAtY = gr::getProperty<float>(pasted, "ui_constraints", "y");
+                    expect(pastedAtX == 10.f && pastedAtY == 300.f) << std::format("pasted at ({}, {})", pastedAtX.value_or(-1.f), pastedAtY.value_or(-1.f));
+                };
+
+                "a copied group pastes with its body moved with it, and a paste reaches the group holding the given block"_test = [&] {
+                    auto flowGraph = gr::pmt::yaml::deserialize(R"(blocks:
+  - { id: "gr::testing::Copy<float32>", unique_name: "a#2", parameters: { name: a } }
+  - id: SUBGRAPH
+    unique_name: "group#4"
+    parameters: { name: group }
+    scheduler: { id: "gr::scheduler::Simple", parameters: { ui_constraints: { x: !!float32 0, y: !!float32 40 } } }
+    graph:
+      blocks:
+        - { id: "gr::testing::Copy<float32>", unique_name: "inner#5", parameters: { name: inner, ui_constraints: { x: !!float32 5, y: !!float32 50 } } }
+      connections: []
+connections: []
+)");
+                    expect(flowGraph.has_value()) << fatal;
+                    const auto copiedGroup = copyOf(*flowGraph, std::vector<std::string>{"group#4"});
+                    expect(copiedGroup.has_value()) << fatal;
+                    expect(withPasted(*flowGraph, PastePlace{.memberUniqueName = "", .top = 200.f}, *copiedGroup, kKnownTypes).has_value()) << fatal;
+                    const auto blocks      = listOf(*flowGraph, "blocks");
+                    const auto pastedGroup = std::ranges::find(blocks, std::string("group 2"), nameOf)->value_or(gr::property_map{});
+                    expect(gr::getProperty<float>(pastedGroup, "scheduler", "parameters", "ui_constraints", "y") == 200.f) << "the group moves to the given height";
+                    const auto inner = innerOf(*flowGraph, "group 2");
+                    expect(namesOf(inner) == std::set<std::string>{"inner"}) << "the group's body comes along";
+                    expect(gr::getProperty<float>(listOf(inner, "blocks")[0].value_or(gr::property_map{}), "parameters", "ui_constraints", "y") == 210.f) << "its body keeps its distance to the group";
+                    const auto copiedBlock = copyOf(*flowGraph, std::vector<std::string>{"a#2"});
+                    expect(copiedBlock.has_value()) << fatal;
+                    expect(withPasted(*flowGraph, PastePlace{.memberUniqueName = "inner#5", .top = 0.f}, *copiedBlock, kKnownTypes).has_value()) << fatal;
+                    expect(namesOf(innerOf(*flowGraph, "group")) == std::set<std::string>{"inner", "a"}) << "a name taken only outside the group stays";
+                };
+
+                "a clipboard that cannot be pasted as it is leaves the flow graph unchanged"_test = [&] {
+                    struct Row {
+                        std::string_view clipboard;
+                        std::string_view memberUniqueName;
+                        std::string_view why;
+                    };
+                    for (const Row& row : {
+                             Row{R"({ blocks: [], connections: [] })", "", "no blocks"},
+                             Row{R"({ blocks: [{ id: "gr::testing::Copy<float32>", parameters: { name: x } }, { id: "gr::testing::Copy<float32>", parameters: { name: x } }] })", "", "two blocks of one name"},
+                             Row{R"({ blocks: [{ id: "gr::testing::Unknown<float32>", parameters: { name: x } }] })", "", "an unknown block type"},
+                             Row{R"({ blocks: [{ id: "gr::testing::Copy<float32>", parameters: { name: x } }], connections: [[x, 0, elsewhere, 0]] })", "", "a link to a block not held"},
+                             Row{R"({ blocks: [{ id: "gr::testing::Copy<float32>", parameters: { name: x } }], connections: [[x, 0]] })", "", "a link of two fields"},
+                             Row{R"({ blocks: [{ id: "gr::testing::Copy<float32>", parameters: { name: x }, meta_information: { Drawable: { Category: Toolbar } } }] })", "inner#5", "a UI control block into a group"},
+                         }) {
+                        auto flowGraph = gr::pmt::yaml::deserialize(kChainWithGroup);
+                        auto copied    = gr::pmt::yaml::deserialize(row.clipboard);
+                        expect(flowGraph.has_value() && copied.has_value()) << fatal << row.why;
+                        expect(!withPasted(*flowGraph, PastePlace{.memberUniqueName = std::string(row.memberUniqueName), .top = 0.f}, *copied, kKnownTypes).has_value()) << row.why;
+                        expect(namesOf(*flowGraph) == std::set<std::string>{"source", "a", "b", "group"} && namesOf(innerOf(*flowGraph, "group")) == std::set<std::string>{"inner"}) << row.why;
+                    }
+                };
+
+                "blocks of two graphs are refused as one copy"_test = [&] {
+                    const auto flowGraph = gr::pmt::yaml::deserialize(kChainWithGroup);
+                    expect(flowGraph.has_value()) << fatal;
+                    expect(!copyOf(*flowGraph, std::vector<std::string>{"a#2", "inner#5"}).has_value());
                 };
             };
         }
@@ -276,27 +718,39 @@ struct TestApp : public test::ImGuiTestApp {
                     expect(!orphanPort.isExportedTo(rootBlock));
                 };
 
-                "a block's icon is read from its data, and kept until its glyph changes"_test = [] {
-                    UiGraphModel     model;
-                    gr::property_map data{
-                        {std::pmr::string(gr::serialization_fields::kBlockUniqueName), "sum#1"},
-                        {std::pmr::string(gr::serialization_fields::kBlockCategory), "NormalBlock"},
-                        {"name", "sum"},
-                        {"type_name", "test::Block"},
+                "a block shows its type's icon as registered, without an SVG that is not inert or too large"_test = [] {
+                    constexpr std::string_view                                             kGlyph   = R"(<svg viewBox="6 6 36 36"></svg>)";
+                    constexpr std::string_view                                             kOutline = R"(<svg viewBox="0 0 48 48"><path d="M8 8H40V40H8Z" stroke="currentColor"/></svg>)";
+                    static const std::string                                               tooLarge = std::format("<svg>{}</svg>", std::string(gr::kMaxIconSvgBytes, ' '));
+                    constexpr auto                                                         create   = [](const gr::module::CreateContext&, const gr::property_map&) noexcept -> std::expected<gr::BlockModel*, gr::Error> { return std::unexpected(gr::Error("not created here")); };
+                    static const std::array<gr::module::InstanceEntry, 7>                  entries{{
+                        {"icon::none", "", create},
+                        {"icon::glyphInCircle", "", create, kGlyph, gr::BlockShape::circle},
+                        {"icon::outline", "", create, {}, gr::BlockShape::rectangle, kOutline},
+                        {"", "icon::typeNameOnly", create, kGlyph},
+                        {"icon::script", "", create, "<svg><script>alert(1)</script></svg>"},
+                        {"icon::tooLarge", "", create, tooLarge},
+                        {"icon::foreignColourAndText", "", create, R"(<svg viewBox="6 6 36 36"><path d="M8 8H40" stroke="#ff0000"/></svg>)", gr::BlockShape::rectangle, R"(<svg><text>x</text></svg>)"},
+                    }};
+                    static const std::array<std::span<const gr::module::InstanceEntry>, 1> units{entries};
+                    static const gr::module::Tables                                        tables{units, {}, {}};
+                    static const gr::module::Descriptor                                    descriptor = gr::module::makeDescriptor("qa_GraphModel_icons", "1.0.0", "LGPL-3.0-or-later", tables);
+                    expect(gr::globalBlockRegistry().attach(descriptor).has_value()) << fatal;
+                    const gr::on_scope_exit detach = [] { std::ignore = gr::globalBlockRegistry().detach(descriptor); };
+
+                    struct Shown {
+                        std::string_view type;
+                        std::string_view glyph;
+                        std::string_view outline;
+                        gr::BlockShape   shape = gr::BlockShape::rectangle;
                     };
-                    auto block = model.makeGraphBlock(&model.rootBlock, data, "scheduler#1", "parentGraph#1");
-                    expect(block->iconGlyphSvg.empty() && block->iconShape == gr::BlockShape::rectangle) << "without an icon: no glyph, the rectangle";
-
-                    data["icon"] = gr::property_map{{"glyph", R"(<svg viewBox="6 6 36 36"></svg>)"}, {"shape", "circle"}};
-                    block->setBasicBlockData(data);
-                    expect(block->iconGlyphSvg == R"(<svg viewBox="6 6 36 36"></svg>)");
-                    expect(block->iconShape == gr::BlockShape::circle);
-                    expect(block->iconOutlineSvg.empty());
-
-                    data["icon"] = gr::property_map{{"outline", R"(<svg viewBox="0 0 48 48"><path d="M8 8H40V40H8Z" stroke="currentColor"/></svg>)"}};
-                    block->setBasicBlockData(data);
-                    expect(block->iconGlyphSvg.empty());
-                    expect(block->iconOutlineSvg == R"(<svg viewBox="0 0 48 48"><path d="M8 8H40V40H8Z" stroke="currentColor"/></svg>)");
+                    for (const Shown& shown : {Shown{"icon::none", "", ""}, Shown{"icon::glyphInCircle", kGlyph, "", gr::BlockShape::circle}, Shown{"icon::outline", "", kOutline}, Shown{"icon::typeNameOnly", kGlyph, ""}, Shown{"icon::script", "", ""}, Shown{"icon::tooLarge", "", ""}, Shown{"icon::foreignColourAndText", "", ""}, Shown{"icon::notRegistered", "", ""}}) {
+                        UiGraphModel model;
+                        const auto   block = model.makeGraphBlock(&model.rootBlock, {{std::pmr::string(gr::serialization_fields::kBlockUniqueName), "sum#1"}, {std::pmr::string(gr::serialization_fields::kBlockCategory), "NormalBlock"}, {"name", "sum"}, {std::pmr::string(gr::serialization_fields::kBlockId), std::string(shown.type)}}, "scheduler#1", "parentGraph#1");
+                        expect(eq(block->iconGlyphSvg, std::string(shown.glyph))) << shown.type;
+                        expect(eq(block->iconOutlineSvg, std::string(shown.outline))) << shown.type;
+                        expect(block->iconShape == shown.shape) << shown.type;
+                    }
                 };
 
                 "transparent subgraph exposes exported ports after emplace data"_test = [] {
@@ -355,16 +809,6 @@ struct TestApp : public test::ImGuiTestApp {
                 "an index-based edge reaches every exported port of a subgraph, not only the first"_test = [] {
                     UiGraphModel model;
 
-                    const auto blockData = [](const std::string& uniqueName, gr::property_map inputPorts, gr::property_map outputPorts) {
-                        return gr::property_map{
-                            {std::pmr::string(gr::serialization_fields::kBlockUniqueName), uniqueName},
-                            {std::pmr::string(gr::serialization_fields::kBlockCategory), "NormalBlock"},
-                            {"name", uniqueName},
-                            {"type_name", "test::Block"},
-                            {std::pmr::string(gr::serialization_fields::kBlockInputPorts), std::move(inputPorts)},
-                            {std::pmr::string(gr::serialization_fields::kBlockOutputPorts), std::move(outputPorts)},
-                        };
-                    };
                     const auto floatPort  = gr::property_map{{"type", "float32"}};
                     const auto exportedAs = [](std::string_view name) { return gr::property_map{{"out", gr::property_map{{"exportedName", std::string(name)}}}}; };
 
@@ -399,16 +843,6 @@ struct TestApp : public test::ImGuiTestApp {
                 "a port collection shows as one port per member, and an edge reaches the member it names"_test = [] {
                     UiGraphModel model;
 
-                    const auto blockData = [](const std::string& uniqueName, gr::property_map inputPorts, gr::property_map outputPorts) {
-                        return gr::property_map{
-                            {std::pmr::string(gr::serialization_fields::kBlockUniqueName), uniqueName},
-                            {std::pmr::string(gr::serialization_fields::kBlockCategory), "NormalBlock"},
-                            {"name", uniqueName},
-                            {"type_name", "test::Block"},
-                            {std::pmr::string(gr::serialization_fields::kBlockInputPorts), std::move(inputPorts)},
-                            {std::pmr::string(gr::serialization_fields::kBlockOutputPorts), std::move(outputPorts)},
-                        };
-                    };
                     const auto port       = [](std::string_view name) { return gr::property_map{{"name", std::string(name)}, {"type", "float32"}}; };
                     const auto collection = [](std::string_view name, gr::Size_t size) { return gr::property_map{{"name", std::string(name)}, {"size", size}, {"type", "float32"}}; };
 
@@ -442,6 +876,86 @@ struct TestApp : public test::ImGuiTestApp {
                     expect(graph->resolveChildPort("merge#1", gr::PortDirection::INPUT, gr::PortDefinition(0UZ, 3UZ)) == nullptr) << "no fourth member";
                 };
 
+                "an exported port is labelled with its partners outside the group"_test = [] {
+                    struct Row {
+                        gr::PortDirection        direction;
+                        std::vector<std::string> partners;
+                        std::string_view         label;
+                    };
+                    for (const Row& row : {Row{gr::PortDirection::INPUT, {"source"}, "port · from source"}, Row{gr::PortDirection::OUTPUT, {"fft"}, "port · to fft"}, Row{gr::PortDirection::OUTPUT, {"fft", "sink", "chart"}, "port · to fft and 2 more"}, Row{gr::PortDirection::INPUT, {}, "port · unconnected"}}) {
+                        expect(eq(exportedPortLabel("port", row.direction, row.partners), std::string(row.label)));
+                    }
+                };
+
+                "a group's runner is named by its execution policy, as GR4 documents it"_test = [] {
+                    struct Row {
+                        std::string_view groupType;
+                        std::string_view runner;
+                    };
+                    for (const Row& row : {Row{"gr::Graph", "with parent"}, Row{"gr::scheduler::Simple<gr::scheduler::ExecutionPolicy::singleThreaded>", "own thread"}, Row{"gr::scheduler::BreadthFirst<gr::scheduler::ExecutionPolicy::multiThreaded>", "thread pool"}, Row{"gr::scheduler::Simple<gr::scheduler::ExecutionPolicy::singleThreadedBlocking>", "own thread, idle while waiting"}, Row{"gr::scheduler::Simple<gr::scheduler::ExecutionPolicy::multiThreadedBlocking>", "thread pool, idle while waiting"}, Row{"gr::scheduler::Simple<gr::scheduler::ExecutionPolicy::externalStep>", "stepped by the application"}, Row{"gr::DeviceGroup", "on its compute domain"}, Row{"my::Custom<other::Thing>", "Custom"}}) {
+                        expect(eq(runnerName(row.groupType), std::string(row.runner))) << row.groupType;
+                    }
+                };
+
+                "the signal path of a block in a feedback loop holds the loop and its feeders, and ends there"_test = [] {
+                    UiGraphModel model;
+
+                    const auto ports = [](std::initializer_list<std::string_view> names) {
+                        gr::property_map map;
+                        for (std::string_view name : names) {
+                            map[std::pmr::string(name)] = gr::property_map{{"name", std::string(name)}, {"type", "float32"}};
+                        }
+                        return map;
+                    };
+
+                    const auto edge = [](std::string_view source, std::string_view destination, std::string_view destinationPort) {
+                        return gr::property_map{
+                            {std::pmr::string(gr::serialization_fields::kEdgeSourceBlock), std::string(source)},
+                            {std::pmr::string(gr::serialization_fields::kEdgeSourcePort), std::string("out")},
+                            {std::pmr::string(gr::serialization_fields::kEdgeDestinationBlock), std::string(destination)},
+                            {std::pmr::string(gr::serialization_fields::kEdgeDestinationPort), std::string(destinationPort)},
+                        };
+                    };
+
+                    const auto graphData = gr::property_map{
+                        {std::pmr::string(gr::serialization_fields::kBlockUniqueName), "graph#1"},
+                        {std::pmr::string(gr::serialization_fields::kBlockCategory), "TransparentBlockGroup"},
+                        {"name", "graph"},
+                        {"type_name", "SUBGRAPH"},
+                        {"children",
+                            gr::property_map{
+                                {"feeder#1", blockData("feeder#1", {}, ports({"out"}))},
+                                {"mixer#1", blockData("mixer#1", ports({"in", "feedback"}), ports({"out"}))},
+                                {"filter#1", blockData("filter#1", ports({"in"}), ports({"out"}))},
+                                {"monitor#1", blockData("monitor#1", ports({"in"}), {})},
+                                {"unrelated#1", blockData("unrelated#1", {}, ports({"out"}))},
+                                {"sink#1", blockData("sink#1", ports({"in"}), {})},
+                            }},
+                        {"edges",
+                            gr::property_map{
+                                {"0", edge("feeder#1", "mixer#1", "in")},
+                                {"1", edge("mixer#1", "filter#1", "in")},
+                                {"2", edge("filter#1", "mixer#1", "feedback")},
+                                {"3", edge("feeder#1", "monitor#1", "in")},
+                                {"4", edge("unrelated#1", "sink#1", "in")},
+                            }},
+                    };
+                    auto graph = model.makeGraphBlock(&model.rootBlock, graphData, "scheduler#1", "parentGraph#1");
+                    expect(eq(graph->childEdges.size(), 5UZ)) << fatal;
+
+                    const auto links       = graph->childEdges | std::views::transform([](const UiGraphEdge& graphEdge) { return std::pair<const UiGraphBlock*, const UiGraphBlock*>{graphEdge.getBlock(UiGraphPort::Role::Source), graphEdge.getBlock(UiGraphPort::Role::Destination)}; }) | std::ranges::to<std::vector>();
+                    const auto namesOnPath = [&graph, &links](std::string_view uniqueName) {
+                        std::set<std::string> names;
+                        for (const UiGraphBlock* block : signalPathOf(*graph->findBlockByUniqueName(std::string(uniqueName)), links)) {
+                            names.insert(block->blockUniqueName);
+                        }
+                        return names;
+                    };
+                    expect(namesOnPath("filter#1") == std::set<std::string>{"feeder#1", "mixer#1", "filter#1"}) << "the monitor hangs off an upstream block, so it is not on the path";
+                    expect(namesOnPath("feeder#1") == std::set<std::string>{"feeder#1", "mixer#1", "filter#1", "monitor#1"});
+                    expect(namesOnPath("sink#1") == std::set<std::string>{"unrelated#1", "sink#1"});
+                };
+
                 "a port collection larger than the cap shows only the capped number of members"_test = [] {
                     UiGraphModel     model;
                     const auto       collection = gr::property_map{{"name", "in"}, {"size", std::numeric_limits<gr::Size_t>::max()}, {"type", "float32"}};
@@ -454,47 +968,6 @@ struct TestApp : public test::ImGuiTestApp {
                     };
                     auto block = model.makeGraphBlock(&model.rootBlock, data, "scheduler#1", "parentGraph#1");
                     expect(eq(block->inputPorts().size(), 1024UZ));
-                };
-
-                "the icon shape is parsed by its gr::BlockShape name, an unknown one falls back to the rectangle"_test = [] {
-                    UiGraphModel     model;
-                    gr::property_map data{
-                        {std::pmr::string(gr::serialization_fields::kBlockUniqueName), "sum#1"},
-                        {std::pmr::string(gr::serialization_fields::kBlockCategory), "NormalBlock"},
-                        {"name", "sum"},
-                        {"type_name", "test::Block"},
-                    };
-                    auto block = model.makeGraphBlock(&model.rootBlock, data, "scheduler#1", "parentGraph#1");
-                    for (const gr::BlockShape shape : gr::meta::enumValues<gr::BlockShape>()) {
-                        data["icon"] = gr::property_map{{"shape", std::string(gr::meta::enumName(shape).value_or(""))}};
-                        block->setBasicBlockData(data);
-                        expect(block->iconShape == shape) << gr::meta::enumName(shape).value_or("");
-                    }
-                    data["icon"] = gr::property_map{{"shape", "hexagon"}};
-                    block->setBasicBlockData(data);
-                    expect(block->iconShape == gr::BlockShape::rectangle);
-                };
-
-                "an icon glyph or outline which is not inert SVG or too large is dropped"_test = [] {
-                    UiGraphModel     model;
-                    gr::property_map data{
-                        {std::pmr::string(gr::serialization_fields::kBlockUniqueName), "sum#1"},
-                        {std::pmr::string(gr::serialization_fields::kBlockCategory), "NormalBlock"},
-                        {"name", "sum"},
-                        {"type_name", "test::Block"},
-                        {"icon", gr::property_map{{"glyph", "<svg><script>alert(1)</script></svg>"}}},
-                    };
-                    auto block = model.makeGraphBlock(&model.rootBlock, data, "scheduler#1", "parentGraph#1");
-                    expect(block->iconGlyphSvg.empty()) << "a script";
-
-                    data["icon"] = gr::property_map{{"glyph", std::format("<svg>{}</svg>", std::string(gr::kMaxIconSvgBytes, ' '))}};
-                    block->setBasicBlockData(data);
-                    expect(block->iconGlyphSvg.empty()) << "beyond gr::kMaxIconSvgBytes";
-
-                    data["icon"] = gr::property_map{{"glyph", R"(<svg viewBox="6 6 36 36"><path d="M8 8H40" stroke="#ff0000"/></svg>)"}, {"outline", R"(<svg><text>x</text></svg>)"}};
-                    block->setBasicBlockData(data);
-                    expect(block->iconGlyphSvg.empty()) << "a colour outside the theme's three";
-                    expect(block->iconOutlineSvg.empty()) << "text";
                 };
 
                 "saving strips the blocks hidden by an issued preview id and their connections, and keeps the others"_test = [] {
@@ -700,6 +1173,1117 @@ struct TestApp : public test::ImGuiTestApp {
             gState->stopScheduler();
         });
 
+        registerGroupingTest("renaming a linked exported port keeps the link and the data flowing", [](ImGuiTestContext* ctx) {
+            reloadAndWait(ctx, reloadGrouping);
+            CountingSink* sink = findCountingSink(uniqueNameOf("sink"));
+            expect(sink != nullptr) << fatal;
+            ImGui::notifications.clear();
+            UiGraphBlock* group = groupAndWait(ctx, {uniqueNameOf("middleA"), uniqueNameOf("middleB")});
+            expect(group != nullptr) << fatal;
+            expect(gState->waitUntil(ctx, "the graph model follows", [] { return rootGraph()->childEdges.size() == 2UZ; })) << fatal;
+            expectGraphRunningAndConnected(ctx, sink, "after grouping");
+
+            auto&              model     = gState->dashboard->session.graphModel;
+            const UiGraphPort& innerPort = getGraph(group)->findBlockByUniqueName(uniqueNameOf("middleA"))->_inputPorts.front();
+            model.renameExportedPort(*group, innerPort, group->inputPorts().front().portName, "renamed");
+            const auto renamedLinkExists = [] { return std::ranges::any_of(rootGraph()->childEdges, [](const UiGraphEdge& edge) { return edge.edgeSourcePort->ownerBlock->blockName == "source" && edge.edgeDestinationPort->portName == "renamed"; }); };
+            expect(gState->waitUntil(ctx, "the source links to the renamed port", [&] { return !model.requestSequence && renamedLinkExists(); })) << fatal;
+            expectGraphRunningAndConnected(ctx, sink, "after renaming the port");
+            const auto errors = takeAllErrorNotifications();
+            expect(errors.empty()) << std::format("renaming reported errors: {}", errors);
+            gState->stopScheduler();
+        });
+
+        registerGroupingTest("a group changing its runner keeps its name, place, exports, links and data flow", [](ImGuiTestContext* ctx) {
+            reloadAndWait(ctx, reloadGrouping);
+            CountingSink* sink = findCountingSink(uniqueNameOf("sink"));
+            expect(sink != nullptr) << fatal;
+            ImGui::notifications.clear();
+            UiGraphBlock* group = groupAndWait(ctx, {uniqueNameOf("middleA"), uniqueNameOf("middleB")});
+            expect(group != nullptr) << fatal;
+            expect(gState->waitUntil(ctx, "the graph model follows", [] { return rootGraph()->childEdges.size() == 2UZ; })) << fatal;
+
+            auto&      model   = gState->dashboard->session.graphModel;
+            const auto groupOf = [] -> UiGraphBlock* {
+                const auto found = std::ranges::find(rootGraph()->childBlocks, std::string("custom group"), [](const auto& child) { return child->blockName; });
+                return found != rootGraph()->childBlocks.end() ? found->get() : nullptr;
+            };
+            group->setSetting("name", gr::pmt::Value(std::string("custom group")));
+            expect(gState->waitUntil(ctx, "the group takes its custom name", [&] { return groupOf() != nullptr; })) << fatal;
+            const UiGraphPort& linkedInput = getGraph(groupOf())->findBlockByUniqueName(uniqueNameOf("middleA"))->_inputPorts.front();
+            model.renameExportedPort(*groupOf(), linkedInput, groupOf()->inputPorts().front().portName, "renamed");
+            expect(gState->waitUntil(ctx, "the linked input is renamed", [&] { return !model.requestSequence && std::ranges::contains(groupOf()->inputPorts(), std::string("renamed"), &UiGraphPort::portName); })) << fatal;
+            const UiGraphPort& unlinkedOutput = getGraph(groupOf())->findBlockByUniqueName(uniqueNameOf("middleA"))->_outputPorts.front();
+            model.renameExportedPort(*groupOf(), unlinkedOutput, "", "tap");
+            expect(gState->waitUntil(ctx, "an unlinked output is exported by hand", [&] { return !model.requestSequence && std::ranges::contains(groupOf()->outputPorts(), std::string("tap"), &UiGraphPort::portName); })) << fatal;
+
+            groupOf()->storedXY         = UiGraphBlock::StoredXY{120.f, 80.f};
+            const auto        exportsOf = [](const UiGraphBlock& g) { return std::pair{g.exportedInputPorts, g.exportedOutputPorts}; };
+            const auto        before    = exportsOf(*groupOf());
+            const auto        place     = groupOf()->storedXY;
+            const std::string oldRunner(kSubgraphBlockTypenameAndDescriptions[static_cast<std::size_t>(ctx->Test->ArgVariant)].typeName);
+            const std::string newRunner(kSubgraphBlockTypenameAndDescriptions[1UZ - static_cast<std::size_t>(ctx->Test->ArgVariant)].typeName);
+            const auto        runnerOf = [](const UiGraphBlock& g) { return g.isGraph() ? std::string("gr::Graph") : g.blockTypeName; };
+            model.changeRunner(*groupOf(), newRunner);
+            expect(gState->waitUntil(ctx, "the group runs anew with its exports restored", [&] { return !model.requestSequence && !model.exportsToRestore && groupOf() != nullptr && runnerOf(*groupOf()) == newRunner && exportsOf(*groupOf()) == before; })) << fatal << std::format("from {} to {}", oldRunner, newRunner);
+            const auto& placeAfter = groupOf()->storedXY;
+            expect(placeAfter.has_value()) << fatal << "the new group has a place";
+            expect(placeAfter->x == place->x && placeAfter->y == place->y) << std::format("the group keeps its place: ({}, {}) -> ({}, {})", place->x, place->y, placeAfter->x, placeAfter->y);
+            expect(gState->waitUntil(ctx, "the group keeps its two outside links", [] { return rootGraph()->childEdges.size() == 2UZ; }));
+            expectGraphRunningAndConnected(ctx, sink, std::format("after changing the runner to {}", newRunner));
+            const auto errors = takeAllErrorNotifications();
+            if (oldRunner == "gr::Graph") { // the pinned GR4 reports false message-port errors in the other direction
+                expect(errors.empty()) << std::format("changing the runner reported errors: {}", errors);
+            }
+            gState->stopScheduler();
+        });
+
+        registerMessageTest("a loop region loaded from a flow-graph file carries data", [](ImGuiTestContext* ctx) {
+            gState->reloadFromYamlString(R"(blocks:
+  - id: gr::basic::SignalGenerator<float32>
+    parameters:
+      name: source
+  - id: SUBGRAPH
+    parameters:
+      name: region
+      compute_domain: host
+    scheduler:
+      id: gr::DeviceGroup
+    graph:
+      blocks:
+        - id: gr::basic::Loop<float32>
+          parameters:
+            name: loop
+            max_iterations: !!uint32 1
+        - id: gr::testing::Copy<float32>
+          parameters:
+            name: body
+      connections:
+        - [loop, out, body, in]
+        - [body, out, loop, next]
+      exported_ports:
+        - [loop, INPUT, in, in]
+        - [loop, OUTPUT, result, result]
+  - id: gr::testing::AtomicCountingSink<float32>
+    parameters:
+      name: sink
+connections:
+  - [source, 0, region, in]
+  - [region, result, sink, 0]
+dashboard: { sources: [], plots: [] }
+)",
+                "grouping_test");
+            gState->waitForScheduler(ctx);
+            gState->waitUntil(ctx, "the graph has blocks", [] { return gState->hasBlocks(); });
+            CountingSink* sink = findCountingSink(uniqueNameOf("sink"));
+            expect(sink != nullptr) << fatal;
+            expectGraphRunningAndConnected(ctx, sink, "a loaded loop region");
+            const auto errors = takeAllErrorNotifications();
+            expect(errors.empty()) << std::format("loading the region reported errors: {}", errors);
+            gState->stopScheduler();
+        });
+
+        registerMessageTest("a chain grouped as a loop through the flow-graph file keeps its samples flowing, and removing the loop restores its links", [](ImGuiTestContext* ctx) {
+            reloadAndWait(ctx, reloadGrouping);
+            ImGui::notifications.clear();
+            auto& model = gState->dashboard->session.graphModel;
+            model.requestAvailableBlocksTypesUpdate();
+            expect(gState->waitUntil(ctx, "the block types are known", [&model] { return model.knownBlockTypes.contains("gr::basic::Loop"); })) << fatal;
+            const std::array<const UiGraphBlock*, 2> body{rootGraph()->findBlockByUniqueName(uniqueNameOf("middleA")), rootGraph()->findBlockByUniqueName(uniqueNameOf("middleB"))};
+            const auto                               plan = regionPlanOf(body, RegionKind::Loop, model.knownBlockTypes);
+            expect(plan.has_value()) << fatal << (plan ? std::string{} : plan.error());
+            expect(eq(plan->headType, std::string("gr::basic::Loop<float32>")));
+            expect(plan->source == BlockPort{"source", "out"});
+            expect(plan->sinks == std::vector{BlockPort{"sink", "in"}});
+            expect(plan->branches.size() == 1UZ && plan->branches.front().exit == BlockPort{"middleB", "out"}) << fatal;
+
+            reloadEdited(ctx, [&plan](gr::property_map& flowGraph) { return withRegion(flowGraph, *plan); });
+            const auto regionNow = [] { return std::ranges::find(rootGraph()->childBlocks, std::string("region"), [](const auto& child) { return child->blockName; }); };
+            expect(regionNow() != rootGraph()->childBlocks.end() && regionHead(**regionNow()) != nullptr) << fatal << "the region holds a loop head";
+            expect(eq((*regionNow())->childBlocks.size(), 3UZ)) << "the head and the two blocks";
+            expectGraphRunningAndConnected(ctx, findCountingSink(uniqueNameOf("sink")), "after grouping as a loop");
+
+            const auto removal = regionRemovalOf(**regionNow());
+            expect(removal.has_value()) << fatal << (removal ? std::string{} : removal.error());
+            reloadEdited(ctx, [&removal](gr::property_map& flowGraph) { return withoutRegion(flowGraph, *removal); });
+            expect(regionNow() == rootGraph()->childBlocks.end()) << "the region is gone";
+            for (const auto& [from, to] : {std::pair{"source", "middleA"}, std::pair{"middleA", "middleB"}, std::pair{"middleB", "sink"}}) {
+                expect(findEdge(rootGraph(), uniqueNameOf(from), uniqueNameOf(to)) != nullptr) << std::format("{} links to {} again", from, to);
+            }
+            expectGraphRunningAndConnected(ctx, findCountingSink(uniqueNameOf("sink")), "after removing the loop");
+            const auto errors = takeAllErrorNotifications();
+            expect(errors.empty()) << std::format("the edits reported errors: {}", errors);
+            gState->stopScheduler();
+        });
+
+        registerMessageTest("a loop's repeat count set while the graph runs takes effect on the values that follow", [](ImGuiTestContext* ctx) {
+            reloadAndWait(ctx, [] {
+                gState->reloadFromYamlString(R"(blocks:
+  - id: gr::basic::SignalGenerator<float32>
+    parameters: { name: one, signal_type: Const, amplitude: 1 }
+  - id: SUBGRAPH
+    parameters: { name: halve, compute_domain: host }
+    scheduler: { id: gr::DeviceGroup }
+    graph:
+      blocks:
+        - id: gr::basic::Loop<float32>
+          parameters: { name: loop, max_iterations: !!uint32 3 }
+        - id: gr::blocks::math::MultiplyConst<float32, std::multiplies<float32>>
+          parameters: { name: gain, value: 0.5 }
+      connections:
+        - [loop, out, gain, in]
+        - [gain, out, loop, next]
+      exported_ports:
+        - [loop, INPUT, in, in]
+        - [loop, OUTPUT, result, result]
+  - id: opendigitizer::ImPlotSink<float32>
+    parameters: { name: halved }
+connections:
+  - [one, out, halve, in]
+  - [halve, result, halved, in]
+dashboard: { sources: [], plots: [] }
+)",
+                    "repeat_count_test");
+            });
+            const auto newestHalved = [] -> double {
+                const auto sink = charts::SinkRegistry::instance().findSink([](const auto& candidate) { return candidate.name() == "halved"; });
+                if (sink == nullptr) {
+                    return std::numeric_limits<double>::quiet_NaN();
+                }
+                const DataGuard guard = sink->dataGuard();
+                return sink->sampleCount() == 0UZ ? std::numeric_limits<double>::quiet_NaN() : sink->samples().newest(1UZ).yAt(0UZ);
+            };
+            expect(gState->waitUntil(ctx, "1 halved three times arrives", [&] { return std::abs(newestHalved() - 0.125) < 1e-6; }));
+            const UiGraphBlock* head = gState->dashboard->session.graphModel.recursiveFindBlockByName("loop").block;
+            expect(head != nullptr) << fatal;
+            gState->dashboard->session.graphModel.send(gr::message::Command::Set, head->blockUniqueName, gr::block::property::kSetting, {{"max_iterations", gr::Size_t{2U}}});
+            expect(gState->waitUntil(ctx, "1 halved twice arrives once the repeat count is 2", [&] { return std::abs(newestHalved() - 0.25) < 1e-6; }));
+            const auto errors = takeAllErrorNotifications();
+            expect(errors.empty()) << std::format("the setting reported errors: {}", errors);
+            gState->stopScheduler();
+        });
+
+        registerMessageTest("a case's constant selector keeps pace with a source that fills every free output slot", [](ImGuiTestContext* ctx) {
+            reloadAndWait(ctx, [] {
+                gState->reloadFromYamlString(R"(blocks:
+  - id: gr::testing::CountingSource<float32>
+    parameters:
+      name: source
+  - id: gr::testing::Copy<float32>
+    parameters:
+      name: body
+  - id: gr::testing::AtomicCountingSink<float32>
+    parameters:
+      name: sink
+connections:
+  - [source, 0, body, 0]
+  - [body, 0, sink, 0]
+dashboard: { sources: [], plots: [] }
+)",
+                    "grouping_test");
+            });
+            ImGui::notifications.clear();
+            auto& model = gState->dashboard->session.graphModel;
+            model.requestAvailableBlocksTypesUpdate();
+            expect(gState->waitUntil(ctx, "the block types are known", [&model] { return model.knownBlockTypes.contains("gr::basic::Case"); })) << fatal;
+            const std::array chain{rootGraph()->findBlockByUniqueName(uniqueNameOf("body"))};
+            const auto       plan = regionPlanOf(chain, RegionKind::Case, model.knownBlockTypes);
+            expect(plan.has_value()) << fatal << (plan ? std::string{} : plan.error());
+            reloadEdited(ctx, [&plan](gr::property_map& flowGraph) { return withRegion(flowGraph, *plan); });
+
+            constexpr gr::Size_t kSamples = 200'000U; // a selector paced at SignalGenerator's default 1 kHz would take 200 s
+            CountingSink*        sink     = findCountingSink(uniqueNameOf("sink"));
+            expect(sink != nullptr) << fatal;
+            expect(gState->waitUntil(ctx, "the sink counts the source's samples through the case", [sink] { return sampleCount(sink) >= kSamples; }));
+            const auto errors = takeAllErrorNotifications();
+            expect(errors.empty()) << std::format("the grouping reported errors: {}", errors);
+            gState->stopScheduler();
+        });
+
+        registerMessageTest("grouping blocks whose signal a preview shows leaves the preview's hidden sink out of the region, so the edited file loads", [](ImGuiTestContext* ctx) {
+            constexpr std::uint64_t kPreviewId = 4242U;
+            reloadAndWait(ctx, [] {
+                gState->reloadFromYamlString(R"(blocks:
+  - id: gr::testing::CountingSource<float32>
+    parameters:
+      name: source
+  - id: gr::testing::Copy<float32>
+    parameters:
+      name: body
+  - id: gr::testing::AtomicCountingSink<float32>
+    parameters:
+      name: sink
+  - id: gr::testing::AtomicCountingSink<float32>
+    parameters:
+      name: sink preview
+      ui_constraints: { hidden: true, graph_preview: !!uint64 4242 }
+connections:
+  - [source, 0, body, 0]
+  - [body, 0, sink, 0]
+  - [body, 0, sink preview, 0]
+dashboard: { sources: [], plots: [] }
+)",
+                    "grouping_test");
+            });
+            ImGui::notifications.clear();
+            auto& model = gState->dashboard->session.graphModel;
+            model.issuedGraphPreviewIds.insert(kPreviewId);
+            model.requestAvailableBlocksTypesUpdate();
+            expect(gState->waitUntil(ctx, "the block types are known", [&model] { return model.knownBlockTypes.contains("gr::basic::Case"); })) << fatal;
+            const std::array chain{rootGraph()->findBlockByUniqueName(uniqueNameOf("body"))};
+            const auto       plan = regionPlanOf(chain, RegionKind::Case, model.knownBlockTypes);
+            expect(plan.has_value()) << fatal << (plan ? std::string{} : plan.error());
+            expect(plan->sinks == std::vector{BlockPort{"sink", "in"}}) << "only the saved link moves to the region's result";
+            reloadEdited(ctx, [&plan](gr::property_map& flowGraph) { return withRegion(flowGraph, *plan); });
+            expectGraphRunningAndConnected(ctx, findCountingSink(uniqueNameOf("sink")), "after grouping with a preview open");
+            const auto errors = takeAllErrorNotifications();
+            expect(errors.empty()) << std::format("the grouping reported errors: {}", errors);
+            gState->stopScheduler();
+        });
+
+        registerMessageTest("a case at a 1 kHz signal follows a changed selector within seconds, not once 65536 queued selector values have passed", [](ImGuiTestContext* ctx) {
+            reloadAndWait(ctx, [] {
+                gState->reloadFromYamlString(R"(blocks:
+  - id: gr::basic::SignalGenerator<float32>
+    parameters:
+      name: source
+      sample_rate: 1000
+  - id: gr::testing::Copy<float32>
+    parameters:
+      name: unlinked
+  - id: gr::testing::Copy<float32>
+    parameters:
+      name: linked
+  - id: gr::testing::AtomicCountingSink<float32>
+    parameters:
+      name: sink
+connections:
+  - [source, 0, unlinked, 0]
+  - [source, 0, linked, 0]
+  - [linked, 0, sink, 0]
+dashboard: { sources: [], plots: [] }
+)",
+                    "grouping_test");
+            });
+            ImGui::notifications.clear();
+            auto& model = gState->dashboard->session.graphModel;
+            model.requestAvailableBlocksTypesUpdate();
+            expect(gState->waitUntil(ctx, "the block types are known", [&model] { return model.knownBlockTypes.contains("gr::basic::Case"); })) << fatal;
+            const auto       blockNamed = [](const char* name) -> const UiGraphBlock* { return rootGraph()->findBlockByUniqueName(uniqueNameOf(name)); };
+            const std::array chains{blockNamed("unlinked"), blockNamed("linked")};
+            const auto       plan = regionPlanOf(chains, RegionKind::Case, model.knownBlockTypes);
+            expect(plan.has_value()) << fatal << (plan ? std::string{} : plan.error());
+            reloadEdited(ctx, [&plan](gr::property_map& flowGraph) { return withRegion(flowGraph, *plan); });
+            auto& reloaded = gState->dashboard->session.graphModel; // the reload replaced the dashboard and its model
+            expect(gState->waitUntil(ctx, "the case's selector is known", [&reloaded] { return reloaded.recursiveFindBlockByName("selector").block != nullptr; })) << fatal;
+            const UiGraphBlock* selector = reloaded.recursiveFindBlockByName("selector").block;
+            const UiGraphBlock* head     = regionHead(*selector->parentBlock);
+            expect(head != nullptr) << fatal;
+            const auto activeBranch = [&reloaded, head] {
+                reloaded.send(gr::message::Command::Get, head->blockUniqueName, gr::block::property::kSetting, {});
+                return gr::getProperty<gr::Size_t>(head->blockSettings, "active_branch").value_or(0U);
+            };
+            expect(gState->waitUntil(ctx, "branch 0 runs", [&] { return activeBranch() == 0U; })) << fatal;
+            reloaded.send(gr::message::Command::Set, selector->blockUniqueName, gr::block::property::kSetting, {{"amplitude", 1.f}});
+            const auto changed = std::chrono::steady_clock::now();
+            expect(gState->waitUntil(ctx, "branch 1 runs", [&] { return activeBranch() == 1U; })) << fatal;
+            const auto seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - changed).count();
+            expect(lt(seconds, 10.)) << "seconds from the selector's change to the case taking branch 1, 65 s with the selector's values queued in a 65536-value buffer";
+            gState->stopScheduler();
+        });
+
+        registerMessageTest("chains grouped as a case put the chain linked outside on branch 0, so the samples keep flowing, and removing the case restores the links", [](ImGuiTestContext* ctx) {
+            reloadAndWait(ctx, [] {
+                gState->reloadFromYamlString(R"(blocks:
+  - id: gr::basic::SignalGenerator<float32>
+    parameters:
+      name: source
+  - id: gr::testing::Copy<float32>
+    parameters:
+      name: unlinked
+  - id: gr::testing::Copy<float32>
+    parameters:
+      name: first
+  - id: gr::testing::Copy<float32>
+    parameters:
+      name: second
+  - id: gr::testing::AtomicCountingSink<float32>
+    parameters:
+      name: sink
+connections:
+  - [source, 0, unlinked, 0]
+  - [source, 0, first, 0]
+  - [first, 0, second, 0]
+  - [second, 0, sink, 0]
+dashboard: { sources: [], plots: [] }
+)",
+                    "grouping_test");
+            });
+            ImGui::notifications.clear();
+            auto& model = gState->dashboard->session.graphModel;
+            model.requestAvailableBlocksTypesUpdate();
+            expect(gState->waitUntil(ctx, "the block types are known", [&model] { return model.knownBlockTypes.contains("gr::basic::Case"); })) << fatal;
+            const auto       blockNamed = [](const char* name) -> const UiGraphBlock* { return rootGraph()->findBlockByUniqueName(uniqueNameOf(name)); };
+            const std::array chains{blockNamed("unlinked"), blockNamed("second"), blockNamed("first")};
+            auto             plan = regionPlanOf(chains, RegionKind::Case, model.knownBlockTypes);
+            expect(plan.has_value()) << fatal << (plan ? std::string{} : plan.error());
+            plan->regionName = "switch";
+            expect(eq(plan->branches.size(), 2UZ)) << fatal;
+            expect(plan->branches[0].exit == BlockPort{"second", "out"}) << "the chain linked outside is branch 0";
+            expect(plan->branches[0].entries == std::vector{BlockPort{"first", "in"}});
+            expect(plan->branches[1].exit == BlockPort{"unlinked", "out"}) << "a chain with one unlinked output hands back on it";
+
+            reloadEdited(ctx, [&plan](gr::property_map& flowGraph) { return withRegion(flowGraph, *plan); });
+            expectGraphRunningAndConnected(ctx, findCountingSink(uniqueNameOf("sink")), "after grouping as a case");
+
+            const auto region = std::ranges::find(rootGraph()->childBlocks, std::string("switch"), [](const auto& child) { return child->blockName; });
+            expect(region != rootGraph()->childBlocks.end()) << fatal;
+            const auto removal = regionRemovalOf(**region);
+            expect(removal.has_value()) << fatal << (removal ? std::string{} : removal.error());
+            reloadEdited(ctx, [&removal](gr::property_map& flowGraph) { return withoutRegion(flowGraph, *removal); });
+            for (const auto& [from, to] : {std::pair{"source", "unlinked"}, std::pair{"source", "first"}, std::pair{"first", "second"}, std::pair{"second", "sink"}}) {
+                expect(findEdge(rootGraph(), uniqueNameOf(from), uniqueNameOf(to)) != nullptr) << std::format("{} links to {} again", from, to);
+            }
+            expect(!std::ranges::any_of(rootGraph()->childBlocks, [](const auto& child) { return child->blockTypeName == "gr::basic::SignalGenerator<uint32>"; })) << "the selector the grouping added goes with the case";
+            expectGraphRunningAndConnected(ctx, findCountingSink(uniqueNameOf("sink")), "after removing the case");
+            const auto errors = takeAllErrorNotifications();
+            expect(errors.empty()) << std::format("the edits reported errors: {}", errors);
+            gState->stopScheduler();
+        });
+
+        registerMessageTest("a chain grouped as lanes per context runs once per context its blocks store, each copy applying its context's values, and removing the lanes links each lane as before", [](ImGuiTestContext* ctx) {
+            reloadAndWait(ctx, [] {
+                gState->reloadFromYamlString(R"(blocks:
+  - id: gr::basic::ClockSource
+    parameters: { name: clock, sample_rate: 1000, chunk_size: 20, n_samples_max: 0, do_zero_order_hold: true, repeat_period: !!uint64 400000000, tag_times: !!uint64 [10000000, 200000000], tag_values: !!str ["CMD/A", "CMD/B"] }
+  - { id: gr::basic::SignalGenerator<float32>, parameters: { name: source, sample_rate: 1000, signal_type: Const, amplitude: 1 } }
+  - id: "gr::blocks::math::MultiplyConst<float32, std::multiplies<float32>>"
+    parameters: { name: gain, value: 1 }
+    ctx_parameters: [ { "gr:context": A, "gr:ctx_time": !!uint64 0, parameters: { value: 2 } }, { "gr:context": B, "gr:ctx_time": !!uint64 0, parameters: { value: 3 } } ]
+  - { id: gr::testing::AtomicCountingSink<float32>, parameters: { name: sinkA } }
+  - { id: gr::testing::AtomicCountingSink<float32>, parameters: { name: sinkB } }
+connections:
+  - [clock, out, source, clk]
+  - [source, out, gain, in]
+  - [gain, out, sinkA, in]
+dashboard: { sources: [], plots: [] }
+)",
+                    "grouping_test");
+            });
+            ImGui::notifications.clear();
+            auto& model = gState->dashboard->session.graphModel;
+            model.requestAvailableBlocksTypesUpdate();
+            expect(gState->waitUntil(ctx, "the block types are known", [&model] { return model.knownBlockTypes.contains("gr::basic::Demux"); })) << fatal;
+            const std::array chain{static_cast<const UiGraphBlock*>(findByName("gain"))};
+            auto             plan = regionPlanOf(chain, RegionKind::PerContext, model.knownBlockTypes);
+            expect(plan.has_value()) << fatal << (plan ? std::string{} : plan.error());
+            plan->regionName           = "per beam";
+            const auto asTheEditorDoes = [](auto edit) { // a stored context loses the block's name, as each edit of the editor's
+                return [edit](gr::property_map& flowGraph) {
+                    withDefaultContextValues(flowGraph, {});
+                    return edit(flowGraph);
+                };
+            };
+            reloadEdited(ctx, asTheEditorDoes([&plan](gr::property_map& flowGraph) {
+                return withRegion(flowGraph, *plan).and_then([&flowGraph]() -> std::expected<void, std::string> { // the second lane linked outside too
+                    auto                       links = flowGraph.value_or<gr::Tensor<gr::pmt::Value>>("connections", {});
+                    gr::Tensor<gr::pmt::Value> link;
+                    for (const char* field : {"per beam", "out\u00b7B", "sinkB", "in"}) {
+                        link.push_back(gr::pmt::Value(std::string(field)));
+                    }
+                    links.push_back(gr::pmt::Value(std::move(link)));
+                    flowGraph["connections"] = std::move(links);
+                    return {};
+                });
+            }));
+
+            expect(gState->waitUntil(ctx, "the lanes are known", [] { return findByName("per beam") != nullptr && branchesOf(*findByName("per beam")).size() == 2UZ && std::ranges::none_of(branchesOf(*findByName("per beam")), &std::vector<const UiGraphBlock*>::empty); })) << fatal << "a plain group whose Demux takes its input is a region";
+            UiGraphBlock*       region = findByName("per beam");
+            const UiGraphBlock& head   = *regionHead(*region);
+            expect(regionKindOf(head) == RegionKind::PerContext && !region->isScheduler()) << "it runs with its parent graph";
+            expect(std::ranges::equal(laneContextsOf(head), std::vector<std::string>{"A", "B"})) << "one lane per context the chain's blocks store";
+            const auto namesOf   = [](const auto& blocks) { return blocks | std::views::transform(&UiGraphBlock::blockName) | std::ranges::to<std::vector<std::string>>(); };
+            const auto laneNames = branchesOf(*region) | std::views::transform(namesOf) | std::ranges::to<std::vector>();
+            expect(std::ranges::equal(laneNames, std::vector<std::vector<std::string>>{{"gain\u00b7A"}, {"gain\u00b7B"}})) << "each lane a copy named for its context";
+            expect(std::ranges::equal(branchStacksOf(*region), std::vector<std::vector<std::size_t>>{{0UZ, 1UZ}})) << "alike lanes stack as tabs";
+            for (const auto* sink : {"sinkA", "sinkB"}) {
+                expect(findEdge(rootGraph(), region->blockUniqueName, uniqueNameOf(sink)) != nullptr) << std::format("{} takes its lane's result", sink);
+            }
+
+            const auto valueOf = [](const char* name) {
+                UiGraphBlock* block = findByName(name);
+                if (block == nullptr) {
+                    return 0.f;
+                }
+                if (ImGui::GetFrameCount() % 10 == 0) {
+                    block->ownerGraph->send(gr::message::Command::Get, block->blockUniqueName, gr::block::property::kSetting, {});
+                    block->getActiveContext();
+                }
+                return gr::getProperty<float>(block->blockSettings, "value").value_or(0.f);
+            };
+            expect(gState->waitUntil(ctx, "each lane's copy applies its own context's value", [&] { return valueOf("gain\u00b7A") == 2.f && valueOf("gain\u00b7B") == 3.f; }));
+            expect(gState->waitUntil(ctx, "each copy names its lane's context as the one it applies", [&] { return valueOf("gain\u00b7A") > 0.f && valueOf("gain\u00b7B") > 0.f && findByName("gain\u00b7A")->activeContext.context == "A" && findByName("gain\u00b7B")->activeContext.context == "B"; }));
+            for (const char* name : {"gain\u00b7A", "gain\u00b7B"}) {
+                findByName(name)->setSetting("value", gr::pmt::Value(5.f));
+            }
+            const auto storedValueOf = [](const char* name) {
+                UiGraphBlock*     block   = findByName(name);
+                const std::string context = block->activeContext.context;
+                if (ImGui::GetFrameCount() % 10 == 0) {
+                    block->getStoredSettings(context);
+                }
+                const auto stored = block->storedSettings.find(context);
+                return stored == block->storedSettings.end() || !stored->second.settings ? 0.f : gr::getProperty<float>(*stored->second.settings, "value").value_or(0.f);
+            };
+            expect(gState->waitUntil(ctx, "each lane stores the edit in its own context", [&] { return storedValueOf("gain\u00b7A") == 5.f && storedValueOf("gain\u00b7B") == 5.f; }));
+            reloadEdited(ctx, asTheEditorDoes([](gr::property_map&) -> std::expected<void, std::string> { return {}; }));
+            expect(gState->waitUntil(ctx, "an edit on alike lanes outlives a rebuild, in each lane's context", [&] { return valueOf("gain\u00b7A") == 5.f && valueOf("gain\u00b7B") == 5.f; }));
+
+            const auto removal = regionRemovalOf(*findByName("per beam"));
+            expect(removal.has_value()) << fatal << (removal ? std::string{} : removal.error());
+            reloadEdited(ctx, asTheEditorDoes([&removal](gr::property_map& flowGraph) { return withoutRegion(flowGraph, *removal); }));
+            for (const auto& [from, to] : {std::pair{"source", "gain\u00b7A"}, std::pair{"source", "gain\u00b7B"}, std::pair{"gain\u00b7A", "sinkA"}, std::pair{"gain\u00b7B", "sinkB"}}) {
+                expect(findEdge(rootGraph(), uniqueNameOf(from), uniqueNameOf(to)) != nullptr) << std::format("{} links to {}", from, to);
+            }
+            const auto errors = takeAllErrorNotifications();
+            expect(errors.empty()) << std::format("the edits reported errors: {}", errors);
+            gState->stopScheduler();
+        });
+
+        registerMessageTest("a chain linked by port index and ending in another sample type groups as lanes for the contexts its blocks saw live, each copy linked as the chain was", [](ImGuiTestContext* ctx) {
+            reloadAndWait(ctx, [] {
+                gState->reloadFromYamlString(R"(blocks:
+  - id: gr::basic::ClockSource
+    parameters: { name: clock, sample_rate: 1000, chunk_size: 20, n_samples_max: 0, do_zero_order_hold: true, repeat_period: !!uint64 400000000, tag_times: !!uint64 [10000000, 200000000], tag_values: !!str ["CMD/P", "CMD/Q"] }
+  - { id: gr::basic::SignalGenerator<float32>, parameters: { name: source, sample_rate: 1000, signal_type: Const, amplitude: 1 } }
+  - { id: "gr::blocks::math::MultiplyConst<float32, std::multiplies<float32>>", parameters: { name: gain, value: 2 } }
+  - { id: "gr::blocks::math::Comparator<float32, uint8>", parameters: { name: above, high: 0.5 } }
+  - { id: gr::testing::NullSink<uint8>, parameters: { name: flags } }
+connections:
+  - [clock, out, source, clk]
+  - [source, out, gain, in]
+  - [gain, 0, above, 0]
+  - [above, out, flags, in]
+dashboard: { sources: [], plots: [] }
+)",
+                    "indexed_lanes_test");
+            });
+            ImGui::notifications.clear();
+            auto& model = gState->dashboard->session.graphModel;
+            model.requestAvailableBlocksTypesUpdate();
+            expect(gState->waitUntil(ctx, "the block types are known", [&model] { return model.knownBlockTypes.contains("gr::basic::Demux"); })) << fatal;
+            const auto seesBoth = [] { // as the editor asks its selection
+                if (ImGui::GetFrameCount() % 10 == 0) {
+                    findByName("gain")->getActiveContext();
+                    findByName("above")->getActiveContext();
+                }
+                return std::ranges::contains(findByName("gain")->liveContextsSeen, std::string("P")) && std::ranges::contains(findByName("above")->liveContextsSeen, std::string("Q"));
+            };
+            expect(gState->waitUntil(ctx, "the chain has seen both contexts of the alternating beam", seesBoth)) << fatal;
+            const std::array chain{static_cast<const UiGraphBlock*>(findByName("gain")), static_cast<const UiGraphBlock*>(findByName("above"))};
+            auto             plan = regionPlanOf(chain, RegionKind::PerContext, model.knownBlockTypes);
+            expect(plan.has_value()) << fatal << (plan ? std::string{} : plan.error());
+            plan->regionName = "per beam";
+            reloadEdited(ctx, [&plan](gr::property_map& flowGraph) { return withRegion(flowGraph, *plan); });
+
+            expect(gState->waitUntil(ctx, "the lanes are known", [] { return findByName("per beam") != nullptr && branchesOf(*findByName("per beam")).size() == 2UZ && std::ranges::none_of(branchesOf(*findByName("per beam")), &std::vector<const UiGraphBlock*>::empty); })) << fatal;
+            const UiGraphBlock* region    = findByName("per beam");
+            const auto          namesOf   = [](const auto& blocks) { return blocks | std::views::transform(&UiGraphBlock::blockName) | std::ranges::to<std::vector<std::string>>(); };
+            const auto          laneNames = branchesOf(*region) | std::views::transform(namesOf) | std::ranges::to<std::vector>();
+            expect(std::ranges::equal(laneNames, std::vector<std::vector<std::string>>{{"gain\u00b7P", "above\u00b7P"}, {"gain\u00b7Q", "above\u00b7Q"}})) << "each lane a copy of the whole chain";
+            expect(std::ranges::equal(laneContextsOf(*regionHead(*region)), std::vector<std::string>{"P", "Q"})) << "the blocks store no context: the contexts they saw live";
+            for (const char* context : {"P", "Q"}) {
+                expect(findEdge(region, uniqueNameOf(std::format("gain\u00b7{}", context)), uniqueNameOf(std::format("above\u00b7{}", context))) != nullptr) << std::format("lane {} keeps the link given by port index", context);
+            }
+            expect(uniqueNameOf("gain\u00b7P") != uniqueNameOf("gain\u00b7Q")) << "each copy has a unique name of its own";
+            expect(findEdge(rootGraph(), region->blockUniqueName, uniqueNameOf("flags")) != nullptr) << "lane P's result of the other type takes the chain's outside link";
+            const auto errors = takeAllErrorNotifications();
+            expect(errors.empty()) << std::format("the edits reported errors: {}", errors);
+            gState->stopScheduler();
+        });
+
+        registerMessageTest("a lane added to lanes per context copies the shown lane and its values for the next unused context, removing a lane takes its context and blocks along, renaming a lane renames its context, blocks and result, and a block moved in starts the shown lane and is renamed along", [](ImGuiTestContext* ctx) {
+            reloadAndWait(ctx, [] {
+                gState->reloadFromYamlString(R"(blocks:
+  - { id: gr::basic::SignalGenerator<float32>, parameters: { name: source, sample_rate: 1000, signal_type: Const, amplitude: 1 } }
+  - id: SUBGRAPH
+    parameters: { name: lanes }
+    graph:
+      blocks:
+        - { id: "gr::basic::Demux<float32, 0, gr::basic::Routing::context>", parameters: { name: demux, contexts: !!str [A, B] } }
+        - { id: "gr::blocks::math::MultiplyConst<float32, std::multiplies<float32>>", parameters: { name: "gain·A", value: 2 } }
+        - { id: gr::testing::Copy<float32>, parameters: { name: "copy·A" } }
+        - id: "gr::blocks::math::MultiplyConst<float32, std::multiplies<float32>>"
+          parameters: { name: "gain·B", value: 3 }
+          ctx_parameters: [ { "gr:context": B, "gr:ctx_time": !!uint64 0, parameters: { value: 4 } } ]
+        - { id: gr::testing::Copy<float32>, parameters: { name: "copy·B" } }
+      connections:
+        - [demux, "out#0", "gain·A", in]
+        - ["gain·A", out, "copy·A", in]
+        - [demux, "out#1", "gain·B", in]
+        - ["gain·B", out, "copy·B", in]
+      exported_ports:
+        - [demux, INPUT, in, in]
+        - ["copy·A", OUTPUT, out, "out·A"]
+        - ["copy·B", OUTPUT, out, "out·B"]
+        - [demux, OUTPUT, unmatched, unmatched]
+  - { id: gr::testing::AtomicCountingSink<float32>, parameters: { name: sink } }
+  - { id: gr::testing::AtomicCountingSink<float32>, parameters: { name: unclaimed } }
+  - id: "gr::blocks::math::MultiplyConst<float32, std::multiplies<float32>>"
+    parameters: { name: trim, value: 1 }
+    ctx_parameters: [ { "gr:context": E, "gr:ctx_time": !!uint64 0, parameters: { value: 9 } } ]
+connections:
+  - [source, out, lanes, in]
+  - [lanes, "out·B", sink, in]
+  - [lanes, unmatched, unclaimed, in]
+dashboard: { sources: [], plots: [] }
+)",
+                    "grouping_test");
+            });
+            ImGui::notifications.clear();
+            const auto namesOf    = [](const auto& blocks) { return blocks | std::views::transform(&UiGraphBlock::blockName) | std::ranges::to<std::vector<std::string>>(); };
+            const auto lanes      = [&namesOf] { return branchesOf(*findByName("lanes")) | std::views::transform(namesOf) | std::ranges::to<std::vector>(); };
+            const auto lanesKnown = [](std::size_t count) {
+                return [count] {
+                    const UiGraphBlock* region = findByName("lanes");
+                    return region != nullptr && branchesOf(*region).size() == count && std::ranges::none_of(branchesOf(*region), [](const auto& lane) { return lane.size() != 2UZ; });
+                };
+            };
+            expect(gState->waitUntil(ctx, "the two lanes are known", lanesKnown(2UZ))) << fatal;
+            const auto added = laneAddedOf(*findByName("lanes"), 1UZ);
+            expect(added.has_value()) << fatal << (added ? std::string{} : added.error());
+            expect(eq(added->context, std::string("C"))) << "the first letter no lane names";
+            reloadEdited(ctx, [&added](gr::property_map& flowGraph) { return withLaneAdded(flowGraph, *added); });
+            expect(gState->waitUntil(ctx, "the three lanes are known", lanesKnown(3UZ))) << fatal;
+            expect(std::ranges::equal(laneContextsOf(*regionHead(*findByName("lanes"))), std::vector<std::string>{"A", "B", "C"}));
+            expect(std::ranges::equal(lanes(), std::vector<std::vector<std::string>>{{"gain\u00b7A", "copy\u00b7A"}, {"gain\u00b7B", "copy\u00b7B"}, {"gain\u00b7C", "copy\u00b7C"}})) << "a copy of lane B, named for C";
+            expect(gr::getProperty<float>(findByName("gain\u00b7C")->blockSettings, "value").value_or(0.f) == 3.f) << "with lane B's values";
+            expect(std::ranges::contains(findByName("lanes")->_outputPorts, std::string("out\u00b7C"), &UiGraphPort::portName)) << "its result a port of the region, as each lane's";
+            const auto storesContext = [](const char* block, const char* context) {
+                return [block, context] {
+                    UiGraphBlock* found = findByName(block);
+                    if (found != nullptr && ImGui::GetFrameCount() % 30 == 0) {
+                        found->listContexts();
+                    }
+                    return found != nullptr && std::ranges::contains(found->contexts, std::string(context), &UiGraphBlock::ContextTime::context);
+                };
+            };
+            expect(gState->waitUntil(ctx, "the copy stores lane B's values for its own context", storesContext("gain\u00b7C", "C")));
+
+            const auto removed = branchRemovalOf(*findByName("lanes"), 0UZ);
+            expect(removed.has_value()) << fatal << (removed ? std::string{} : removed.error());
+            reloadEdited(ctx, [&removed](gr::property_map& flowGraph) { return withRegionEdited(flowGraph, *removed); });
+            expect(gState->waitUntil(ctx, "two lanes are known again", lanesKnown(2UZ))) << fatal;
+            expect(std::ranges::equal(laneContextsOf(*regionHead(*findByName("lanes"))), std::vector<std::string>{"B", "C"})) << "lane A's context goes";
+            expect(std::ranges::equal(lanes(), std::vector<std::vector<std::string>>{{"gain\u00b7B", "copy\u00b7B"}, {"gain\u00b7C", "copy\u00b7C"}})) << "with its blocks, the later lanes moving up";
+            expect(findEdge(rootGraph(), findByName("lanes")->blockUniqueName, uniqueNameOf("unclaimed")) != nullptr) << "the Demux's unmatched samples, linked outside, keep their link through the edit";
+            expect(findEdge(rootGraph(), findByName("lanes")->blockUniqueName, uniqueNameOf("sink")) != nullptr) << "lane B keeps its outside link";
+
+            expect(!laneRenamedOf(*findByName("lanes"), 0UZ, "C").has_value()) << "a lane cannot take another lane's context";
+            const auto toD = laneRenamedOf(*findByName("lanes"), 1UZ, "D");
+            const auto toE = laneRenamedOf(*findByName("lanes"), 0UZ, "E");
+            expect(toD.has_value() && toE.has_value()) << fatal;
+            reloadEdited(ctx, [&](gr::property_map& flowGraph) { return withLaneRenamed(flowGraph, *toD).and_then([&] { return withLaneRenamed(flowGraph, *toE); }); });
+            expect(gState->waitUntil(ctx, "the renamed lanes are known", [&] { return lanesKnown(2UZ)() && findByName("gain\u00b7E") != nullptr; })) << fatal;
+            expect(std::ranges::equal(laneContextsOf(*regionHead(*findByName("lanes"))), std::vector<std::string>{"E", "D"})) << "each lane runs its new context";
+            expect(std::ranges::equal(lanes(), std::vector<std::vector<std::string>>{{"gain\u00b7E", "copy\u00b7E"}, {"gain\u00b7D", "copy\u00b7D"}})) << "its blocks named for it";
+            expect(std::ranges::contains(findByName("lanes")->_outputPorts, std::string("out\u00b7E"), &UiGraphPort::portName)) << "its result renamed";
+            expect(findEdge(rootGraph(), findByName("lanes")->blockUniqueName, uniqueNameOf("sink")) != nullptr) << "and still linked outside";
+            expect(gState->waitUntil(ctx, "a renamed lane's block stores its values for its new context", storesContext("gain\u00b7E", "E")));
+
+            const UiGraphBlock* region    = findByName("lanes");
+            const auto          laneStart = std::ranges::find_if(region->childEdges, [region](const UiGraphEdge& edge) { return edge.edgeSourcePort != nullptr && edge.edgeSourcePort->ownerBlock == regionHead(*region) && edge.edgeSourcePort->portName == "out#0"; });
+            expect(laneStart != region->childEdges.end()) << fatal;
+            const auto moveIn = regionMoveInOf(*findByName("trim"), *laneStart->edgeSourcePort, *laneStart->edgeDestinationPort, 0.f, 0.f);
+            expect(moveIn.has_value()) << fatal << (moveIn ? std::string{} : moveIn.error());
+            reloadEdited(ctx, [&moveIn](gr::property_map& flowGraph) { return withRegionEdited(flowGraph, *moveIn); });
+            expect(gState->waitUntil(ctx, "the moved block starts lane E", [&] { return findByName("lanes") != nullptr && !branchesOf(*findByName("lanes")).empty() && branchesOf(*findByName("lanes")).front().size() == 3UZ; })) << fatal;
+            expect(std::ranges::equal(lanes(), std::vector<std::vector<std::string>>{{"trim", "gain\u00b7E", "copy\u00b7E"}, {"gain\u00b7D", "copy\u00b7D"}})) << "between the Demux and the lane's first block";
+            const auto toF = laneRenamedOf(*findByName("lanes"), 0UZ, "F");
+            expect(toF.has_value()) << fatal << (toF ? std::string{} : toF.error());
+            reloadEdited(ctx, [&toF](gr::property_map& flowGraph) { return withLaneRenamed(flowGraph, *toF); });
+            expect(gState->waitUntil(ctx, "the lane runs F", [] { return findByName("gain\u00b7F") != nullptr; })) << fatal;
+            expect(findByName("trim") != nullptr) << "a block without the lane's suffix keeps its name";
+            expect(gState->waitUntil(ctx, "and stores its values for the lane's new context", storesContext("trim", "F")));
+            expect(gr::lifecycle::isActive(gState->dashboard->session.state()) && !hasInvalidEdges()) << "the graph runs with every link resolved; without context tags no lane takes samples";
+            const auto errors = takeAllErrorNotifications();
+            expect(errors.empty()) << std::format("the edits reported errors: {}", errors);
+            gState->stopScheduler();
+        });
+
+        registerMessageTest("a lane copied or renamed onto a context its blocks already store keeps one version of it, the lane's own values", [](ImGuiTestContext* ctx) {
+            reloadAndWait(ctx, [] {
+                gState->reloadFromYamlString(R"(blocks:
+  - { id: gr::basic::SignalGenerator<float32>, parameters: { name: source, sample_rate: 1000, signal_type: Const, amplitude: 1 } }
+  - id: SUBGRAPH
+    parameters: { name: lanes }
+    graph:
+      blocks:
+        - { id: "gr::basic::Demux<float32, 0, gr::basic::Routing::context>", parameters: { name: demux, contexts: !!str [A, B] } }
+        - id: "gr::blocks::math::MultiplyConst<float32, std::multiplies<float32>>"
+          parameters: { name: "gain·A", value: 1 }
+          ctx_parameters: [ { "gr:context": A, "gr:ctx_time": !!uint64 0, parameters: { value: 5 } }, { "gr:context": B, "gr:ctx_time": !!uint64 0, parameters: { value: 6 } } ]
+        - id: "gr::blocks::math::MultiplyConst<float32, std::multiplies<float32>>"
+          parameters: { name: "gain·B", value: 1 }
+          ctx_parameters: [ { "gr:context": A, "gr:ctx_time": !!uint64 0, parameters: { value: 7 } }, { "gr:context": B, "gr:ctx_time": !!uint64 0, parameters: { value: 8 } } ]
+      connections:
+        - [demux, "out#0", "gain·A", in]
+        - [demux, "out#1", "gain·B", in]
+      exported_ports:
+        - [demux, INPUT, in, in]
+        - ["gain·A", OUTPUT, out, "out·A"]
+        - ["gain·B", OUTPUT, out, "out·B"]
+connections:
+  - [source, out, lanes, in]
+dashboard: { sources: [], plots: [] }
+)",
+                    "grouping_test");
+            });
+            ImGui::notifications.clear();
+            const auto laneCount     = [](std::size_t count) { return [count] { return findByName("lanes") != nullptr && branchesOf(*findByName("lanes")).size() == count && std::ranges::none_of(branchesOf(*findByName("lanes")), &std::vector<const UiGraphBlock*>::empty); }; };
+            const auto storedValueOf = [](const char* block, const char* context) {
+                return [block, context] {
+                    UiGraphBlock* found = findByName(block);
+                    if (found == nullptr) {
+                        return 0.f;
+                    }
+                    if (ImGui::GetFrameCount() % 30 == 0) {
+                        found->getStoredSettings(context);
+                    }
+                    const auto stored = found->storedSettings.find(context);
+                    return stored == found->storedSettings.end() || !stored->second.settings ? 0.f : gr::getProperty<float>(*stored->second.settings, "value").value_or(0.f);
+                };
+            };
+            const auto removeLane = [&](std::size_t lane, std::size_t remaining) {
+                const auto removed = branchRemovalOf(*findByName("lanes"), lane);
+                expect(removed.has_value()) << fatal << (removed ? std::string{} : removed.error());
+                reloadEdited(ctx, [&removed](gr::property_map& flowGraph) { return withRegionEdited(flowGraph, *removed); });
+                expect(gState->waitUntil(ctx, "a lane fewer", laneCount(remaining))) << fatal;
+            };
+            const auto renameLane = [&](std::size_t lane, const char* context, const char* renamedBlock) {
+                const auto renamed = laneRenamedOf(*findByName("lanes"), lane, context);
+                expect(renamed.has_value()) << fatal << (renamed ? std::string{} : renamed.error());
+                reloadEdited(ctx, [&renamed](gr::property_map& flowGraph) { return withLaneRenamed(flowGraph, *renamed); });
+                expect(gState->waitUntil(ctx, "the renamed lane", [renamedBlock] { return findByName(renamedBlock) != nullptr; })) << fatal;
+            };
+            expect(gState->waitUntil(ctx, "the two lanes are known", laneCount(2UZ))) << fatal;
+
+            removeLane(1UZ, 1UZ);
+            const auto added = laneAddedOf(*findByName("lanes"), 0UZ);
+            expect(added.has_value() && added->context == "B") << fatal << "the first letter no lane names";
+            reloadEdited(ctx, [&added](gr::property_map& flowGraph) { return withLaneAdded(flowGraph, *added); });
+            expect(gState->waitUntil(ctx, "lane B is back, a copy of lane A", laneCount(2UZ))) << fatal;
+            expect(gState->waitUntil(ctx, "the copy stores lane A's value for B, not the B its original kept", [&] { return storedValueOf("gain\u00b7B", "B")() == 5.f; }));
+
+            renameLane(0UZ, "C", "gain\u00b7C");
+            expect(gState->waitUntil(ctx, "a renamed lane stores its value for its new context", [&] { return storedValueOf("gain\u00b7C", "C")() == 5.f; }));
+            removeLane(1UZ, 1UZ);
+            renameLane(0UZ, "B", "gain\u00b7B");
+            expect(gState->waitUntil(ctx, "renamed onto a context it already stored, it keeps its lane's value", [&] { return storedValueOf("gain\u00b7B", "B")() == 5.f; }));
+            const auto errors = takeAllErrorNotifications();
+            expect(errors.empty()) << std::format("the edits reported errors: {}", errors);
+            gState->stopScheduler();
+        });
+
+        static constexpr std::string_view kRegionsBesideBlocks    = R"(blocks:
+  - id: gr::basic::SignalGenerator<float32>
+    parameters: { name: source, signal_type: Const, amplitude: 1, sample_rate: 1000 }
+  - id: SUBGRAPH
+    parameters: { name: repeat, compute_domain: host }
+    scheduler: { id: gr::DeviceGroup }
+    graph:
+      blocks:
+        - { id: gr::basic::Loop<float32>, parameters: { name: loop, max_iterations: !!uint32 2 } }
+        - { id: gr::testing::Copy<float32>, parameters: { name: a } }
+        - { id: gr::testing::Copy<float32>, parameters: { name: b } }
+      connections:
+        - [loop, out, a, in]
+        - [a, out, b, in]
+        - [b, out, loop, next]
+      exported_ports:
+        - [loop, INPUT, in, in]
+        - [loop, OUTPUT, result, result]
+  - id: SUBGRAPH
+    parameters: { name: choose, compute_domain: host }
+    scheduler: { id: gr::DeviceGroup }
+    graph:
+      blocks:
+        - { id: gr::basic::Case<float32>, parameters: { name: case, n_branches: !!uint32 2 } }
+        - { id: gr::basic::SignalGenerator<uint32>, parameters: { name: selector, signal_type: Const, amplitude: 0.5, offset: 0.5, sample_rate: 1e9 } }
+        - { id: gr::testing::Copy<float32>, parameters: { name: x0 } }
+        - { id: gr::testing::Copy<float32>, parameters: { name: x1 } }
+      connections:
+        - [selector, out, case, select]
+        - [case, "out#0", x0, in]
+        - [x0, out, case, "next#0"]
+        - [case, "out#1", x1, in]
+        - [x1, out, case, "next#1"]
+      exported_ports:
+        - [case, INPUT, in, in]
+        - [case, OUTPUT, result, result]
+  - { id: gr::testing::Copy<float32>, parameters: { name: tap } }
+  - { id: gr::testing::Copy<float32>, parameters: { name: spare } }
+  - { id: gr::testing::AtomicCountingSink<float32>, parameters: { name: sink } }
+connections:
+  - [source, 0, repeat, in]
+  - [repeat, result, choose, in]
+  - [choose, result, sink, 0]
+  - [source, 0, spare, 0]
+dashboard: { sources: [], plots: [] }
+)";
+        static constexpr auto             loadRegionsBesideBlocks = [](ImGuiTestContext* ctx) {
+            reloadAndWait(ctx, [] { gState->reloadFromYamlString(std::string(kRegionsBesideBlocks), "grouping_test"); });
+            ImGui::notifications.clear();
+        };
+        static constexpr auto blockNamed = [](std::string_view name) -> UiGraphBlock& {
+            UiGraphBlock* block = findByName(name);
+            expect(block != nullptr) << fatal << std::format("expected a block named {}", name);
+            return *block;
+        };
+        static constexpr auto portOf = [](std::string_view block, std::string_view port) -> UiGraphPort& {
+            UiGraphBlock& owner = blockNamed(block);
+            for (auto* ports : {&owner._inputPorts, &owner._outputPorts}) {
+                if (const auto found = std::ranges::find(*ports, port, &UiGraphPort::portName); found != ports->end()) {
+                    return *found;
+                }
+            }
+            expect(false) << fatal << std::format("expected {} to have a port {}", block, port);
+            std::unreachable();
+        };
+        static constexpr auto edited = [](ImGuiTestContext* ctx, const std::expected<RegionEdit, std::string>& edit, std::string_view stage) {
+            expect(edit.has_value()) << fatal << stage << ": " << (edit ? std::string{} : edit.error());
+            reloadEdited(ctx, [&edit](gr::property_map& flowGraph) { return withRegionEdited(flowGraph, *edit); });
+            expectGraphRunningAndConnected(ctx, findCountingSink(uniqueNameOf("sink")), stage);
+        };
+        static constexpr auto isLinkedIn = [](std::string_view graph, std::string_view from, std::string_view to) { return findEdge(&blockNamed(graph), uniqueNameOf(from), uniqueNameOf(to)) != nullptr; };
+
+        registerMessageTest("a case's branches with the same blocks and links stack whatever their names and settings, and an edit there reaches the same block of each until unstacked", [](ImGuiTestContext* ctx) {
+            static constexpr std::string_view kStackedCase = R"(blocks:
+  - { id: gr::basic::SignalGenerator<float32>, parameters: { name: source, signal_type: Const, amplitude: 1, sample_rate: 1000 } }
+  - id: SUBGRAPH
+    parameters: { name: choose, compute_domain: host }
+    scheduler: { id: gr::DeviceGroup }
+    graph:
+      blocks:
+        - { id: gr::basic::Case<float32>, parameters: { name: case, n_branches: !!uint32 6 } }
+        - { id: gr::basic::SignalGenerator<uint32>, parameters: { name: selector, signal_type: Const, amplitude: 0, sample_rate: 1e9 } }
+        - { id: "gr::blocks::math::MultiplyConst<float32, std::multiplies<float32>>", parameters: { name: g0, value: 2 } }
+        - { id: "gr::blocks::math::MultiplyConst<float32, std::multiplies<float32>>", parameters: { name: g1, value: 2 } }
+        - { id: "gr::blocks::math::MultiplyConst<float32, std::multiplies<float32>>", parameters: { name: g2, value: 3 } }
+        - { id: gr::testing::Copy<float32>, parameters: { name: h0 } }
+        - { id: gr::testing::Copy<float32>, parameters: { name: h1 } }
+        - { id: gr::testing::Copy<float32>, parameters: { name: h2 } }
+        - { id: gr::testing::Copy<float32>, parameters: { name: c3 } }
+        - { id: "gr::blocks::math::MultiplyConst<float32, std::multiplies<float32>>", parameters: { name: g3, value: 2 } }
+        - { id: gr::testing::Copy<float32>, parameters: { name: c4 } }
+        - { id: gr::testing::Copy<float32>, parameters: { name: c5 } }
+      connections:
+        - [selector, out, case, select]
+        - [case, "out#0", g0, in]
+        - [g0, out, h0, in]
+        - [h0, out, case, "next#0"]
+        - [case, "out#1", g1, in]
+        - [g1, out, h1, in]
+        - [h1, out, case, "next#1"]
+        - [case, "out#2", g2, in]
+        - [g2, out, h2, in]
+        - [h2, out, case, "next#2"]
+        - [case, "out#3", c3, in]
+        - [c3, out, g3, in]
+        - [g3, out, case, "next#3"]
+        - [case, "out#4", c4, in]
+        - [c4, out, case, "next#4"]
+        - [case, "out#5", c5, in]
+        - [c5, out, case, "next#5"]
+      exported_ports:
+        - [case, INPUT, in, in]
+        - [case, OUTPUT, result, result]
+  - { id: gr::testing::AtomicCountingSink<float32>, parameters: { name: sink } }
+connections:
+  - [source, 0, choose, in]
+  - [choose, result, sink, 0]
+dashboard: { sources: [], plots: [] }
+)";
+            reloadAndWait(ctx, [] { gState->reloadFromYamlString(std::string(kStackedCase), "stacked_case"); });
+            ImGui::notifications.clear();
+            UiGraphBlock* region = findByName("choose");
+            expect(region != nullptr) << fatal;
+            const bool stackedAsWritten = branchStacksOf(*region) == std::vector<std::vector<std::size_t>>{{0UZ, 1UZ, 2UZ}, {3UZ}, {4UZ}, {5UZ}};
+            expect(stackedAsWritten) << "branches 0 to 2 run a MultiplyConst before a Copy each, branch 3 a Copy before it, and the pass-through branches 4 and 5 stay in view";
+            const std::vector<std::size_t> alike{0UZ, 1UZ, 2UZ};
+            expect(shownBranchOf(*region, alike) == 0UZ) << "the selector's constant branch 0 is the tab shown";
+            auto shownFlag = gr::getProperty<gr::property_map>(findByName("g2")->blockSettings, "ui_constraints").value_or(gr::property_map{});
+            shownFlag.insert_or_assign(std::pmr::string(kShownTabUiConstraintsKey), true);
+            findByName("g2")->blockSettings.insert_or_assign(std::pmr::string("ui_constraints"), shownFlag);
+            expect(shownBranchOf(*region, alike) == 2UZ) << "until branch 2's tab is chosen";
+            expect(shownBranchOf(*region, std::vector{4UZ, 5UZ}) == 4UZ) << "a stack without the selector's branch and without a chosen tab shows its lowest";
+            shownFlag.insert_or_assign(std::pmr::string(kShownTabUiConstraintsKey), false);
+            findByName("g2")->blockSettings.insert_or_assign(std::pmr::string("ui_constraints"), shownFlag);
+            const auto namesOf   = [](const std::vector<UiGraphBlock*>& blocks) { return blocks | std::views::transform(&UiGraphBlock::blockName) | std::ranges::to<std::vector>(); };
+            const bool twinsOfG1 = namesOf(stackTwinsOf(*findByName("g1"))) == std::vector<std::string>{"g0", "g2"};
+            expect(twinsOfG1) << "an edit on g1 reaches g0 and g2";
+            expect(stackTwinsOf(*findByName("g3")).empty() && stackTwinsOf(*findByName("c3")).empty()) << "a branch alike to no other has no twins";
+            auto constraints = gr::getProperty<gr::property_map>(region->blockSettings, "ui_constraints").value_or(gr::property_map{});
+            constraints.insert_or_assign(std::pmr::string(kUnstackedUiConstraintsKey), true);
+            region->blockSettings.insert_or_assign(std::pmr::string("ui_constraints"), constraints);
+            expect(stackTwinsOf(*findByName("g1")).empty()) << "unstacked, each branch is edited alone";
+            const auto removalOfG1 = regionMemberRemovalOf(*findByName("g1"));
+            expect(removalOfG1.has_value()) << fatal;
+            expect(mirroredInStack(*region, *removalOfG1).removedMembers.size() == 1UZ) << "and its removal reaches only it";
+            constraints.insert_or_assign(std::pmr::string(kUnstackedUiConstraintsKey), false);
+            region->blockSettings.insert_or_assign(std::pmr::string("ui_constraints"), constraints);
+            const RegionEdit mirrored     = mirroredInStack(*region, *removalOfG1);
+            const bool       removesTwins = std::ranges::is_permutation(mirrored.removedMembers, std::vector<std::string>{"g0", "g1", "g2"});
+            expect(removesTwins) << "stacked, removing g1 removes g0 and g2 too";
+            const auto moveOutOfG1 = regionMoveOutOf(*findByName("g1"), 0.f, 0.f);
+            expect(moveOutOfG1.has_value() && mirroredInStack(*region, *moveOutOfG1).moved.size() == 1UZ && mirroredInStack(*region, *moveOutOfG1).links.size() == 1UZ) << "moving g1 out changes only its own branch";
+            edited(ctx, mirrored, "after removing a stacked branch's block");
+            for (const std::size_t branch : {0UZ, 1UZ, 2UZ}) {
+                const std::string out = std::format("out#{}", branch);
+                const std::string to  = std::format("h{}", branch);
+                expect(std::ranges::any_of(findByName("choose")->childEdges, [&](const UiGraphEdge& edge) { return edge.edgeSourcePort != nullptr && edge.edgeSourcePort->portName == out && edge.edgeDestinationPort != nullptr && edge.edgeDestinationPort->ownerBlock->blockName == to; })) << std::format("branch {}'s head output feeds {} directly", branch, to);
+            }
+            expect(findByName("g0") == nullptr && findByName("g2") == nullptr && findByName("g3") != nullptr) << "g0 and g2 went with g1, g3 stays";
+            gState->stopScheduler();
+        });
+
+        registerMessageTest("a link drawn at a region's block is refused, with the reason, where it cannot run", [](ImGuiTestContext* ctx) {
+            loadRegionsBesideBlocks(ctx);
+            struct Row {
+                const char*                     source[2];
+                const char*                     sink[2];
+                std::optional<std::string_view> reasonPart;
+            };
+            for (const Row& row : {
+                     Row{{"a", "out"}, {"b", "in"}, "already takes 'a' out"},
+                     Row{{"loop", "out"}, {"tap", "in"}, "links only inside its region"},
+                     Row{{"selector", "out"}, {"tap", "in"}, "gives uint32 where 'tap' in takes float32"},
+                     Row{{"a", "out"}, {"x0", "in"}, "are in two regions"},
+                     Row{{"b", "out"}, {"loop", "in"}, "links only outside its region"},
+                     Row{{"loop", "result"}, {"a", "in"}, "links only outside its region"},
+                     Row{{"case", "out#0"}, {"case", "next#1"}, "cannot feed itself"},
+                     Row{{"b", "out"}, {"tap", "in"}, std::nullopt},
+                     Row{{"source", "out"}, {"tap", "in"}, std::nullopt},
+                 }) {
+                const auto refusal = regionLinkRefusal(portOf(row.source[0], row.source[1]), portOf(row.sink[0], row.sink[1]));
+                expect(refusal.has_value() == row.reasonPart.has_value() && (!refusal || refusal->contains(*row.reasonPart))) << std::format("{} {} -> {} {}: {}", row.source[0], row.source[1], row.sink[0], row.sink[1], refusal.value_or("allowed"));
+            }
+            gState->stopScheduler();
+        });
+
+        registerMessageTest("a loop's body is edited in place: a link out of it is exported, a removed block's neighbours are joined, and a block moves in onto a link and out again", [](ImGuiTestContext* ctx) {
+            loadRegionsBesideBlocks(ctx);
+            edited(ctx, regionLinkOf(portOf("b", "out"), portOf("tap", "in")), "after linking a body block to an outside block");
+            const auto& exports = blockNamed("repeat").exportedOutputPorts;
+            const auto  bOut    = exports.find(uniqueNameOf("b"));
+            expect(bOut != exports.end() && bOut->second.size() == 1UZ && bOut->second.begin()->internalName == "out") << "b's output is exported";
+            expect(findEdge(rootGraph(), uniqueNameOf("repeat"), uniqueNameOf("tap")) != nullptr) << "and the region's port links to tap";
+            const auto throughOutside = regionLinkRefusal(portOf("tap", "out"), portOf("a", "in"));
+            expect(throughOutside.has_value() && throughOutside->contains("a region cannot run through a block outside it")) << throughOutside.value_or("allowed");
+            auto& model = gState->dashboard->session.graphModel;
+            model.localFlowgraphGrc.clear();
+            model.send(gr::message::Command::Get, rootOwners().scheduler, std::string(gr::scheduler::property::kGraphGRC));
+            expect(gState->waitUntil(ctx, "the flow-graph file arrives", [&model] { return !model.localFlowgraphGrc.empty(); })) << fatal;
+            auto       flowGraph = gr::pmt::yaml::deserialize(model.localFlowgraphGrc);
+            const auto viaFile   = withRegionEdited(*flowGraph, RegionEdit{.regionUniqueName = uniqueNameOf("repeat"), .unlinkedSinks = {{.block = "a", .port = "in", .inside = true}}, .links = {{{.block = "tap", .port = "out"}, {.block = "a", .port = "in", .inside = true}}}});
+            expect(!viaFile.has_value() && viaFile.error().contains("a region cannot run through a block outside it")) << "the flow-graph rewrite refuses it too";
+
+            const auto      unlink = regionUnlinkOf(portOf("b", "in"));
+            const RegionEnd bIn{.block = "b", .port = "in", .inside = true};
+            expect(unlink.has_value() && unlink->unlinkedSinks.size() == 1UZ && unlink->unlinkedSinks.front() == bIn && unlink->links.empty()) << "unlinking b's input inside the body names only that sink";
+            expect(!regionUnlinkOf(portOf("tap", "in")).has_value()) << "a sink outside every region is refused";
+
+            edited(ctx, regionMemberRemovalOf(blockNamed("a")), "after removing a body block");
+            expect(findByName("a") == nullptr) << "a is gone";
+            expect(isLinkedIn("repeat", "loop", "b")) << "the head feeds b in its place";
+
+            const auto refusedB = regionMemberRemovalOf(blockNamed("b"));
+            expect(!refusedB.has_value() && refusedB.error().contains("1 linked inputs and 2 linked outputs")) << "b feeds the head and tap: which to join is unclear";
+            expect(!regionMemberRemovalOf(blockNamed("loop")).has_value()) << "the head is not removed alone";
+
+            edited(ctx, regionMoveInOf(blockNamed("spare"), portOf("loop", "out"), portOf("b", "in"), 40.f, 50.f), "after moving a block into the body");
+            expect(blockNamed("spare").parentBlock == &blockNamed("repeat")) << "spare is a member";
+            expect(isLinkedIn("repeat", "loop", "spare") && isLinkedIn("repeat", "spare", "b")) << "spliced into the link it was dropped on";
+            expect(findEdge(rootGraph(), uniqueNameOf("source"), uniqueNameOf("repeat")) != nullptr) << "the region keeps its input";
+            expect(gr::getProperty<float>(blockNamed("spare").blockSettings, "ui_constraints", "x").value_or(0.f) == 40.f) << "where it was dropped";
+
+            edited(ctx, regionMoveOutOf(blockNamed("spare"), 60.f, 70.f), "after moving the block out again");
+            expect(blockNamed("spare").parentBlock == rootGraph()) << "spare is beside the region again";
+            expect(isLinkedIn("repeat", "loop", "b")) << "its neighbours are joined";
+            const auto errors = takeAllErrorNotifications();
+            expect(errors.empty()) << std::format("the edits reported errors: {}", errors);
+            gState->stopScheduler();
+        });
+
+        registerMessageTest("a new loop and a new case come complete, beside the running graph, their input and result for the user to link", [](ImGuiTestContext* ctx) {
+            loadRegionsBesideBlocks(ctx);
+            auto& model = gState->dashboard->session.graphModel;
+            model.requestAvailableBlocksTypesUpdate();
+            expect(gState->waitUntil(ctx, "the block types are known", [&model] { return model.knownBlockTypes.contains("gr::testing::Copy"); })) << fatal;
+            reloadEdited(ctx, [&model](gr::property_map& flowGraph) { return withNewRegion(flowGraph, RegionKind::Loop, {}, 0.f, 400.f, model.knownBlockTypes).and_then([&] { return withNewRegion(flowGraph, RegionKind::Case, {}, 0.f, 600.f, model.knownBlockTypes); }); });
+            expectGraphRunningAndConnected(ctx, findCountingSink(uniqueNameOf("sink")), "after adding a loop and a case");
+            const auto topBlockNamed = [](std::string_view name) -> const UiGraphBlock& {
+                const auto found = std::ranges::find(rootGraph()->childBlocks, name, [](const auto& child) { return std::string_view(child->blockName); });
+                expect(found != rootGraph()->childBlocks.end()) << fatal << std::format("expected a top-level block named {}", name);
+                return **found;
+            };
+            const UiGraphBlock& loop = topBlockNamed("loop");
+            expect(regionHead(loop) != nullptr && loop.childBlocks.size() == 2UZ) << "the new loop holds its head and one block";
+            expect(eq(regionLinksOf(loop).size(), 2UZ)) << "the head feeds the block, which returns to it, and nothing outside links the new loop yet";
+            const UiGraphBlock& choice = topBlockNamed("case");
+            expect(regionHead(choice) != nullptr && eq(branchesOf(choice).size(), 2UZ)) << "the new case has two branches";
+            reloadEdited(ctx, [](gr::property_map& flowGraph) -> std::expected<void, std::string> {
+                auto                       links = flowGraph.value_or<gr::Tensor<gr::pmt::Value>>("connections", {});
+                gr::Tensor<gr::pmt::Value> link;
+                for (const char* field : {"source", "out", "loop", "in"}) {
+                    link.push_back(gr::pmt::Value(std::string(field)));
+                }
+                links.push_back(gr::pmt::Value(std::move(link)));
+                flowGraph["connections"] = std::move(links);
+                return {};
+            });
+            edited(ctx, regionLinkOf(portOf("b", "out"), portOf("tap", "in")), "after editing a region whose head shares its name with the new, linked loop");
+            gr::property_map emptyGraph;
+            const auto       refused = withNewRegion(emptyGraph, RegionKind::Loop, {}, 0.f, 0.f, {});
+            expect(!refused.has_value() && refused.error().contains("not loaded yet")) << "without the block types it says why";
+            const auto errors = takeAllErrorNotifications();
+            expect(errors.empty()) << std::format("the edits reported errors: {}", errors);
+            gState->stopScheduler();
+        });
+
+        registerMessageTest("a case gains a pass-through branch, and a removed branch renumbers the later ones and its constant selector", [](ImGuiTestContext* ctx) {
+            loadRegionsBesideBlocks(ctx);
+            auto& model = gState->dashboard->session.graphModel;
+            model.requestAvailableBlocksTypesUpdate();
+            expect(gState->waitUntil(ctx, "the block types are known", [&model] { return model.knownBlockTypes.contains("gr::testing::Copy"); })) << fatal;
+            const auto selectorChoice = [] { return gr::getProperty<float>(blockNamed("selector").blockSettings, "amplitude").value_or(-1.f) + gr::getProperty<float>(blockNamed("selector").blockSettings, "offset").value_or(-1.f); };
+            const auto branchCount    = [] { return gr::getProperty<gr::Size_t>(blockNamed("case").blockSettings, "n_branches").value_or(0U); };
+            expect(!regionMemberRemovalOf(blockNamed("selector")).has_value()) << "the selector stays with its case";
+
+            edited(ctx, branchAddedOf(blockNamed("choose"), model.knownBlockTypes, 0.f, 300.f), "after adding a branch");
+            expect(eq(branchCount(), gr::Size_t{3U}));
+            expect(isLinkedIn("choose", "case", "branch 2") && isLinkedIn("choose", "branch 2", "case")) << "the new branch passes its value on";
+
+            edited(ctx, branchRemovalOf(blockNamed("choose"), 0UZ), "after removing branch 0");
+            expect(findByName("x0") == nullptr) << "branch 0's block goes with it";
+            expect(eq(branchCount(), gr::Size_t{2U}));
+            const auto branches = branchesOf(blockNamed("choose"));
+            expect(branches.size() == 2UZ && branches[0] == std::vector<const UiGraphBlock*>{&blockNamed("x1")} && branches[1] == std::vector<const UiGraphBlock*>{&blockNamed("branch 2")}) << "the later branches are one lower";
+            expect(eq(selectorChoice(), 0.f)) << "the selector still chooses x1";
+
+            edited(ctx, branchRemovalOf(blockNamed("choose"), 1UZ), "after removing the new branch");
+            const auto refused = branchRemovalOf(blockNamed("choose"), 0UZ);
+            expect(!refused.has_value() && refused.error().contains("at least one branch")) << "the last branch stays";
+            const auto errors = takeAllErrorNotifications();
+            expect(errors.empty()) << std::format("the edits reported errors: {}", errors);
+            gState->stopScheduler();
+        });
+
+        registerGroupingTest("a group moving to another scheduler keeps the scheduler's settings without a refusal", [](ImGuiTestContext* ctx) {
+            if (!isManagedVariant(ctx)) {
+                return;
+            }
+            reloadAndWait(ctx, reloadGrouping);
+            ImGui::notifications.clear();
+            UiGraphBlock* group = groupAndWait(ctx, {uniqueNameOf("middleA"), uniqueNameOf("middleB")});
+            expect(group != nullptr && group->isScheduler()) << fatal;
+            auto&                model      = gState->dashboard->session.graphModel;
+            const auto           groupNow   = [] { return std::ranges::find_if(rootGraph()->childBlocks, [](const auto& child) { return child->isScheduler(); })->get(); };
+            const auto           timeoutOf  = [](const UiGraphBlock& g) { return gr::getProperty<gr::Size_t>(g.blockSettings, "timeout_ms").value_or(0U); };
+            constexpr gr::Size_t kTimeoutMs = 123U;
+            group->setSetting("timeout_ms", gr::pmt::Value(kTimeoutMs));
+            expect(gState->waitUntil(ctx, "the group takes its timeout", [&] { return timeoutOf(*groupNow()) == kTimeoutMs; })) << fatal;
+            const std::string newRunner = "gr::scheduler::BreadthFirst<gr::scheduler::ExecutionPolicy::singleThreaded>";
+            model.changeRunner(*groupNow(), newRunner);
+            expect(gState->waitUntil(ctx, "the group runs on the other scheduler", [&] { return !model.requestSequence && !model.exportsToRestore && groupNow()->blockTypeName == newRunner; })) << fatal;
+            expect(eq(timeoutOf(*groupNow()), kTimeoutMs)) << "the scheduler's settings carry over";
+            const auto warnings = ImGui::notifications | std::views::transform([](const ImGuiToast& toast) { return std::string(toast.getContent()); }) | std::views::filter([](const std::string& text) { return text.contains("refused"); }) | std::ranges::to<std::vector>();
+            expect(warnings.empty()) << std::format("refused settings: {}", warnings);
+            gState->stopScheduler();
+        });
+
+        registerGroupingTest("a group whose ports the enclosing group exports changes its runner and keeps the outer ports, their links and data flow", [](ImGuiTestContext* ctx) {
+            reloadAndWait(ctx, reloadGrouping);
+            CountingSink* sink = findCountingSink(uniqueNameOf("sink"));
+            expect(sink != nullptr) << fatal;
+            ImGui::notifications.clear();
+            UiGraphBlock* inner = groupAndWait(ctx, {uniqueNameOf("middleA"), uniqueNameOf("middleB")});
+            expect(inner != nullptr) << fatal;
+            sendGroupBlocks({inner->blockUniqueName}, graphTypeFor(ctx), ownersFor(rootGraph()));
+            expect(gState->waitForReplies(ctx, gr::scheduler::property::kBlocksGrouped)) << fatal;
+            const auto outerGroup = [] -> UiGraphBlock* {
+                const auto found = std::ranges::find_if(rootGraph()->childBlocks, [](const auto& child) { return (child->isGraph() || child->isScheduler()) && getGraph(child.get()) != nullptr && !getGraph(child.get())->childBlocks.empty() && (getGraph(child.get())->childBlocks.front()->isGraph() || getGraph(child.get())->childBlocks.front()->isScheduler()); });
+                return found == rootGraph()->childBlocks.end() ? nullptr : found->get();
+            };
+            const auto innerGroup = [&outerGroup] -> UiGraphBlock* {
+                UiGraphBlock* const outer = outerGroup();
+                UiGraphBlock* const graph = outer == nullptr ? nullptr : getGraph(outer);
+                return graph == nullptr || graph->childBlocks.empty() ? nullptr : graph->childBlocks.front().get();
+            };
+            expect(gState->waitUntil(ctx, "the group sits in an enclosing group, linked outside", [&] { return innerGroup() != nullptr && rootGraph()->childEdges.size() == 2UZ; })) << fatal;
+            expectGraphRunningAndConnected(ctx, sink, "after the enclosing grouping");
+
+            auto&      model        = gState->dashboard->session.graphModel;
+            const auto outerNamesOf = [](const UiGraphBlock& holder) {
+                std::vector<std::string> names;
+                for (const auto* exports : {&holder.exportedInputPorts, &holder.exportedOutputPorts}) {
+                    for (const auto& mappers : *exports | std::views::values) {
+                        names.append_range(mappers | std::views::transform(&UiGraphBlock::PortNameMapper::exportedName));
+                    }
+                }
+                std::ranges::sort(names);
+                return names;
+            };
+            const auto disconnectOnDone = [] { return gr::getProperty<bool>(gState->dashboard->session.graphModel.recursiveFindBlockByName("source").block->blockSettings, "disconnect_on_done").value_or(true); };
+            const auto outerBefore      = outerNamesOf(*outerGroup());
+            const auto disconnectBefore = disconnectOnDone();
+            expect(eq(outerBefore.size(), 2UZ)) << fatal << "the enclosing group exports the group's input and output";
+            const std::string newRunner(kSubgraphBlockTypenameAndDescriptions[1UZ - static_cast<std::size_t>(ctx->Test->ArgVariant)].typeName);
+            const auto        runnerOf = [](const UiGraphBlock& g) { return g.isGraph() ? std::string("gr::Graph") : g.blockTypeName; };
+            model.changeRunner(*innerGroup(), newRunner);
+            expect(gState->waitUntil(ctx, "the group runs anew and the enclosing group's ports are back", [&] { return !model.requestSequence && !model.exportsToRestore && innerGroup() != nullptr && runnerOf(*innerGroup()) == newRunner && outerNamesOf(*outerGroup()) == outerBefore; })) << fatal << std::format("to {}: {}", newRunner, outerNamesOf(*outerGroup()));
+            expect(gState->waitUntil(ctx, "the enclosing group keeps its two outside links", [] { return rootGraph()->childEdges.size() == 2UZ; }));
+            expect(gState->waitUntil(ctx, "the source finishes without downstream again", [&] { return disconnectOnDone() == disconnectBefore; })) << "disconnect_on_done is restored";
+            expectGraphRunningAndConnected(ctx, sink, std::format("after changing the nested runner to {}", newRunner));
+            gState->stopScheduler();
+        });
+
+        registerGroupingTest("renaming a port fed by another group keeps the block producing inside it running", [](ImGuiTestContext* ctx) {
+            reloadAndWait(ctx, reloadGrouping);
+            CountingSink* sink = findCountingSink(uniqueNameOf("sink"));
+            expect(sink != nullptr) << fatal;
+            ImGui::notifications.clear();
+            const std::string producer = uniqueNameOf("middleA");
+            const std::string consumer = uniqueNameOf("middleB");
+            expect(groupAndWait(ctx, {producer}) != nullptr) << fatal;
+            sendGroupBlocks({consumer}, graphTypeFor(ctx), ownersFor(rootGraph()));
+            expect(gState->waitForReplies(ctx, gr::scheduler::property::kBlocksGrouped)) << fatal;
+            const auto groupHolding = [](const std::string& member) -> UiGraphBlock* {
+                const auto found = std::ranges::find_if(rootGraph()->childBlocks, [&member](const auto& child) { return (child->isGraph() || child->isScheduler()) && getGraph(child.get()) != nullptr && getGraph(child.get())->findBlockByUniqueName(member) != nullptr; });
+                return found == rootGraph()->childBlocks.end() ? nullptr : found->get();
+            };
+            expect(gState->waitUntil(ctx, "each block sits in its own group, linked", [&] { return groupHolding(producer) && groupHolding(consumer) && rootGraph()->childEdges.size() == 3UZ; })) << fatal;
+            expectGraphRunningAndConnected(ctx, sink, "after grouping both");
+
+            auto&               model       = gState->dashboard->session.graphModel;
+            UiGraphBlock*       fed         = groupHolding(consumer);
+            UiGraphBlock* const fedGraph    = fed == nullptr ? nullptr : getGraph(fed);
+            UiGraphBlock* const fedConsumer = fedGraph == nullptr ? nullptr : fedGraph->findBlockByUniqueName(consumer);
+            if (fedConsumer == nullptr || fedConsumer->_inputPorts.empty()) {
+                expect(false) << "the consumer's group holds it, with its input";
+                return;
+            }
+            const UiGraphPort& innerPort = fedConsumer->_inputPorts.front();
+            model.renameExportedPort(*fed, innerPort, fed->inputPorts().front().portName, "renamed");
+            expect(model.requestSequence.has_value()) << fatal;
+            expect(eq(std::string(gr::message::serviceName(model.requestSequence->steps.front().request)), producer)) << "the block producing inside the feeding group is kept running";
+            expect(gState->waitUntil(ctx, "the rename's requests are all confirmed", [&] { return !model.requestSequence; })) << fatal;
+            expectGraphRunningAndConnected(ctx, sink, "after renaming the port");
+            const auto errors = takeAllErrorNotifications();
+            expect(errors.empty()) << std::format("renaming reported errors: {}", errors);
+            gState->stopScheduler();
+        });
+
         registerGroupingTest("group and ungroup a single block", [](ImGuiTestContext* ctx) { // NOSONAR (cognitive complexity)
             reloadAndWait(ctx, reloadGrouping);
             CountingSink* sink = findCountingSink(uniqueNameOf("sink"));
@@ -865,6 +2449,188 @@ struct TestApp : public test::ImGuiTestApp {
             gState->stopScheduler();
         });
 
+        registerMessageTest("a block's stored context is read and edited without switching to it, and applies once activated", [](ImGuiTestContext* ctx) {
+            reloadAndWait(ctx, [] {
+                gState->reloadFromYamlString(R"(blocks:
+  - { id: gr::basic::SignalGenerator<float32>, parameters: { name: source, sample_rate: 1000, amplitude: 1 } }
+  - { id: gr::testing::AtomicCountingSink<float32>, parameters: { name: sink } }
+connections:
+  - [source, 0, sink, 0]
+dashboard: { sources: [], plots: [] }
+)",
+                    "grouping_test");
+            });
+            const auto amplitudeOf   = [](const gr::property_map& settings) { return gr::getProperty<float>(settings, "amplitude").value_or(-1.f); };
+            const auto liveAmplitude = [&] {
+                const UiGraphBlock* source = findByName("source");
+                if (ImGui::GetFrameCount() % 30 == 0) {
+                    source->ownerGraph->send(gr::message::Command::Get, source->blockUniqueName, gr::block::property::kSetting, {});
+                }
+                return amplitudeOf(source->blockSettings);
+            };
+            const auto storedAmplitude = [&](const std::string& context) {
+                const auto found = findByName("source")->storedSettings.find(context);
+                return found != findByName("source")->storedSettings.end() && found->second.settings ? amplitudeOf(*found->second.settings) : -1.f;
+            };
+
+            blockNamed("source").addContext("calibration");
+            expect(gState->waitUntil(ctx, "the block lists the new context", [] { return std::ranges::contains(findByName("source")->contexts, std::string("calibration"), &UiGraphBlock::ContextTime::context); })) << fatal;
+            blockNamed("source").getStoredSettings("calibration");
+            expect(gState->waitUntil(ctx, "its values arrive", [&] { return storedAmplitude("calibration") == 1.f; })) << "a new context starts as a copy of the default's values";
+
+            blockNamed("source").setStoredSetting("calibration", "amplitude", 5.f);
+            expect(gState->waitUntil(ctx, "the edit is stored for that context", [&] { return storedAmplitude("calibration") == 5.f; }));
+            expect(findByName("source")->storedSettings["calibration"].refused.empty()) << "and not refused";
+            expect(blockNamed("source").activeContext.context.empty()) << "the default context still applies";
+            expect(gState->waitUntil(ctx, "the running value is read", [&] { return liveAmplitude() == 1.f; })) << "and keeps its value";
+
+            const auto calibration = std::ranges::find(findByName("source")->contexts, std::string("calibration"), &UiGraphBlock::ContextTime::context);
+            blockNamed("source").setActiveContext(*calibration);
+            expect(gState->waitUntil(ctx, "the context is activated", [] { return findByName("source")->activeContext.context == "calibration"; })) << fatal;
+            expect(gState->waitUntil(ctx, "its value applies", [&] { return liveAmplitude() == 5.f; }));
+
+            blockNamed("source").setStoredSetting("calibration", "amplitude", std::string("loud"));
+            expect(gState->waitUntil(ctx, "a value of the wrong type is refused", [] { return findByName("source")->storedSettings["calibration"].refused.contains(std::string_view("amplitude")); }));
+            expect(eq(storedAmplitude("calibration"), 5.f)) << "and the stored value stays";
+            gState->stopScheduler();
+        });
+
+        registerMessageTest("a ui constraint the editor set survives a settings reply that predates its Set, and a save before GR4 applies it", [](ImGuiTestContext* ctx) {
+            reloadAndWait(ctx, [] {
+                gState->reloadFromYamlString(R"(blocks:
+  - { id: gr::basic::SignalGenerator<float32>, parameters: { name: source, sample_rate: 1000 } }
+  - { id: gr::testing::AtomicCountingSink<float32>, parameters: { name: sink } }
+connections:
+  - [source, 0, sink, 0]
+dashboard: { sources: [], plots: [] }
+)",
+                    "grouping_test");
+            });
+            UiGraphBlock*          source      = findByName("source");
+            const gr::property_map before      = gr::getProperty<gr::property_map>(source->blockSettings, "ui_constraints").value_or(gr::property_map{});
+            auto                   constraints = before;
+            constraints.insert_or_assign(std::pmr::string(kUnstackedUiConstraintsKey), true);
+            const auto isSet = [](const gr::property_map& settings) { return gr::getProperty<bool>(settings, "ui_constraints", kUnstackedUiConstraintsKey).value_or(false); };
+
+            source->setUiConstraints(constraints);
+            source->applySettings(gr::property_map{{"ui_constraints", before}});
+            expect(isSet(source->blockSettings)) << "a stale reply does not undo the editor's value";
+
+            gr::property_map file{{"blocks", gr::Tensor<gr::pmt::Value>{gr::pmt::Value(gr::property_map{{"unique_name", source->blockUniqueName}, {"parameters", gr::property_map{{"ui_constraints", before}}}})}}};
+            gState->dashboard->session.graphModel.saveUiConstraints(file);
+            const auto saved = gr::getProperty<gr::Tensor<gr::pmt::Value>>(file, "blocks").value_or(gr::Tensor<gr::pmt::Value>{});
+            expect(!saved.empty() && isSet(saved.data()[0].value_or(gr::property_map{}).value_or<gr::property_map>("parameters", {}))) << "a save GR4 made before applying the Set gets the editor's value";
+
+            expect(gState->waitUntil(ctx, "GR4 reports the same value", [&] { return !findByName("source")->unconfirmedUiConstraints.has_value(); }));
+            expect(isSet(findByName("source")->blockSettings)) << "and the value stays";
+            gState->stopScheduler();
+        });
+
+        registerMessageTest("a linked block's setting that a tag drives stops following it after a live edit, which is not stored in the context that applies", [](ImGuiTestContext* ctx) {
+            reloadAndWait(ctx, [] {
+                gState->reloadFromYamlString(R"(blocks:
+  - { id: gr::basic::SignalGenerator<float32>, parameters: { name: source, sample_rate: 1000 } }
+  - { id: gr::basic::DataSink<float32>, parameters: { name: sink } }
+connections:
+  - [source, 0, sink, 0]
+dashboard: { sources: [], plots: [] }
+)",
+                    "grouping_test");
+            });
+            const auto sinkRate = [] {
+                const UiGraphBlock* sink = findByName("sink");
+                if (ImGui::GetFrameCount() % 30 == 0) {
+                    for (const UiGraphBlock* block : std::array<const UiGraphBlock*, 2UZ>{sink, findByName("source")}) { // a Get makes a source held up by its sink apply what is staged
+                        block->ownerGraph->send(gr::message::Command::Get, block->blockUniqueName, gr::block::property::kSetting, {});
+                    }
+                }
+                return gr::getProperty<float>(sink->blockSettings, "sample_rate").value_or(-1.f);
+            };
+            blockNamed("source").setSetting("sample_rate", gr::pmt::Value(2000.f));
+            expect(gState->waitUntil(ctx, "the sink takes the source's new rate from its tag", [&] { return sinkRate() == 2000.f; })) << fatal;
+            blockNamed("sink").setSetting("sample_rate", gr::pmt::Value(7.f));
+            expect(gState->waitUntil(ctx, "the edit applies", [&] { return sinkRate() == 7.f; })) << fatal;
+            blockNamed("source").setSetting("sample_rate", gr::pmt::Value(3000.f));
+            expect(gState->waitUntil(ctx, "the source runs at its next rate", [] { return gr::getProperty<float>(findByName("source")->blockSettings, "sample_rate").value_or(-1.f) == 3000.f; })) << fatal;
+            ctx->Yield(120);
+            expect(eq(sinkRate(), 7.f)) << "the sink keeps the edited rate, its tag no longer applies";
+            findByName("sink")->storedSettings.erase("");
+            blockNamed("sink").getStoredSettings("");
+            expect(gState->waitUntil(ctx, "the default context's values arrive", [] { return findByName("sink")->storedSettings[""].settings.has_value(); })) << fatal;
+            expect(!findByName("sink")->storedSettings[""].settings->contains("sample_rate")) << "and the live edit is not stored in the default context";
+            gState->stopScheduler();
+        });
+
+        registerMessageTest("a value edited while the default context applies comes back after another context applied, which starts as a copy of it", [](ImGuiTestContext* ctx) {
+            reloadAndWait(ctx, [] {
+                gState->reloadFromYamlString(R"(blocks:
+  - { id: gr::basic::SignalGenerator<float32>, parameters: { name: source, sample_rate: 1000, amplitude: 1 } }
+  - { id: gr::testing::AtomicCountingSink<float32>, parameters: { name: sink } }
+connections:
+  - [source, 0, sink, 0]
+dashboard: { sources: [], plots: [] }
+)",
+                    "grouping_test");
+            });
+            const auto amplitudeOf   = [](const gr::property_map& settings) { return gr::getProperty<float>(settings, "amplitude").value_or(-1.f); };
+            const auto liveAmplitude = [&] {
+                const UiGraphBlock* source = findByName("source");
+                if (ImGui::GetFrameCount() % 30 == 0) {
+                    source->ownerGraph->send(gr::message::Command::Get, source->blockUniqueName, gr::block::property::kSetting, {});
+                }
+                return amplitudeOf(source->blockSettings);
+            };
+            const auto storedAmplitude = [&](const std::string& context) {
+                const auto found = findByName("source")->storedSettings.find(context);
+                return found != findByName("source")->storedSettings.end() && found->second.settings ? amplitudeOf(*found->second.settings) : -1.f;
+            };
+
+            blockNamed("source").setSetting("amplitude", gr::pmt::Value(2.f));
+            expect(gState->waitUntil(ctx, "the edit applies", [&] { return liveAmplitude() == 2.f; })) << fatal;
+            blockNamed("source").addContext("calibration");
+            expect(gState->waitUntil(ctx, "the new context's values arrive", [&] { return storedAmplitude("calibration") != -1.f; })) << fatal;
+            expect(eq(storedAmplitude("calibration"), 2.f)) << "the new context copies the edited value";
+
+            const auto   liveFrequency    = [] { return gr::getProperty<double>(findByName("source")->blockSettings, "frequency").value_or(-1.); };
+            const double defaultFrequency = liveFrequency();
+            blockNamed("source").setStoredSetting("calibration", "frequency", gr::pmt::Value(defaultFrequency + 3.));
+            blockNamed("source").setActiveContext({.context = "calibration", .time = 0});
+            expect(gState->waitUntil(ctx, "the other context applies", [&] {
+                liveAmplitude();
+                return liveFrequency() == defaultFrequency + 3.;
+            })) << fatal;
+            blockNamed("source").setActiveContext({.context = "", .time = 0});
+            expect(gState->waitUntil(ctx, "the default context applies again", [&] {
+                liveAmplitude();
+                return liveFrequency() == defaultFrequency;
+            })) << fatal;
+            expect(eq(liveAmplitude(), 2.f)) << "with the edited value";
+
+            const auto  livePhase    = [] { return gr::getProperty<float>(findByName("source")->blockSettings, "phase").value_or(-1.f); };
+            const float defaultPhase = livePhase();
+            blockNamed("source").setActiveContext({.context = "calibration", .time = 0});
+            expect(gState->waitUntil(ctx, "the other context applies anew", [&] {
+                liveAmplitude();
+                return liveFrequency() == defaultFrequency + 3.;
+            })) << fatal;
+            findByName("source")->storedSettings.clear();
+            blockNamed("source").getStoredSettings("");
+            blockNamed("source").getStoredSettings("calibration");
+            expect(gState->waitUntil(ctx, "both contexts' values are known, as the block panel reads them", [] { return findByName("source")->storedSettings[""].settings && findByName("source")->storedSettings["calibration"].settings; })) << fatal;
+            blockNamed("source").setSetting("phase", gr::pmt::Value(defaultPhase + 1.f));
+            expect(gState->waitUntil(ctx, "a live edit of a setting neither context stored applies", [&] {
+                liveAmplitude();
+                return livePhase() == defaultPhase + 1.f;
+            })) << fatal;
+            blockNamed("source").setActiveContext({.context = "", .time = 0});
+            expect(gState->waitUntil(ctx, "the default context applies once more", [&] {
+                liveAmplitude();
+                return liveFrequency() == defaultFrequency;
+            })) << fatal;
+            expect(eq(livePhase(), defaultPhase)) << "with its own value of the setting edited in the other context";
+            gState->stopScheduler();
+        });
+
         registerMessageTest("removing the selected block clears the selection", [](ImGuiTestContext* ctx) {
             reloadAndWait(ctx, reloadGrouping);
 
@@ -945,6 +2711,21 @@ struct TestApp : public test::ImGuiTestApp {
         gState->waitUntil(ctx, "the graph has blocks", [] { return gState->hasBlocks(); });
     }
 
+    static constexpr std::string_view kEmptyDashboard = "\ndashboard: { sources: [], plots: [] }\n"; // the app keeps its open dashboard's
+
+    /// as the app applies the YAML tab: the running graph's file, edited, loaded anew
+    static void reloadEdited(ImGuiTestContext* ctx, const std::function<std::expected<void, std::string>(gr::property_map&)>& edit) {
+        auto& model = gState->dashboard->session.graphModel;
+        model.localFlowgraphGrc.clear();
+        model.send(gr::message::Command::Get, rootOwners().scheduler, std::string(gr::scheduler::property::kGraphGRC));
+        expect(gState->waitUntil(ctx, "the flow-graph file arrives", [&model] { return !model.localFlowgraphGrc.empty(); })) << fatal;
+        auto flowGraph = gr::pmt::yaml::deserialize(model.localFlowgraphGrc);
+        expect(flowGraph.has_value()) << fatal;
+        const auto edited = edit(*flowGraph);
+        expect(edited.has_value()) << fatal << (edited ? std::string{} : edited.error());
+        reloadAndWait(ctx, [&flowGraph] { gState->reloadFromYamlString(gr::pmt::yaml::serialize(*flowGraph) + std::string(kEmptyDashboard), "grouping_test"); });
+    }
+
     static void sendExportPort(const std::string& subgraphUniqueName, const std::string& innerBlockUniqueName, const std::string& direction, const std::string& portName, const std::string& exportedName, bool exportFlag = true) { gState->dashboard->session.graphModel.send(gr::message::Command::Set, subgraphUniqueName, std::string(gr::graph::property::kSubgraphExportPort), {{gr::message::key::kUniqueName, innerBlockUniqueName}, {gr::message::key::kPortDirection, direction}, {gr::message::key::kPortName, portName}, {gr::message::key::kExportedName, exportedName}, {gr::message::key::kExportFlag, exportFlag}}); }
 
     static std::string graphTypeFor(ImGuiTestContext* ctx) { return std::string(kSubgraphBlockTypenameAndDescriptions[static_cast<std::size_t>(ctx->Test->ArgVariant)].typeName); }
@@ -972,7 +2753,8 @@ struct TestApp : public test::ImGuiTestApp {
         return grouped ? findSubgraphIn(reFindParent()) : nullptr;
     }
 
-    static void ungroupAndWait(ImGuiTestContext* ctx, const std::string& subgraphUniqueName, UiGraphBlock* parentGraph = nullptr) {
+    // takes a copy of the name, which may belong to the block it removes
+    static void ungroupAndWait(ImGuiTestContext* ctx, std::string subgraphUniqueName, UiGraphBlock* parentGraph = nullptr) {
         const std::string parentUniqueName = (parentGraph ? parentGraph : rootGraph())->blockUniqueName;
         const auto        reFindParent     = [parentUniqueName] { return gState->dashboard->session.graphModel.recursiveFindBlockByUniqueName(parentUniqueName).block; };
 

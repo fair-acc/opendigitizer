@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <format>
 #include <optional>
 #include <print>
@@ -15,8 +16,10 @@
 #include <boost/ut.hpp>
 
 #include <gnuradio-4.0/BlockRegistry.hpp>
+#include <gnuradio-4.0/Graph_yaml_importer.hpp>
 #include <gnuradio-4.0/LifeCycle.hpp>
 #include <gnuradio-4.0/Scheduler.hpp>
+#include <gnuradio-4.0/basic/ClockSource.hpp>
 #include <gnuradio-4.0/testing/NullSources.hpp>
 #include <gnuradio-4.0/thread/thread_pool.hpp>
 
@@ -47,6 +50,14 @@ constexpr std::size_t kRepetitions = 50UZ;
     return graph;
 }
 
+[[nodiscard]] gr::Graph makeEndingGraph() {
+    gr::Graph graph;
+    auto&     source = graph.emplaceBlock<gr::testing::CountingSource<float>>({{"name", "endingSource"}, {"n_samples_max", gr::Size_t{1000U}}});
+    auto&     sink   = graph.emplaceBlock<gr::testing::NullSink<float>>({{"name", "endingSink"}});
+    expect(graph.connect<"out", "in">(source, sink).has_value()) << fatal;
+    return graph;
+}
+
 struct HoldingSink : gr::Block<HoldingSink> {
     using Description = gr::Doc<"test-only sink that holds its worker while asked to">;
 
@@ -73,6 +84,29 @@ struct HoldingSink : gr::Block<HoldingSink> {
     expect(graph.connect<"out", "in">(source, sink).has_value()) << fatal;
     return graph;
 }
+
+struct ArrivalSink : gr::Block<ArrivalSink> {
+    using Description = gr::Doc<"test-only sink that records the longest pause between deliveries">;
+
+    gr::PortIn<std::uint8_t> in;
+
+    GR_MAKE_REFLECTABLE(ArrivalSink, in);
+
+    std::optional<std::chrono::steady_clock::time_point> _lastArrival;
+    inline static std::atomic<std::int64_t>              longestPauseMs{0};
+    inline static std::atomic<std::size_t>               nDeliveries{0UZ};
+
+    gr::work::Status processBulk(gr::InputSpanLike auto& input) {
+        const auto now = std::chrono::steady_clock::now();
+        if (_lastArrival) {
+            longestPauseMs = std::max(longestPauseMs.load(), std::chrono::duration_cast<std::chrono::milliseconds>(now - *_lastArrival).count());
+        }
+        _lastArrival = now;
+        ++nDeliveries;
+        std::ignore = input.consume(input.size());
+        return gr::work::Status::OK;
+    }
+};
 
 constexpr std::string_view kReplacementGrc = R"(blocks:
   - id: gr::testing::NullSource<float32>
@@ -248,6 +282,72 @@ const suite<"GraphSession lifecycle"> lifecycleTests = [] {
         }
     };
 
+    "a source inside a plain group delivers every chunk, not only when the scheduler's one-second watchdog wakes it"_test = [] {
+        constexpr std::size_t             kDeliveries      = 100UZ; // a chunk every 10 ms: one second
+        static constexpr std::string_view kGroupedGrc      = R"(blocks:
+  - id: SUBGRAPH
+    parameters:
+      name: group
+    graph:
+      blocks:
+        - id: gr::basic::ClockSource
+          parameters:
+            name: clock
+            sample_rate: 100000
+            chunk_size: 1000
+            n_samples_max: 0
+      exported_ports:
+        - [clock, OUTPUT, out, out]
+  - id: ArrivalSink
+    parameters:
+      name: arrivals
+connections:
+  - [group, out, arrivals, in]
+)";
+        const auto                        expectEveryChunk = [](std::string_view how, auto&& runGroupedGraph) {
+            ArrivalSink::longestPauseMs = 0;
+            ArrivalSink::nDeliveries    = 0UZ;
+            UiSide ui;
+            runGroupedGraph(ui);
+            ui.waitUntil(std::format("{}: the sink got a second of chunks", how), [] { return ArrivalSink::nDeliveries >= kDeliveries; });
+            expect(lt(ArrivalSink::longestPauseMs.load(), std::int64_t{500})) << how << ": the longest pause between deliveries [ms], the watchdog's period being 1000 ms";
+        };
+        expectEveryChunk("emplaced", [](UiSide& ui) {
+            auto graph = gr::loadGrc(kGroupedGrc);
+            expect(graph.has_value()) << fatal << (graph ? std::string{} : graph.error().message);
+            ui.session.emplaceGraph(std::move(**graph));
+        });
+        expectEveryChunk("set as .grc on a running session", [](UiSide& ui) {
+            ui.waitUntil("the scheduler is RUNNING", [&] { return hasState(ui.session, State::RUNNING); });
+            ui.setGrc(kGroupedGrc);
+        });
+    };
+
+    "a graph where nothing flows requests no frames, although its workers are woken every 10 ms"_test = [] {
+        constexpr std::string_view kSilentGrc = R"(blocks:
+  - id: gr::basic::ClockSource
+    parameters:
+      name: slowClock
+      sample_rate: 1
+      chunk_size: 1000
+      n_samples_max: 0
+      use_internal_thread: false
+  - id: ArrivalSink
+    parameters:
+      name: arrivals
+connections:
+  - [slowClock, out, arrivals, in]
+)";
+        auto                       graph      = gr::loadGrc(kSilentGrc);
+        expect(graph.has_value()) << fatal << (graph ? std::string{} : graph.error().message);
+        GraphSession session;
+        session.emplaceGraph(std::move(**graph));
+        std::this_thread::sleep_for(std::chrono::milliseconds(500)); // start-up frames settle
+        const std::uint64_t requestsBefore = globalFramePacer().requestCount();
+        std::this_thread::sleep_for(std::chrono::seconds(1));
+        expect(le(globalFramePacer().requestCount() - requestsBefore, std::uint64_t{2})) << "frames requested in a second without data";
+    };
+
     "the first start runs on the caller's thread, without waiting for a pool thread"_test = [] {
         for (std::size_t i = 0; i < kRepetitions; ++i) {
             GraphSession session;
@@ -295,6 +395,26 @@ const suite<"GraphSession lifecycle"> lifecycleTests = [] {
         ui.setGrc(kReplacementGrc);
         ui.waitUntil("the UI model shows the new graph and the scheduler is paused again", [&] { return ui.showsReplacementGraph() && hasState(ui.session, State::PAUSED); });
     };
+
+    "setting a .grc on a stopped scheduler shows the new graph and leaves it stopped"_test = [] {
+        UiSide ui;
+        ui.waitUntil("the scheduler is RUNNING", [&] { return hasState(ui.session, State::RUNNING); });
+        ui.session.stop();
+        ui.waitUntil("the scheduler is STOPPED", [&] { return hasState(ui.session, State::STOPPED); });
+        ui.setGrc(kReplacementGrc);
+        ui.waitUntil("the UI model shows the new graph", [&] { return ui.showsReplacementGraph(); });
+        expect(hasState(ui.session, State::STOPPED));
+    };
+
+    "a graph whose blocks have all finished is still shown and takes a new block"_test = [] {
+        UiSide ui;
+        ui.session.emplaceGraph(makeEndingGraph());
+        const auto pool = gr::thread_pool::Manager::defaultCpuPool();
+        waitUntil("the run's workers have left before the UI reads a reply", [&] { return pool->numTasksRunning() == 0UZ && pool->numTasksQueued() == 0UZ; });
+        ui.waitUntil("the UI model shows the finished graph", [&] { return ui.uniqueNameOf("endingSink").has_value(); });
+        ui.emplaceBlock("gr::testing::NullSink<float32>", "lateSink");
+        ui.waitUntil("the UI model shows the new block", [&] { return ui.uniqueNameOf("lateSink").has_value(); });
+    };
 };
 
 const suite<"GraphSession settings subscription"> subscriptionTests = [] {
@@ -320,5 +440,7 @@ const suite<"GraphSession settings subscription"> subscriptionTests = [] {
 int main() {
     std::ignore = gr::globalBlockRegistry().insert<gr::testing::NullSource<float>>();
     std::ignore = gr::globalBlockRegistry().insert<gr::testing::NullSink<float>>();
+    std::ignore = gr::globalBlockRegistry().insert<ArrivalSink, "ArrivalSink">();
+    std::ignore = gr::globalBlockRegistry().insert<gr::basic::DefaultClockSource, "gr::basic::ClockSource">();
     return boost::ut::cfg<boost::ut::override>.run();
 }

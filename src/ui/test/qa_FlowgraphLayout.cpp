@@ -3,11 +3,14 @@
 #include <boost/ut.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
+#include <iterator>
 #include <limits>
 #include <numeric>
 #include <optional>
+#include <random>
 #include <ranges>
 #include <string>
 #include <string_view>
@@ -580,6 +583,32 @@ const boost::ut::suite<"FlowgraphLayout wrapped rows"> wrappedRowsTests = [] { /
         expect(eq(rows.containerSize.width, hugeNodeWidth + (kGap * 2.f)));
         expect(eq(rows.containerSize.height, 160.f));
     };
+};
+
+const boost::ut::suite<"FlowgraphLayout fit"> fitTests = [] {
+    struct Row {
+        std::string_view scenario;
+        Position         contentMin;
+        Size             contentSize;
+        Size             areaSize;
+        float            scale;
+        Position         offset;
+    };
+    // area 220 x 70 with 10 of padding leaves 200 x 50; a scaled point lands at scale * p + offset
+    const std::array rows{
+        Row{"a wide graph shrinks to the free width and height, centred", {-50.f, 0.f}, {400.f, 100.f}, {220.f, 70.f}, .5f, {35.f, 10.f}},
+        Row{"a small graph is centred, never enlarged", {0.f, 0.f}, {40.f, 20.f}, {220.f, 70.f}, 1.f, {90.f, 25.f}},
+        Row{"a tall graph shrinks to the free height", {0.f, 100.f}, {50.f, 200.f}, {220.f, 70.f}, .25f, {103.75f, -15.f}},
+        Row{"an empty graph sits in the middle", {5.f, 5.f}, {0.f, 0.f}, {220.f, 70.f}, 1.f, {105.f, 30.f}},
+    };
+    for (const Row& row : rows) {
+        boost::ut::test(std::string(row.scenario)) = [&row] {
+            const Fit fit = fitInto(row.contentMin, row.contentSize, row.areaSize, 10.f);
+            expect(eq(fit.scale, row.scale));
+            expect(eq(fit.offset.x, row.offset.x));
+            expect(eq(fit.offset.y, row.offset.y));
+        };
+    }
 };
 
 int main() { return boost::ut::cfg<boost::ut::override>.run(); }

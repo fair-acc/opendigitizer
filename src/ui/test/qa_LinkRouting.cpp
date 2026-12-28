@@ -4,6 +4,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <ranges>
+#include <string_view>
 #include <vector>
 
 using namespace boost::ut;
@@ -50,6 +52,22 @@ const suite<"LinkRouting"> linkRoutingTests = [] {
     "curved draws every link as the node editor's Bézier"_test = [] {
         const std::vector links{link({0.f, 0.f}, kRight, {100.f, 0.f}, kLeft)};
         expect(route(links, {}, Style::curved).front().corners.empty());
+    };
+
+    "of routes with the same bends and length, the one running midway between the ports"_test = [] {
+        const std::vector links{link({0.f, 0.f}, kRight, {100.f, 60.f}, kLeft)};
+        const auto        corners = route(links, {}, Style::angled).front().corners;
+        expect(corners.size() == 4UZ && corners[1].x == 50.f) << "its vertical run halfway, a stub from neither port";
+    };
+
+    "of routes with the same bends, the one keeping the clearance from a block it passes"_test = [] {
+        const Box         block{.min = {103.f, 20.f}, .max = {150.f, 80.f}};
+        const std::vector links{link({0.f, 0.f}, kRight, {200.f, 100.f}, kLeft)};
+        const auto        routes  = route(links, std::vector{block}, Style::angled);
+        const auto&       corners = routes.front().corners;
+        expect(eq(bendsOf(routes.front()), 2UZ) && !entersBox(corners, block));
+        const float runX = corners[1].x;
+        expect(runX <= block.min.x - Options{}.clearance || runX >= block.max.x + Options{}.clearance) << "not midway, 3 units from the block's edge";
     };
 
     "ports facing each other on one row: a straight run"_test = [] {
@@ -159,6 +177,34 @@ const suite<"LinkRouting"> linkRoutingTests = [] {
         auto links      = std::vector{link({0.f, 0.f}, kRight, {100.f, 0.f}, kLeft)};
         links[0].curved = true;
         expect(route(links, {}, Style::angled).front().corners.empty());
+    };
+};
+
+const suite<"sharedPrefix"> sharedPrefixTests = [] {
+    "paths share the run from their common start up to where the first leaves it"_test = [] {
+        struct Row {
+            std::string_view                name;
+            std::vector<std::vector<Point>> paths;
+            std::vector<Point>              shared;
+        };
+        const std::vector<Row> rows{
+            {"one path is its own run", {{{0, 0}, {10, 0}, {10, 20}}}, {{0, 0}, {10, 0}, {10, 20}}},
+            {"two turning apart at a common corner", {{{0, 0}, {18, 0}, {18, -30}}, {{0, 0}, {18, 0}, {18, 30}}}, {{0, 0}, {18, 0}}},
+            {"one running straight on while the others turn off part-way", {{{0, 0}, {18, 0}, {18, -30}, {36, -30}}, {{0, 0}, {36, 0}}, {{0, 0}, {18, 0}, {18, 30}, {36, 30}}}, {{0, 0}, {18, 0}}},
+            {"one turning off before the end of another's straight run", {{{0, 0}, {40, 0}}, {{0, 0}, {25, 0}, {25, 10}}}, {{0, 0}, {25, 0}}},
+            {"one ending on another's path", {{{0, 0}, {10, 0}, {10, 10}}, {{0, 0}, {10, 0}}}, {{0, 0}, {10, 0}}},
+            {"a degenerate corner does not end the run", {{{0, 0}, {10, 0}, {10, 0}, {20, 0}}, {{0, 0}, {20, 0}}}, {{0, 0}, {10, 0}, {20, 0}}},
+            {"apart from the start", {{{0, 0}, {10, 0}}, {{0, 0}, {0, 10}}}, {{0, 0}}},
+            {"starting apart", {{{0, 0}, {10, 0}}, {{0, 5}, {10, 5}}}, {}},
+            {"no paths", {}, {}},
+        };
+        for (const Row& row : rows) {
+            const auto shared = sharedPrefix(row.paths);
+            expect(eq(shared.size(), row.shared.size())) << row.name;
+            for (const auto& [actual, expected] : std::views::zip(shared, row.shared)) {
+                expect(approx(actual.x, expected.x, .01f) && approx(actual.y, expected.y, .01f)) << row.name;
+            }
+        }
     };
 };
 

@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <utility>
 #include <vector>
 
 namespace gr::od::flowgraph_layout {
@@ -16,6 +17,8 @@ struct Size {
 struct Position {
     float x = 0.f;
     float y = 0.f;
+
+    constexpr bool operator==(const Position&) const = default;
 };
 
 struct Edge {
@@ -93,5 +96,27 @@ struct WrappedRows {
 /// places the nodes left to right in a container, `gap` apart, wrapping beyond preferredWidth;
 /// they grow the container instead of wrapping when minimumContainerWidth is smaller than the gaps plus the first minimumNodesOnFirstRow nodes
 [[nodiscard]] WrappedRows computeFixedBlockWrappingWithGap(std::span<const Size> nodeSizes, float minimumContainerWidth, float gap, std::size_t minimumNodesOnFirstRow);
+
+struct Box {
+    Position min;
+    Position max;
+};
+
+struct Opening {
+    std::size_t box = 0UZ; // the group's
+    Size        growth;    // to the right and down: its top left corner stays
+};
+
+/// `boxes`, all groups closed, once those of `openings` open one after the other: each moves only what comes nearer than `gap`, and what that does, by at most its growth, so boxes apart stay apart;
+/// boxes joined by one of `links` keep their order left to right
+[[nodiscard]] std::vector<Box> withRoomFor(std::vector<Box> boxes, std::span<const Opening> openings, std::span<const std::pair<std::size_t, std::size_t>> links, Position gap);
+
+struct Fit {
+    float    scale = 1.f; // area units per content unit, at most 1
+    Position offset;      // added to a scaled content point
+};
+
+/// content from `contentMin`, `contentSize` large, centred in an area of `areaSize` with `padding` on each side; shrunk to fit, never enlarged
+[[nodiscard]] Fit fitInto(Position contentMin, Size contentSize, Size areaSize, float padding);
 
 } // namespace gr::od::flowgraph_layout

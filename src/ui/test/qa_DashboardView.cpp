@@ -424,9 +424,9 @@ struct TestApp : public test::ImGuiTestApp {
         sheetTest->GuiFunc   = pageTest->GuiFunc;
         sheetTest->TestFunc  = [](ImGuiTestContext* ctx) { // NOSONAR test lambda length
             const ImVec2      previousViewportSize = ImGui::GetMainViewport()->Size;
-            gr::on_scope_exit restore              = [ctx, previousViewportSize] {
+            gr::on_scope_exit restore              = [previousViewportSize] {
                 LookAndFeel::mutableInstance().choiceMenuStyle = ChoiceMenuStyle::Desktop;
-                test::resizeViewport(ctx, previousViewportSize);
+                SDL_SetWindowSize(sdl::gWindow, static_cast<int>(previousViewportSize.x), static_cast<int>(previousViewportSize.y));
                 gState->page.reset();
             };
             LookAndFeel::mutableInstance().choiceMenuStyle = ChoiceMenuStyle::Sheet;

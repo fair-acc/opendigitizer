@@ -13,6 +13,9 @@
 #include <implot_internal.h>
 #pragma GCC diagnostic pop
 
+#include <boost/ut.hpp>
+
+#include <chrono>
 #include <format>
 #include <memory>
 #include <print>
@@ -123,15 +126,23 @@ struct ImGuiTestApp {
     ImGuiTestEngine* engine() const;
 };
 
-// blocks until `condition` holds, processing UI frames.
-// There is deliberately no deadline: the outcome must not depend on machine load, and a condition that never holds is caught by the ctest timeout.
+inline constexpr std::chrono::seconds kWaitDeadline{60}; // far above any wait on a loaded machine
+
+/// true once `condition` holds, processing UI frames; past kWaitDeadline, or after an earlier error, the test fails and ends here
 template<typename Condition>
 bool waitUntil(ImGuiTestContext* ctx, std::string_view what, Condition&& condition, std::source_location location = std::source_location::current()) {
     std::println("\twaiting until {} ({}:{})", what, location.file_name(), location.line());
+    const auto deadline = std::chrono::steady_clock::now() + kWaitDeadline;
     while (!ctx->IsError() && !condition()) {
+        if (std::chrono::steady_clock::now() > deadline) {
+            ImGuiTestEngine_Error(location.file_name(), location.function_name(), static_cast<int>(location.line()), ImGuiTestCheckFlags_None, "%s", std::format("gave up waiting until {}", what).c_str());
+        }
         ctx->Yield();
     }
-    return !ctx->IsError();
+    if (ctx->IsError()) {
+        throw boost::ut::events::fatal_assertion{};
+    }
+    return true;
 }
 
 /// resizes the SDL window to trigger also resizing of the main viewport and re-layout-ing of the UI

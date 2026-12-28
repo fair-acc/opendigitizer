@@ -354,7 +354,8 @@ struct TestApp : public test::ImGuiTestApp {
                 const test::TemporaryDirectory directory;
                 const std::string              path = (directory.path / "duplicates.svg").string();
                 std::ofstream(path) << textOfFixture("qa_app_duplicate_widgets.svg");
-                expect(&loader.layoutOfUri(path) == &fallback) << "the default layout while the file is read";
+                const bool isFallback = &loader.layoutOfUri(path) == &fallback;
+                expect(eq(isFallback, loader.isReading())) << "the default layout while the file is read";
                 const layout::SvgLayout& fromFile = layoutOfUriOnceRead(ctx, loader, path);
                 expect(&fromFile != &fallback && std::ranges::count(fromFile.nodes, std::string{"clock"}, &layout::LayoutNode::widget) == 2) << "the layout of the file";
             };

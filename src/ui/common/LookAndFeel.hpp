@@ -138,44 +138,47 @@ struct Palette {
     } window;
 
     struct Flowgraph {
-        ImVec4 background;
-        ImVec4 nodeBackground;
-        ImVec4 nodeBorder;
-        ImVec4 gpu;
-        ImVec4 tpu;
-        ImVec4 hostLink;
-        ImVec4 uiControlHighlight;
-        ImVec4 uiControlConnectionIndicator;
-        ImVec4 uiControlPendingConnection;
-        ImVec4 gpuError;
-        ImVec4 uiControlUnlink;
-        ImVec4 uiControlUnlinkPressed;
-        ImVec4 nodeMenuButtonHovered;
-        ImVec4 nodeMenuButtonActive;
-        ImVec4 graphPreviewTarget;
-        ImVec4 graphPreviewBackground;
-        ImVec4 graphPreviewCloseButton;
-        ImVec4 graphPreviewCloseButtonHovered;
-        ImVec4 graphPreviewCloseButtonActive;
-        ImVec4 graphPreviewCloseButtonIcon;
-        ImVec4 boundingBoxExteriorSelection;
-        ImVec4 boundingBoxExteriorSelectionOutline;
-        ImVec4 boundingBoxExteriorSelectionHovered;
-        ImVec4 boundingBoxExteriorSelectionOutlineHovered;
-        ImVec4 grid;
-        ImVec4 nodeBorderHovered;
-        ImVec4 nodeBorderSelected;
-        ImVec4 selectionRect;
-        ImVec4 selectionRectBorder;
-        ImVec4 linkHovered;
-        ImVec4 linkSelected;
-        ImVec4 linkHighlighted;
-        ImVec4 pinRect;
-        ImVec4 pinRectBorder;
-        ImVec4 glyphAccent;       // for #1a73e8 in a block glyph
-        ImVec4 glyphSecondAccent; // for #d9480f in a block glyph
+        ImVec4              background;
+        ImVec4              nodeBackground;
+        ImVec4              nodeBorder;
+        ImVec4              gpu;
+        ImVec4              tpu;
+        ImVec4              hostLink;
+        ImVec4              uiControlHighlight;
+        ImVec4              uiControlConnectionIndicator;
+        ImVec4              uiControlPendingConnection;
+        ImVec4              gpuError;
+        ImVec4              uiControlUnlink;
+        ImVec4              uiControlUnlinkPressed;
+        ImVec4              nodeMenuButtonHovered;
+        ImVec4              nodeMenuButtonActive;
+        ImVec4              graphPreviewTarget;
+        ImVec4              graphPreviewBackground;
+        ImVec4              graphPreviewCloseButton;
+        ImVec4              graphPreviewCloseButtonHovered;
+        ImVec4              graphPreviewCloseButtonActive;
+        ImVec4              graphPreviewCloseButtonIcon;
+        ImVec4              boundingBoxExteriorSelection;
+        ImVec4              boundingBoxExteriorSelectionOutline;
+        ImVec4              boundingBoxExteriorSelectionHovered;
+        ImVec4              boundingBoxExteriorSelectionOutlineHovered;
+        ImVec4              grid;
+        ImVec4              nodeBorderHovered;
+        ImVec4              nodeBorderSelected;
+        ImVec4              selectionRect;
+        ImVec4              selectionRectBorder;
+        ImVec4              linkHovered;
+        ImVec4              linkSelected;
+        ImVec4              linkHighlighted;
+        ImVec4              pinRect;
+        ImVec4              pinRectBorder;
+        ImVec4              glyphAccent;       // for #1a73e8 in a block glyph
+        ImVec4              glyphSecondAccent; // for #d9480f in a block glyph
+        std::vector<ImVec4> caseLanes;         // a case's branches take these in turn; clear of the error, selection and device hues
+        ImVec4              loopRegion;        // an open loop's frame, and its fill made transparent
+        ImVec4              caseRegion;
 
-        GR_MAKE_REFLECTABLE(Flowgraph, background, nodeBackground, nodeBorder, gpu, tpu, hostLink, uiControlHighlight, uiControlConnectionIndicator, uiControlPendingConnection, gpuError, uiControlUnlink, uiControlUnlinkPressed, nodeMenuButtonHovered, nodeMenuButtonActive, graphPreviewTarget, graphPreviewBackground, graphPreviewCloseButton, graphPreviewCloseButtonHovered, graphPreviewCloseButtonActive, graphPreviewCloseButtonIcon, boundingBoxExteriorSelection, boundingBoxExteriorSelectionOutline, boundingBoxExteriorSelectionHovered, boundingBoxExteriorSelectionOutlineHovered, grid, nodeBorderHovered, nodeBorderSelected, selectionRect, selectionRectBorder, linkHovered, linkSelected, linkHighlighted, pinRect, pinRectBorder, glyphAccent, glyphSecondAccent);
+        GR_MAKE_REFLECTABLE(Flowgraph, background, nodeBackground, nodeBorder, gpu, tpu, hostLink, uiControlHighlight, uiControlConnectionIndicator, uiControlPendingConnection, gpuError, uiControlUnlink, uiControlUnlinkPressed, nodeMenuButtonHovered, nodeMenuButtonActive, graphPreviewTarget, graphPreviewBackground, graphPreviewCloseButton, graphPreviewCloseButtonHovered, graphPreviewCloseButtonActive, graphPreviewCloseButtonIcon, boundingBoxExteriorSelection, boundingBoxExteriorSelectionOutline, boundingBoxExteriorSelectionHovered, boundingBoxExteriorSelectionOutlineHovered, grid, nodeBorderHovered, nodeBorderSelected, selectionRect, selectionRectBorder, linkHovered, linkSelected, linkHighlighted, pinRect, pinRectBorder, glyphAccent, glyphSecondAccent, caseLanes, loopRegion, caseRegion);
     } flowgraph;
 
     struct Status {
@@ -409,10 +412,6 @@ struct LookAndFeel {
         float boundingBoxExteriorSelectionOutlineThickness        = 1.f;
         float boundingBoxExteriorSelectionOutlineThicknessHovered = 3.f;
 
-        float exportedTabOverlap  = 6.0f;
-        float exportedTabPaddingH = 4.0f;
-        float exportedTabPaddingV = 2.0f;
-
         float     nodeRounding                         = 6.f;
         float     nodePadding                          = 13.f;
         float     nodeBorderWidth                      = 1.5f;
@@ -462,6 +461,7 @@ struct LookAndFeel {
         float     uiControlDragHandleRadius            = 5.f;
         float     uiControlDragHandleHoveredRadius     = 6.f;
         float     unplacedBlockGap                     = 32.f; // px
+        float     makeRoomSeconds                      = .2f;  // blocks glide aside for a group that opens; 0: at once
 
         float  previewBlockInnerPadding              = 5.f; // per side
         float  previewBlockHeight                    = 35.f;
@@ -477,6 +477,8 @@ struct LookAndFeel {
         float exportAreaHoverFadeSeconds = .4f;
         float exportAreaFadeInSeconds    = 1.f;
         float exportAreaFadeInSpeedup    = 4.f; // while a pin is held
+
+        float errorPulseSeconds = 3.f; // then the error outline stays steady until the block is selected
 
         GraphPreviewStyle graphPreviewStyle               = GraphPreviewStyle::Inline;
         std::size_t       graphPreviewMaxCount            = 3UZ;
@@ -607,7 +609,7 @@ struct LookAndFeel {
     float                  appHeaderRightMenuStartDegrees          = 90.f;
     float                  appHeaderRightMenuStopDegrees           = 195.f;
     float                  yesNoPopupWidth                         = 300.f;
-    ImVec2                 addContextPopupSize                     = {600.f, 120.f};
+    ImVec2                 addContextPopupSize                     = {600.f, 0.f}; // height 0: fits its content
     ImVec2                 removeContextPopupSize                  = {600.f, 100.f};
     float                  editableStringListInputWidthEms         = 12.f;
     float                  filterComboTextWidthScale               = 1.3f; // of the label width

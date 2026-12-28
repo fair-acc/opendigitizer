@@ -197,7 +197,6 @@ void blockNeighboursPreview(BlockControlsPanelContext& context, ImVec2 available
     const ImU32 fillColor        = ImGui::ColorConvertFloat4ToU32(lookAndFeel.palette().flowgraph.nodeBackground);
     const ImU32 hoverColor       = ImGui::ColorConvertFloat4ToU32(lookAndFeel.palette().flowgraph.nodeBorderHovered);
     const ImU32 borderColor      = ImGui::ColorConvertFloat4ToU32(lookAndFeel.palette().flowgraph.nodeBorder);
-    const ImU32 bgColor          = ImGui::ColorConvertFloat4ToU32(lookAndFeel.palette().flowgraph.background);
     const ImU32 outerBorderColor = ImGui::ColorConvertFloat4ToU32(lookAndFeel.palette().flowgraph.nodeBorderSelected);
     const float borderThickness  = lookAndFeel.flowgraph.previewBorderThickness;
     const ImU32 lineColor        = ImGui::ColorConvertFloat4ToU32(ImGui::GetStyle().Colors[ImGuiCol_Text]);
@@ -209,7 +208,6 @@ void blockNeighboursPreview(BlockControlsPanelContext& context, ImVec2 available
     const ImVec2 centerBlockBottomRight = centerBlockTopLeft + ImVec2(centerBlockWidth, centerBlockHeight);
 
     auto drawList = ImGui::GetWindowDrawList();
-    ImGui::GetWindowDrawList()->AddRectFilled(ImGui::GetWindowPos(), ImGui::GetWindowPos() + ImGui::GetWindowSize(), bgColor, ImGui::GetStyle().ChildRounding);
 
     auto drawPort = [drawList, portWidth, portHeight](ImVec2 portPosition, UiGraphPort& port) { //
         if (drawPin(drawList, portPosition, ImVec2(portWidth, portHeight), port.portType)) {
@@ -244,9 +242,14 @@ void blockNeighboursPreview(BlockControlsPanelContext& context, ImVec2 available
     const gr::BlockShape selectedShape = context.selectedBlock()->iconShape;
     drawBlockShape(*drawList, ImRect(centerBlockTopLeft - ImVec2(1, 1), centerBlockBottomRight + ImVec2(1, 1)), selectedShape, IM_COL32_BLACK_TRANS, outerBorderColor, borderThickness, lookAndFeel.flowgraph.nodeRounding);
     drawBlockShape(*drawList, ImRect(centerBlockTopLeft, centerBlockBottomRight), selectedShape, fillColor, borderColor, borderThickness, lookAndFeel.flowgraph.nodeRounding);
-    if (ImGui::IsMouseHoveringRect(centerBlockTopLeft, centerBlockBottomRight)) {
-        setTooltip("%s", context.selectedBlock()->blockName.c_str());
+    if (const std::string& glyph = context.selectedBlock()->iconGlyphSvg; !glyph.empty()) {
+        const float  side = .5f * centerBlockWidth; // fits the narrowest outline
+        const ImRect box  = glyphBoxOfOutline(selectedShape, centerBlockBottomRight - centerBlockTopLeft, side);
+        drawBlockGlyph(*drawList, glyph, ImRect{centerBlockTopLeft + box.Min, centerBlockTopLeft + box.Max}, textColor);
     }
+    ImGui::SetCursorScreenPos(centerBlockTopLeft);
+    ImGui::InvisibleButton("##selectedBlock", centerBlockBottomRight - centerBlockTopLeft);
+    describeAtItem(context, *context.selectedBlock());
 
     auto drawNeighbourBlock = [&](UiGraphBlock& block, bool isLeft, float blockX, size_t index) {
         const float  y          = startY + (blockHeight + verticalSpacing) * static_cast<float>(index);

@@ -186,9 +186,19 @@ void ImGuiTestApp::initImGui() {
     // To make the tests run under all styles, we would need to make them
     // - find items with **/ to account for different structure/nesting
     // - always wait for the opening and closing animations
-    LookAndFeel::mutableInstance().choiceMenuStyle = ChoiceMenuStyle::Desktop;
+    LookAndFeel::mutableInstance().choiceMenuStyle           = ChoiceMenuStyle::Desktop;
+    LookAndFeel::mutableInstance().flowgraph.makeRoomSeconds = 0.f;
 
     registerTests();
+    for (ImGuiTest* test : _engine->TestsAll) { // a fatal expectation ends its own test, not the program
+        test->TestFunc = [run = test->TestFunc](ImGuiTestContext* ctx) {
+            try {
+                run(ctx);
+            } catch (const boost::ut::events::fatal_assertion&) {
+                IM_ERRORF("%s", "a fatal expectation failed");
+            }
+        };
+    }
 }
 
 bool ImGuiTestApp::runTests() {

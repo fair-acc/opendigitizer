@@ -5,6 +5,7 @@
 #include "PropertyLimitsTarget.hpp"
 #include "TestDashboardRunner.hpp"
 #include "UiControlCompatibilityTarget.hpp"
+#include "charts/SinkRegistry.hpp"
 #include "common/TouchHandler.hpp"
 
 #include <ToolbarView.hpp>
@@ -24,6 +25,9 @@
 #include <gnuradio-4.0/Graph_yaml_importer.hpp>
 #include <gnuradio-4.0/Profiler.hpp>
 #include <gnuradio-4.0/Scheduler.hpp>
+#include <ranges>
+#include <set>
+#include <stdexcept>
 #include <string>
 #include <utility>
 
@@ -65,6 +69,218 @@ constexpr const char* kSimpleGraph = "connections: []\n"
 
 using namespace test;
 
+constexpr std::string_view kTwoChainsGraph = R"(blocks:
+  - { id: "gr::basic::SignalGenerator<float32>", parameters: { name: source } }
+  - { id: "gr::testing::Copy<float32>", parameters: { name: first } }
+  - { id: "gr::testing::Copy<float32>", parameters: { name: other } }
+  - { id: "gr::basic::DataSink<float32>", parameters: { name: after } }
+connections:
+  - [source, 0, first, 0]
+  - [source, 0, other, 0]
+  - [first, 0, after, 0]
+dashboard: { sources: [], plots: [] }
+)";
+
+constexpr std::string_view kPlacedTwoChainsGraph = R"(blocks:
+  - { id: "gr::basic::SignalGenerator<float32>", parameters: { name: source, ui_constraints: { x: !!float32 0, y: !!float32 0 } } }
+  - { id: "gr::testing::Copy<float32>", parameters: { name: first, ui_constraints: { x: !!float32 300, y: !!float32 0 } } }
+  - { id: "gr::testing::Copy<float32>", parameters: { name: other, ui_constraints: { x: !!float32 300, y: !!float32 120 } } }
+  - { id: "gr::basic::DataSink<float32>", parameters: { name: after, ui_constraints: { x: !!float32 500, y: !!float32 0 } } }
+connections:
+  - [source, 0, first, 0]
+  - [source, 0, other, 0]
+  - [first, 0, after, 0]
+dashboard: { sources: [], plots: [] }
+)";
+
+constexpr std::string_view kLoopRegionGraph = R"(blocks:
+  - id: "gr::basic::SignalGenerator<float32>"
+    parameters:
+      name: "source"
+  - id: "SUBGRAPH"
+    parameters:
+      name: "region"
+      compute_domain: "host"
+    scheduler:
+      id: "gr::DeviceGroup"
+    graph:
+      blocks:
+        - id: "gr::basic::Loop<float32>"
+          parameters:
+            name: "loop"
+            max_iterations: !!uint32 3
+        - id: "gr::testing::Copy<float32>"
+          parameters:
+            name: "body"
+      connections:
+        - [loop, out, body, in]
+        - [body, out, loop, next]
+      exported_ports:
+        - [loop, INPUT, in, in]
+        - [loop, OUTPUT, result, result]
+  - id: "gr::testing::Copy<float32>"
+    parameters:
+      name: "after"
+connections:
+  - [source, out, region, in]
+  - [region, result, after, in]
+)";
+
+constexpr std::string_view kGroupToPeekGraph = R"(blocks:
+  - { id: "gr::basic::SignalGenerator<float32>", parameters: { name: source, sample_rate: 1000 } }
+  - id: SUBGRAPH
+    parameters: { name: filters }
+    graph:
+      blocks:
+        - { id: "gr::blocks::math::MultiplyConst<float32, std::multiplies<float32>>", parameters: { name: gain, value: 2 } }
+        - { id: "gr::blocks::math::MultiplyConst<float32, std::multiplies<float32>>", parameters: { name: trim, value: 1 } }
+      connections:
+        - [gain, out, trim, in]
+      exported_ports:
+        - [gain, INPUT, in, in]
+        - [trim, OUTPUT, out, out]
+  - { id: gr::testing::AtomicCountingSink<float32>, parameters: { name: after } }
+connections:
+  - [source, out, filters, in]
+  - [filters, out, after, in]
+dashboard: { sources: [], plots: [] }
+)";
+
+constexpr std::string_view kBusGraph = R"(blocks:
+  - { id: "gr::basic::SignalGenerator<float32>", parameters: { name: source, sample_rate: 1000, ui_constraints: { x: !!float32 0, y: !!float32 0 } } }
+  - { id: "gr::basic::Selector<float32>", parameters: { name: split, n_inputs: 1, n_outputs: 3, map_in: !!uint32 [0, 0, 0], map_out: !!uint32 [0, 1, 2], ui_constraints: { x: !!float32 300, y: !!float32 0 } } }
+  - { id: "gr::basic::Selector<float32>", parameters: { name: join, n_inputs: 3, n_outputs: 1, map_in: !!uint32 [0], map_out: !!uint32 [0], ui_constraints: { x: !!float32 500, y: !!float32 0 } } }
+  - { id: gr::testing::AtomicCountingSink<float32>, parameters: { name: after, ui_constraints: { x: !!float32 700, y: !!float32 40 } } }
+  - { id: "gr::basic::SignalGenerator<float32>", parameters: { name: fan, sample_rate: 1000, ui_constraints: { x: !!float32 0, y: !!float32 350 } } }
+  - { id: gr::testing::AtomicCountingSink<float32>, parameters: { name: fanA, ui_constraints: { x: !!float32 400, y: !!float32 330 } } }
+  - { id: gr::testing::AtomicCountingSink<float32>, parameters: { name: fanB, ui_constraints: { x: !!float32 400, y: !!float32 410 } } }
+  - { id: gr::testing::AtomicCountingSink<float32>, parameters: { name: fanC, ui_constraints: { x: !!float32 400, y: !!float32 490 } } }
+  - { id: "gr::basic::SignalGenerator<float32>", parameters: { name: spreadSource, sample_rate: 1000, ui_constraints: { x: !!float32 0, y: !!float32 700 } } }
+  - { id: "gr::basic::Selector<float32>", parameters: { name: spread, n_inputs: 1, n_outputs: 3, map_in: !!uint32 [0, 0, 0], map_out: !!uint32 [0, 1, 2], ui_constraints: { x: !!float32 300, y: !!float32 700 } } }
+  - { id: gr::testing::AtomicCountingSink<float32>, parameters: { name: farA, ui_constraints: { x: !!float32 1200, y: !!float32 640 } } }
+  - { id: gr::testing::AtomicCountingSink<float32>, parameters: { name: farB, ui_constraints: { x: !!float32 1200, y: !!float32 720 } } }
+  - { id: gr::testing::AtomicCountingSink<float32>, parameters: { name: farC, ui_constraints: { x: !!float32 1200, y: !!float32 800 } } }
+  - { id: "gr::basic::SignalGenerator<float32>", parameters: { name: mixSource, sample_rate: 1000, ui_constraints: { x: !!float32 0, y: !!float32 1050 } } }
+  - { id: "gr::basic::Selector<float32>", parameters: { name: mix, n_inputs: 1, n_outputs: 4, map_in: !!uint32 [0, 0, 0, 0], map_out: !!uint32 [0, 1, 2, 3], ui_constraints: { x: !!float32 300, y: !!float32 1050 } } }
+  - { id: "gr::basic::Selector<float32>", parameters: { name: join2, n_inputs: 3, n_outputs: 1, map_in: !!uint32 [0], map_out: !!uint32 [0], ui_constraints: { x: !!float32 560, y: !!float32 1080 } } }
+  - { id: gr::testing::AtomicCountingSink<float32>, parameters: { name: after2, ui_constraints: { x: !!float32 760, y: !!float32 1100 } } }
+  - { id: gr::testing::AtomicCountingSink<float32>, parameters: { name: lone, ui_constraints: { x: !!float32 560, y: !!float32 940 } } }
+connections:
+  - [source, 0, split, [1, 0]]
+  - [split, [1, 0], join, [1, 0]]
+  - [split, [1, 1], join, [1, 1]]
+  - [split, [1, 2], join, [1, 2]]
+  - [join, [1, 0], after, 0]
+  - [fan, 0, fanA, 0]
+  - [fan, 0, fanB, 0]
+  - [fan, 0, fanC, 0]
+  - [spreadSource, 0, spread, [1, 0]]
+  - [spread, [1, 0], farA, 0]
+  - [spread, [1, 1], farB, 0]
+  - [spread, [1, 2], farC, 0]
+  - [mixSource, 0, mix, [1, 0]]
+  - [mix, [1, 0], lone, 0]
+  - [mix, [1, 1], join2, [1, 0]]
+  - [mix, [1, 2], join2, [1, 1]]
+  - [mix, [1, 3], join2, [1, 2]]
+  - [join2, [1, 0], after2, 0]
+dashboard: { sources: [], plots: [] }
+)";
+
+constexpr std::string_view kEditableRegionsGraph = R"(blocks:
+  - { id: "gr::basic::SignalGenerator<float32>", parameters: { name: source, sample_rate: 1e5 } }
+  - id: SUBGRAPH
+    parameters: { name: region, compute_domain: host }
+    scheduler: { id: gr::DeviceGroup }
+    graph:
+      blocks:
+        - { id: "gr::basic::Loop<float32>", parameters: { name: loop, max_iterations: !!uint32 2 } }
+        - { id: "gr::testing::Copy<float32>", parameters: { name: a } }
+        - { id: "gr::testing::Copy<float32>", parameters: { name: b } }
+      connections:
+        - [loop, out, a, in]
+        - [a, out, b, in]
+        - [b, out, loop, next]
+      exported_ports:
+        - [loop, INPUT, in, in]
+        - [loop, OUTPUT, result, result]
+  - id: SUBGRAPH
+    parameters: { name: choose, compute_domain: host }
+    scheduler: { id: gr::DeviceGroup }
+    graph:
+      blocks:
+        - { id: "gr::basic::Case<float32>", parameters: { name: case, n_branches: !!uint32 2 } }
+        - { id: "gr::basic::SignalGenerator<uint32>", parameters: { name: selector, signal_type: Const, amplitude: 0, sample_rate: 1e9 } }
+        - { id: "gr::testing::Copy<float32>", parameters: { name: x0 } }
+        - { id: "gr::testing::Copy<float32>", parameters: { name: x1 } }
+      connections:
+        - [selector, out, case, select]
+        - [case, "out#0", x0, in]
+        - [x0, out, case, "next#0"]
+        - [case, "out#1", x1, in]
+        - [x1, out, case, "next#1"]
+      exported_ports:
+        - [case, INPUT, in, in]
+        - [case, OUTPUT, result, result]
+  - { id: "gr::testing::Copy<float32>", parameters: { name: spare } }
+  - { id: "gr::basic::DataSink<float32>", parameters: { name: after } }
+connections:
+  - [source, out, region, in]
+  - [region, result, choose, in]
+  - [choose, result, after, in]
+  - [source, out, spare, in]
+dashboard: { sources: [], plots: [] }
+)";
+
+constexpr std::string_view kStackedCaseGraph = R"(blocks:
+  - { id: "gr::basic::SignalGenerator<float32>", parameters: { name: source, sample_rate: 1000 } }
+  - id: SUBGRAPH
+    parameters: { name: choose, compute_domain: host }
+    scheduler: { id: gr::DeviceGroup }
+    graph:
+      blocks:
+        - { id: "gr::basic::Case<float32>", parameters: { name: case, n_branches: !!uint32 6 } }
+        - { id: "gr::basic::SignalGenerator<uint32>", parameters: { name: selector, signal_type: Const, amplitude: 0, sample_rate: 1e9 } }
+        - { id: "gr::blocks::math::MultiplyConst<float32, std::multiplies<float32>>", parameters: { name: g0, value: 2 } }
+        - { id: "gr::blocks::math::MultiplyConst<float32, std::multiplies<float32>>", parameters: { name: g1, value: 2 } }
+        - { id: "gr::blocks::math::MultiplyConst<float32, std::multiplies<float32>>", parameters: { name: g2, value: 3 } }
+        - { id: "gr::testing::Copy<float32>", parameters: { name: c3 } }
+        - { id: "gr::blocks::math::MultiplyConst<float32, std::multiplies<float32>>", parameters: { name: g4, value: 2 } }
+        - { id: "gr::blocks::math::MultiplyConst<float32, std::multiplies<float32>>", parameters: { name: g5, value: 2 } }
+        - { id: "gr::testing::Copy<float32>", parameters: { name: h0 } }
+        - { id: "gr::testing::Copy<float32>", parameters: { name: h1 } }
+        - { id: "gr::testing::Copy<float32>", parameters: { name: h2 } }
+        - { id: "gr::testing::Copy<float32>", parameters: { name: h4 } }
+        - { id: "gr::testing::Copy<float32>", parameters: { name: h5 } }
+      connections:
+        - [selector, out, case, select]
+        - [case, "out#0", g0, in]
+        - [g0, out, h0, in]
+        - [h0, out, case, "next#0"]
+        - [case, "out#1", g1, in]
+        - [g1, out, h1, in]
+        - [h1, out, case, "next#1"]
+        - [case, "out#2", g2, in]
+        - [g2, out, h2, in]
+        - [h2, out, case, "next#2"]
+        - [case, "out#3", c3, in]
+        - [c3, out, case, "next#3"]
+        - [case, "out#4", g4, in]
+        - [g4, out, h4, in]
+        - [h4, out, case, "next#4"]
+        - [case, "out#5", g5, in]
+        - [g5, out, h5, in]
+        - [h5, out, case, "next#5"]
+      exported_ports:
+        - [case, INPUT, in, in]
+        - [case, OUTPUT, result, result]
+  - { id: "gr::basic::DataSink<float32>", parameters: { name: after } }
+connections:
+  - [source, out, choose, in]
+  - [choose, result, after, in]
+dashboard: { sources: [], plots: [] }
+)";
+
 constexpr ImVec2 kUiControlWindowSize{1024.f, 800.f};
 ImVec2           gUiControlWindowSize = kUiControlWindowSize;
 
@@ -83,6 +299,16 @@ struct TestApp : public FlowgraphTestApp { // NOSONAR (more methods than authori
         imw::Window window("Fit Window", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoSavedSettings);
         ImGui::SetWindowPos({0, 0});
         ImGui::SetWindowSize(ImVec2(640, 420));
+        if (gState->dashboard) {
+            gState->flowgraphPage.draw();
+            gState->dashboard->session.receiveMessages();
+        }
+    };
+
+    static constexpr auto phoneGuiFunc = [](ImGuiTestContext*) {
+        imw::Window window("Test Window", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoSavedSettings);
+        ImGui::SetWindowPos({0, 0});
+        ImGui::SetWindowSize(ImVec2(412, 915));
         if (gState->dashboard) {
             gState->flowgraphPage.draw();
             gState->dashboard->session.receiveMessages();
@@ -115,6 +341,17 @@ struct TestApp : public FlowgraphTestApp { // NOSONAR (more methods than authori
         ctx->MouseUp(ImGuiMouseButton_Left);
     }
 
+    [[nodiscard]] static bool peekReceivesEverySignal(const FlowgraphEditor& editor, std::size_t nSignals) { // each of the peek's hidden sinks has samples
+        if (!editor.graphPreviews->peek) {
+            return false;
+        }
+        const auto sinks = findGraphPreviewBlocks(gatherAllGraphPreviewBlocks(gState->dashboard->session.graphModel), editor.graphPreviews->peek->id, GraphPreviewBlockRole::Sink);
+        return sinks.size() == nSignals && std::ranges::all_of(sinks, [](const UiGraphBlock* sink) {
+            const auto signal = charts::SinkRegistry::instance().findSink([sink](const SignalSink& registered) { return registered.uniqueName() == sink->blockUniqueName; });
+            return signal != nullptr && signal->totalSampleCount() > 0UZ;
+        });
+    }
+
     [[nodiscard]] static bool edgeExistsIn(const UiGraphBlock& graph, std::string_view sourceBlockName, std::string_view destinationPortName) {
         return std::ranges::any_of(graph.childEdges, [&](const UiGraphEdge& edge) {
             return edge.edgeSourcePort && edge.edgeSourcePort->ownerBlock && edge.edgeSourcePort->ownerBlock->blockName == sourceBlockName && //
@@ -141,11 +378,41 @@ struct TestApp : public FlowgraphTestApp { // NOSONAR (more methods than authori
         return ax::NodeEditor::CanvasToScreen(node.GetCenter());
     }
 
+    static void expectNoOutsideBlockOnFrame(FlowgraphEditor& editor, const UiGraphBlock& root, const UiGraphBlock& region) {
+        const ImRect frame = editor.nodeRectInCanvas(region);
+        for (const auto& child : root.childBlocks) {
+            if (child.get() != &region && child->storedXY) {
+                expect(!frame.Overlaps(editor.nodeRectInCanvas(*child))) << std::format("{} lies outside the frame of {}", child->blockName, region.blockName);
+            }
+        }
+    }
+
     static void clickNode(ImGuiTestContext* ctx, FlowgraphEditor& editor, const UiGraphBlock* block, ImGuiMouseButton button) {
         ctx->MouseMoveToPos(nodeCentreOnScreen(editor, block));
         ctx->Yield();
         ctx->MouseClick(button);
         ctx->Yield();
+    }
+
+    static ImVec2 labelOnScreen(FlowgraphEditor& editor, const UiGraphBlock& block) {
+        editor.makeCurrent();
+        const float  fontSize = ImGui::GetFontSize();
+        const ImVec2 padding{ax::NodeEditor::GetStyle().NodePadding.x, ax::NodeEditor::GetStyle().NodePadding.y};
+        const float  glyph = LookAndFeel::instance().flowgraph.glyphSideEms * fontSize;
+        return ax::NodeEditor::CanvasToScreen(editor.nodeRectInCanvas(block).Min + padding + ImVec2{glyph + 1.5f * fontSize, 0.5f * glyph});
+    }
+
+    static std::ptrdiff_t pixelsOfColour(ImGuiTestContext& ctx, const ImRect& screenRect, const ImVec4& colour) {
+        return std::ranges::count_if(captureSettledPixels(ctx, screenRect).rgba, [&colour](unsigned int pixel) {
+            const auto [red, green, blue] = CapturedPixels::rgb(pixel);
+            return std::abs(static_cast<float>(red) / 255.f - colour.x) < .1f && std::abs(static_cast<float>(green) / 255.f - colour.y) < .1f && std::abs(static_cast<float>(blue) / 255.f - colour.z) < .1f;
+        });
+    }
+
+    static void waitPastDoubleClickTime(ImGuiTestContext* ctx) {
+        const double start = ImGui::GetTime();
+        gState->waitUntil(ctx, "a double-click can no longer follow", [start] { return ImGui::GetTime() - start > static_cast<double>(ImGui::GetIO().MouseDoubleClickTime); });
+        ctx->Yield(3); // a name field takes keyboard focus the frame after it asks for it
     }
 
     /// moves the mouse onto the node for real, but selects through the node editor's API: the test engine's mouse actions do not select nodes
@@ -166,6 +433,44 @@ struct TestApp : public FlowgraphTestApp { // NOSONAR (more methods than authori
         ctx->ItemClick(menuItem);
         ctx->Yield();
         ctx->SetRef("Test Window");
+    }
+
+    static void pressOnCanvas(ImGuiTestContext* ctx, FlowgraphEditor& editor, ImGuiKeyChord keys) { // after a reload, the test's canvas takes keys only once clicked
+        ctx->MouseMoveToPos(findEmptySpotInFlowgraph(editor));
+        ctx->MouseClick(ImGuiMouseButton_Left);
+        ctx->KeyPress(keys);
+    }
+
+    static const UiGraphBlock* blockNamed(std::string_view name) { return gState->dashboard->session.graphModel.recursiveFindBlockByName(std::string(name)).block; } // in the dashboard loaded last
+
+    static bool isLinked(const UiGraphBlock* from, const UiGraphBlock* to) {
+        return std::ranges::any_of(from->parentBlock->childEdges, [&](const UiGraphEdge& edge) { return edge.edgeSourcePort->ownerBlock == from && edge.edgeDestinationPort->ownerBlock == to; });
+    }
+
+    static FlowgraphEditor& applyEditedGraph(ImGuiTestContext* ctx) { // a reload replaces the editor
+        expect(gState->waitUntil(ctx, "the edited flow graph is ready", [] { return gState->graphToApply.has_value(); })) << fatal;
+        gState->reloadFromYamlString(*std::exchange(gState->graphToApply, std::nullopt));
+        gState->waitForScheduler(ctx);
+        gState->waitUntil(ctx, "the edited graph has blocks", [] { return gState->hasBlocks(); });
+        FlowgraphEditor& editor = gState->flowgraphPage.currentEditor();
+        waitForSettledView(ctx, editor);
+        editor.makeCurrent();
+        ax::NodeEditor::NavigateToContent(0.0f);
+        ctx->Yield(2);
+        waitForSettledView(ctx, editor);
+        return editor;
+    }
+
+    static void clickInOpenRegionMenu(ImGuiTestContext* ctx, FlowgraphEditor& editor, const UiGraphBlock& region, const char* menuItem) {
+        const ImRect frame       = editor.nodeRectInCanvas(region);
+        const ImVec4 nodePadding = ax::NodeEditor::GetStyle().NodePadding;
+        ctx->MouseMoveToPos(ax::NodeEditor::CanvasToScreen(ImVec2{frame.GetCenter().x, frame.Min.y + nodePadding.y + 6.f})); // the frame's title row
+        ctx->Yield();
+        ctx->MouseClick(ImGuiMouseButton_Right);
+        expect(gState->waitUntil(ctx, "the open region's menu is open", [] { return frontmostPopupId() != 0; })) << fatal;
+        ctx->SetRef(frontmostPopupId());
+        ctx->ItemClick(menuItem);
+        ctx->SetRef("//Fit Window");
     }
 
     static void openSubmenuOfBlockContextMenu(ImGuiTestContext* ctx, const char* label) {
@@ -263,14 +568,10 @@ struct TestApp : public FlowgraphTestApp { // NOSONAR (more methods than authori
         return context->GetViewRect().Contains(contentBounds(editor));
     }
 
-    // the page's editor would find blocks already arranged by the root editor's: keep only the page's
     static FlowgraphEditor& loadGraph(ImGuiTestContext* ctx, std::size_t nPairs, Stored stored = Stored::none) {
         gState->reloadFromYamlString(sourceSinkPairsGraph(nPairs, stored));
         gState->waitForScheduler(ctx);
         gState->waitUntil(ctx, "the graph has blocks", [] { return gState->hasBlocks(); });
-        while (gState->flowgraphPage.editorCount() > 1UZ) {
-            gState->flowgraphPage.popEditor();
-        }
         return gState->flowgraphPage.currentEditor();
     }
 
@@ -321,6 +622,14 @@ struct TestApp : public FlowgraphTestApp { // NOSONAR (more methods than authori
     }
 
     static ImVec2 findEmptySpotInFlowgraph(FlowgraphEditor& editor) {
+    static const UiGraphBlock& shownGraph(const FlowgraphEditor& editor) {
+        const UiGraphBlock* root = editor.rootBlock();
+        if (root == nullptr) {
+            throw std::runtime_error("the editor shows no graph");
+        }
+        return *root;
+    }
+
         editor.makeCurrent();
         const auto*  context = imw::node_editor::toEditorContextInternal(editor._editorPtr);
         const ImRect view    = context->GetRect();
@@ -328,7 +637,7 @@ struct TestApp : public FlowgraphTestApp { // NOSONAR (more methods than authori
             for (const float fractionY : {0.5f, 0.1f, 0.9f}) {
                 const ImVec2 screenPos{view.Min.x + view.GetWidth() * fractionX, view.Min.y + view.GetHeight() * fractionY};
                 const ImVec2 canvasPos = ax::NodeEditor::ScreenToCanvas(screenPos);
-                const bool   onNode    = std::ranges::any_of(gState->blocks(), [&](const auto& block) { return editor.nodeRectInCanvas(*block).Contains(canvasPos); });
+                const bool   onNode    = std::ranges::any_of(shownGraph(editor).childBlocks, [&](const auto& block) { return editor.nodeRectInCanvas(*block).Contains(canvasPos); });
                 if (!onNode) {
                     return screenPos;
                 }
@@ -381,10 +690,12 @@ struct TestApp : public FlowgraphTestApp { // NOSONAR (more methods than authori
         expect(condition()) << what << fatal;
     }
 
+    static ImGuiWindow* blockPanelWindow(std::string_view part) {
+        const auto found = std::ranges::find_if(ImGui::GetCurrentContext()->Windows, [part](const ImGuiWindow* window) { return window->WasActive && std::string_view(window->Name).starts_with("BlockControlsPanel/") && std::string_view(window->Name).contains(part); });
+        return found == ImGui::GetCurrentContext()->Windows.end() ? nullptr : *found;
+    }
+
     static void openBlockPanel(ImGuiTestContext* ctx, FlowgraphEditor& editor, UiGraphBlock* block) {
-        const auto owners = editor.ownersForRoot();
-        expect(owners.has_value()) << fatal;
-        editor._editPaneContext.targetGraph = owners->graph;
         editor._editPaneContext.setSelectedBlock(block, std::addressof(gState->dashboard->session.graphModel));
         setBlockPanelAlwaysOpen(editor);
         gState->waitUntil(ctx, "the block panel has finished opening", [&editor] { return editor._splitter.animState == components::SplitterState::State::Shown; });
@@ -696,7 +1007,7 @@ struct TestApp : public FlowgraphTestApp { // NOSONAR (more methods than authori
         {
             ImGuiTest* t = IM_REGISTER_TEST(engine(), "flowgraph", "Connect root graph block to exported input port");
 
-            t->GuiFunc = basicGuiFunc;
+            t->GuiFunc = pageGuiFunc;
 
             t->TestFunc = [](ImGuiTestContext* ctx) { // NOSONAR test lambda length
                 gState->reloadFromYamlString(kSimpleGraph);
@@ -783,6 +1094,77 @@ struct TestApp : public FlowgraphTestApp { // NOSONAR (more methods than authori
 
                 expect(gState->waitUntil(ctx, "the graph model follows", [] { return edgeExistsIn(gState->currentRootBlock(), "connectSignalGenerator", "exported_in"); })) << "edge from root graph block to exported input port should appear in the UI\n";
 
+                gState->enterSubgraphEditor();
+                const auto frameLabels = [] { return gState->flowgraphPage.currentEditor().portsOnFrame() | std::views::transform(&FlowgraphEditor::PortOnFrame::label) | std::ranges::to<std::vector>(); };
+                expect(gState->waitUntil(ctx, "inside, the frame names the exported port's partner", [&] { return frameLabels() == std::vector<std::string>{"exported_in · from connectSignalGenerator"}; })) << std::format("{}", frameLabels());
+
+                auto& groupEditor = gState->flowgraphPage.currentEditor();
+                waitForSettledView(ctx, groupEditor);
+                const ImGuiTestItemInfo inLabel = ctx->ItemInfo(std::format("**/frameLabel {}.in", findSinkPort()->ownerBlock->blockUniqueName).c_str());
+                expect(inLabel.ID != 0) << fatal;
+                groupEditor.makeCurrent();
+                ctx->MouseMoveToPos(ax::NodeEditor::CanvasToScreen(inLabel.RectFull.GetCenter()));
+                ctx->MouseClick(ImGuiMouseButton_Left);
+                ctx->Yield(2);
+                ctx->KeyCharsReplaceEnter("renamed_in");
+                expect(gState->waitUntil(ctx, "a renamed port keeps its outside link, all its requests confirmed", [&] { return frameLabels() == std::vector<std::string>{"renamed_in · from connectSignalGenerator"} && !gState->dashboard->session.graphModel.requestSequence.has_value(); })) << std::format("{}", frameLabels());
+                gState->stopScheduler();
+            };
+        }
+
+        {
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "flowgraph", "A pin dropped beyond the group's frame is exported and shown on the frame's edge, where a click on its label renames it");
+            t->GuiFunc   = pageGuiFunc;
+
+            t->TestFunc = [](ImGuiTestContext* ctx) {
+                gState->reloadSubgraph();
+                gState->waitForScheduler(ctx);
+                gState->waitUntil(ctx, "the graph has blocks", [] { return gState->hasBlocks(); });
+                gState->enterSubgraphEditor();
+                auto& editor = gState->flowgraphPage.currentEditor();
+                waitForSettledView(ctx, editor);
+                const auto dropBeyondFrame = [&](const UiGraphPort* port) {
+                    editor.makeCurrent();
+                    editor.fitIntoView(*editor.rootBlock());
+                    ctx->Yield(2);
+                    waitForSettledView(ctx, editor);
+                    editor.makeCurrent();
+                    const auto*  pin    = imw::node_editor::toEditorContextInternal(editor._editorPtr)->FindPin(ax::NodeEditor::PinId(port));
+                    const ImRect canvas = imw::node_editor::toEditorContextInternal(editor._editorPtr)->GetRect();
+                    expect(pin != nullptr) << fatal;
+                    const ImVec2 start = ax::NodeEditor::CanvasToScreen(pin->m_Bounds.GetCenter());
+                    ctx->MouseTeleportToPos(start);
+                    ctx->MouseDown(ImGuiMouseButton_Left);
+                    ctx->MouseLiftDragThreshold(ImGuiMouseButton_Left);
+                    ctx->MouseMoveToPos(ImVec2(port->portDirection == gr::PortDirection::INPUT ? canvas.Min.x + 10.f : canvas.Max.x - 10.f, start.y));
+                    ctx->Yield(2);
+                    ctx->MouseUp(ImGuiMouseButton_Left);
+                    expect(gState->waitUntil(ctx, "the dropped pin is exported", [&] { return port->isExportedTo(editor.exportPortTargetBlock()); })) << fatal << port->portName;
+                    waitForSettledView(ctx, editor);
+                };
+                dropBeyondFrame(findFirstPortOfBlock(gState->currentRootBlock(), "subgraphSignalGenerator", gr::PortDirection::OUTPUT));
+                dropBeyondFrame(findFirstPortOfBlock(gState->currentRootBlock(), "gr::basic::DataSink<float32>", gr::PortDirection::INPUT));
+                const auto labels = editor.portsOnFrame() | std::views::transform(&FlowgraphEditor::PortOnFrame::label) | std::ranges::to<std::set>();
+                expect(labels == std::set<std::string>{"out · unconnected", "in · unconnected"}) << std::format("{}", labels);
+                captureScreenshot(*ctx, "//Test Window");
+
+                const UiGraphBlock* generator = gState->dashboard->session.graphModel.recursiveFindBlockByName("subgraphSignalGenerator").block;
+                editor.requestExportPort({.uniqueBlockName = generator->blockUniqueName, .portDirection = "output", .portName = "out", .exportedName = "again", .exportFlag = true});
+                expect(gState->waitUntil(ctx, "exporting a port twice is refused and marks its block", [generator] { return !generator->errorText.empty(); })) << fatal;
+
+                const ImGuiTestItemInfo outLabel = ctx->ItemInfo(std::format("**/frameLabel {}.out", generator->blockUniqueName).c_str());
+                expect(outLabel.ID != 0) << fatal;
+                editor.makeCurrent();
+                ctx->MouseMoveToPos(ax::NodeEditor::CanvasToScreen(outLabel.RectFull.GetCenter())); // node editor items are in canvas space
+                ctx->MouseClick(ImGuiMouseButton_Left);
+                ctx->Yield(2);
+                const UiGraphPort* sinkIn = findFirstPortOfBlock(gState->currentRootBlock(), "gr::basic::DataSink<float32>", gr::PortDirection::INPUT);
+                ctx->KeyCharsReplaceEnter(sinkIn->getExportedName(editor.exportPortTargetBlock()).value_or("").c_str());
+                ctx->Yield(2);
+                expect(ImGui::GetIO().WantTextInput) << "a name another port has keeps the field open";
+                ctx->KeyCharsReplaceEnter("spectrum");
+                const auto frameLabels = [&editor] { return editor.portsOnFrame() | std::views::transform(&FlowgraphEditor::PortOnFrame::label) | std::ranges::to<std::set>(); };
+                expect(gState->waitUntil(ctx, "a click on the port's label renames it", [&] { return frameLabels() == std::set<std::string>{"spectrum · unconnected", "in · unconnected"}; })) << std::format("{}", frameLabels());
                 gState->stopScheduler();
             };
         }
@@ -1078,7 +1460,7 @@ struct TestApp : public FlowgraphTestApp { // NOSONAR (more methods than authori
                 selectNode(ctx, editor, middleB, /*addToSelection*/ true);
                 expect(eq(editor.selectedBlockUniqueNames().size(), 2UZ)) << fatal << "clicking and ctrl-clicking should select both blocks\n";
 
-                clickInBlockContextMenu(ctx, editor, middleB, "Group blocks");
+                clickInBlockContextMenu(ctx, editor, middleB, "Group (Ctrl+G)");
                 expect(gState->waitForReplies(ctx, gr::scheduler::property::kBlocksGrouped)) << fatal << "the menu item should have asked the scheduler to group the selection\n";
 
                 expect(gState->waitUntil(ctx, "the graph model follows",
@@ -1096,7 +1478,7 @@ struct TestApp : public FlowgraphTestApp { // NOSONAR (more methods than authori
 
                 UiGraphBlock* subgraph = findSubgraphInCurrentRoot();
                 expect(subgraph != nullptr) << fatal;
-                clickInBlockContextMenu(ctx, editor, subgraph, "Ungroup blocks");
+                clickInBlockContextMenu(ctx, editor, subgraph, "Ungroup (Ctrl+Shift+G)");
                 expect(gState->waitForReplies(ctx, gr::scheduler::property::kBlocksUngrouped)) << fatal << "the menu item should have asked the scheduler to ungroup\n";
 
                 expect(gState->waitUntil(ctx, "the graph model follows", [&] {
@@ -1108,15 +1490,335 @@ struct TestApp : public FlowgraphTestApp { // NOSONAR (more methods than authori
             };
         }
 
-        for (bool pickGraphTypeInDialog : {false, true}) {
+        {
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "flowgraph", "Ctrl+G groups the selection in place under its members' names, and Ctrl+Shift+G puts the members back");
+            t->GuiFunc   = pageGuiFunc;
+
+            t->TestFunc = [](ImGuiTestContext* ctx) {
+                auto& editor = loadGraph(ctx, 2UZ);
+                waitForSettledView(ctx, editor);
+                const auto rootGroup = [] {
+                    const auto found = std::ranges::find_if(gState->blocks(), [](const auto& block) { return block->isGraph(); });
+                    return found == gState->blocks().end() ? nullptr : found->get();
+                };
+                const auto groupWithKeys = [&](std::initializer_list<const char*> memberNames) {
+                    ctx->Yield(2);
+                    waitForSettledView(ctx, editor);
+                    ctx->MouseMoveToPos(findEmptySpotInFlowgraph(editor));
+                    ctx->MouseClick(ImGuiMouseButton_Left);
+                    bool addToSelection = false;
+                    for (const char* memberName : memberNames) {
+                        selectNode(ctx, editor, findRootChildByName(memberName), std::exchange(addToSelection, true));
+                    }
+                    ctx->KeyPress(ImGuiMod_Ctrl | ImGuiKey_G);
+                    expect(gState->waitUntil(ctx, "a group replaces the selection", [&] { return rootGroup() != nullptr; })) << fatal;
+                };
+                const auto ungroupWithKeys = [&] {
+                    ctx->Yield(2);
+                    waitForSettledView(ctx, editor);
+                    selectNode(ctx, editor, rootGroup());
+                    ctx->KeyPress(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_G);
+                    expect(gState->waitUntil(ctx, "the blocks are back in place of the group", [&] { return rootGroup() == nullptr && gState->blocks().size() == 4UZ; })) << fatal;
+                };
+
+                const auto nodeRectOf = [&editor](const UiGraphBlock* block) {
+                    editor.makeCurrent();
+                    const auto id = ax::NodeEditor::NodeId(block);
+                    return ImRect(ax::NodeEditor::GetNodePosition(id), ax::NodeEditor::GetNodePosition(id) + ax::NodeEditor::GetNodeSize(id));
+                };
+                const UiGraphBlock* handPlaced = findRootChildByName("sink1");
+                ctx->MouseMoveToPos(nodeCentreOnScreen(editor, handPlaced));
+                ctx->MouseDown(ImGuiMouseButton_Left);
+                ctx->MouseLiftDragThreshold(ImGuiMouseButton_Left);
+                ctx->MouseMoveToPos(nodeCentreOnScreen(editor, handPlaced) + ImVec2{60.f, 0.f});
+                ctx->MouseUp(ImGuiMouseButton_Left);
+                ctx->Yield(2);
+                expect(!editor._ownsLayout) << fatal << "a hand move hands the layout to the user";
+
+                const ImRect source0Before = nodeRectOf(findRootChildByName("source0"));
+                const ImVec2 source1Before = nodeRectOf(findRootChildByName("source1")).Min;
+                const ImVec2 sink1Before   = nodeRectOf(findRootChildByName("sink1")).Min;
+                const ImVec2 sink0Before   = nodeRectOf(findRootChildByName("sink0")).Min;
+
+                groupWithKeys({"source0", "sink0"});
+                expect(eq(rootGroup()->blockName, std::string("source0 → sink0")));
+                ctx->Yield(2);
+                waitForSettledView(ctx, editor);
+                expect(nodeRectOf(rootGroup()).Min == source0Before.Min) << "the group takes the place of its first member";
+                expect(nodeRectOf(findRootChildByName("source1")).Min == source1Before && nodeRectOf(findRootChildByName("sink1")).Min == sink1Before) << "the blocks outside the group keep their place once the user placed one by hand";
+                captureScreenshot(*ctx, "Test Window");
+                const std::string& grc = gState->dashboard->session.graphModel.localFlowgraphGrc;
+                gState->flowgraphPage.requestLocalYamlRefresh();
+                expect(gState->waitUntil(ctx, "the saved graph carries the group's name", [&grc] { return grc.contains("source0 → sink0"); }));
+                ungroupWithKeys();
+                ctx->Yield(2);
+                waitForSettledView(ctx, editor);
+                expect(nodeRectOf(findRootChildByName("source0")).Min == source0Before.Min && nodeRectOf(findRootChildByName("sink0")).Min == sink0Before) << "ungrouping puts the members back in place";
+
+                groupWithKeys({"source0", "sink0", "source1", "sink1"});
+                const UiGraphBlock* const groupOfFourBlock = rootGroup();
+                const std::string         groupOfFour      = groupOfFourBlock == nullptr ? std::string("no group") : groupOfFourBlock->blockName;
+                expect(groupOfFour.ends_with(" → … (4 blocks)")) << groupOfFour;
+                ctx->Yield(2);
+                waitForSettledView(ctx, editor);
+                captureScreenshot(*ctx, "Test Window");
+                selectNode(ctx, editor, rootGroup());
+                ctx->KeyPress(ImGuiKey_Tab);
+                expect(gState->waitUntil(ctx, "the group's content is shown", [] { return gState->flowgraphPage.editorCount() == 2UZ; })) << fatal;
+                ctx->Yield(2);
+                waitForSettledView(ctx, gState->flowgraphPage.currentEditor());
+                captureScreenshot(*ctx, "//Test Window");
+                ctx->KeyPress(ImGuiKey_Escape);
+                expect(gState->waitUntil(ctx, "the parent is shown", [] { return gState->flowgraphPage.editorCount() == 1UZ; })) << fatal;
+                ungroupWithKeys();
+
+                groupWithKeys({"source1"});
+                const UiGraphBlock* const groupOfOneBlock = rootGroup();
+                const std::string         groupOfOne      = groupOfOneBlock == nullptr ? std::string("no group") : groupOfOneBlock->blockName;
+                expect(groupOfOne != "source1" && groupOfOne.starts_with("source1")) << "a group of one takes its member's name, made unique:" << groupOfOne;
+                ungroupWithKeys();
+                gState->stopScheduler();
+            };
+        }
+
+        {
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "flowgraph", "Tab enters the selected group; Esc, Tab on nothing, the back arrow and a crumb leave it with the group selected");
+            t->GuiFunc   = pageGuiFunc;
+
+            t->TestFunc = [](ImGuiTestContext* ctx) {
+                gState->reloadSubgraph();
+                gState->waitForScheduler(ctx);
+                gState->waitUntil(ctx, "the graph has blocks", [] { return gState->hasBlocks(); });
+                ctx->SetRef("Test Window");
+                auto& rootEditor = gState->flowgraphPage.currentEditor();
+                ctx->Yield(2);
+                waitForSettledView(ctx, rootEditor);
+                const auto group = std::ranges::find_if(gState->blocks(), [](const auto& block) { return block->isScheduler(); });
+                expect(group != gState->blocks().end()) << fatal << "qa_subgraph.grc holds a scheduler group";
+                const std::string groupName  = (*group)->blockUniqueName;
+                const auto        breadcrumb = [] {
+                    const auto found = std::ranges::find_if(GImGui->Windows, [](const ImGuiWindow* window) { return std::string_view(window->Name).contains("/Breadcrumb_"); });
+                    expect(found != GImGui->Windows.end()) << fatal << "a group's view shows the breadcrumb";
+                    return *found;
+                };
+                const auto enterWithTab = [&] {
+                    selectNode(ctx, rootEditor, gState->dashboard->session.graphModel.recursiveFindBlockByUniqueName(groupName).block);
+                    ctx->KeyPress(ImGuiKey_Tab);
+                    expect(gState->waitUntil(ctx, "the group's content is shown", [] { return gState->flowgraphPage.editorCount() == 2UZ; })) << fatal;
+                    ctx->Yield(2);
+                    ctx->SetRef(breadcrumb());
+                    expect(ctx->ItemExists("$$0/Local")) << "the breadcrumb starts at the top-level graph";
+                    ctx->SetRef("Test Window");
+                };
+                const auto leaveAndExpectGroupSelected = [&](std::string_view how, auto&& leave) {
+                    gState->clearMessages();
+                    leave();
+                    expect(gState->waitUntil(ctx, "the parent is shown", [] { return gState->flowgraphPage.editorCount() == 1UZ; })) << fatal << how;
+                    expect(gState->waitForReplies(ctx, gr::scheduler::property::kSchedulerInspected)) << fatal << how << " updates the parent's model";
+                    ctx->Yield(2);
+                    expect(rootEditor.selectedBlockUniqueNames() == std::vector{groupName}) << how << " selects the group that was left";
+                };
+
+                selectNode(ctx, rootEditor, gState->dashboard->session.graphModel.recursiveFindBlockByUniqueName(groupName).block);
+                ctx->KeyPress(ImGuiMod_Ctrl | ImGuiKey_Tab);
+                ctx->Yield(3);
+                expect(eq(gState->flowgraphPage.editorCount(), 1UZ)) << "Ctrl+Tab is not Tab";
+
+                enterWithTab();
+                leaveAndExpectGroupSelected("Esc", [&] { ctx->KeyPress(ImGuiKey_Escape); });
+
+                enterWithTab();
+                leaveAndExpectGroupSelected("Tab with nothing selected", [&] {
+                    gState->flowgraphPage.currentEditor().makeCurrent();
+                    ax::NodeEditor::ClearSelection();
+                    ctx->Yield();
+                    ctx->KeyPress(ImGuiKey_Tab);
+                });
+
+                enterWithTab();
+                captureScreenshot(*ctx, "//Test Window");
+                leaveAndExpectGroupSelected("the back arrow", [&] { ctx->ItemClick(breadcrumb()->GetID("###Back (Esc)")); });
+
+                selectNode(ctx, rootEditor, gState->dashboard->session.graphModel.recursiveFindBlockByUniqueName(groupName).block);
+                ctx->MouseMoveToPos(labelOnScreen(rootEditor, *gState->dashboard->session.graphModel.recursiveFindBlockByUniqueName(groupName).block));
+                ctx->MouseDoubleClick(ImGuiMouseButton_Left);
+                expect(gState->waitUntil(ctx, "a double-click on the selected group's label enters it", [] { return gState->flowgraphPage.editorCount() == 2UZ; })) << fatal;
+                waitPastDoubleClickTime(ctx);
+                expect(!ImGui::GetIO().WantTextInput) << "the double-click does not also rename the group";
+                leaveAndExpectGroupSelected("Esc after a double-click", [&] { ctx->KeyPress(ImGuiKey_Escape); });
+
+                enterWithTab();
+                leaveAndExpectGroupSelected("the top-level crumb", [&] {
+                    ctx->SetRef(breadcrumb());
+                    ctx->ItemClick("$$0/Local");
+                    ctx->SetRef("Test Window");
+                });
+                gState->stopScheduler();
+            };
+        }
+
+        {
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "flowgraph", "F2 and a click on a selected block's label rename it in place; a click on an unselected label, a drag and typing do nothing else");
+            t->GuiFunc   = pageGuiFunc;
+
+            t->TestFunc = [](ImGuiTestContext* ctx) {
+                auto& editor = loadGraph(ctx, 1UZ);
+                waitForSettledView(ctx, editor);
+                const auto blockNamed = [](std::string_view name) {
+                    const auto found = std::ranges::find_if(gState->blocks(), [name](const auto& block) { return block->blockName == name; });
+                    return found == gState->blocks().end() ? nullptr : found->get();
+                };
+
+                ctx->WindowFocus("//Test Window");
+                selectNode(ctx, editor, blockNamed("source0"));
+                editor.makeCurrent();
+                ax::NodeEditor::NavigateToSelection(false, 0.f);
+                ctx->Yield(2);
+                waitForSettledView(ctx, editor);
+                const ImRect viewBefore = imw::node_editor::toEditorContextInternal(editor._editorPtr)->GetViewRect();
+                ctx->KeyPress(ImGuiKey_F2);
+                ctx->Yield(2);
+                ctx->KeyPress(ImGuiKey_Delete);
+                ctx->KeyCharsReplaceEnter("filter");
+                expect(gState->waitUntil(ctx, "F2 renames the selected block", [&] { return blockNamed("filter") != nullptr; })) << fatal;
+                const ImRect viewAfter = imw::node_editor::toEditorContextInternal(editor._editorPtr)->GetViewRect();
+                expect(viewAfter.Min == viewBefore.Min && viewAfter.Max == viewBefore.Max) << "typing 'f' into the name does not fit the view";
+                expect(eq(gState->blocks().size(), 2UZ)) << "Delete in the name deletes no block";
+
+                ctx->Yield(2);
+                waitForSettledView(ctx, editor);
+                const UiGraphBlock* labelled = blockNamed("filter"); // left of the settings pane that selecting opens
+                editor.makeCurrent();
+                ax::NodeEditor::ClearSelection();
+                ax::NodeEditor::NavigateToContent(0.f);
+                ctx->Yield(2);
+                waitForSettledView(ctx, editor);
+                ctx->MouseMoveToPos(labelOnScreen(editor, *labelled));
+                ctx->MouseClick(ImGuiMouseButton_Left);
+                waitPastDoubleClickTime(ctx);
+                expect(!ImGui::GetIO().WantTextInput) << "a click on the label of a block not yet selected does not rename it";
+
+                selectNode(ctx, editor, labelled);
+                ctx->MouseMoveToPos(labelOnScreen(editor, *labelled));
+                ctx->MouseDown(ImGuiMouseButton_Left);
+                ctx->MouseLiftDragThreshold(ImGuiMouseButton_Left);
+                ctx->MouseMoveToPos(labelOnScreen(editor, *labelled) - ImVec2{40.f, 0.f});
+                ctx->MouseUp(ImGuiMouseButton_Left);
+                waitPastDoubleClickTime(ctx);
+                expect(!ImGui::GetIO().WantTextInput) << "dragging a selected block by its label does not rename it";
+
+                ctx->Yield(2);
+                selectNode(ctx, editor, labelled);
+                ctx->MouseMoveToPos(labelOnScreen(editor, *labelled));
+                ctx->MouseClick(ImGuiMouseButton_Left);
+                waitPastDoubleClickTime(ctx);
+                expect(gState->waitUntil(ctx, "a click on the label of the selected block opens its name field", [] { return ImGui::GetIO().WantTextInput; })) << fatal;
+                ctx->KeyCharsReplaceEnter("byLabel");
+                expect(gState->waitUntil(ctx, "the label's new name arrives", [&] { return blockNamed("byLabel") != nullptr; })) << fatal;
+                gState->stopScheduler();
+            };
+        }
+
+        {
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "flowgraph", "On a phone, an action bar groups the blocks tapped in Select mode");
+            t->GuiFunc   = phoneGuiFunc;
+
+            t->TestFunc = [](ImGuiTestContext* ctx) {
+                auto&             editor    = loadGraph(ctx, 2UZ);
+                ImGuiIO&          io        = ImGui::GetIO();
+                const auto        previous  = io.MouseSource;
+                gr::on_scope_exit restore   = [&io, previous] { io.AddMouseSourceEvent(previous); };
+                const auto        block     = [](std::string_view name) { return gState->dashboard->session.graphModel.recursiveFindBlockByName(std::string(name)).block; };
+                const auto        selection = [&editor] { return editor.selectedBlockUniqueNames() | std::ranges::to<std::set>(); };
+                const auto        tap       = [&](std::string_view name) { // the test engine resets the touch source on its own mouse events
+                    io.AddMouseSourceEvent(ImGuiMouseSource_TouchScreen);
+                    selectNode(ctx, editor, block(name));
+                    io.AddMouseSourceEvent(ImGuiMouseSource_TouchScreen);
+                    ctx->Yield(3);
+                };
+
+                const auto barButton = [](const char* name) -> ImGuiID { // the test engine does not resolve a "###" name
+                    ImGuiWindow* window = ImGui::FindWindowByName("Touch Actions");
+                    return window != nullptr && window->WasActive ? window->GetID(std::format("###{}", name).c_str()) : 0U;
+                };
+
+                waitForSettledView(ctx, editor);
+                expect(eq(barButton("Select"), 0U)) << "no bar without a selection";
+                tap("source0");
+                expect(gState->waitUntil(ctx, "a tap selects the block and shows the bar", [&] { return barButton("Select") != 0U && ctx->ItemExists(barButton("Select")); })) << fatal;
+                const ImGuiWindow* bar = ImGui::FindWindowByName("Touch Actions");
+                expect(bar != nullptr && bar->Size.x <= 412.f) << std::format("the bar fits the phone's width: {}", bar ? bar->Size.x : 0.f);
+                ctx->ItemClick(barButton("Select"));
+                tap("sink0");
+                expect(selection() == std::set<std::string>{block("source0")->blockUniqueName, block("sink0")->blockUniqueName}) << "a tap in Select mode adds the block";
+                tap("source0");
+                expect(selection() == std::set<std::string>{block("sink0")->blockUniqueName}) << "a second tap removes it";
+                const auto click = [&](std::string_view name) {
+                    clickNode(ctx, editor, block(name), ImGuiMouseButton_Left);
+                    ctx->Yield(2);
+                };
+                const auto names = [&](std::initializer_list<std::string_view> blockNames) { return blockNames | std::views::transform([&](std::string_view name) { return block(name)->blockUniqueName; }) | std::ranges::to<std::set>(); };
+                click("source1");
+                expect(selection() == names({"sink0", "source1"})) << "a click in Select mode adds the block";
+                expect(editor._editPaneContext.selectedBlock() != block("source1") && blockPanelWindow("source1") == nullptr) << "a click in Select mode opens no settings pane";
+                click("source1");
+                expect(selection() == names({"sink0"})) << "a second click takes it off";
+                ctx->MouseMoveToPos(labelOnScreen(editor, *block("sink0")));
+                ctx->MouseClick(ImGuiMouseButton_Left);
+                waitPastDoubleClickTime(ctx);
+                expect(!io.WantTextInput) << "a click on a selected block's label in Select mode does not rename it";
+                expect(selection() == names({"sink0"})) << "nor changes the selection";
+                click("source1");
+                gState->deleteBlock(block("source1")->blockUniqueName);
+                expect(gState->waitUntil(ctx, "a selected block is removed", [&] { return block("source1") == nullptr; })) << fatal;
+                tap("source0");
+                captureScreenshot(*ctx, "//Test Window");
+                ctx->ItemClick(barButton("Group"));
+                expect(gState->waitUntil(ctx, "the tapped blocks are grouped, the removed one left out", [&] { return block("source0 → sink0") != nullptr; })) << fatal;
+                gState->stopScheduler();
+            };
+        }
+
+        {
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "flowgraph", "Esc cancels renaming inside a group without leaving it");
+            t->GuiFunc   = pageGuiFunc;
+
+            t->TestFunc = [](ImGuiTestContext* ctx) {
+                gState->reloadSubgraph();
+                gState->waitForScheduler(ctx);
+                gState->waitUntil(ctx, "the graph has blocks", [] { return gState->hasBlocks(); });
+                gState->enterSubgraphEditor();
+                ctx->SetRef("Test Window");
+                const std::size_t editorsInside = gState->flowgraphPage.editorCount();
+                auto&             innerEditor   = gState->flowgraphPage.currentEditor();
+                ctx->Yield(2);
+                waitForSettledView(ctx, innerEditor);
+                UiGraphBlock* sink = gState->dashboard->session.graphModel.recursiveFindBlockByName("gr::basic::DataSink<float32>").block;
+                expect(sink != nullptr) << fatal;
+                const std::string nameBefore = sink->blockName;
+                ctx->WindowFocus("//Test Window");
+                selectNode(ctx, innerEditor, sink);
+                ctx->KeyPress(ImGuiKey_F2);
+                ctx->Yield(2);
+                expect(ImGui::GetIO().WantTextInput) << fatal << "F2 opens the name for editing";
+                ctx->KeyPress(ImGuiKey_Escape);
+                ctx->Yield(3);
+                expect(!ImGui::GetIO().WantTextInput) << "Esc ends editing";
+                expect(eq(gState->flowgraphPage.editorCount(), editorsInside)) << "the Esc that cancels does not leave the group";
+                expect(eq(sink->blockName, nameBefore));
+                gState->stopScheduler();
+            };
+        }
+
+        for (bool asScheduler : {false, true}) {
             ImGuiTest* t = IM_REGISTER_TEST(engine(), "flowgraph", "Group blocks inside a subgraph editor");
-            t->SetOwnedName(pickGraphTypeInDialog ? "Group blocks inside a subgraph editor, managed subgraph picked in the dialog" : "Group blocks inside a subgraph editor, unmanaged subgraph");
-            t->ArgVariant = pickGraphTypeInDialog ? 1 : 0;
+            t->SetOwnedName(asScheduler ? "Group blocks inside a subgraph editor as a scheduler of their own" : "Group blocks inside a subgraph editor, unmanaged subgraph");
+            t->ArgVariant = asScheduler ? 1 : 0;
 
             t->GuiFunc = pageGuiFunc;
 
             t->TestFunc = [](ImGuiTestContext* ctx) { // NOSONAR test lambda length
-                const bool pickInDialog = ctx->Test->ArgVariant == 1;
+                const bool groupAsScheduler = ctx->Test->ArgVariant == 1;
 
                 gState->reloadSubgraph();
                 gState->waitForScheduler(ctx);
@@ -1147,11 +1849,13 @@ struct TestApp : public FlowgraphTestApp { // NOSONAR (more methods than authori
                 selectNode(ctx, editor, second, /*addToSelection*/ true);
                 expect(eq(editor.selectedBlockUniqueNames().size(), 2UZ)) << fatal << "both blocks inside the subgraph should be selected\n";
 
-                if (pickInDialog) {
-                    clickInBlockContextMenu(ctx, editor, second, "Group blocks and pick graph type...");
-                    chooseInBlockSelector(ctx, "gr::scheduler::Simple", "<gr::scheduler::ExecutionPolicy::singleThreaded>");
+                if (groupAsScheduler) {
+                    clickNode(ctx, editor, second, ImGuiMouseButton_Right);
+                    openSubmenuOfBlockContextMenu(ctx, "Group as...");
+                    ctx->ItemClick("own thread (Simple)");
+                    ctx->SetRef("Test Window");
                 } else {
-                    clickInBlockContextMenu(ctx, editor, second, "Group blocks");
+                    clickInBlockContextMenu(ctx, editor, second, "Group (Ctrl+G)");
                 }
 
                 expect(gState->waitForReplies(ctx, gr::scheduler::property::kBlocksGrouped)) << fatal << "grouping inside a subgraph editor should reach the owning scheduler\n";
@@ -1169,7 +1873,7 @@ struct TestApp : public FlowgraphTestApp { // NOSONAR (more methods than authori
 
                 UiGraphBlock* nested = findSubgraphInCurrentRoot();
                 expect(nested != nullptr) << fatal;
-                expect(pickInDialog ? nested->isScheduler() : nested->isGraph()) << "the type of subgraph should match what the user asked for\n";
+                expect(groupAsScheduler ? nested->isScheduler() : nested->isGraph()) << "the type of subgraph should match what the user asked for\n";
 
                 gState->stopScheduler();
             };
@@ -1212,9 +1916,6 @@ connections:
 )");
                     gState->waitForScheduler(ctx);
                     gState->waitUntil(ctx, "the graph has blocks", [] { return gState->hasBlocks(); });
-                    while (gState->flowgraphPage.editorCount() > 1UZ) {
-                        gState->flowgraphPage.popEditor();
-                    }
                     auto& editor = gState->flowgraphPage.currentEditor();
                     waitForSettledView(ctx, editor);
 
@@ -1247,11 +1948,7 @@ connections:
                         const auto [red, green, blue] = CapturedPixels::rgb(pixel);
                         return ImVec4(static_cast<float>(red) / 255.f, static_cast<float>(green) / 255.f, static_cast<float>(blue) / 255.f, 1.f);
                     };
-                    const auto matches = [&colourOf](unsigned int pixel, const ImVec4& colour) {
-                        const ImVec4 seen = colourOf(pixel);
-                        return std::abs(seen.x - colour.x) < .1f && std::abs(seen.y - colour.y) < .1f && std::abs(seen.z - colour.z) < .1f;
-                    };
-                    const auto pixelsOf = [ctx, &matches](const ImRect& screenRect, const ImVec4& colour) { return std::ranges::count_if(captureSettledPixels(*ctx, screenRect).rgba, [&](unsigned int pixel) { return matches(pixel, colour); }); };
+                    const auto pixelsOf = [ctx](const ImRect& screenRect, const ImVec4& colour) { return pixelsOfColour(*ctx, screenRect, colour); };
                     // the chip's strokes and the links are at most 1 px wide: ink is any pixel at least 40 % of the way from the background to `colour`
                     const auto inkOf = [&colourOf](unsigned int pixel, const ImVec4& background, const ImVec4& colour) {
                         const ImVec4 seen = colourOf(pixel);
@@ -1321,8 +2018,1811 @@ connections:
                     const ImVec2 stuckCorner = editor.nodeRectInCanvas(*stuck).Max;
                     ctx->MouseMoveToPos(ax::NodeEditor::CanvasToScreen(ImVec2(stuckCorner.x - style.nodeRounding - .5f * style.computeDomainGlyphSize, stuckCorner.y)));
                     gState->waitUntil(ctx, "the glyph of the block that fell back shows its tooltip", [] { return std::ranges::any_of(GImGui->Windows, [](const ImGuiWindow* window) { return window->WasActive && std::string_view(window->Name).contains("##Tooltip"); }); });
+                    gState->waitUntil(ctx, "the hovered block shows its signal path", [&editor, stuck] { return editor._hoveredBlock == stuck && ImGui::GetTime() - editor._hoveredSinceSeconds >= static_cast<double>(ImGui::GetStyle().HoverDelayNormal); });
+                    ctx->Yield();
                     captureScreenshot(*ctx, "Fit Window");
                 };
+                gState->stopScheduler();
+            };
+        }
+
+        {
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "flowgraph", "A loop region is drawn inline with read-only blocks, linked across the frame's edge, and moves with its frame, while a device group without a loop stays one node");
+            t->GuiFunc   = fitGuiFunc;
+
+            t->TestFunc = [](ImGuiTestContext* ctx) {
+                gState->reloadFromYamlString(R"(blocks:
+  - id: "gr::basic::SignalGenerator<float32>"
+    parameters:
+      name: "source"
+  - id: "SUBGRAPH"
+    parameters:
+      name: "region"
+      compute_domain: "host"
+    scheduler:
+      id: "gr::DeviceGroup"
+    graph:
+      blocks:
+        - id: "gr::basic::Loop<float32>"
+          parameters:
+            name: "loop"
+            max_iterations: !!uint32 3
+        - id: "gr::testing::Copy<float32>"
+          parameters:
+            name: "body"
+      connections:
+        - [loop, out, body, in]
+        - [body, out, loop, next]
+      exported_ports:
+        - [loop, INPUT, in, in]
+        - [loop, OUTPUT, result, result]
+  - id: "gr::testing::Copy<float32>"
+    parameters:
+      name: "after"
+  - id: "SUBGRAPH"
+    parameters:
+      name: "plain"
+      compute_domain: "host"
+    scheduler:
+      id: "gr::DeviceGroup"
+    graph:
+      blocks:
+        - id: "gr::testing::Copy<float32>"
+          parameters:
+            name: "inside"
+      exported_ports:
+        - [inside, INPUT, in, in]
+        - [inside, OUTPUT, out, out]
+connections:
+  - [source, out, region, in]
+  - [region, result, after, in]
+  - [after, out, plain, in]
+)");
+                gState->waitForScheduler(ctx);
+                gState->waitUntil(ctx, "the graph has blocks", [] { return gState->hasBlocks(); });
+                auto& editor = gState->flowgraphPage.currentEditor();
+                waitForSettledView(ctx, editor);
+                const UiGraphBlock& root    = gState->currentRootBlock();
+                const auto          childOf = [](const UiGraphBlock& parent, std::string_view name) {
+                    const auto found = std::ranges::find(parent.childBlocks, name, [](const auto& child) { return std::string_view(child->blockName); });
+                    return found == parent.childBlocks.end() ? nullptr : found->get();
+                };
+                const UiGraphBlock* region = childOf(root, "region");
+                const UiGraphBlock* plain  = childOf(root, "plain");
+                expect(region != nullptr && region->childBlocks.size() == 2UZ && plain != nullptr && plain->childBlocks.size() == 1UZ) << fatal << "both device groups and their members are in the model";
+                for (const auto& member : region->childBlocks) {
+                    expect(member->storedXY.has_value()) << std::format("{} is a node of the parent canvas", member->blockName);
+                }
+                expect(plain->storedXY.has_value() && !plain->childBlocks.front()->storedXY.has_value()) << "a device group without a loop or case is one closed node";
+                expectNoOutsideBlockOnFrame(editor, root, *region);
+                expect(eq(runnerName(runnerTypeOf(*plain)), std::string("on its compute domain")));
+
+                const auto links = canvasLinks(root);
+                expect(eq(links.size(), 5UZ)) << "two links inside the region, two across its edge and one to the closed group";
+                expect(std::ranges::none_of(links, [&](const CanvasLink& link) { return link.source->ownerBlock == region || link.sink->ownerBlock == region; })) << "a link across the edge ends on the member port the region exports";
+                const UiGraphBlock* loop          = childOf(*region, "loop");
+                const ImVec2        loopBefore    = editor.nodeRectInCanvas(*loop).Min;
+                const auto          titleOnScreen = [&] { return ax::NodeEditor::CanvasToScreen(editor.nodeRectInCanvas(*region).Min + ImVec2{4.f * ImGui::GetFontSize(), 14.f}); }; // between the fold and the pass count buttons
+                const ImVec2        regionTitleAt = titleOnScreen();
+                ctx->MouseTeleportToPos(regionTitleAt);
+                ctx->Yield();
+                ctx->MouseDown(ImGuiMouseButton_Left);
+                ctx->Yield();
+                ctx->MouseLiftDragThreshold(ImGuiMouseButton_Left);
+                ctx->Yield();
+                ctx->MouseMoveToPos(regionTitleAt + ImVec2{40.f, 60.f});
+                ctx->Yield();
+                ctx->MouseUp(ImGuiMouseButton_Left);
+                waitForSettledView(ctx, editor);
+                expect(editor.nodeRectInCanvas(*loop).Min.y > loopBefore.y + 20.f) << "dragging the frame by its title moves its blocks";
+                ctx->MouseMoveToPos(titleOnScreen());
+                ctx->Yield();
+                ctx->MouseClick(ImGuiMouseButton_Left);
+                ctx->Yield(2);
+                expect(editor._editPaneContext.selectedBlock() == region) << "a click on the frame's title selects the region";
+                captureScreenshot(*ctx, "Fit Window");
+
+                editor.requestBlockDeletion(childOf(*region, "body")->blockUniqueName);
+                editor.requestBlockDeletion(childOf(root, "after")->blockUniqueName);
+                gState->waitUntil(ctx, "the block outside the region is removed", [&] { return childOf(gState->currentRootBlock(), "after") == nullptr; });
+                expect(eq(region->childBlocks.size(), 2UZ)) << "a region's block is not removed from the canvas";
+                gState->stopScheduler();
+            };
+        }
+
+        {
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "flowgraph", "Two blocks grouped as a loop from their menu become a folded region in their place that opens inline beside its neighbours, and removing the loop from its menu puts them back as they were linked");
+            t->GuiFunc   = fitGuiFunc;
+
+            t->TestFunc = [](ImGuiTestContext* ctx) {
+                gState->reloadFromYamlString(R"(blocks:
+  - { id: "gr::basic::SignalGenerator<float32>", parameters: { name: source } }
+  - { id: "gr::testing::Copy<float32>", parameters: { name: first } }
+  - { id: "gr::testing::Copy<float32>", parameters: { name: second } }
+  - { id: "gr::basic::DataSink<float32>", parameters: { name: after } }
+connections:
+  - [source, 0, first, 0]
+  - [first, 0, second, 0]
+  - [second, 0, after, 0]
+dashboard: { sources: [], plots: [] }
+)");
+                gState->waitForScheduler(ctx);
+                gState->waitUntil(ctx, "the graph has blocks", [] { return gState->hasBlocks(); });
+                auto& model = gState->dashboard->session.graphModel;
+                model.requestAvailableBlocksTypesUpdate();
+                expect(gState->waitUntil(ctx, "the block types are known", [&model] { return model.knownBlockTypes.contains("gr::basic::Loop"); })) << fatal;
+                auto& editor = gState->flowgraphPage.currentEditor();
+                waitForSettledView(ctx, editor);
+
+                selectNode(ctx, editor, blockNamed("first"));
+                selectNode(ctx, editor, blockNamed("second"), /*addToSelection*/ true);
+                clickInBlockContextMenu(ctx, editor, blockNamed("second"), "Group as loop");
+                FlowgraphEditor& grouped        = applyEditedGraph(ctx);
+                const auto       regionWithHead = [] -> const UiGraphBlock* {
+                    const UiGraphBlock* found = blockNamed("region");
+                    return found != nullptr && regionHead(*found) != nullptr ? found : nullptr;
+                };
+                const bool regionArrived = gState->waitUntil(ctx, "the region arrives with its loop head", [&] { return regionWithHead() != nullptr; });
+                expect(regionArrived) << fatal;
+                const UiGraphBlock* region = regionWithHead();
+                expect(blockNamed("first")->parentBlock == region && blockNamed("second")->parentBlock == region) << "both blocks run in the region";
+                expect(isLinked(blockNamed("source"), region) && isLinked(region, blockNamed("after"))) << "the region takes the blocks' outside links";
+                expect(gr::getProperty<bool>(region->blockSettings, "ui_constraints", "folded").value_or(false)) << "the region takes the blocks' place folded, as a group does";
+                expectNoOutsideBlockOnFrame(grouped, gState->currentRootBlock(), *region);
+                captureScreenshot(*ctx, "//Fit Window");
+
+                clickInBlockContextMenu(ctx, grouped, region, "Open inline");
+                expect(gState->waitUntil(ctx, "the region opens inline", [&] { return !gr::getProperty<bool>(regionWithHead()->blockSettings, "ui_constraints", "folded").value_or(true); })) << fatal;
+                waitForSettledView(ctx, grouped);
+                expectNoOutsideBlockOnFrame(grouped, gState->currentRootBlock(), *regionWithHead());
+                captureScreenshot(*ctx, "//Fit Window");
+
+                clickInOpenRegionMenu(ctx, grouped, *regionWithHead(), "Remove loop, keep blocks");
+                applyEditedGraph(ctx);
+                expect(blockNamed("region") == nullptr) << "the region is gone";
+                expect(isLinked(blockNamed("source"), blockNamed("first")) && isLinked(blockNamed("first"), blockNamed("second")) && isLinked(blockNamed("second"), blockNamed("after"))) << "the blocks are linked as before";
+                gState->stopScheduler();
+            };
+        }
+
+        {
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "flowgraph", "Two chains grouped as a case from their menu keep the linked one on branch 0 with a constant selector, a refused selection greys the choice, and removing the case drops the selector");
+            t->GuiFunc   = fitGuiFunc;
+
+            t->TestFunc = [](ImGuiTestContext* ctx) {
+                gState->reloadFromYamlString(std::string(kTwoChainsGraph));
+                gState->waitForScheduler(ctx);
+                gState->waitUntil(ctx, "the graph has blocks", [] { return gState->hasBlocks(); });
+                auto& model = gState->dashboard->session.graphModel;
+                model.requestAvailableBlocksTypesUpdate();
+                expect(gState->waitUntil(ctx, "the block types are known with a chain's output unlinked", [&model] { return model.knownBlockTypes.contains("gr::basic::Case"); })) << fatal;
+                auto& editor = gState->flowgraphPage.currentEditor();
+                waitForSettledView(ctx, editor);
+
+                selectNode(ctx, editor, blockNamed("source"));
+                selectNode(ctx, editor, blockNamed("first"), /*addToSelection*/ true);
+                clickNode(ctx, editor, blockNamed("first"), ImGuiMouseButton_Right);
+                expect(gState->waitUntil(ctx, "the block menu is open", [] { return frontmostPopupId() != 0; })) << fatal;
+                ctx->SetRef(frontmostPopupId());
+                expect((ctx->ItemInfo("Group as case").ItemFlags & ImGuiItemFlags_Disabled) != 0) << "a selection with no incoming link cannot become a case";
+                ctx->PopupCloseAll();
+                ctx->SetRef("//Fit Window");
+
+                selectNode(ctx, editor, blockNamed("first"));
+                selectNode(ctx, editor, blockNamed("other"), /*addToSelection*/ true);
+                clickInBlockContextMenu(ctx, editor, blockNamed("other"), "Group as case");
+                FlowgraphEditor& grouped        = applyEditedGraph(ctx);
+                const auto       regionWithHead = [] -> const UiGraphBlock* {
+                    const UiGraphBlock* found = blockNamed("region");
+                    return found != nullptr && regionHead(*found) != nullptr ? found : nullptr;
+                };
+                expect(gState->waitUntil(ctx, "the region arrives with its case head", [&] { return regionWithHead() != nullptr; })) << fatal;
+                const UiGraphBlock* region   = regionWithHead();
+                const UiGraphBlock* selector = blockNamed("selector");
+                expect(blockNamed("first")->parentBlock == region && blockNamed("other")->parentBlock == region) << "both chains run in the region";
+                expect(selector != nullptr && selector->parentBlock == region && isLinked(selector, regionHead(*region))) << fatal << "a constant selector picks the branch";
+                expect(isLinked(blockNamed("source"), region) && isLinked(region, blockNamed("after"))) << "the region takes the chains' outside links";
+
+                clickInBlockContextMenu(ctx, grouped, region, "Open inline");
+                expect(gState->waitUntil(ctx, "the region opens inline", [&] { return !gr::getProperty<bool>(regionWithHead()->blockSettings, "ui_constraints", "folded").value_or(true); })) << fatal;
+                waitForSettledView(ctx, grouped);
+                expectNoOutsideBlockOnFrame(grouped, gState->currentRootBlock(), *regionWithHead());
+                const ImRect headRect     = grouped.nodeRectInCanvas(*regionHead(*regionWithHead()));
+                const ImRect selectorRect = grouped.nodeRectInCanvas(*blockNamed("selector"));
+                const float  headInputY   = grouped._pinPivots.at(&*std::ranges::find(regionHead(*regionWithHead())->_inputPorts, "in", &UiGraphPort::portName)).y;
+                expect(selectorRect.Max.x <= headRect.Min.x && selectorRect.Min.y >= headInputY + LookAndFeel::instance().flowgraph.angledLinkStub - 1.f) << "the selector feeds its head from the left, below the head's input";
+                captureScreenshot(*ctx, "//Fit Window");
+
+                clickInOpenRegionMenu(ctx, grouped, *regionWithHead(), "Remove case, keep blocks");
+                applyEditedGraph(ctx);
+                expect(blockNamed("region") == nullptr && blockNamed("selector") == nullptr) << "the region and its selector are gone";
+                expect(isLinked(blockNamed("source"), blockNamed("first")) && isLinked(blockNamed("source"), blockNamed("other")) && isLinked(blockNamed("first"), blockNamed("after"))) << "the blocks are linked as before";
+                gState->stopScheduler();
+            };
+        }
+
+        {
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "flowgraph", "On a touchscreen, a tap on a refused Group as case shows the reason and changes nothing");
+            t->GuiFunc   = [](ImGuiTestContext* ctx) {
+                LookAndFeel::mutableInstance()._isTouchscreenPrimaryPointer = true;
+                phoneGuiFunc(ctx);
+            };
+
+            t->TestFunc = [](ImGuiTestContext* ctx) {
+                gr::on_scope_exit restore = [] { LookAndFeel::mutableInstance().readTouchscreenDevices(); };
+                gState->reloadFromYamlString(std::string(kTwoChainsGraph));
+                gState->waitForScheduler(ctx);
+                gState->waitUntil(ctx, "the graph has blocks", [] { return gState->hasBlocks(); });
+                auto& model = gState->dashboard->session.graphModel;
+                model.requestAvailableBlocksTypesUpdate();
+                expect(gState->waitUntil(ctx, "the block types are known", [&model] { return model.knownBlockTypes.contains("gr::basic::Case"); })) << fatal;
+                auto& editor = gState->flowgraphPage.currentEditor();
+                waitForSettledView(ctx, editor);
+                ImGui::notifications.clear();
+
+                selectNode(ctx, editor, blockNamed("source"));
+                selectNode(ctx, editor, blockNamed("first"), /*addToSelection*/ true);
+                clickInBlockContextMenu(ctx, editor, blockNamed("first"), "Group as case");
+                ctx->Yield(10);
+                const bool reasonShown = std::ranges::any_of(ImGui::notifications, [](const ImGuiToast& toast) { return toast.getType() == ImGuiToastType::Warning && std::string_view(toast.getContent()).size() > 0UZ; });
+                expect(reasonShown) << "the tap answers with why the blocks cannot become a case";
+                expect(!gState->graphToApply.has_value()) << "the flow graph is not edited";
+                expect(blockNamed("region") == nullptr) << "no region is made";
+                gState->stopScheduler();
+            };
+        }
+
+        {
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "flowgraph", "Blocks copied with Ctrl+C come back below the graph with Ctrl+V, linked among themselves under new names, Ctrl+D duplicates and Ctrl+X takes them out");
+            t->GuiFunc   = fitGuiFunc;
+
+            t->TestFunc = [](ImGuiTestContext* ctx) {
+                gState->reloadFromYamlString(std::string(kPlacedTwoChainsGraph));
+                gState->waitForScheduler(ctx);
+                gState->waitUntil(ctx, "the graph has blocks", [] { return gState->hasBlocks(); });
+                auto& model = gState->dashboard->session.graphModel;
+                model.requestAvailableBlocksTypesUpdate();
+                expect(gState->waitUntil(ctx, "the block types are known", [&model] { return !model.knownBlockTypes.empty(); })) << fatal;
+                auto& editor = gState->flowgraphPage.currentEditor();
+                waitForSettledView(ctx, editor);
+                const auto pressOnSelection = [ctx](FlowgraphEditor& shownEditor, std::initializer_list<const char*> names, ImGuiKeyChord keys) {
+                    ctx->MouseMoveToPos(findEmptySpotInFlowgraph(shownEditor));
+                    ctx->MouseClick(ImGuiMouseButton_Left);
+                    bool addToSelection = false;
+                    for (const char* name : names) {
+                        selectNode(ctx, shownEditor, blockNamed(name), std::exchange(addToSelection, true));
+                    }
+                    ctx->KeyPress(keys);
+                };
+                const auto   placeOf = [](FlowgraphEditor& shownEditor, const char* name) { return shownEditor.nodeRectInCanvas(*blockNamed(name)); };
+                const ImRect source  = placeOf(editor, "source");
+                const ImRect other   = placeOf(editor, "other");
+
+                pressOnSelection(editor, {"first", "after"}, ImGuiMod_Ctrl | ImGuiKey_C);
+                ctx->KeyPress(ImGuiMod_Ctrl | ImGuiKey_V);
+                FlowgraphEditor& pastedInto = applyEditedGraph(ctx);
+                expect(std::string_view(ImGui::GetClipboardText()).contains("first")) << "the clipboard holds the copied blocks";
+                expect(blockNamed("first 2") != nullptr && blockNamed("after 2") != nullptr) << fatal << "a paste right after the copy takes the copied blocks, under unused names";
+                expect(isLinked(blockNamed("first 2"), blockNamed("after 2"))) << "the pasted blocks keep the link among them";
+                expect(isLinked(blockNamed("first"), blockNamed("after"))) << "the originals stay linked";
+                expect(placeOf(pastedInto, "source").Min == source.Min && placeOf(pastedInto, "other").Min == other.Min) << "the blocks placed by hand stay where they were";
+                expect(placeOf(pastedInto, "first 2").Min.y > other.Max.y && placeOf(pastedInto, "after 2").Min.y > other.Max.y) << "the copies come below the graph";
+                expect(placeOf(pastedInto, "after 2").Min.x - placeOf(pastedInto, "first 2").Min.x == placeOf(pastedInto, "after").Min.x - placeOf(pastedInto, "first").Min.x) << "the copies keep their arrangement";
+                captureScreenshot(*ctx, "//Fit Window");
+
+                expect(gState->waitUntil(ctx, "the reloaded graph knows its block types", [] { return !gState->dashboard->session.graphModel.knownBlockTypes.empty(); })) << fatal;
+                pressOnSelection(pastedInto, {"source"}, ImGuiMod_Ctrl | ImGuiKey_D);
+                FlowgraphEditor& duplicatedIn = applyEditedGraph(ctx);
+                expect(blockNamed("source 2") != nullptr) << "Ctrl+D duplicates the selection";
+
+                pressOnSelection(duplicatedIn, {"other"}, ImGuiMod_Ctrl | ImGuiKey_X);
+                expect(gState->waitUntil(ctx, "the cut block leaves the graph", [] { return blockNamed("other") == nullptr; })) << fatal;
+                expect(std::string_view(ImGui::GetClipboardText()).contains("other")) << "the cut block is on the clipboard";
+                gState->stopScheduler();
+            };
+        }
+
+        {
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "flowgraph", "On a phone, Copy from a block's menu and Paste from the canvas menu add the copy");
+            t->GuiFunc   = [](ImGuiTestContext* ctx) {
+                LookAndFeel::mutableInstance()._isTouchscreenPrimaryPointer = true;
+                phoneGuiFunc(ctx);
+            };
+
+            t->TestFunc = [](ImGuiTestContext* ctx) {
+                gr::on_scope_exit restore = [] { LookAndFeel::mutableInstance().readTouchscreenDevices(); };
+                gState->reloadFromYamlString(std::string(kTwoChainsGraph));
+                gState->waitForScheduler(ctx);
+                gState->waitUntil(ctx, "the graph has blocks", [] { return gState->hasBlocks(); });
+                auto& model = gState->dashboard->session.graphModel;
+                model.requestAvailableBlocksTypesUpdate();
+                expect(gState->waitUntil(ctx, "the block types are known", [&model] { return !model.knownBlockTypes.empty(); })) << fatal;
+                auto& editor = gState->flowgraphPage.currentEditor();
+                waitForSettledView(ctx, editor);
+
+                clickInBlockContextMenu(ctx, editor, blockNamed("other"), "Copy (Ctrl+C)");
+                expect(gState->waitUntil(ctx, "the clipboard holds the copy", [] { return std::string_view(ImGui::GetClipboardText()).contains("other"); })) << fatal;
+                ctx->MouseMoveToPos(findEmptySpotInFlowgraph(editor));
+                ctx->MouseClick(ImGuiMouseButton_Right);
+                ctx->Yield();
+                const ImGuiID canvasMenuId = frontmostPopupId();
+                expect(canvasMenuId != 0u) << fatal << "the canvas has a menu";
+                ctx->SetRef(canvasMenuId);
+                ctx->ItemClick("Paste (Ctrl+V)");
+                ctx->SetRef("Test Window");
+                applyEditedGraph(ctx);
+                expect(blockNamed("other 2") != nullptr) << "the copy is added under an unused name";
+                captureScreenshot(*ctx, "//Test Window");
+                gState->stopScheduler();
+            };
+        }
+
+        {
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "flowgraph", "On a phone, Undo delete from the canvas menu brings the deleted block back");
+            t->GuiFunc   = [](ImGuiTestContext* ctx) {
+                LookAndFeel::mutableInstance()._isTouchscreenPrimaryPointer = true;
+                phoneGuiFunc(ctx);
+            };
+
+            t->TestFunc = [](ImGuiTestContext* ctx) {
+                gr::on_scope_exit restore = [] { LookAndFeel::mutableInstance().readTouchscreenDevices(); };
+                gState->reloadFromYamlString(std::string(kTwoChainsGraph));
+                gState->waitForScheduler(ctx);
+                gState->waitUntil(ctx, "the graph has blocks", [] { return gState->hasBlocks(); });
+                gState->flowgraphPage.undo.reset();
+                auto& editor = gState->flowgraphPage.currentEditor();
+                waitForSettledView(ctx, editor);
+
+                clickInBlockContextMenu(ctx, editor, blockNamed("other"), "Delete this block");
+                expect(gState->waitUntil(ctx, "the block is deleted, and the delete can be undone", [] { return blockNamed("other") == nullptr && gState->flowgraphPage.undo.has_value(); })) << fatal;
+                ctx->MouseMoveToPos(findEmptySpotInFlowgraph(editor));
+                ctx->MouseClick(ImGuiMouseButton_Right);
+                ctx->Yield();
+                const ImGuiID canvasMenuId = frontmostPopupId();
+                expect(canvasMenuId != 0u) << fatal << "the canvas has a menu";
+                ctx->SetRef(canvasMenuId);
+                ctx->ItemClick("Undo delete (Ctrl+Z)");
+                ctx->SetRef("Test Window");
+                applyEditedGraph(ctx);
+                expect(blockNamed("other") != nullptr) << "the block is back";
+                captureScreenshot(*ctx, "//Test Window");
+                gState->stopScheduler();
+            };
+        }
+
+        {
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "flowgraph", "An edit whose flow-graph file never arrives is dropped with a warning and frees the canvas for the next edit");
+            t->GuiFunc   = fitGuiFunc;
+
+            t->TestFunc = [](ImGuiTestContext* ctx) {
+                gState->reloadFromYamlString(std::string(kTwoChainsGraph));
+                gState->waitForScheduler(ctx);
+                gState->waitUntil(ctx, "the graph has blocks", [] { return gState->hasBlocks(); });
+                auto& editor = gState->flowgraphPage.currentEditor();
+                waitForSettledView(ctx, editor);
+                gState->stopScheduler();
+                expect(gState->waitUntil(ctx, "the scheduler, which would send the file, has stopped", [] { return gState->dashboard->session.state() == gr::lifecycle::State::STOPPED; })) << fatal;
+                ImGui::notifications.clear();
+                bool applied = false;
+                editor.editFlowGraph("Undo nothing", [&applied](gr::property_map&) -> std::expected<FlowgraphEditor::FlowGraphChange, std::string> {
+                    applied = true;
+                    return FlowgraphEditor::FlowGraphChange::None;
+                });
+                editor._pendingFlowGraphEdit->requested -= std::chrono::minutes(1);
+                ctx->Yield(2);
+                expect(!applied && !editor._pendingFlowGraphEdit) << "the edit is dropped";
+                expect(std::ranges::any_of(ImGui::notifications, [](const ImGuiToast& toast) { return toast.getType() == ImGuiToastType::Warning; })) << "with a warning";
+            };
+        }
+
+        {
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "flowgraph", "An edit that reloads the flow graph while another context applies keeps the default context's values and that context applying with its live edits, and the blocks keep their names and places");
+            t->GuiFunc   = fitGuiFunc;
+
+            t->TestFunc = [](ImGuiTestContext* ctx) {
+                gState->reloadFromYamlString(std::string(kPlacedTwoChainsGraph));
+                gState->waitForScheduler(ctx);
+                gState->waitUntil(ctx, "the graph has blocks", [] { return gState->hasBlocks(); });
+                auto&      editor = gState->flowgraphPage.currentEditor();
+                const auto source = [] {
+                    auto& model = gState->dashboard->session.graphModel;
+                    return model.recursiveFindBlockByName("renamed").block != nullptr ? model.recursiveFindBlockByName("renamed").block : model.recursiveFindBlockByName("source").block;
+                };
+                const auto amplitude = [](const gr::property_map& settings) { return gr::getProperty<float>(settings, "amplitude").value_or(-1.f); };
+                const auto stored    = [&](const std::string& context) {
+                    const auto found = source()->storedSettings.find(context);
+                    return found != source()->storedSettings.end() && found->second.settings ? amplitude(*found->second.settings) : -1.f;
+                };
+                const auto activeAndLive = [&](const std::string& context, float value) {
+                    if (ImGui::GetFrameCount() % 30 == 0) {
+                        source()->getActiveContext();
+                        source()->ownerGraph->send(gr::message::Command::Get, source()->blockUniqueName, gr::block::property::kSetting, {});
+                    }
+                    return source()->activeContext.context == context && amplitude(source()->blockSettings) == value;
+                };
+                waitForSettledView(ctx, editor);
+                source()->setSetting("amplitude", gr::pmt::Value(1.f));
+                source()->addContext("calibration");
+                expect(gState->waitUntil(ctx, "the context is added", [&] { return stored("calibration") != -1.f; })) << fatal;
+                source()->setStoredSetting("calibration", "amplitude", gr::pmt::Value(5.f));
+                source()->setActiveContext({.context = "calibration", .time = 0});
+                expect(gState->waitUntil(ctx, "the context applies", [&] { return activeAndLive("calibration", 5.f); })) << fatal;
+                source()->setSetting("amplitude", gr::pmt::Value(6.f));
+                expect(gState->waitUntil(ctx, "a live edit applies", [&] { return activeAndLive("calibration", 6.f); })) << fatal;
+                source()->setSetting("name", gr::pmt::Value(std::string("renamed")));
+                expect(gState->waitUntil(ctx, "the block is renamed", [] { return gState->dashboard->session.graphModel.recursiveFindBlockByName("renamed").block != nullptr; })) << fatal;
+                const auto renamed = [] { return gState->dashboard->session.graphModel.recursiveFindBlockByName("renamed").block; };
+                ctx->MouseMoveToPos(nodeCentreOnScreen(editor, renamed()));
+                ctx->MouseDown(ImGuiMouseButton_Left);
+                ctx->MouseLiftDragThreshold(ImGuiMouseButton_Left);
+                ctx->MouseMoveToPos(nodeCentreOnScreen(editor, renamed()) + ImVec2{0.f, 120.f});
+                ctx->MouseUp(ImGuiMouseButton_Left);
+                waitForSettledView(ctx, editor);
+                const ImVec2 movedTo = editor.nodeRectInCanvas(*renamed()).Min;
+
+                editor.editFlowGraph("Undo nothing", [](gr::property_map&) -> std::expected<FlowgraphEditor::FlowGraphChange, std::string> { return FlowgraphEditor::FlowGraphChange::ApplyFile; });
+                FlowgraphEditor& reloaded = applyEditedGraph(ctx);
+                expect(gState->waitUntil(ctx, "the context applies again, with the live edit", [&] { return activeAndLive("calibration", 6.f); }));
+                expect(gState->dashboard->session.graphModel.recursiveFindBlockByName("renamed").block != nullptr && isLinked(source(), blockNamed("first"))) << "the block keeps its name and links";
+                expect(std::abs(reloaded.nodeRectInCanvas(*source()).Min.y - movedTo.y) <= 1.f) << "and the place it was moved to";
+                source()->getStoredSettings("");
+                source()->getStoredSettings("calibration");
+                expect(gState->waitUntil(ctx, "the stored values arrive", [&] { return stored("") != -1.f && stored("calibration") != -1.f; })) << fatal;
+                expect(eq(stored(""), 1.f)) << "the default context keeps its value";
+                expect(eq(stored("calibration"), 6.f)) << "and the other context its own, as last edited";
+                gState->stopScheduler();
+            };
+        }
+
+        {
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "flowgraph", "Ctrl+Z after a delete brings the block back linked and in its place, and Ctrl+Z again deletes it anew");
+            t->GuiFunc   = fitGuiFunc;
+
+            t->TestFunc = [](ImGuiTestContext* ctx) {
+                gState->reloadFromYamlString(std::string(kPlacedTwoChainsGraph));
+                gState->waitForScheduler(ctx);
+                gState->waitUntil(ctx, "the graph has blocks", [] { return gState->hasBlocks(); });
+                gState->flowgraphPage.undo.reset();
+                auto& editor = gState->flowgraphPage.currentEditor();
+                waitForSettledView(ctx, editor);
+                const ImRect placed = editor.nodeRectInCanvas(*blockNamed("other"));
+
+                clickInBlockContextMenu(ctx, editor, blockNamed("other"), "Delete this block");
+                const bool deleted = gState->waitUntil(ctx, "the block is deleted, and the delete can be undone", [] { return blockNamed("other") == nullptr && gState->flowgraphPage.undo.has_value() && gState->flowgraphPage.undo->label == "Undo delete"; });
+                expect(deleted) << fatal;
+                pressOnCanvas(ctx, editor, ImGuiMod_Ctrl | ImGuiKey_Z);
+                FlowgraphEditor& restoredIn = applyEditedGraph(ctx);
+                expect(blockNamed("other") != nullptr) << fatal << "the block is back";
+                expect(isLinked(blockNamed("source"), blockNamed("other"))) << "with its link";
+                expect(restoredIn.nodeRectInCanvas(*blockNamed("other")).Min == placed.Min) << "in its place";
+                expect(gState->flowgraphPage.undo.has_value() && gState->flowgraphPage.undo->label == "Redo delete") << fatal << "the undo can be undone";
+
+                pressOnCanvas(ctx, restoredIn, ImGuiMod_Ctrl | ImGuiKey_Z);
+                applyEditedGraph(ctx);
+                expect(blockNamed("other") == nullptr && blockNamed("first") != nullptr) << "the block is deleted again, the others stay";
+                gState->stopScheduler();
+            };
+        }
+
+        {
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "flowgraph", "Ctrl+Z after the run ended brings back the last sink deleted, without a redo");
+            t->GuiFunc   = fitGuiFunc;
+
+            t->TestFunc = [](ImGuiTestContext* ctx) {
+                gState->reloadFromYamlString(std::string(kPlacedTwoChainsGraph));
+                gState->waitForScheduler(ctx);
+                gState->waitUntil(ctx, "the graph has blocks", [] { return gState->hasBlocks(); });
+                gState->flowgraphPage.undo.reset();
+                auto& editor = gState->flowgraphPage.currentEditor();
+                waitForSettledView(ctx, editor);
+
+                clickInBlockContextMenu(ctx, editor, blockNamed("after"), "Delete this block");
+                expect(gState->waitUntil(ctx, "the sink is deleted, and the delete can be undone", [] { return blockNamed("after") == nullptr && gState->flowgraphPage.undo.has_value() && gState->flowgraphPage.undo->label == "Undo delete"; })) << fatal;
+                gState->stopScheduler();
+                expect(gState->waitUntil(ctx, "the run ends", [] { return gState->dashboard->session.state() == gr::lifecycle::State::STOPPED; })) << fatal;
+                pressOnCanvas(ctx, editor, ImGuiMod_Ctrl | ImGuiKey_Z);
+                applyEditedGraph(ctx);
+                expect(blockNamed("after") != nullptr) << fatal << "the sink is back, though the ended run no longer sent its file";
+                expect(isLinked(blockNamed("first"), blockNamed("after"))) << "with its link";
+                expect(!gState->flowgraphPage.undo.has_value()) << "no redo: the file to redo is unknown";
+                gState->stopScheduler();
+            };
+        }
+
+        {
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "flowgraph", "One undo brings back both blocks of a cut, and undoes a paste and a group, while a copy leaves the undo as it was and a removed link clears it");
+            t->GuiFunc   = fitGuiFunc;
+
+            t->TestFunc = [](ImGuiTestContext* ctx) {
+                gState->reloadFromYamlString(std::string(kPlacedTwoChainsGraph));
+                gState->waitForScheduler(ctx);
+                gState->waitUntil(ctx, "the graph has blocks", [] { return gState->hasBlocks(); });
+                gState->flowgraphPage.undo.reset();
+                auto& model = gState->dashboard->session.graphModel;
+                expect(gState->waitUntil(ctx, "the block types are known", [&model] { return !model.knownBlockTypes.empty(); })) << fatal;
+                auto& editor = gState->flowgraphPage.currentEditor();
+                waitForSettledView(ctx, editor);
+                const auto pressOnSelection = [ctx](FlowgraphEditor& shownEditor, std::initializer_list<const char*> names, ImGuiKeyChord keys) {
+                    ctx->MouseMoveToPos(findEmptySpotInFlowgraph(shownEditor));
+                    ctx->MouseClick(ImGuiMouseButton_Left);
+                    bool addToSelection = false;
+                    for (const char* name : names) {
+                        selectNode(ctx, shownEditor, blockNamed(name), std::exchange(addToSelection, true));
+                    }
+                    ctx->KeyPress(keys);
+                };
+                const auto undoLabel = [] { return gState->flowgraphPage.undo.transform([](const FlowGraphUndo& undo) { return undo.label; }).value_or("none"); };
+
+                pressOnSelection(editor, {"other"}, ImGuiMod_Ctrl | ImGuiKey_C);
+                expect(gState->waitUntil(ctx, "the clipboard holds the copy", [] { return std::string_view(ImGui::GetClipboardText()).contains("other"); })) << fatal;
+                expect(eq(undoLabel(), std::string("none"))) << "a copy changes nothing to undo";
+
+                pressOnSelection(editor, {"first", "other"}, ImGuiMod_Ctrl | ImGuiKey_X);
+                expect(gState->waitUntil(ctx, "the cut blocks are gone, and the cut can be undone", [&] { return blockNamed("first") == nullptr && blockNamed("other") == nullptr && undoLabel() == "Undo cut"; })) << fatal;
+                pressOnCanvas(ctx, editor, ImGuiMod_Ctrl | ImGuiKey_Z);
+                FlowgraphEditor& afterCut = applyEditedGraph(ctx);
+                expect(blockNamed("first") != nullptr && blockNamed("other") != nullptr) << fatal << "one undo brings back both";
+                expect(isLinked(blockNamed("source"), blockNamed("other")) && isLinked(blockNamed("first"), blockNamed("after"))) << "with their links";
+
+                expect(gState->waitUntil(ctx, "the reloaded graph knows its block types", [] { return !gState->dashboard->session.graphModel.knownBlockTypes.empty(); })) << fatal;
+                pressOnSelection(afterCut, {"other"}, ImGuiMod_Ctrl | ImGuiKey_V);
+                applyEditedGraph(ctx);
+                expect(blockNamed("other 2") != nullptr) << fatal;
+                expect(eq(undoLabel(), std::string("Undo paste")));
+                pressOnCanvas(ctx, gState->flowgraphPage.currentEditor(), ImGuiMod_Ctrl | ImGuiKey_Z);
+                FlowgraphEditor& afterPasteUndone = applyEditedGraph(ctx);
+                expect(blockNamed("other 2") == nullptr && blockNamed("other") != nullptr) << "the paste is undone";
+
+                pressOnSelection(afterPasteUndone, {"first", "other"}, ImGuiMod_Ctrl | ImGuiKey_G);
+                const bool grouped = gState->waitUntil(ctx, "the blocks are grouped, and the group can be undone", [&] { return blockNamed("first") != nullptr && blockNamed("first")->parentBlock != afterPasteUndone.rootBlock() && undoLabel() == "Undo group"; });
+                expect(grouped) << fatal;
+                pressOnCanvas(ctx, afterPasteUndone, ImGuiMod_Ctrl | ImGuiKey_Z);
+                FlowgraphEditor&    afterGroupUndone = applyEditedGraph(ctx);
+                const UiGraphBlock* undoneRoot       = afterGroupUndone.rootBlock();
+                expect(undoneRoot != nullptr) << fatal;
+                expect(blockNamed("first") != nullptr && blockNamed("first")->parentBlock == undoneRoot) << "the group is undone";
+
+                const auto& edges = undoneRoot->childEdges;
+                const auto  link  = std::ranges::find_if(edges, [](const UiGraphEdge& edge) { return edge.edgeDestinationPort != nullptr && edge.edgeDestinationPort->ownerBlock == blockNamed("after"); });
+                expect(link != edges.end()) << fatal;
+                afterGroupUndone.requestEdgeRemoval(*link);
+                expect(!gState->flowgraphPage.undo.has_value()) << "a removed link, which undo does not cover, clears it rather than be lost to it";
+                gState->stopScheduler();
+            };
+        }
+
+        {
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "flowgraph", "An open loop region duplicated with its frame and a block of it selected comes back once, whole, below the original");
+            t->GuiFunc   = fitGuiFunc;
+
+            t->TestFunc = [](ImGuiTestContext* ctx) {
+                gState->reloadFromYamlString(std::string(kLoopRegionGraph));
+                gState->waitForScheduler(ctx);
+                gState->waitUntil(ctx, "the graph has blocks", [] { return gState->hasBlocks(); });
+                auto& model = gState->dashboard->session.graphModel;
+                model.requestAvailableBlocksTypesUpdate();
+                expect(gState->waitUntil(ctx, "the block types are known", [&model] { return model.knownBlockTypes.contains("gr::basic::Loop"); })) << fatal;
+                auto& editor = gState->flowgraphPage.currentEditor();
+                waitForSettledView(ctx, editor);
+                ctx->MouseMoveToPos(findEmptySpotInFlowgraph(editor));
+                ctx->MouseClick(ImGuiMouseButton_Left);
+                selectNode(ctx, editor, blockNamed("region"));
+                selectNode(ctx, editor, blockNamed("body"), /*addToSelection*/ true);
+                ctx->KeyPress(ImGuiMod_Ctrl | ImGuiKey_D);
+                FlowgraphEditor&    duplicatedIn = applyEditedGraph(ctx);
+                const UiGraphBlock* copy         = blockNamed("region 2");
+                expect(copy != nullptr && regionHead(*copy) != nullptr) << fatal << "the region comes back with its head";
+                expect(std::ranges::contains(copy->childBlocks, std::string("body"), [](const auto& member) { return member->blockName; })) << "and with its body";
+                expect(blockNamed("body 2") == nullptr) << "a block inside the selected region is not copied twice";
+                const ImRect original   = duplicatedIn.nodeRectInCanvas(*blockNamed("region"));
+                const ImRect duplicated = duplicatedIn.nodeRectInCanvas(*copy);
+                expect(!original.Overlaps(duplicated) && duplicated.Min.y > original.Min.y) << std::format("the copy's frame ({}, {})-({}, {}) is clear of and below the original's ({}, {})-({}, {})", duplicated.Min.x, duplicated.Min.y, duplicated.Max.x, duplicated.Max.y, original.Min.x, original.Min.y, original.Max.x, original.Max.y);
+                captureScreenshot(*ctx, "//Fit Window");
+                gState->stopScheduler();
+            };
+        }
+
+        {
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "flowgraph", "A region folds into one block from its frame's button without moving other blocks, and opens inline again from its menu after a save and reload");
+            t->GuiFunc   = fitGuiFunc;
+
+            t->TestFunc = [](ImGuiTestContext* ctx) {
+                gState->reloadFromYamlString(std::string(kLoopRegionGraph));
+                gState->waitForScheduler(ctx);
+                gState->waitUntil(ctx, "the graph has blocks", [] { return gState->hasBlocks(); });
+                auto& editor = gState->flowgraphPage.currentEditor();
+                waitForSettledView(ctx, editor);
+                const auto isFolded           = [&] { return gr::getProperty<bool>(blockNamed("region")->blockSettings, "ui_constraints", "folded").value_or(false); };
+                const auto linksOnRegionPorts = [&] { return std::ranges::count_if(canvasLinks(gState->currentRootBlock()), [&](const CanvasLink& link) { return link.source->ownerBlock == blockNamed("region") || link.sink->ownerBlock == blockNamed("region"); }); };
+                expect(!isFolded() && eq(linksOnRegionPorts(), 0)) << fatal << "a region opens inline by default";
+
+                const ImVec2 sourceBefore = editor.nodeRectInCanvas(*blockNamed("source")).Min;
+                const ImVec2 afterBefore  = editor.nodeRectInCanvas(*blockNamed("after")).Min;
+                const ImRect frame        = editor.nodeRectInCanvas(*blockNamed("region"));
+                const ImVec4 nodePadding  = ax::NodeEditor::GetStyle().NodePadding;
+                ctx->MouseMoveToPos(ax::NodeEditor::CanvasToScreen(frame.Min + ImVec2{nodePadding.x + 4.f, nodePadding.y + 6.f}));
+                ctx->Yield();
+                ctx->MouseClick(ImGuiMouseButton_Left);
+                expect(gState->waitUntil(ctx, "the region is folded", isFolded)) << fatal;
+                waitForSettledView(ctx, editor);
+                expect(editor._editPaneContext.selectedBlock() == nullptr) << "the fold button does not select the region";
+                expect(eq(linksOnRegionPorts(), 2)) << "a folded region's links end on its own ports";
+                expect(std::ranges::none_of(canvasLinks(gState->currentRootBlock()), [&](const CanvasLink& link) { return link.source->ownerBlock->parentBlock == blockNamed("region") || link.sink->ownerBlock->parentBlock == blockNamed("region"); })) << "no link of its blocks is drawn";
+                expect(ImLengthSqr(editor.nodeRectInCanvas(*blockNamed("source")).Min - sourceBefore) < 1.f && ImLengthSqr(editor.nodeRectInCanvas(*blockNamed("after")).Min - afterBefore) < 1.f) << "folding moves no other block";
+                captureScreenshot(*ctx, "Fit Window");
+
+                const std::string& grc = gState->dashboard->session.graphModel.localFlowgraphGrc;
+                ctx->SetRef("");
+                ctx->ItemClick("**/Local - YAML");
+                expect(gState->waitUntil(ctx, "the saved graph holds the fold state", [&grc] { return grc.contains("folded: !!bool true"); })) << fatal;
+                const std::string saved = grc;
+                ctx->ItemClick("**/Local");
+                gState->reloadFromYamlString(saved);
+                gState->waitForScheduler(ctx);
+                gState->waitUntil(ctx, "the reloaded graph has blocks", [&] { return gState->hasBlocks() && blockNamed("region") != nullptr; });
+                waitForSettledView(ctx, editor);
+                expect(isFolded()) << fatal << "the region is still folded after a reload";
+
+                clickInBlockContextMenu(ctx, editor, blockNamed("region"), "Open inline");
+                ctx->SetRef("");
+                expect(gState->waitUntil(ctx, "the region is open again", [&] { return !isFolded(); })) << fatal;
+                waitForSettledView(ctx, editor);
+                expect(eq(linksOnRegionPorts(), 0)) << "an open region's outside links end on its blocks again";
+                expectNoOutsideBlockOnFrame(editor, gState->currentRootBlock(), *blockNamed("region"));
+                gState->stopScheduler();
+            };
+        }
+
+        {
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "flowgraph", "On a phone, a tap on a region's fold button folds it and a long-press opens it inline again");
+            t->GuiFunc   = phoneGuiFunc;
+
+            t->TestFunc = [](ImGuiTestContext* ctx) {
+                gState->reloadFromYamlString(std::string(kLoopRegionGraph));
+                gState->waitForScheduler(ctx);
+                gState->waitUntil(ctx, "the graph has blocks", [] { return gState->hasBlocks(); });
+                auto& editor = gState->flowgraphPage.currentEditor();
+                waitForSettledView(ctx, editor);
+                ImGuiIO&          io       = ImGui::GetIO();
+                const auto        previous = io.MouseSource;
+                gr::on_scope_exit restore  = [&io, previous] { io.AddMouseSourceEvent(previous); };
+                UiGraphBlock*     region   = gState->dashboard->session.graphModel.recursiveFindBlockByName("region").block;
+                const auto        isFolded = [&] { return gr::getProperty<bool>(region->blockSettings, "ui_constraints", "folded").value_or(false); };
+
+                const ImRect frame       = editor.nodeRectInCanvas(*region);
+                const ImVec4 nodePadding = ax::NodeEditor::GetStyle().NodePadding;
+                ctx->MouseMoveToPos(ax::NodeEditor::CanvasToScreen(frame.Min + ImVec2{nodePadding.x + 4.f, nodePadding.y + 6.f}));
+                io.AddMouseSourceEvent(ImGuiMouseSource_TouchScreen);
+                ctx->MouseClick(ImGuiMouseButton_Left);
+                expect(gState->waitUntil(ctx, "a tap on the fold button folds the region", isFolded)) << fatal;
+                waitForSettledView(ctx, editor);
+                captureScreenshot(*ctx, "//Test Window");
+
+                io.AddMouseSourceEvent(ImGuiMouseSource_TouchScreen);
+                clickInBlockContextMenu(ctx, editor, region, "Open inline"); // a long-press arrives as a right click
+                expect(gState->waitUntil(ctx, "the long-press menu opens the region inline", [&] { return !isFolded(); })) << fatal;
+                gState->stopScheduler();
+            };
+        }
+
+        {
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "flowgraph", "A case region shows one lane per branch, holding the blocks between the head's out and next ports of that branch");
+            t->GuiFunc   = fitGuiFunc;
+
+            t->TestFunc = [](ImGuiTestContext* ctx) {
+                gState->reloadFromYamlString(R"(blocks:
+  - id: "gr::basic::SignalGenerator<float32>"
+    parameters:
+      name: "values"
+  - id: "gr::basic::SignalGenerator<uint32>"
+    parameters:
+      name: "selector"
+      signal_type: "Const"
+  - id: "SUBGRAPH"
+    parameters:
+      name: "switch"
+      compute_domain: "host"
+    scheduler:
+      id: "gr::DeviceGroup"
+    graph:
+      blocks:
+        - id: "gr::basic::Case<float32>"
+          parameters:
+            name: "case"
+            n_branches: !!uint32 2
+        - id: "gr::testing::Copy<float32>"
+          parameters:
+            name: "first"
+        - id: "gr::testing::Copy<float32>"
+          parameters:
+            name: "secondA"
+        - id: "gr::testing::Copy<float32>"
+          parameters:
+            name: "secondB"
+      connections:
+        - [case, "out#0", first, in]
+        - [first, out, case, "next#0"]
+        - [case, "out#1", secondA, in]
+        - [secondA, out, secondB, in]
+        - [secondB, out, case, "next#1"]
+      exported_ports:
+        - [case, INPUT, in, in]
+        - [case, INPUT, select, select]
+        - [case, OUTPUT, result, result]
+  - id: "gr::testing::Copy<float32>"
+    parameters:
+      name: "after"
+connections:
+  - [values, out, switch, in]
+  - [selector, out, switch, select]
+  - [switch, result, after, in]
+)");
+                gState->waitForScheduler(ctx);
+                gState->waitUntil(ctx, "the graph has blocks", [] { return gState->hasBlocks(); });
+                waitForSettledView(ctx, gState->flowgraphPage.currentEditor());
+                const UiGraphBlock& root   = gState->currentRootBlock();
+                const auto          region = std::ranges::find(root.childBlocks, std::string("switch"), [](const auto& child) { return child->blockName; });
+                expect(region != root.childBlocks.end()) << fatal;
+                const auto namesOf  = [](const std::vector<const UiGraphBlock*>& branch) { return branch | std::views::transform([](const UiGraphBlock* member) { return member->blockName; }) | std::ranges::to<std::vector>(); };
+                const auto branches = branchesOf(**region) | std::views::transform(namesOf) | std::ranges::to<std::vector>();
+                expect(branches == std::vector<std::vector<std::string>>{{"first"}, {"secondA", "secondB"}}) << fatal << "each lane holds its branch's blocks in signal order";
+                auto&        editor   = gState->flowgraphPage.currentEditor();
+                const auto   rectOf   = [&](std::string_view name) { return editor.nodeRectInCanvas(**std::ranges::find(region->get()->childBlocks, name, [](const auto& member) { return std::string_view(member->blockName); })); };
+                const ImRect first    = rectOf("first");
+                const ImRect secondA  = rectOf("secondA");
+                const ImRect secondB  = rectOf("secondB");
+                const ImRect caseHead = rectOf("case");
+                expect(std::abs(secondA.Min.y - secondB.Min.y) < 1.f && secondA.Max.x < secondB.Min.x) << "a branch's blocks sit in one row, in signal order";
+                expect(first.Max.y < secondA.Min.y && secondA.Min.y - first.Max.y < 3.f * ImGui::GetFontSize()) << std::format("the second branch's row follows the first one's closely, with room for its tab: {} px, font {} px", secondA.Min.y - first.Max.y, ImGui::GetFontSize());
+                expect(caseHead.Max.x < first.Min.x && caseHead.Max.x < secondA.Min.x) << "the head sits left of its branches";
+                expectNoOutsideBlockOnFrame(editor, root, **region);
+                captureScreenshot(*ctx, "Fit Window");
+                gState->stopScheduler();
+            };
+        }
+
+        {
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "flowgraph", "A loop's body is edited on the canvas: a block dropped on its link joins it, a nudge keeps it there, a drag out of the frame takes it out and rejoins the chain, a delete rejoins it and Ctrl+Z restores it, and a link out of the body is exported");
+            t->GuiFunc   = fitGuiFunc;
+
+            t->TestFunc = [](ImGuiTestContext* ctx) {
+                gState->reloadFromYamlString(std::string(kEditableRegionsGraph));
+                gState->waitForScheduler(ctx);
+                gState->waitUntil(ctx, "the graph has blocks", [] { return gState->hasBlocks(); });
+                gState->flowgraphPage.undo.reset();
+                FlowgraphEditor* editor = &gState->flowgraphPage.currentEditor();
+                waitForSettledView(ctx, *editor);
+                const auto dragNodeTo = [ctx, &editor](const char* name, ImVec2 targetOnScreen) {
+                    ctx->MouseMoveToPos(nodeCentreOnScreen(*editor, blockNamed(name)));
+                    ctx->MouseDown(ImGuiMouseButton_Left);
+                    ctx->MouseLiftDragThreshold(ImGuiMouseButton_Left);
+                    ctx->MouseMoveToPos(targetOnScreen);
+                    ctx->MouseUp(ImGuiMouseButton_Left);
+                    ctx->Yield(2);
+                };
+                const auto isMemberOfRegion = [](const char* name) { return blockNamed(name)->parentBlock == blockNamed("region"); };
+
+                const ImRect aInCanvas    = editor->nodeRectInCanvas(*blockNamed("a"));
+                const float  aHeight      = ax::NodeEditor::CanvasToScreen(aInCanvas.Max).y - ax::NodeEditor::CanvasToScreen(aInCanvas.Min).y;
+                const ImVec2 betweenAandB = (nodeCentreOnScreen(*editor, blockNamed("a")) + nodeCentreOnScreen(*editor, blockNamed("b"))) * 0.5f - ImVec2{0.f, .3f * aHeight}; // off the link's line
+                dragNodeTo("spare", betweenAandB);
+                editor = &applyEditedGraph(ctx);
+                expect(isMemberOfRegion("spare")) << fatal << "the block dropped on the link joins the loop";
+                expect(isLinked(blockNamed("a"), blockNamed("spare")) && isLinked(blockNamed("spare"), blockNamed("b"))) << "between the blocks of the link it was dropped on";
+                expect(gState->flowgraphPage.undo.has_value() && gState->flowgraphPage.undo->label == "Undo move in");
+
+                dragNodeTo("spare", nodeCentreOnScreen(*editor, blockNamed("spare")) + ImVec2{6.f, 4.f});
+                ctx->Yield(10);
+                expect(!gState->graphToApply.has_value() && isMemberOfRegion("spare")) << "a nudge inside the frame keeps the block in the loop";
+
+                const ImRect frame = editor->nodeRectInCanvas(*blockNamed("region"));
+                dragNodeTo("spare", ax::NodeEditor::CanvasToScreen(ImVec2{frame.GetCenter().x, frame.Max.y + frame.GetHeight()}));
+                editor = &applyEditedGraph(ctx);
+                expect(!isMemberOfRegion("spare")) << fatal << "dragged clearly out of its frame, the block leaves the loop";
+                expect(isLinked(blockNamed("a"), blockNamed("b"))) << "and its neighbours are linked again";
+
+                clickInBlockContextMenu(ctx, *editor, blockNamed("a"), "Delete this block");
+                editor = &applyEditedGraph(ctx);
+                expect(blockNamed("a") == nullptr && isLinked(blockNamed("loop"), blockNamed("b"))) << fatal << "the head feeds b in place of the deleted block";
+                pressOnCanvas(ctx, *editor, ImGuiMod_Ctrl | ImGuiKey_Z);
+                editor = &applyEditedGraph(ctx);
+                expect(blockNamed("a") != nullptr && isLinked(blockNamed("loop"), blockNamed("a")) && isLinked(blockNamed("a"), blockNamed("b"))) << "Ctrl+Z brings the block back into the chain";
+
+                dragPinToPin(ctx, *editor, &blockNamed("b")->_outputPorts.front(), &blockNamed("spare")->_inputPorts.front());
+                editor = &applyEditedGraph(ctx);
+                expect(isLinked(blockNamed("region"), blockNamed("spare"))) << "a link out of the body runs through a port of the region";
+                expect(blockNamed("region")->exportedOutputPorts.contains(blockNamed("b")->blockUniqueName)) << "which exports b's output";
+
+                dragPinToPin(ctx, *editor, &blockNamed("loop")->_outputPorts.front(), &blockNamed("spare")->_inputPorts.front());
+                ctx->Yield(10);
+                expect(!gState->graphToApply.has_value()) << "a head's port does not link out of its region";
+
+                clickInBlockContextMenu(ctx, *editor, blockNamed("a"), "Cut (Ctrl+X)");
+                editor = &applyEditedGraph(ctx);
+                expect(blockNamed("a") == nullptr && isLinked(blockNamed("loop"), blockNamed("b"))) << fatal << "a cut rejoins the chain as a delete does";
+                const auto clipboard = gr::pmt::yaml::deserialize(ImGui::GetClipboardText());
+                expect(clipboard.has_value() && clipboard->value_or<gr::Tensor<gr::pmt::Value>>("blocks", {}).size() == 1UZ) << std::format("and leaves the block on the clipboard: {}", ImGui::GetClipboardText());
+                gState->stopScheduler();
+            };
+        }
+
+        {
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "flowgraph", "On a phone, a block moves into an open loop and out again from its menu");
+            t->GuiFunc   = [](ImGuiTestContext* ctx) {
+                LookAndFeel::mutableInstance()._isTouchscreenPrimaryPointer = true;
+                phoneGuiFunc(ctx);
+            };
+
+            t->TestFunc = [](ImGuiTestContext* ctx) {
+                gr::on_scope_exit restore = [] { LookAndFeel::mutableInstance().readTouchscreenDevices(); };
+                gState->reloadFromYamlString(std::string(kEditableRegionsGraph));
+                gState->waitForScheduler(ctx);
+                gState->waitUntil(ctx, "the graph has blocks", [] { return gState->hasBlocks(); });
+                FlowgraphEditor* editor = &gState->flowgraphPage.currentEditor();
+                waitForSettledView(ctx, *editor);
+
+                clickInBlockContextMenu(ctx, *editor, blockNamed("spare"), "Move into region");
+                editor = &applyEditedGraph(ctx);
+                expect(blockNamed("spare")->parentBlock == blockNamed("region")) << fatal << "the block joins the loop";
+                expect(isLinked(blockNamed("b"), blockNamed("spare")) && isLinked(blockNamed("spare"), blockNamed("loop"))) << "on its return link";
+
+                clickInBlockContextMenu(ctx, *editor, blockNamed("spare"), "Move out of the region");
+                editor = &applyEditedGraph(ctx);
+                expect(blockNamed("spare")->parentBlock != blockNamed("region")) << "and leaves it again";
+                expect(isLinked(blockNamed("b"), blockNamed("loop"))) << "the return link joined again";
+                gState->stopScheduler();
+            };
+        }
+
+        {
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "flowgraph", "Holding Space over a group peeks into it without selecting or changing anything, Shift keeps the loupe until Esc, and a click inside enters the group");
+            t->GuiFunc   = fitGuiFunc;
+            t->TestFunc  = [](ImGuiTestContext* ctx) {
+                gState->reloadFromYamlString(std::string(kGroupToPeekGraph));
+                gState->waitForScheduler(ctx);
+                gState->waitUntil(ctx, "the graph has blocks", [] { return gState->hasBlocks(); });
+                FlowgraphEditor& editor = gState->flowgraphPage.currentEditor();
+                waitForSettledView(ctx, editor);
+                ctx->MouseMoveToPos(findEmptySpotInFlowgraph(editor)); // after a reload, the test's canvas takes keys only once clicked
+                ctx->MouseClick(ImGuiMouseButton_Left);
+                const std::vector<std::string> selectedBefore = editor.selectedBlockUniqueNames();
+                const gr::property_map         settingsBefore = blockNamed("filters")->blockSettings;
+
+                ctx->MouseMoveToPos(nodeCentreOnScreen(editor, blockNamed("filters")));
+                ctx->KeyDown(ImGuiKey_Space);
+                expect(gState->waitUntil(ctx, "holding Space opens the loupe", [&] { return editor._peek.has_value() && editor._peek->blockUniqueName == blockNamed("filters")->blockUniqueName && !editor._peek->pinned; })) << fatal;
+                ctx->Yield(3);
+                captureScreenshot(*ctx, "//Fit Window");
+                expect(ctx->ItemExists("//##peek loupe/##peek interior")) << "the loupe shows the interior";
+                ctx->KeyUp(ImGuiKey_Space);
+                expect(gState->waitUntil(ctx, "releasing Space closes it", [&] { return !editor._peek.has_value(); }));
+                expect(editor.selectedBlockUniqueNames() == selectedBefore) << "peeking selects nothing";
+                expect(blockNamed("filters")->blockSettings == settingsBefore && !editor._pendingFlowGraphEdit.has_value()) << "and changes nothing";
+
+                ctx->MouseMoveToPos(nodeCentreOnScreen(editor, blockNamed("filters")));
+                ctx->KeyDown(ImGuiMod_Shift);
+                ctx->KeyPress(ImGuiKey_Space);
+                ctx->KeyUp(ImGuiMod_Shift);
+                expect(gState->waitUntil(ctx, "Shift-Space keeps the loupe", [&] { return editor._peek.has_value() && editor._peek->pinned; })) << fatal;
+                ctx->KeyPress(ImGuiKey_Escape);
+                expect(gState->waitUntil(ctx, "Esc closes it", [&] { return !editor._peek.has_value(); }));
+                expect(eq(gState->flowgraphPage.editorCount(), 1UZ)) << "before anything else Esc does";
+
+                clickInBlockContextMenu(ctx, editor, blockNamed("filters"), "Peek (hold Space)");
+                expect(gState->waitUntil(ctx, "the menu keeps the loupe open", [&] { return editor._peek.has_value() && editor._peek->pinned; })) << fatal;
+                ctx->Yield(2);
+                ctx->ItemClick("//##peek loupe/##peek interior");
+                expect(gState->waitUntil(ctx, "a click inside enters the group", [] { return gState->flowgraphPage.editorCount() == 2UZ; }));
+                gState->stopScheduler();
+            };
+        }
+
+        {
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "flowgraph", "Holding Space over a block shows its signal through a hidden sink that goes on release, Shift-Space over a link keeps that one signal until Esc, and neither changes the graph or its undo");
+            t->GuiFunc   = fitGuiFunc;
+            t->TestFunc  = [](ImGuiTestContext* ctx) {
+                gState->reloadFromYamlString(std::string(kPlacedTwoChainsGraph));
+                gState->waitForScheduler(ctx);
+                gState->waitUntil(ctx, "the graph has blocks", [] { return gState->hasBlocks(); });
+                FlowgraphEditor& editor = gState->flowgraphPage.currentEditor();
+                UiGraphModel&    model  = gState->dashboard->session.graphModel;
+                waitForSettledView(ctx, editor);
+                ctx->MouseMoveToPos(findEmptySpotInFlowgraph(editor)); // after a reload, the test's canvas takes keys only once clicked
+                ctx->MouseClick(ImGuiMouseButton_Left);
+                const bool hadUndo             = editor.undo->has_value();
+                const auto previewBlocks       = [&model] { return gatherAllGraphPreviewBlocks(model); };
+                const auto showsSignal         = [&](std::span<const std::string> portNames) { return editor.graphPreviews->peek.has_value() && editor.graphPreviews->peek->chart != nullptr && std::ranges::equal(editor.graphPreviews->peek->portNames, portNames); };
+                const auto everySinkHasSamples = [&editor](std::size_t nSignals) { return peekReceivesEverySignal(editor, nSignals); };
+
+                ctx->MouseMoveToPos(nodeCentreOnScreen(editor, blockNamed("source")));
+                ctx->KeyDown(ImGuiKey_Space);
+                expect(gState->waitUntil(ctx, "holding Space over a block shows its signal", [&] { return editor._peek.has_value() && showsSignal({}); })) << fatal;
+                expect(!previewBlocks().empty() && std::ranges::all_of(previewBlocks(), &UiGraphBlock::isHidden)) << "through a hidden sink, left out of a saved graph";
+                expect(gState->waitUntil(ctx, "samples of the block's signal arrive in the loupe", [&] { return everySinkHasSamples(1UZ); }));
+                ctx->Yield(3);
+                captureScreenshot(*ctx, "//Fit Window");
+                ctx->KeyUp(ImGuiKey_Space);
+                expect(gState->waitUntil(ctx, "releasing Space closes the peek and removes its sink", [&] { return !editor._peek.has_value() && !editor.graphPreviews->peek.has_value() && previewBlocks().empty(); }));
+
+                const auto link = std::ranges::find_if(gState->currentRootBlock().childEdges, [](const UiGraphEdge& edge) { return edge.edgeSourcePort->ownerBlock->blockName == "source" && edge.edgeDestinationPort->ownerBlock->blockName == "first"; });
+                expect(link != gState->currentRootBlock().childEdges.end() && editor._linkPaths.contains(std::addressof(*link))) << fatal;
+                const std::vector<ImVec2>& path   = editor._linkPaths.at(std::addressof(*link));
+                const std::size_t          middle = path.size() / 2UZ;
+                editor.makeCurrent();
+                ctx->MouseMoveToPos(ax::NodeEditor::CanvasToScreen(.5f * (path[middle - 1UZ] + path[middle])));
+                ctx->KeyDown(ImGuiMod_Shift);
+                ctx->KeyPress(ImGuiKey_Space);
+                ctx->KeyUp(ImGuiMod_Shift);
+                const std::vector<std::string> outPort{"out"};
+                expect(gState->waitUntil(ctx, "Shift-Space over a link keeps a peek of its one signal", [&] { return editor._peek.has_value() && editor._peek->pinned && showsSignal(outPort); })) << fatal;
+                expect(gState->waitUntil(ctx, "and its samples arrive", [&] { return everySinkHasSamples(1UZ); }));
+                ctx->Yield(3);
+                captureScreenshot(*ctx, "//Fit Window");
+                ctx->KeyPress(ImGuiKey_Escape);
+                expect(gState->waitUntil(ctx, "Esc closes it and removes its sink", [&] { return !editor._peek.has_value() && previewBlocks().empty(); }));
+                expect(editor.undo->has_value() == hadUndo && !editor._pendingFlowGraphEdit.has_value()) << "peeking leaves the undo as it was";
+
+                {
+                    gr::on_scope_exit restore   = [previous = gAppState.graphPreviewStyle] { gAppState.graphPreviewStyle = previous; };
+                    gAppState.graphPreviewStyle = GraphPreviewStyle::Disabled;
+                    ctx->MouseMoveToPos(nodeCentreOnScreen(editor, blockNamed("source")));
+                    ctx->KeyDown(ImGuiKey_Space);
+                    expect(gState->waitUntil(ctx, "with graph previews off, a peek still shows the signal", [&] { return showsSignal({}) && everySinkHasSamples(1UZ); }));
+                    ctx->KeyUp(ImGuiKey_Space);
+                    expect(gState->waitUntil(ctx, "and its sink goes on release", [&] { return !editor._peek.has_value() && previewBlocks().empty(); }));
+                }
+                gState->stopScheduler();
+            };
+        }
+
+        {
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "flowgraph", "With zoom into groups on, zooming in past the closest view enters the group under the pointer and zooming out past the farthest leaves it");
+            t->GuiFunc   = fitGuiFunc;
+            t->TestFunc  = [](ImGuiTestContext* ctx) {
+                gr::on_scope_exit restore = [] { gAppState.zoomIntoGroups = false; };
+                gState->reloadFromYamlString(std::string(kGroupToPeekGraph));
+                gState->waitForScheduler(ctx);
+                gState->waitUntil(ctx, "the graph has blocks", [] { return gState->hasBlocks(); });
+                const auto& flowgraph    = LookAndFeel::instance().flowgraph;
+                const auto  scaleOf      = [](const FlowgraphEditor& editor) { return imw::node_editor::toEditorContextInternal(editor._editorPtr)->GetView().Scale; };
+                const auto  wheelToLimit = [&](FlowgraphEditor& editor, float direction, std::string_view which) { // notches apart, as a hand turns the wheel
+                    const auto atLimit = [&] { return direction > 0.f ? scaleOf(editor) >= .99f * flowgraph.maximumZoom : scaleOf(editor) <= 1.01f * flowgraph.minimumZoom; };
+                    for (int notch = 0; notch < 30 && !atLimit(); ++notch) {
+                        ctx->MouseWheelY(direction);
+                        ctx->SleepNoSkip(.25f, .05f);
+                    }
+                    expect(atLimit()) << which << " within 30 notches";
+                };
+                FlowgraphEditor& root = gState->flowgraphPage.currentEditor();
+                waitForSettledView(ctx, root);
+                ctx->MouseMoveToPos(findEmptySpotInFlowgraph(root));
+                ctx->MouseClick(ImGuiMouseButton_Left);
+                ctx->MouseMoveToPos(nodeCentreOnScreen(root, blockNamed("filters")));
+                wheelToLimit(root, 1.f, "the closest view");
+
+                ctx->MouseWheelY(1.f);
+                ctx->Yield(3);
+                expect(eq(gState->flowgraphPage.editorCount(), 1UZ)) << "with the setting off, the closest view stays";
+
+                gAppState.zoomIntoGroups = true;
+                ctx->KeyDown(ImGuiMod_Shift);
+                ctx->KeyPress(ImGuiKey_Space);
+                ctx->KeyUp(ImGuiMod_Shift);
+                expect(gState->waitUntil(ctx, "the loupe is kept", [&] { return root._peek.has_value() && root._peek->pinned; })) << fatal;
+                ctx->Yield(2);
+                ctx->MouseMove("//##peek loupe/##peek interior");
+                ctx->MouseWheelY(1.f);
+                ctx->Yield(3);
+                expect(eq(gState->flowgraphPage.editorCount(), 1UZ)) << "the wheel over the loupe in front enters nothing";
+                ctx->KeyPress(ImGuiKey_Escape);
+                ctx->MouseMoveToPos(nodeCentreOnScreen(root, blockNamed("filters")));
+                ctx->SleepNoSkip(.5f, .1f);
+                ctx->MouseWheelY(1.f);
+                expect(gState->waitUntil(ctx, "one more step enters the group", [] { return gState->flowgraphPage.editorCount() == 2UZ; })) << fatal;
+                FlowgraphEditor& inner = gState->flowgraphPage.currentEditor();
+                waitForSettledView(ctx, inner);
+                ctx->MouseMoveToPos(findEmptySpotInFlowgraph(inner));
+                wheelToLimit(inner, -1.f, "the farthest view");
+                expect(eq(gState->flowgraphPage.editorCount(), 2UZ)) << "zooming out to the farthest view stays inside";
+                ctx->SleepNoSkip(.5f, .1f); // a pause before the next level
+                ctx->MouseWheelY(-1.f);
+                expect(gState->waitUntil(ctx, "one more step leaves it", [] { return gState->flowgraphPage.editorCount() == 1UZ; }));
+                gState->stopScheduler();
+            };
+        }
+
+        {
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "flowgraph", "On a phone, the menu peeks into a folded loop, its passes shown, until a tap outside");
+            t->GuiFunc   = [](ImGuiTestContext* ctx) {
+                LookAndFeel::mutableInstance()._isTouchscreenPrimaryPointer = true;
+                phoneGuiFunc(ctx);
+            };
+            t->TestFunc = [](ImGuiTestContext* ctx) {
+                gr::on_scope_exit restore = [] { LookAndFeel::mutableInstance().readTouchscreenDevices(); };
+                std::string       graph(kLoopRegionGraph);
+                graph.replace(graph.find("compute_domain: \"host\""), std::string_view("compute_domain: \"host\"").size(), "compute_domain: \"host\"\n      ui_constraints: { folded: true }");
+                gState->reloadFromYamlString(graph);
+                gState->waitForScheduler(ctx);
+                gState->waitUntil(ctx, "the graph has blocks", [] { return gState->hasBlocks(); });
+                FlowgraphEditor& editor = gState->flowgraphPage.currentEditor();
+                waitForSettledView(ctx, editor);
+                clickInBlockContextMenu(ctx, editor, blockNamed("region"), "Peek (hold Space)");
+                expect(gState->waitUntil(ctx, "the loupe opens, kept", [&] { return editor._peek.has_value() && editor._peek->pinned; })) << fatal;
+                expect(gState->waitUntil(ctx, "the loupe shows the loop's passes", [&] { return regionHead(*blockNamed("region")) != nullptr && gr::getProperty<gr::Size_t>(regionHead(*blockNamed("region"))->blockSettings, "n_passes").has_value(); }));
+                ctx->Yield(3);
+                captureScreenshot(*ctx, "//Test Window");
+                ctx->MouseMoveToPos(findEmptySpotInFlowgraph(editor));
+                ctx->MouseClick(ImGuiMouseButton_Left);
+                expect(gState->waitUntil(ctx, "a tap outside closes it", [&] { return !editor._peek.has_value(); }));
+                gState->stopScheduler();
+            };
+        }
+
+        {
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "flowgraph", "Links from three outputs of one block draw as one bus marked 3, into one block always and to several blocks while they run together, the mark draws them apart and together again and the graph keeps that, and one output feeding three inputs stays plain links");
+            t->GuiFunc   = fitGuiFunc;
+            t->TestFunc  = [](ImGuiTestContext* ctx) {
+                gState->reloadFromYamlString(std::string(kBusGraph));
+                gState->waitForScheduler(ctx);
+                gState->waitUntil(ctx, "the graph has blocks", [] { return gState->hasBlocks(); });
+                FlowgraphEditor& editor     = gState->flowgraphPage.currentEditor();
+                const auto       blockNamed = [](std::string_view name) {
+                    const auto found = std::ranges::find_if(gState->blocks(), [name](const auto& block) { return block->blockName == name; });
+                    return found == gState->blocks().end() ? nullptr : found->get();
+                };
+                const auto busFrom = [&](std::string_view name) -> const FlowgraphEditor::LinkBus* {
+                    const auto links = canvasLinks(gState->currentRootBlock());
+                    if (!editor._routedLinks || editor._routedLinks->routes.size() != links.size()) {
+                        return nullptr;
+                    }
+                    const auto found = std::ranges::find_if(editor._routedLinks->buses, [&](const FlowgraphEditor::LinkBus& bus) { return links[bus.links.front()].source->ownerBlock->blockName == name; });
+                    return found == editor._routedLinks->buses.end() ? nullptr : &*found;
+                };
+                const auto isMerged = [&] { return busFrom("split") != nullptr && !busFrom("split")->isExpanded; };
+                waitForSettledView(ctx, editor);
+                editor.makeCurrent();
+                editor.fitIntoView(*editor.rootBlock()); // a stored layout is shown as placed
+                ctx->Yield(2);
+                waitForSettledView(ctx, editor);
+                expect(gState->waitUntil(ctx, "split's three links run as one bus", isMerged)) << fatal;
+                expect(eq(busFrom("split")->signalCount, 3UZ)) << "of three signals";
+                expect(ge(busFrom("split")->trunk.size(), 2UZ)) << "with a trunk drawn from the joint";
+                expect(busFrom("fan") == nullptr) << "one output's fan-out is one signal, no bus";
+                expect(busFrom("spread") == nullptr) << "links drawn straight to three far blocks share no run, no bus";
+                expect(busFrom("mix") != nullptr && busFrom("mix")->links.size() == 3UZ) << "of four links, the three into one block are a bus and the one leaving early is not";
+                captureScreenshot(*ctx, "//Fit Window");
+                {
+                    LookAndFeel::Flowgraph& flowgraph = LookAndFeel::mutableInstance().flowgraph;
+                    gr::on_scope_exit       restore   = [&flowgraph, style = flowgraph.linkStyle] { flowgraph.linkStyle = style; };
+                    flowgraph.linkStyle               = LinkStyle::Angled;
+                    expect(gState->waitUntil(ctx, "angled links to three far blocks run together as one bus", [&] { return busFrom("spread") != nullptr && busFrom("spread")->trunk.size() >= 2UZ; }));
+                    captureScreenshot(*ctx, "//Fit Window");
+                }
+
+                const auto clickMark = [&] {
+                    editor.makeCurrent();
+                    ctx->MouseMoveToPos(ax::NodeEditor::CanvasToScreen(busFrom("split")->mark));
+                    ctx->MouseClick(ImGuiMouseButton_Left);
+                };
+                clickMark();
+                expect(gState->waitUntil(ctx, "a click on the mark draws the links apart, a mark left at the source", [&] { return busFrom("split") != nullptr && busFrom("split")->isExpanded; }));
+                clickMark();
+                expect(gState->waitUntil(ctx, "a second click merges them again", isMerged));
+
+                const auto splitLinks = gState->currentRootBlock().childEdges | std::views::filter([](const UiGraphEdge& edge) { return edge.edgeSourcePort->ownerBlock->blockName == "split"; }) | std::views::transform([](const UiGraphEdge& edge) { return ax::NodeEditor::LinkId(&edge); }) | std::ranges::to<std::vector>();
+                expect(eq(splitLinks.size(), 3UZ)) << fatal;
+                editor.makeCurrent();
+                ax::NodeEditor::SelectLink(splitLinks.front(), false);
+                expect(gState->waitUntil(ctx, "selecting one link of the bus selects all three", [&] {
+                    editor.makeCurrent();
+                    return std::ranges::all_of(splitLinks, [](ax::NodeEditor::LinkId link) { return ax::NodeEditor::IsLinkSelected(link); });
+                }));
+                editor.makeCurrent();
+                ax::NodeEditor::ClearSelection();
+
+                clickMark();
+                expect(gState->waitUntil(ctx, "drawn apart before saving", [&] { return busFrom("split") != nullptr && busFrom("split")->isExpanded; })) << fatal;
+                const std::string& grc = gState->dashboard->session.graphModel.localFlowgraphGrc;
+                ctx->SetRef("");
+                ctx->ItemClick("**/Local - YAML");
+                expect(gState->waitUntil(ctx, "the saved graph holds the expanded links", [&grc] { return grc.contains("links_expanded: !!bool true"); })) << fatal;
+                const std::string saved = grc;
+                ctx->ItemClick("**/Local");
+                gState->reloadFromYamlString(saved);
+                gState->waitForScheduler(ctx);
+                gState->waitUntil(ctx, "the reloaded graph has blocks", [&] { return gState->hasBlocks() && blockNamed("split") != nullptr; });
+                waitForSettledView(ctx, editor);
+                expect(gState->waitUntil(ctx, "split's links are still drawn apart after a reload", [&] { return busFrom("split") != nullptr && busFrom("split")->isExpanded; }));
+                gState->stopScheduler();
+            };
+        }
+
+        {
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "flowgraph", "An open loop asks its head for the passes it runs while shown, and an open case for the branch it runs, which a constant selector names and a square-wave one changes");
+            t->GuiFunc   = fitGuiFunc;
+
+            t->TestFunc = [](ImGuiTestContext* ctx) {
+                gState->reloadFromYamlString(std::string(kEditableRegionsGraph));
+                gState->waitForScheduler(ctx);
+                gState->waitUntil(ctx, "the graph has blocks", [] { return gState->hasBlocks(); });
+                const auto   settingOf  = [](const char* block, const char* key) { return gr::getProperty<gr::Size_t>(blockNamed(block)->blockSettings, key); };
+                const double shownSince = ImGui::GetTime();
+                const auto   refreshed  = [shownSince](const char* head) { return blockNamed(head)->settingsSinceSeconds > shownSince; };
+                expect(gState->waitUntil(ctx, "the loop's live state is asked for and arrives", [&] { return refreshed("loop") && settingOf("loop", "n_passes").value_or(0U) > 0U; })) << fatal;
+                expect(le(settingOf("loop", "n_passes").value_or(0U), gr::Size_t{2U})) << "at most the loop's two passes per value";
+                expect(constantBranchOf(*blockNamed("choose")) == std::optional{0UZ}) << "the case's constant selector marks branch 0 as the one it runs";
+                expect(gState->waitUntil(ctx, "the case's head is asked for the branch it runs, and names it", [&] { return refreshed("case") && settingOf("case", "active_branch").value_or(gr::Size_t{99U}) == 0U; }));
+                UiGraphBlock* selector = gState->dashboard->session.graphModel.recursiveFindBlockByName("selector").block;
+                selector->setSetting("signal_type", gr::pmt::Value(std::string("Square")));
+                selector->setSetting("amplitude", gr::pmt::Value(.5f));
+                selector->setSetting("offset", gr::pmt::Value(.5f));
+                selector->setSetting("frequency", gr::pmt::Value(2.));
+                std::set<gr::Size_t> branchesRun;
+                expect(gState->waitUntil(ctx, "a square-wave selector has the case run both branches in turn, and the head names each", [&] {
+                    if (const auto running = settingOf("case", "active_branch")) {
+                        branchesRun.insert(*running);
+                    }
+                    return branchesRun.contains(0U) && branchesRun.contains(1U);
+                }));
+                captureScreenshot(*ctx, "//Fit Window");
+                gState->stopScheduler();
+            };
+        }
+
+        {
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "flowgraph", "On a phone, an open region GR4 refused rings an alarm and taps its bell for the reason, and a refused block inside rings on its own");
+            t->GuiFunc   = [](ImGuiTestContext* ctx) {
+                LookAndFeel::mutableInstance()._isTouchscreenPrimaryPointer = true;
+                phoneGuiFunc(ctx);
+            };
+
+            t->TestFunc = [](ImGuiTestContext* ctx) {
+                gr::on_scope_exit restore         = [] { LookAndFeel::mutableInstance().readTouchscreenDevices(); };
+                const double      kMidRingSeconds = .9;
+                gState->reloadFromYamlString(std::string(kEditableRegionsGraph));
+                gState->waitForScheduler(ctx);
+                gState->waitUntil(ctx, "the graph has blocks", [] { return gState->hasBlocks(); });
+                FlowgraphEditor* editor = &gState->flowgraphPage.currentEditor();
+                waitForSettledView(ctx, *editor);
+                auto&      model  = gState->dashboard->session.graphModel;
+                const auto refuse = [&model](std::string_view name) {
+                    UiGraphBlock* refused = model.recursiveFindBlockByName(std::string(name)).block;
+                    const auto    owner   = refused != nullptr ? ownersFor(*refused) : std::nullopt;
+                    expect(owner.has_value()) << fatal;
+                    model.sendMessage(replaceBlockMessage(*owner, *refused, "gr::testing::NoSuchBlock<float32>"));
+                    return refused;
+                };
+                UiGraphBlock* region = refuse("region");
+                expect(gState->waitUntil(ctx, "GR4's refusal marks the region", [region] { return !region->errorText.empty(); })) << fatal;
+                region->errorSinceSeconds = ImGui::GetTime() - kMidRingSeconds;
+                ctx->Yield(2);
+                captureScreenshot(*ctx, "//Test Window");
+                ImGui::notifications.clear();
+                clickCanvasItem(ctx, *editor, std::format("**/###alarm {}", region->blockUniqueName).c_str());
+                const bool toldReason = std::ranges::any_of(ImGui::notifications, [region](const ImGuiToast& toast) { return std::string_view(toast.getContent()).contains(region->errorText); });
+                expect(toldReason) << "tapping the bell tells the reason";
+                editor->selectBlock(*region);
+                expect(region->errorText.empty()) << "selecting the region clears its alarm";
+
+                UiGraphBlock* member = refuse("a");
+                expect(gState->waitUntil(ctx, "GR4's refusal marks the region's block", [member] { return !member->errorText.empty(); })) << fatal;
+                expect(region->errorText.empty()) << "the open region keeps its own colour";
+                member->errorSinceSeconds = ImGui::GetTime() - kMidRingSeconds;
+                ctx->Yield(2);
+                captureScreenshot(*ctx, "//Test Window");
+                ImGui::notifications.clear();
+                gState->stopScheduler();
+            };
+        }
+
+        {
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "flowgraph", "A case region's title adds a pass-through branch, the cross on a lane removes it with its blocks, and the canvas menu adds a new loop");
+            t->GuiFunc   = fitGuiFunc;
+
+            t->TestFunc = [](ImGuiTestContext* ctx) {
+                gState->reloadFromYamlString(std::string(kEditableRegionsGraph));
+                gState->waitForScheduler(ctx);
+                gState->waitUntil(ctx, "the graph has blocks", [] { return gState->hasBlocks(); });
+                auto& model = gState->dashboard->session.graphModel;
+                expect(gState->waitUntil(ctx, "the block types are known", [&model] { return model.knownBlockTypes.contains("gr::testing::Copy"); })) << fatal;
+                FlowgraphEditor* editor = &gState->flowgraphPage.currentEditor();
+                waitForSettledView(ctx, *editor);
+                clickCanvasItem(ctx, *editor, std::format("**/###add branch {}", blockNamed("choose")->blockUniqueName).c_str());
+                editor = &applyEditedGraph(ctx);
+                expect(eq(branchesOf(*blockNamed("choose")).size(), 3UZ)) << fatal << "a third branch";
+                expect(blockNamed("branch 2") != nullptr && isLinked(blockNamed("case"), blockNamed("branch 2"))) << "passing its value on";
+                captureScreenshot(*ctx, "//Fit Window");
+
+                editor->makeCurrent();
+                const UiGraphBlock* firstOfLane1 = blockNamed("x1");
+                const ImRect        lane1        = editor->nodeRectInCanvas(*firstOfLane1);
+                ImFont*             font         = LookAndFeel::instance().fontSmall();
+                const float         margin       = LookAndFeel::instance().flowgraph.pinWidth + font->LegacySize;
+                const ImVec2        titleAt      = ImVec2{lane1.Min.x - .5f * margin + .25f * margin, lane1.Min.y - .5f * margin - font->LegacySize};
+                const ImVec2        crossAt      = titleAt + ImVec2{font->CalcTextSizeA(font->LegacySize, FLT_MAX, 0.f, "branch 1").x + .5f * margin + .5f * font->LegacySize, .5f * font->LegacySize};
+                ctx->MouseMoveToPos(ax::NodeEditor::CanvasToScreen(crossAt));
+                ctx->MouseClick(ImGuiMouseButton_Left);
+                editor = &applyEditedGraph(ctx);
+                expect(blockNamed("x1") == nullptr) << "the lane's block goes with it";
+                expect(eq(branchesOf(*blockNamed("choose")).size(), 2UZ)) << "two branches stay";
+
+                ctx->MouseMoveToPos(findEmptySpotInFlowgraph(*editor));
+                ctx->MouseClick(ImGuiMouseButton_Right);
+                ctx->Yield();
+                const ImGuiID canvasMenuId = frontmostPopupId();
+                expect(canvasMenuId != 0u) << fatal << "the canvas has a menu";
+                ctx->SetRef(canvasMenuId);
+                ctx->ItemClick("Add region");
+                expect(gState->waitUntil(ctx, "the region submenu is open", [canvasMenuId] { return frontmostPopupId() != 0 && frontmostPopupId() != canvasMenuId; })) << fatal;
+                ctx->SetRef(frontmostPopupId());
+                ctx->ItemClick("Loop");
+                ctx->SetRef("//Fit Window");
+                editor             = &applyEditedGraph(ctx);
+                const auto newLoop = std::ranges::find(shownGraph(*editor).childBlocks, std::string("loop"), [](const auto& child) { return child->blockName; });
+                expect(newLoop != shownGraph(*editor).childBlocks.end() && regionHead(**newLoop) != nullptr) << "the canvas menu adds a complete loop";
+                gState->stopScheduler();
+            };
+        }
+
+        for (const bool onPhone : {false, true}) {
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "flowgraph", onPhone ? "On a phone, lanes per context show as tabs titled by their contexts, light the lane of the latest context, edit all alike lanes at once, and add a lane for the next context, which a block moved in starts and a rename retitles" : "lanes per context show as tabs titled by their contexts, light the lane of the latest context, edit all alike lanes at once, and add a lane for the next context, which a block moved in starts and a rename retitles");
+            t->GuiFunc   = fitGuiFunc;
+            if (onPhone) {
+                t->GuiFunc = [](ImGuiTestContext* ctx) {
+                    LookAndFeel::mutableInstance()._isTouchscreenPrimaryPointer = true;
+                    phoneGuiFunc(ctx);
+                };
+            }
+            t->TestFunc = [](ImGuiTestContext* ctx) {
+                gr::on_scope_exit restore = [] { LookAndFeel::mutableInstance().readTouchscreenDevices(); };
+                gState->reloadFromYamlString(R"(blocks:
+  - id: gr::basic::ClockSource
+    parameters: { name: clock, sample_rate: 1000, chunk_size: 20, n_samples_max: 0, do_zero_order_hold: true, repeat_period: !!uint64 400000000, tag_times: !!uint64 [10000000, 200000000], tag_values: !!str ["CMD/A", "CMD/B"] }
+  - { id: gr::basic::SignalGenerator<float32>, parameters: { name: source, sample_rate: 1000, signal_type: Const, amplitude: 1 } }
+  - id: SUBGRAPH
+    parameters: { name: beams }
+    graph:
+      blocks:
+        - { id: "gr::basic::Demux<float32, 0, gr::basic::Routing::context>", parameters: { name: demux, contexts: !!str [A, B] } }
+        - id: "gr::blocks::math::MultiplyConst<float32, std::multiplies<float32>>"
+          parameters: { name: "gain·A", value: 1 }
+          ctx_parameters: [ { "gr:context": A, "gr:ctx_time": !!uint64 0, parameters: { value: 2 } } ]
+        - id: "gr::blocks::math::MultiplyConst<float32, std::multiplies<float32>>"
+          parameters: { name: "gain·B", value: 1 }
+          ctx_parameters: [ { "gr:context": B, "gr:ctx_time": !!uint64 0, parameters: { value: 2 } } ]
+      connections:
+        - [demux, "out#0", "gain·A", in]
+        - [demux, "out#1", "gain·B", in]
+      exported_ports:
+        - [demux, INPUT, in, in]
+        - ["gain·A", OUTPUT, out, "out·A"]
+        - ["gain·B", OUTPUT, out, "out·B"]
+  - { id: gr::testing::AtomicCountingSink<float32>, parameters: { name: sinkA } }
+  - { id: gr::testing::AtomicCountingSink<float32>, parameters: { name: sinkB } }
+  - { id: "gr::blocks::math::MultiplyConst<float32, std::multiplies<float32>>", parameters: { name: trim, value: 1 } }
+connections:
+  - [clock, out, source, clk]
+  - [source, out, beams, in]
+  - [beams, "out·A", sinkA, in]
+  - [beams, "out·B", sinkB, in]
+dashboard: { sources: [], plots: [] }
+)");
+                gState->waitForScheduler(ctx);
+                gState->waitUntil(ctx, "the graph has blocks", [] { return gState->hasBlocks(); });
+                FlowgraphEditor& editor = gState->flowgraphPage.currentEditor();
+                waitForSettledView(ctx, editor);
+                const auto isDrawnFrom   = [](const char* block) { return std::ranges::any_of(canvasLinks(*gState->flowgraphPage.currentEditor().rootBlock()), [block](const CanvasLink& link) { return link.source->ownerBlock == blockNamed(block); }); };
+                const auto isFed         = [](const char* block) { return std::ranges::any_of(canvasLinks(*gState->flowgraphPage.currentEditor().rootBlock()), [block](const CanvasLink& link) { return link.sink->ownerBlock == blockNamed(block); }); };
+                const auto drawnFromInto = [](const char* sink) -> const UiGraphBlock* {
+                    const auto links = canvasLinks(*gState->flowgraphPage.currentEditor().rootBlock());
+                    const auto into  = std::ranges::find(links, blockNamed(sink), [](const CanvasLink& link) { return link.sink->ownerBlock; });
+                    return into == links.end() ? nullptr : into->source->ownerBlock;
+                };
+                const auto valueOf = [](const char* block) { return gr::getProperty<float>(blockNamed(block)->blockSettings, "value").value_or(0.f); };
+                expect(gState->waitUntil(ctx, "the lanes show as one row", [&] { return isDrawnFrom("gain\u00b7A") && !isDrawnFrom("gain\u00b7B"); })) << fatal << "alike lanes are tabs of one row, lane A shown";
+                const std::string region = blockNamed("beams")->blockUniqueName;
+                expect(editor._laneButtons.contains(std::format("{} tab 0", region)) && editor._laneButtons.contains(std::format("{} tab 1", region))) << "a tab for each context";
+                expect(drawnFromInto("sinkB") == blockNamed("gain\u00b7A")) << "the hidden lane B's outside link is drawn from the shown lane's result";
+                const UiGraphBlock* head = regionHead(*blockNamed("beams"));
+                expect(gState->waitUntil(ctx, "the shown region asks its Demux for the latest context and its unmatched samples", [head] { return !head->liveContext.context.empty() && head->blockSettings.contains("n_before_first_context_runs"); })) << "lit and counted while shown";
+                const char* window = LookAndFeel::instance()._isTouchscreenPrimaryPointer ? "//Test Window" : "//Fit Window";
+                captureScreenshot(*ctx, window);
+
+                const auto appliesOwnContext = [](const char* block, const char* context) {
+                    UiGraphBlock* lane = gState->dashboard->session.graphModel.recursiveFindBlockByName(block).block;
+                    if (ImGui::GetFrameCount() % 10 == 0) {
+                        lane->getActiveContext();
+                    }
+                    return lane->activeContext.context == context;
+                };
+                expect(gState->waitUntil(ctx, "each lane applies its own context", [&] { return appliesOwnContext("gain\u00b7A", "A") && appliesOwnContext("gain\u00b7B", "B"); })) << fatal;
+                gState->waitUntil(ctx, "the meta information of the setting is known", [] { return blockNamed("gain\u00b7A")->blockSettingsMetaInformation.contains("value"); });
+                openBlockPanel(ctx, editor, gState->dashboard->session.graphModel.recursiveFindBlockByName("gain\u00b7A").block);
+                const ImGuiWindow* settings = blockPanelWindow("Settings");
+                expect(settings != nullptr) << fatal;
+                expect(editor._editPaneContext.editsReachAlike) << "a lane's block starts on editing all alike lanes";
+                ctx->SetRef("//BlockControlsPanel");
+                ctx->ScrollToBottom(settings->ID); // the value is the block's last setting
+                ctx->ItemClick("**/##parameter_value", ImGuiMouseButton_Right);
+                ctx->KeyCharsReplaceEnter("7");
+                expect(gState->waitUntil(ctx, "each lane's block takes the value", [&] { return valueOf("gain\u00b7A") == 7.f && valueOf("gain\u00b7B") == 7.f; })) << "a value edited on the shown lane reaches the hidden one";
+                const auto storedValueOf = [](const char* block, const char* context) {
+                    UiGraphBlock* lane = gState->dashboard->session.graphModel.recursiveFindBlockByName(block).block;
+                    if (ImGui::GetFrameCount() % 10 == 0) {
+                        lane->getStoredSettings(context);
+                    }
+                    const auto stored = lane->storedSettings.find(context);
+                    return stored == lane->storedSettings.end() || !stored->second.settings ? 0.f : gr::getProperty<float>(*stored->second.settings, "value").value_or(0.f);
+                };
+                expect(gState->waitUntil(ctx, "each lane stores the value in its own context", [&] { return storedValueOf("gain\u00b7A", "A") == 7.f && storedValueOf("gain\u00b7B", "B") == 7.f; })) << "lane A's edit is stored for A, lane B's for B";
+                editor._editPaneContext.setSelectedBlock(nullptr, nullptr);
+                ctx->Yield(2);
+
+                ctx->SetRef(window);
+                clickCanvasItem(ctx, editor, std::format("**/###add branch {}", region).c_str());
+                FlowgraphEditor& grown = applyEditedGraph(ctx);
+                expect(gState->waitUntil(ctx, "a third lane appears", [] { return blockNamed("gain\u00b7C") != nullptr && laneContextsOf(*regionHead(*blockNamed("beams"))).size() == 3UZ; })) << fatal << "'+ lane' adds lane C, a copy of the shown lane";
+                waitForSettledView(ctx, grown);
+                captureScreenshot(*ctx, window);
+
+                const auto laneNames = [] { return branchesOf(*blockNamed("beams")) | std::views::transform([](const auto& lane) { return lane | std::views::transform(&UiGraphBlock::blockName) | std::ranges::to<std::vector<std::string>>(); }) | std::ranges::to<std::vector>(); };
+                clickInBlockContextMenu(ctx, grown, blockNamed("trim"), "Move into beams");
+                FlowgraphEditor& movedIn = applyEditedGraph(ctx);
+                expect(gState->waitUntil(ctx, "the moved block joins the lanes", [] { return blockNamed("trim") != nullptr && blockNamed("trim")->parentBlock == blockNamed("beams"); })) << fatal;
+                expect(std::ranges::equal(laneNames(), std::vector<std::vector<std::string>>{{"trim", "gain\u00b7A"}, {"gain\u00b7B"}, {"gain\u00b7C"}})) << "it starts the shown lane only, the tabbed ones linked as before";
+
+                clickInOpenRegionMenu(ctx, movedIn, *blockNamed("beams"), "Rename lane B...");
+                expect(gState->waitUntil(ctx, "the rename asks for the context", [] { return frontmostPopupId() != 0; })) << fatal;
+                ctx->SetRef(frontmostPopupId());
+                ctx->ItemInputValue("##Input", "Z");
+                ctx->ItemClick("OK");
+                ctx->SetRef(window);
+                FlowgraphEditor& renamed = applyEditedGraph(ctx);
+                expect(gState->waitUntil(ctx, "lane B runs Z", [] { return blockNamed("gain\u00b7Z") != nullptr; })) << fatal;
+                expect(std::ranges::equal(laneContextsOf(*regionHead(*blockNamed("beams"))), std::vector<std::string>{"A", "Z", "C"})) << "the lane's tab and context retitled";
+                expect(drawnFromInto("sinkB") != nullptr) << "its result still linked outside";
+
+                const auto titleButton = [](const char* button) { return std::format("**/###{} {}", button, blockNamed("beams")->blockUniqueName); }; // a rebuild names the region afresh
+                clickCanvasItem(ctx, renamed, titleButton("stack").c_str());
+                expect(gState->waitUntil(ctx, "side by side, each lane in a row of its own", [&] { return isFed("gain\u00b7Z") && isFed("gain\u00b7C") && renamed._relayout == FlowgraphEditor::Relayout::Idle; })) << fatal;
+                waitForSettledView(ctx, renamed);
+                const float buttonLeft   = canvasItemRect(ctx, titleButton("add branch").c_str()).Min.x;
+                const auto  countsNoLane = [] { return gr::getProperty<gr::Size_t>(regionHead(*blockNamed("beams"))->blockSettings, "n_unknown_context_runs").value_or(0U) > 0U; };
+                expect(gState->waitUntil(ctx, "the runs of B, which no lane takes, are counted", countsNoLane)) << fatal;
+                ctx->Yield(2);
+                expect(eq(canvasItemRect(ctx, titleButton("add branch").c_str()).Min.x, buttonLeft)) << "the count leaves the title's buttons in place";
+                clickCanvasItem(ctx, renamed, titleButton("add branch").c_str());
+                FlowgraphEditor& sideBySide = applyEditedGraph(ctx);
+                expect(gState->waitUntil(ctx, "a fourth lane shows beside the others, for B, the letter the rename freed", [&] { return blockNamed("gain\u00b7B") != nullptr && isFed("gain\u00b7B") && sideBySide._relayout == FlowgraphEditor::Relayout::Idle; })) << fatal;
+                waitForSettledView(ctx, sideBySide);
+                const std::array laneBlocks{"demux", "trim", "gain\u00b7A", "gain\u00b7Z", "gain\u00b7C", "trim\u00b7B", "gain\u00b7B"};
+                for (const auto [i, first] : std::views::zip(std::views::iota(0UZ), laneBlocks)) {
+                    for (const char* second : laneBlocks | std::views::drop(static_cast<std::ptrdiff_t>(i + 1))) {
+                        expect(!sideBySide.nodeRectInCanvas(*blockNamed(first)).Overlaps(sideBySide.nodeRectInCanvas(*blockNamed(second)))) << std::format("{} and {} do not overlap side by side", first, second);
+                    }
+                }
+                for (const auto [i, frame] : std::views::zip(std::views::iota(0UZ), sideBySide._laneFrames)) {
+                waitForSettledView(ctx, renamed);
+                    expect(std::ranges::none_of(sideBySide._laneFrames | std::views::drop(static_cast<std::ptrdiff_t>(i + 1)), [&frame](const ImRect& other) { return frame.Overlaps(other); })) << std::format("lane frame {} overlaps no later one", i);
+                }
+                expect(eq(sideBySide._laneFrames.size(), 4UZ)) << "a frame for each lane";
+                captureScreenshot(*ctx, window);
+                gState->stopScheduler();
+            };
+        }
+
+        for (const bool onPhone : {false, true}) {
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "flowgraph", onPhone ? "On a phone, a case's alike branches show as one row, a value edited there reaches each of them, and unstack shows each in a row of its own" : "a case's alike branches show as one row, a value edited there reaches each of them, and unstack shows each in a row of its own");
+            t->GuiFunc   = fitGuiFunc;
+            if (onPhone) {
+                t->GuiFunc = [](ImGuiTestContext* ctx) {
+                    LookAndFeel::mutableInstance()._isTouchscreenPrimaryPointer = true;
+                    phoneGuiFunc(ctx);
+                };
+            }
+
+            t->TestFunc = [](ImGuiTestContext* ctx) {
+                gr::on_scope_exit restore = [] { LookAndFeel::mutableInstance().readTouchscreenDevices(); };
+                gState->reloadFromYamlString(std::string(kStackedCaseGraph));
+                gState->waitForScheduler(ctx);
+                gState->waitUntil(ctx, "the graph has blocks", [] { return gState->hasBlocks(); });
+                FlowgraphEditor& editor = gState->flowgraphPage.currentEditor();
+                waitForSettledView(ctx, editor);
+                const auto isDrawn = [](const char* block) { return std::ranges::any_of(canvasLinks(*gState->flowgraphPage.currentEditor().rootBlock()), [block](const CanvasLink& link) { return link.sink->ownerBlock == blockNamed(block); }); };
+                const auto valueOf = [](const char* block) { return gr::getProperty<float>(blockNamed(block)->blockSettings, "value").value_or(0.f); };
+                expect(isDrawn("g0") && !isDrawn("g1") && !isDrawn("g2") && !isDrawn("g4") && !isDrawn("g5") && isDrawn("c3")) << fatal << "g0's row stands for branches 0, 1, 2, 4 and 5, c3's for branch 3";
+                const UiGraphBlock* region       = blockNamed("choose");
+                const auto          returnOfH0   = std::ranges::find_if(region->childEdges, [](const UiGraphEdge& edge) { return edge.edgeSourcePort != nullptr && edge.edgeSourcePort->ownerBlock == blockNamed("h0") && edge.edgeDestinationPort != nullptr && edge.edgeDestinationPort->portName == "next#0"; });
+                const auto          drawnReturn  = returnOfH0 == region->childEdges.end() ? editor._linkPaths.end() : editor._linkPaths.find(std::addressof(*returnOfH0));
+                ImRect              aroundRegion = editor.nodeRectInCanvas(*region);
+                aroundRegion.Expand(LookAndFeel::instance().fontSmall()->LegacySize * 4.f);
+                expect(drawnReturn != editor._linkPaths.end() && !drawnReturn->second.empty() && std::ranges::all_of(drawnReturn->second, [&aroundRegion](ImVec2 point) { return aroundRegion.Contains(point); })) << "h0's return into the head is drawn around the drawn rows, not around the stacked-away ones";
+                const char* window = LookAndFeel::instance()._isTouchscreenPrimaryPointer ? "//Test Window" : "//Fit Window";
+                captureScreenshot(*ctx, window);
+
+                gState->waitUntil(ctx, "the meta information of the setting is known", [] { return blockNamed("g0")->blockSettingsMetaInformation.contains("value"); });
+                openBlockPanel(ctx, editor, gState->dashboard->session.graphModel.recursiveFindBlockByName("g0").block);
+                const ImGuiWindow* settings = blockPanelWindow("Settings");
+                expect(settings != nullptr) << fatal;
+                const auto typeValue = [&](const char* value) {
+                    ctx->SetRef("//BlockControlsPanel");
+                    for (float scrolled = 0.f; !ctx->ItemExists("**/##parameter_value") && scrolled <= settings->ScrollMax.y; scrolled += .5f * settings->Size.y) { // a short panel submits only the rows in view
+                        ctx->ScrollToY(settings->ID, scrolled);
+                    }
+                    ctx->ItemClick("**/##parameter_value", ImGuiMouseButton_Right);
+                    ctx->KeyCharsReplaceEnter(value);
+                };
+                typeValue("4");
+                expect(gState->waitUntil(ctx, "g0 takes the value", [&] { return valueOf("g0") == 4.f; })) << fatal;
+                expect(valueOf("g1") == 2.f && valueOf("g2") == 3.f) << "by default, a value edited on the shown tab's g0 changes g0 alone";
+                ctx->SetRef(blockPanelWindow("Settings")->ID);
+                ctx->ItemClick("**/Edit all alike branches");
+                typeValue("5");
+                expect(gState->waitUntil(ctx, "each tab's block takes the value", [&] { return valueOf("g0") == 5.f && valueOf("g1") == 5.f && valueOf("g2") == 5.f && valueOf("g4") == 5.f && valueOf("g5") == 5.f; })) << "with 'Edit all alike branches', it reaches the same block of each tab";
+                const auto hasContext = [](const char* block) { return std::ranges::contains(blockNamed(block)->contexts, std::string("calibration"), &UiGraphBlock::ContextTime::context); };
+                const auto applies    = [](const char* block) { return blockNamed(block)->activeContext.context == "calibration"; };
+                ctx->SetRef(blockPanelWindow("Settings")->ID);
+                ctx->ItemClick("\uf0fe");
+                ctx->SetRef("//Add Context");
+                ctx->ItemClick("##contextName");
+                ctx->KeyCharsReplace("calibration");
+                ctx->ItemClick("Ok");
+                expect(gState->waitUntil(ctx, "each stacked branch stores the new context", [&] { return hasContext("g0") && hasContext("g1") && hasContext("g5"); })) << "a context added on the row reaches each branch";
+                ctx->SetRef(blockPanelWindow("Settings")->ID);
+                ctx->ItemClick("Activate");
+                expect(gState->waitUntil(ctx, "each stacked branch applies it", [&] { return applies("g0") && applies("g1") && applies("g2") && applies("g4") && applies("g5"); })) << "and Activate switches each of them";
+                ctx->SetRef(window);
+                editor._editPaneContext.setSelectedBlock(nullptr, nullptr);
+                ctx->Yield(2);
+                const auto clickStackToggle     = [&] { clickCanvasItem(ctx, editor, std::format("**/###stack {}", blockNamed("choose")->blockUniqueName).c_str()); };
+                const auto returnLinksKeepClear = [&](std::string_view mode) {
+                    const float  stub    = LookAndFeel::instance().flowgraph.angledLinkStub - 1.f; // a node's position is drawn rounded to whole units
+                    const ImRect frame   = editor.nodeRectInCanvas(*blockNamed("choose"));
+                    const ImRect content = editor._regionContents.at(blockNamed("choose")->blockUniqueName);
+                    for (const auto& [edge, path] : editor._linkPaths | std::views::filter([](const auto& entry) { return entry.first->edgeDestinationPort->portName.starts_with("next") && entry.second.size() == 6UZ; })) {
+                        const auto between = std::span(path).subspan(1UZ, 4UZ);
+                        expect(std::ranges::all_of(between, [&](const ImVec2& corner) { return corner.x >= frame.Min.x + stub && corner.x <= frame.Max.x - stub && corner.y <= frame.Max.y - stub; })) << std::format("{}: a return link stays a stub inside the region", mode);
+                        expect(between[0].x >= content.Max.x + stub && between[1].y >= content.Max.y + stub) << std::format("{}: and a stub right of and below its lanes and blocks", mode);
+                    }
+                };
+                const auto drawnHeadPorts = [&](std::string_view prefix) { return std::ranges::count_if(editor._pinPivots, [&](const auto& entry) { return entry.first->ownerBlock == blockNamed("case") && entry.first->portName.starts_with(prefix); }); };
+                const auto headPortOf     = [](std::string_view name) { return &*std::ranges::find(blockNamed("case")->_outputPorts, name, &UiGraphPort::portName); };
+                returnLinksKeepClear("as tabs");
+                expect(eq(drawnHeadPorts("out#"), 2) && eq(drawnHeadPorts("next#"), 2)) << "as tabs the head draws one port into and one back from each row";
+                const float tabbedHeadHeight = editor.nodeRectInCanvas(*blockNamed("case")).GetHeight();
+                clickStackToggle();
+                expect(gState->waitUntil(ctx, "side by side, each branch shows in a row of its own, laid out anew", [&] { return isDrawn("g1") && isDrawn("g2") && editor._relayout == FlowgraphEditor::Relayout::Idle; })) << "side by side";
+                ctx->Yield(3);
+                const std::array rowBlocks{"case", "selector", "g0", "g1", "g2", "c3", "g4", "g5", "h0", "h1", "h2", "h4", "h5"};
+                for (const auto [i, first] : std::views::zip(std::views::iota(0UZ), rowBlocks)) {
+                    for (const char* second : rowBlocks | std::views::drop(static_cast<std::ptrdiff_t>(i + 1))) {
+                        expect(!editor.nodeRectInCanvas(*blockNamed(first)).Overlaps(editor.nodeRectInCanvas(*blockNamed(second)))) << std::format("{} and {} do not overlap side by side", first, second);
+                    }
+                }
+                expect(editor._editPaneContext.stackTwinsOf(*blockNamed("g1")).empty()) << "and an edit reaches only its own branch";
+                returnLinksKeepClear("side by side");
+                expect(eq(drawnHeadPorts("out#"), 6) && eq(drawnHeadPorts("next#"), 6)) << "side by side one port into and one back from each branch";
+                expect(editor.nodeRectInCanvas(*blockNamed("case")).GetHeight() > tabbedHeadHeight) << "and the head measured anew, taller";
+                captureScreenshot(*ctx, window);
+                editor._editPaneContext.setSelectedBlock(nullptr, nullptr);
+                waitForSettledView(ctx, editor);
+                captureScreenshot(*ctx, window);
+                clickStackToggle();
+                expect(gState->waitUntil(ctx, "alike branches show as tabs again", [&] { return !isDrawn("g1"); })) << fatal << "as tabs";
+                editor._editPaneContext.setSelectedBlock(nullptr, nullptr);
+                ctx->Yield(3);
+                const ImVec2 g0At         = editor.nodeRectInCanvas(*blockNamed("g0")).Min;
+                const auto   selectBranch = [&](float branch) { gState->dashboard->session.graphModel.send(gr::message::Command::Set, blockNamed("selector")->blockUniqueName, gr::block::property::kSetting, {{"amplitude", branch}}); };
+                selectBranch(4.f);
+                expect(gState->waitUntil(ctx, "the selector's new branch is shown", [&] { return isDrawn("g4") && !isDrawn("g0"); })) << fatal << "the tab shown follows the selector";
+                ctx->Yield(2);
+                expect(editor.nodeRectInCanvas(*blockNamed("g4")).Min == g0At) << "in the place of the blocks of the tab shown before";
+                selectBranch(0.f);
+                expect(gState->waitUntil(ctx, "branch 0 is shown again", [&] { return isDrawn("g0"); })) << fatal;
+
+                const auto isInRegion  = [](const char* block) { return blockNamed(block) != nullptr && blockNamed(block)->parentBlock == blockNamed("choose"); };
+                const auto moveOut     = [](const char* block) { return regionMoveOutOf(*blockNamed(block), 0.f, 0.f); };
+                const auto clickButton = [ctx](FlowgraphEditor& shownEditor, const std::string& name) {
+                    const auto button = shownEditor._laneButtons.find(std::format("{} {}", blockNamed("choose")->blockUniqueName, name));
+                    expect(button != shownEditor._laneButtons.end()) << fatal << std::format("the lane draws '{}'", name);
+                    shownEditor.makeCurrent();
+                    ctx->MouseMoveToPos(ax::NodeEditor::CanvasToScreen(button->second.GetCenter()));
+                    ctx->MouseClick(ImGuiMouseButton_Left);
+                };
+                editor._editPaneContext.setSelectedBlock(gState->dashboard->session.graphModel.recursiveFindBlockByName("g0").block, &gState->dashboard->session.graphModel);
+                editor.requestFocusOnBlock(blockNamed("g0")->blockUniqueName); // beside the panel the selection opens
+                waitForSettledView(ctx, editor);
+                const ImRect headBefore = editor.nodeRectInCanvas(*blockNamed("case"));
+                const ImVec2 out0At     = editor._pinPivots.at(headPortOf("out#0"));
+                clickButton(editor, "tab 2");
+                expect(gState->waitUntil(ctx, "tab 2 is shown", [&] { return isDrawn("g2") && !isDrawn("g0"); })) << fatal << "a tab shows its branch's blocks";
+                ctx->Yield(2);
+                expect(editor.nodeRectInCanvas(*blockNamed("case")).GetHeight() == headBefore.GetHeight() && editor._pinPivots.contains(headPortOf("out#2")) && !editor._pinPivots.contains(headPortOf("out#0"))) << "the head keeps its height and draws the shown tab's port";
+                expect(editor._pinPivots.contains(headPortOf("out#2")) && editor._pinPivots.at(headPortOf("out#2")) == out0At) << "in the row's place";
+                expect(editor.nodeRectInCanvas(*blockNamed("g2")).Min == g0At && editor.nodeRectInCanvas(*blockNamed("h2")).Min == editor.nodeRectInCanvas(*blockNamed("h0")).Min) << "in the place of the blocks of the tab shown before";
+                expect(constantBranchOf(*blockNamed("choose")) == std::optional<std::size_t>(0UZ)) << "and the selector keeps branch 0";
+                expect(editor._editPaneContext.selectedBlock() == blockNamed("g2")) << "the selection moves to the same block of the shown tab";
+                editor._editPaneContext.setSelectedBlock(nullptr, nullptr);
+
+                gAppState.oneOfStackedEdit = OneOfStackedEdit::Refuse;
+                editor.editRegion("Undo move out", moveOut("g2"));
+                expect(!editor._pendingFlowGraphEdit.has_value() && !editor._askedOneOfStackedEdit.has_value()) << "with Refuse, moving the shown tab's block out is refused";
+                gAppState.oneOfStackedEdit = OneOfStackedEdit::ShownBranch;
+                editor.editRegion("Undo move out", moveOut("g0"));
+                FlowgraphEditor* shown = &applyEditedGraph(ctx);
+                expect(blockNamed("g0") != nullptr && !isInRegion("g0") && isDrawn("h0") && isDrawn("g2") && !isDrawn("g1")) << fatal << "by default, moving g0 out changes branch 0 alone, which leaves the tabs, and tab 2 stays shown";
+                gAppState.oneOfStackedEdit = OneOfStackedEdit::Ask;
+                shown->editRegion("Undo move out", moveOut("g2"));
+                expect(shown->_askedOneOfStackedEdit.has_value()) << fatal << "with Ask, it waits for an answer";
+                ctx->SetRef("//##One of stacked branches");
+                ctx->ItemClick("Change this branch");
+                ctx->SetRef(window);
+                shown = &applyEditedGraph(ctx);
+                expect(blockNamed("g2") != nullptr && !isInRegion("g2") && isDrawn("h2") && isDrawn("g1") && !isDrawn("g4")) << fatal << "and confirmed, it changes branch 2 alone; the lowest of the rest is shown";
+                gAppState.oneOfStackedEdit = OneOfStackedEdit::Refuse;
+                ctx->Yield(2);
+                clickButton(*shown, "remove 1");
+                shown = &applyEditedGraph(ctx);
+                expect(blockNamed("g1") == nullptr && blockNamed("h1") == nullptr && isInRegion("g4") && isInRegion("g5")) << "the cross removes the shown tab's branch alone, also with Refuse";
+                gAppState.oneOfStackedEdit = OneOfStackedEdit::ShownBranch;
+                ctx->MouseMoveToPos(findEmptySpotInFlowgraph(*shown));
+                ctx->MouseClick(ImGuiMouseButton_Left);
+                selectNode(ctx, *shown, blockNamed("h4"), false);
+                ctx->KeyPress(ImGuiMod_Ctrl | ImGuiKey_X);
+                shown = &applyEditedGraph(ctx);
+                expect(blockNamed("h4") == nullptr && blockNamed("h5") == nullptr && isInRegion("g4") && isInRegion("g5")) << "Ctrl+X on the shown tab's h4 cuts h5 of the other tab too";
+
+                UiGraphBlock* chooseRegion = gState->dashboard->session.graphModel.recursiveFindBlockByName("choose").block;
+                gState->flowgraphPage.pushEditor(chooseRegion->blockUniqueName, gState->dashboard->session.graphModel, chooseRegion);
+                FlowgraphEditor& entered = gState->flowgraphPage.currentEditor();
+                ctx->Yield(3);
+                expect(entered._editPaneContext.stackTwinsOf(*blockNamed("g4")).empty()) << "in the entered region, each branch is a row of its own";
+                const auto inputOf = [](const char* block) { return gState->dashboard->session.graphModel.recursiveFindBlockByName(block).block->_inputPorts.data(); };
+                entered.editRegion("Undo unlink", regionUnlinkOf(*inputOf("g4")));
+                applyEditedGraph(ctx);
+                expect(!isLinked(blockNamed("case"), blockNamed("g4")) && isLinked(blockNamed("case"), blockNamed("g5"))) << "and unlinking g4 there leaves g5 of its other tab linked";
+                gState->stopScheduler();
+            };
+        }
+
+        {
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "flowgraph", "A loop region's title row sets how often the loop runs, and a loop with a test switches between while and do-while there");
+            t->GuiFunc   = fitGuiFunc;
+
+            t->TestFunc = [](ImGuiTestContext* ctx) {
+                const auto repeatCount = [] { return gr::getProperty<gr::Size_t>(blockNamed("loop")->blockSettings, "max_iterations").value_or(0U); };
+                const auto testsFirst  = [] { return gr::getProperty<bool>(blockNamed("loop")->blockSettings, "test_first").value_or(true); };
+                gState->reloadFromYamlString(std::string(kLoopRegionGraph));
+                gState->waitForScheduler(ctx);
+                gState->waitUntil(ctx, "the graph has blocks", [] { return gState->hasBlocks(); });
+                waitForSettledView(ctx, gState->flowgraphPage.currentEditor());
+                const auto        clickInTitle = [ctx](std::string_view button) { clickCanvasItem(ctx, gState->flowgraphPage.currentEditor(), std::format("**/###{} {}", button, blockNamed("region")->blockUniqueName).c_str()); };
+                const std::string region       = blockNamed("region")->blockUniqueName;
+                expect(!ctx->ItemExists(std::format("**/###test first {}", region).c_str())) << "a loop without a test only repeats";
+                clickInTitle("more passes");
+                expect(gState->waitUntil(ctx, "the loop runs 4 times", [&] { return repeatCount() == 4U; }));
+                clickInTitle("fewer passes");
+                expect(gState->waitUntil(ctx, "the loop runs 3 times", [&] { return repeatCount() == 3U; }));
+                clickInTitle("fewer passes");
+                expect(gState->waitUntil(ctx, "the loop runs twice", [&] { return repeatCount() == 2U; }));
+                captureScreenshot(*ctx, "//Fit Window");
+                gState->stopScheduler();
+
+                gState->reloadFromYamlString(R"(blocks:
+  - { id: "gr::basic::SignalGenerator<float32>", parameters: { name: "source" } }
+  - id: "SUBGRAPH"
+    parameters: { name: "region", compute_domain: "host" }
+    scheduler: { id: "gr::DeviceGroup" }
+    graph:
+      blocks:
+        - { id: "gr::basic::Loop<float32>", parameters: { name: "loop", max_iterations: !!uint32 8 } }
+        - { id: "gr::testing::Copy<float32>", parameters: { name: "body" } }
+        - { id: "gr::blocks::math::Comparator<float32, uint8>", parameters: { name: "above", high: 0.5 } }
+      connections:
+        - [loop, out, body, in]
+        - [body, out, loop, next]
+        - [loop, test, above, in]
+        - [above, out, loop, more]
+      exported_ports:
+        - [loop, INPUT, in, in]
+        - [loop, OUTPUT, result, result]
+  - { id: "gr::testing::Copy<float32>", parameters: { name: "after" } }
+connections:
+  - [source, out, region, in]
+  - [region, result, after, in]
+dashboard: { sources: [], plots: [] }
+)");
+                gState->waitForScheduler(ctx);
+                gState->waitUntil(ctx, "the graph has blocks", [] { return gState->hasBlocks(); });
+                waitForSettledView(ctx, gState->flowgraphPage.currentEditor());
+                clickInTitle("test first");
+                expect(gState->waitUntil(ctx, "the loop tests after each pass", [&] { return !testsFirst(); }));
+                captureScreenshot(*ctx, "//Fit Window");
+                gState->stopScheduler();
+            };
+        }
+
+        {
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "flowgraph", "A case with six branches lays out six lanes inside its frame, one hue each");
+            t->GuiFunc   = fitGuiFunc;
+
+            t->TestFunc = [](ImGuiTestContext* ctx) {
+                constexpr std::size_t kBranches = 6UZ;
+                std::string           members;
+                std::string           links;
+                for (std::size_t k = 0UZ; k < kBranches; ++k) {
+                    members += std::format("        - {{ id: \"gr::testing::Copy<float32>\", parameters: {{ name: \"branch{}\" }} }}\n", k);
+                    links += std::format("        - [case, \"out#{0}\", branch{0}, in]\n        - [branch{0}, out, case, \"next#{0}\"]\n", k);
+                }
+                gState->reloadFromYamlString(std::format(R"(blocks:
+  - {{ id: "gr::basic::SignalGenerator<float32>", parameters: {{ name: "values" }} }}
+  - id: "SUBGRAPH"
+    parameters: {{ name: "switch", compute_domain: "host" }}
+    scheduler: {{ id: "gr::DeviceGroup" }}
+    graph:
+      blocks:
+        - {{ id: "gr::basic::Case<float32>", parameters: {{ name: "case", n_branches: !!uint32 {} }} }}
+        - {{ id: "gr::basic::SignalGenerator<uint32>", parameters: {{ name: "selector", signal_type: "Const" }} }}
+{}      connections:
+        - [selector, out, case, select]
+{}      exported_ports:
+        - [case, INPUT, in, in]
+        - [case, OUTPUT, result, result]
+  - {{ id: "gr::testing::Copy<float32>", parameters: {{ name: "after" }} }}
+connections:
+  - [values, out, switch, in]
+  - [switch, result, after, in]
+)",
+                    kBranches, members, links));
+                gState->waitForScheduler(ctx);
+                gState->waitUntil(ctx, "the graph has blocks", [] { return gState->hasBlocks(); });
+                auto& editor = gState->flowgraphPage.currentEditor();
+                waitForSettledView(ctx, editor);
+                const UiGraphBlock* region = blockNamed("switch");
+                expect(region != nullptr) << fatal;
+                expect(eq(branchesOf(*region).size(), kBranches)) << fatal << "one lane per branch";
+                const ImRect head       = editor.nodeRectInCanvas(*blockNamed("case"));
+                const ImRect selector   = editor.nodeRectInCanvas(*blockNamed("selector"));
+                const float  headInputY = editor._pinPivots.at(&*std::ranges::find(blockNamed("case")->_inputPorts, "in", &UiGraphPort::portName)).y;
+                expect(selector.Max.x < head.Min.x && selector.Min.y >= headInputY + LookAndFeel::instance().flowgraph.angledLinkStub - 1.f) << "the selector sits left of its head, below the head's input so the incoming link passes above it";
+                expectNoOutsideBlockOnFrame(editor, gState->currentRootBlock(), *region);
+                captureScreenshot(*ctx, "//Fit Window");
+                gState->stopScheduler();
+            };
+        }
+
+        {
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "flowgraph", "A group on a compute domain nobody serves wears an amber chip on its frame");
+            t->GuiFunc   = fitGuiFunc;
+
+            t->TestFunc = [](ImGuiTestContext* ctx) {
+                gState->reloadFromYamlString(R"(blocks:
+  - id: "SUBGRAPH"
+    scheduler:
+      id: "gr::scheduler::Simple<gr::scheduler::ExecutionPolicy::singleThreaded>"
+    parameters:
+      name: "stuckGroup"
+      compute_domain: "gpu:qa_unserved"
+    graph:
+      blocks:
+        - id: "gr::basic::SignalGenerator<float32>"
+          parameters:
+            name: "insideStuckGroup"
+  - id: "SUBGRAPH"
+    scheduler:
+      id: "gr::scheduler::Simple<gr::scheduler::ExecutionPolicy::singleThreaded>"
+    parameters:
+      name: "hostGroup"
+    graph:
+      blocks:
+        - id: "gr::basic::SignalGenerator<float32>"
+          parameters:
+            name: "insideHostGroup"
+connections: []
+)");
+                gState->waitForScheduler(ctx);
+                gState->waitUntil(ctx, "the graph has blocks", [] { return gState->hasBlocks(); });
+                auto& editor = gState->flowgraphPage.currentEditor();
+                waitForSettledView(ctx, editor);
+                auto&      graphModel = gState->dashboard->session.graphModel;
+                const auto chipArea   = [&](std::string_view name) {
+                    const UiGraphBlock* group = graphModel.recursiveFindBlockByName(std::string(name)).block;
+                    expect(group != nullptr) << fatal << name;
+                    editor.makeCurrent();
+                    const ImRect frame(ax::NodeEditor::CanvasToScreen(editor.nodeRectInCanvas(*group).Min), ax::NodeEditor::CanvasToScreen(editor.nodeRectInCanvas(*group).Max));
+                    const float  chipHalf = .5f * ImGui::GetFrameHeight();
+                    return ImRect(frame.Min - ImVec2(0.f, chipHalf), ImVec2(frame.Max.x, frame.Min.y + chipHalf));
+                };
+                const ImVec4& amber    = LookAndFeel::instance().palette().status.warning;
+                const auto    stuckInk = pixelsOfColour(*ctx, chipArea("stuckGroup"), amber);
+                const auto    hostInk  = pixelsOfColour(*ctx, chipArea("hostGroup"), amber);
+                expect(stuckInk > 50) << std::format("the chip of the group that fell back: {} amber pixels", stuckInk);
+                expect(eq(hostInk, 0)) << "the chip of the group on the host has no amber";
+                captureScreenshot(*ctx, "Fit Window");
+                gState->stopScheduler();
+            };
+        }
+
+        {
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "flowgraph", "A group's chip opens its menu, where Runs changes its runner and the group keeps its name, members, place, ports and links");
+            t->GuiFunc   = fitGuiFunc;
+
+            t->TestFunc = [](ImGuiTestContext* ctx) {
+                gState->reloadGrouping();
+                gState->waitForScheduler(ctx);
+                gState->waitUntil(ctx, "the graph has blocks", [] { return gState->hasBlocks(); });
+                auto&      editor     = gState->flowgraphPage.currentEditor();
+                auto&      graphModel = gState->dashboard->session.graphModel;
+                const auto uniqueName = [&](std::string_view name) { return graphModel.recursiveFindBlockByName(std::string(name)).block->blockUniqueName; };
+                graphModel.requestAvailableBlocksTypesUpdate();
+                expect(gState->waitUntil(ctx, "the scheduler registry arrives", [&graphModel] { return graphModel.knownSchedulerTypes.contains("gr::scheduler::Simple"); })) << fatal;
+                waitForSettledView(ctx, editor);
+                editor.requestBlocksGrouping("gr::Graph", {uniqueName("middleA"), uniqueName("middleB")});
+                const auto group = [] -> UiGraphBlock* {
+                    const auto& children = gState->currentRootBlock().childBlocks;
+                    const auto  found    = std::ranges::find_if(children, [](const auto& child) {
+                        const UiGraphBlock* members = child->isScheduler() && !child->childBlocks.empty() ? child->childBlocks.front().get() : child.get();
+                        return (child->isGraph() || child->isScheduler()) && members->childBlocks.size() == 2UZ;
+                    });
+                    return found != children.end() ? found->get() : nullptr;
+                };
+                expect(gState->waitUntil(ctx, "the middle blocks are grouped", [&] { return group() != nullptr && gState->currentRootBlock().childEdges.size() == 2UZ; })) << fatal;
+                waitForSettledView(ctx, editor);
+                editor.makeCurrent();
+                ax::NodeEditor::SetNodePosition(ax::NodeEditor::NodeId(group()), ax::NodeEditor::GetNodePosition(ax::NodeEditor::NodeId(group())) + ImVec2{40.f, 30.f});
+                ctx->Yield(3);
+
+                struct Look {
+                    std::string                           name;
+                    std::string                           runner;
+                    std::vector<std::string>              members;
+                    std::vector<std::string>              ports;
+                    std::vector<std::string>              links;
+                    std::optional<UiGraphBlock::StoredXY> place;
+                };
+                const auto look = [&group] {
+                    const UiGraphBlock& g        = *group();
+                    const UiGraphBlock& inside   = g.isScheduler() ? *g.childBlocks.front() : g;
+                    const auto          nameOf   = [](const auto& child) { return child->blockName; };
+                    const auto          portName = [](const UiGraphPort& port) { return port.portName; };
+                    const auto          linkName = [](const UiGraphEdge& edge) { return std::format("{}.{} -> {}.{}", edge.edgeSourcePort->ownerBlock->blockName, edge.edgeSourcePort->portName, edge.edgeDestinationPort->ownerBlock->blockName, edge.edgeDestinationPort->portName); };
+                    Look                result{.name = g.blockName, .runner = g.isGraph() ? std::string("gr::Graph") : g.blockTypeName, .members = inside.childBlocks | std::views::transform(nameOf) | std::ranges::to<std::vector>(), .ports = g._inputPorts | std::views::transform(portName) | std::ranges::to<std::vector>(), .links = gState->currentRootBlock().childEdges | std::views::transform(linkName) | std::ranges::to<std::vector>(), .place = g.storedXY};
+                    result.ports.append_range(g._outputPorts | std::views::transform(portName));
+                    std::ranges::sort(result.members);
+                    std::ranges::sort(result.links);
+                    return result;
+                };
+                const Look before  = look();
+                const auto chipTap = [&] {
+                    editor.makeCurrent();
+                    const ImRect frame       = editor.nodeRectInCanvas(*group());
+                    const float  spacingLeft = std::min(frame.GetWidth() * LookAndFeel::instance().flowgraph.computeDomainTagOffsetRatio, LookAndFeel::instance().flowgraph.computeDomainTagMaxOffset);
+                    ctx->MouseMoveToPos(ax::NodeEditor::CanvasToScreen(frame.Min + ImVec2{spacingLeft + 0.5f * ImGui::GetFontSize(), 0.f}));
+                    ctx->MouseClick(ImGuiMouseButton_Left);
+                    ctx->Yield(2);
+                };
+
+                editor._multiSelection = std::vector<std::string>{};
+                chipTap();
+                expect(eq(frontmostPopupId(), 0U)) << "in Select mode a tap on the chip opens no menu";
+                editor._multiSelection.reset();
+
+                chipTap();
+                openSubmenuOfBlockContextMenu(ctx, "Runs...");
+                ctx->ItemClick("own thread (Simple)");
+                ctx->SetRef("");
+                expect(gState->waitUntil(ctx, "the group runs on its own thread", [&] {
+                    const UiGraphBlock* current = group();
+                    return current != nullptr && current->isScheduler() && !graphModel.requestSequence && !graphModel.exportsToRestore && gState->currentRootBlock().childEdges.size() == 2UZ;
+                })) << fatal;
+                waitForSettledView(ctx, editor);
+                expect(eq(frontmostPopupId(), 0U)) << "the menu closes with the choice";
+                const Look after = look();
+                expect(after.name == before.name && after.members == before.members) << std::format("{} {} -> {} {}", before.name, before.members, after.name, after.members);
+                expect(after.runner != before.runner) << after.runner;
+                expect(after.ports == before.ports && after.links == before.links) << std::format("{} {} -> {} {}", before.ports, before.links, after.ports, after.links);
+                expect(after.place.has_value() && before.place.has_value() && std::abs(after.place->x - before.place->x) < .5f && std::abs(after.place->y - before.place->y) < .5f) << std::format("the moved group stays where it was: ({}, {}) -> ({}, {})", before.place ? before.place->x : 0.f, before.place ? before.place->y : 0.f, after.place ? after.place->x : 0.f, after.place ? after.place->y : 0.f);
+                captureScreenshot(*ctx, "Fit Window");
                 gState->stopScheduler();
             };
         }
@@ -2322,6 +4822,116 @@ connections:
         }
 
         {
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "flowgraph", "the settings pane changes the type of a block inside a subgraph through its own scheduler");
+            t->GuiFunc   = pageGuiFunc;
+
+            t->TestFunc = [](ImGuiTestContext* ctx) {
+                gState->reloadSubgraph();
+                gState->waitForScheduler(ctx);
+                gState->waitUntil(ctx, "the graph has blocks", [] { return gState->hasBlocks(); });
+                gState->enterSubgraphEditor();
+                auto&         editor     = gState->flowgraphPage.currentEditor();
+                UiGraphModel& graphModel = gState->dashboard->session.graphModel;
+                UiGraphBlock* generator  = findRootChildByName("subgraphSignalGenerator");
+                expect(generator != nullptr) << fatal;
+                graphModel.requestAvailableBlocksTypesUpdate();
+                gState->waitUntil(ctx, "parameterizations are visible", [&graphModel, generator] {
+                    const auto parametrizations = graphModel.availableParametrizationsFor(generator->blockTypeName).availableParametrizations;
+                    return parametrizations != nullptr && parametrizations->size() > 1UZ;
+                });
+                const auto        typeParameters        = graphModel.availableParametrizationsFor(generator->blockTypeName);
+                const std::string chosenParametrization = *std::ranges::find_if(*typeParameters.availableParametrizations, [&typeParameters](const std::string& parametrization) { return parametrization != typeParameters.parametrization; });
+
+                const auto        owners        = ownersFor(*generator);
+                std::string       replaceSentTo = "none";
+                gr::on_scope_exit restoreSend   = [&graphModel, original = graphModel.sendMessage] { graphModel.sendMessage = original; };
+                graphModel.sendMessage          = [&replaceSentTo, forward = graphModel.sendMessage](gr::Message message) {
+                    if (gr::message::endpoint(message) == gr::scheduler::property::kReplaceBlock) {
+                        replaceSentTo = std::string(gr::message::serviceName(message));
+                    }
+                    forward(std::move(message));
+                };
+
+                openBlockPanel(ctx, editor, generator);
+                const ImGuiWindow* settings = blockPanelWindow("Settings");
+                expect(settings != nullptr) << fatal;
+                ctx->SetRef(settings->ID);
+                ctx->ItemClick("##baseTypeCombo");
+                ctx->ItemClick(std::format("//$FOCUSED/{}", chosenParametrization).c_str());
+                ctx->SetRef("Test Window");
+                expect(owners.has_value() && eq(replaceSentTo, owners->scheduler)) << "the replacement goes to the block's own scheduler, not to every scheduler";
+
+                gState->stopScheduler();
+            };
+        }
+
+        {
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "flowgraph", "hovering a block dims the links off its signal path, and leaving restores them");
+            t->GuiFunc   = pageGuiFunc;
+
+            t->TestFunc = [](ImGuiTestContext* ctx) {
+                auto& editor = loadGraph(ctx, 2UZ);
+                waitForSettledView(ctx, editor);
+                const UiGraphBlock* hovered   = findRootChildByName("source0");
+                const UiGraphBlock* otherSink = findRootChildByName("sink1");
+                expect(hovered != nullptr && otherSink != nullptr) << fatal;
+                const auto linkAlphaInto = [&editor](const UiGraphBlock* destination) {
+                    const auto  edge = std::ranges::find_if(destination->parentBlock->childEdges, [destination](const UiGraphEdge& candidate) { return candidate.getBlock(UiGraphPort::Role::Destination) == destination; });
+                    const auto* link = imw::node_editor::toEditorContextInternal(editor._editorPtr)->FindLink(ax::NodeEditor::LinkId(std::to_address(edge)));
+                    return link == nullptr ? 0.f : ImGui::ColorConvertU32ToFloat4(link->m_Color).w;
+                };
+                const float restingAlpha = linkAlphaInto(otherSink);
+                expect(restingAlpha > 0.f) << fatal;
+
+                ctx->MouseMoveToPos(nodeCentreOnScreen(editor, hovered));
+                expect(gState->waitUntil(ctx, "the other pair's link is dimmed", [&] { return linkAlphaInto(otherSink) < restingAlpha; }));
+                expect(eq(linkAlphaInto(findRootChildByName("sink0")), restingAlpha)) << "the hovered block's own link stays";
+
+                ctx->MouseMoveToPos(findEmptySpotInFlowgraph(editor));
+                expect(gState->waitUntil(ctx, "the other pair's link is restored", [&] { return linkAlphaInto(otherSink) == restingAlpha; }));
+                gState->stopScheduler();
+            };
+        }
+
+        {
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "flowgraph", "a refused replacement marks its block, and its group, until the block itself is selected");
+            t->GuiFunc   = pageGuiFunc;
+
+            t->TestFunc = [](ImGuiTestContext* ctx) {
+                gState->reloadSubgraph();
+                gState->waitForScheduler(ctx);
+                gState->waitUntil(ctx, "the graph has blocks", [] { return gState->hasBlocks(); });
+                UiGraphModel& graphModel = gState->dashboard->session.graphModel;
+                UiGraphBlock* sink       = graphModel.recursiveFindBlockByName("gr::basic::DataSink<float32>").block;
+                const auto    group      = std::ranges::find_if(gState->blocks(), [](const auto& block) { return block->isScheduler(); });
+                expect(sink != nullptr && group != gState->blocks().end()) << fatal;
+                const auto owner = ownersFor(*sink);
+                expect(owner.has_value()) << fatal;
+
+                graphModel.sendMessage(replaceBlockMessage(*owner, *sink, "gr::basic::NoSuchSink<float32>"));
+                expect(gState->waitUntil(ctx, "the scheduler's refusal marks the sink", [sink] { return !sink->errorText.empty(); })) << fatal;
+                sink->errorSinceSeconds -= static_cast<double>(LookAndFeel::instance().flowgraph.errorPulseSeconds);
+
+                auto& rootEditor = gState->flowgraphPage.currentEditor();
+                waitForSettledView(ctx, rootEditor);
+                captureScreenshot(*ctx, "//Test Window");
+                rootEditor.selectBlock(**group);
+                expect(!sink->errorText.empty()) << "selecting the group leaves the mark of the block inside";
+
+                gState->enterSubgraphEditor();
+                auto& innerEditor = gState->flowgraphPage.currentEditor();
+                waitForSettledView(ctx, innerEditor);
+                UiGraphBlock* shownSink = findRootChildByName("gr::basic::DataSink<float32>");
+                expect(shownSink == sink) << fatal << "entering keeps the block and its mark";
+                ctx->Yield(2);
+                captureScreenshot(*ctx, "//Test Window");
+                innerEditor.selectBlock(*sink);
+                expect(sink->errorText.empty()) << "selecting the block clears its mark";
+                gState->stopScheduler();
+            };
+        }
+
+        {
             ImGuiTest* t = IM_REGISTER_TEST(engine(), "flowgraph", "UI control blocks stay in the root graph when a selection which contains them is grouped");
             t->GuiFunc   = uiControlGuiFunc;
 
@@ -2350,7 +4960,7 @@ connections:
                 std::ranges::sort(allUniqueNames);
                 expect(selectedUniqueNames == allUniqueNames) << fatal << "selection should include the UI control blocks";
 
-                clickInBlockContextMenu(ctx, editor, findRootChildByName("signalGenerator1"), "Group blocks");
+                clickInBlockContextMenu(ctx, editor, findRootChildByName("signalGenerator1"), "Group (Ctrl+G)");
                 expect(gState->waitForReplies(ctx, gr::scheduler::property::kBlocksGrouped)) << fatal << "the scheduler reports that grouping was successful";
 
                 gState->waitUntil(ctx, "non-ui blocks have been grouped normally", [&regularUniqueNames] {
@@ -2441,26 +5051,121 @@ connections:
             };
         }
 
+        for (const bool onPhone : {false, true}) {
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "flowgraph", onPhone ? "On a phone, the block panel edits a stored context without applying it, Activate applies what it showed, and an edit while it applies is kept" : "the block panel edits a stored context without applying it, Activate applies what it showed, and an edit while it applies is kept");
+            t->GuiFunc   = uiControlGuiFunc;
+            if (onPhone) {
+                t->GuiFunc = [](ImGuiTestContext* ctx) {
+                    LookAndFeel::mutableInstance()._isTouchscreenPrimaryPointer = true;
+                    phoneGuiFunc(ctx);
+                };
+            }
+
+            t->TestFunc = [](ImGuiTestContext* ctx) {
+                gr::on_scope_exit restore = [] { LookAndFeel::mutableInstance().readTouchscreenDevices(); };
+                auto&             editor  = loadUiControlGraph(ctx, "examples/qa_property_limits.grc");
+                openBlockPropertyPanelWaitMetainfo(ctx, editor, "doubleToNumericLimit");
+                UiGraphBlock* block      = findRootChildByName("doubleToNumericLimit");
+                const auto    running    = [] { return gState->setting("doubleToNumericLimit", "value").value_or(0.); };
+                const auto    shownValue = [block] { return gr::getProperty<double>(block->blockSettings, "value").value_or(0.); };
+                const auto    pick       = [&](const char* context) {
+                    ctx->SetRef(blockPanelWindow("Settings")->ID);
+                    ctx->ItemClick("##editedContext");
+                    ctx->ItemClick(std::format("//$FOCUSED/{}", context).c_str());
+                    ctx->SetRef("//BlockControlsPanel");
+                    ctx->Yield(2);
+                };
+                const auto typeValue = [&](const char* value) {
+                    ctx->ItemClick("**/##parameter_value", ImGuiMouseButton_Right);
+                    ctx->KeyCharsReplaceEnter(value);
+                };
+                const auto activate = [&](std::string_view context) {
+                    ctx->SetRef(blockPanelWindow("Settings")->ID);
+                    ctx->ItemClick("Activate");
+                    ctx->SetRef("//BlockControlsPanel");
+                    expect(gState->waitUntil(ctx, "the block switches", [block, context] { return block->activeContext.context == context; })) << fatal;
+                };
+                typeValue("2");
+                expect(gState->waitUntil(ctx, "an edit of the default context applies", [&] { return running() == 2.; })) << fatal;
+                block->addContext("calibration");
+                expect(gState->waitUntil(ctx, "the block lists the new context", [block] { return std::ranges::contains(block->contexts, std::string("calibration"), &UiGraphBlock::ContextTime::context); })) << fatal;
+
+                pick("calibration");
+                expect(editor._editPaneContext.editedContext == std::optional<std::string>("calibration")) << fatal << "the panel edits the chosen context";
+                expect(gState->waitUntil(ctx, "its values arrive", [block] { return block->storedSettings.contains("calibration") && block->storedSettings.at("calibration").settings.has_value(); })) << fatal;
+                typeValue("5");
+                expect(gState->waitUntil(ctx, "the edit is stored for that context", [block] { return gr::getProperty<double>(*block->storedSettings.at("calibration").settings, "value").value_or(0.) == 5.; })) << fatal;
+                expect(eq(running(), 2.)) << "and does not apply";
+                captureScreenshot(*ctx, "//BlockControlsPanel");
+                const auto  belowRowsTop       = [ctx] { return ctx->ItemInfo("**/Reset all").RectFull.Min.y; };
+                const bool  showsAllRows       = !LookAndFeel::instance()._isTouchscreenPrimaryPointer; // a phone's panel scrolls through a few
+                const float storedBelowRowsTop = showsAllRows ? belowRowsTop() : 0.f;
+
+                activate("calibration");
+                expect(gState->waitUntil(ctx, "the panel shows what applies", [&] { return shownValue() == 5. && running() == 5.; })) << "what it showed before";
+                expect(!showsAllRows || belowRowsTop() == storedBelowRowsTop) << "the rows keep their places when the context they edit starts to apply, so a click meant for one lands on it";
+                ctx->Yield(2);
+                expect(!ctx->ItemExists("**/Activate")) << "nothing left to activate";
+
+                typeValue("7");
+                expect(gState->waitUntil(ctx, "an edit while it applies applies", [&] { return running() == 7.; })) << fatal;
+                pick("Default");
+                activate("");
+                expect(gState->waitUntil(ctx, "the default's value applies again", [&] { return shownValue() == 2. && running() == 2.; })) << fatal;
+                pick("calibration");
+                activate("calibration");
+                expect(gState->waitUntil(ctx, "the context applies again", [&] { return running() != 2.; }));
+                expect(eq(running(), 7.)) << "with the edit made while it applied";
+                finishUiControlTest();
+            };
+        }
+
+        {
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "flowgraph", "a context is added from FAIR selector fields, and one as specific as a stored one is refused naming it");
+            t->GuiFunc   = uiControlGuiFunc;
+
+            t->TestFunc = [](ImGuiTestContext* ctx) {
+                auto& editor = loadUiControlGraph(ctx, "examples/qa_property_limits.grc");
+                openBlockPropertyPanelWaitMetainfo(ctx, editor, "doubleToNumericLimit");
+                UiGraphBlock* block      = findRootChildByName("doubleToNumericLimit");
+                const auto    openAdding = [&] {
+                    ctx->SetRef(blockPanelWindow("Settings")->ID);
+                    ctx->ItemClick("\uf0fe");
+                    ctx->SetRef("//Add Context");
+                };
+
+                openAdding();
+                ctx->ItemClick("FAIR selector");
+                ctx->ItemInputValue("**/C (-1: any)", 1);
+                ctx->ItemInputValue("**/S (-1: any)", 2);
+                expect(ctx->WindowInfo("//Add Context").Window != nullptr) << fatal << "Enter in a selector field keeps the dialog open";
+                ctx->ItemClick("Ok");
+                expect(gState->waitUntil(ctx, "the block stores the selector", [block] { return std::ranges::contains(block->contexts, std::string("FAIR.SELECTOR.C=1:S=2"), &UiGraphBlock::ContextTime::context); })) << fatal;
+                expect(editor._editPaneContext.editedContext == std::optional<std::string>("FAIR.SELECTOR.C=1:S=2")) << "the panel edits the new context";
+
+                openAdding();
+                ctx->ItemClick("##contextName");
+                ctx->KeyCharsReplace("FAIR.SELECTOR.S=2:C=1");
+                ctx->Yield(2);
+                expect((ctx->ItemInfo("Ok").ItemFlags & ImGuiItemFlags_Disabled) != 0) << "the same selector spelled otherwise cannot be added";
+                captureScreenshot(*ctx, "//Add Context");
+                ctx->ItemClick("Cancel");
+                finishUiControlTest();
+            };
+        }
+
         {
             ImGuiTest* t = IM_REGISTER_TEST(engine(), "flowgraph", "the block panel places the editor below the preview and from its left edge, beside and below the graph");
             t->GuiFunc   = uiControlGuiFunc;
 
             t->TestFunc = [](ImGuiTestContext* ctx) {
-                const auto windowNamed = [](std::string_view part) -> const ImGuiWindow* {
-                    for (const ImGuiWindow* window : ImGui::GetCurrentContext()->Windows) {
-                        if (window->WasActive && std::string_view(window->Name).starts_with("BlockControlsPanel/") && std::string_view(window->Name).contains(part)) {
-                            return window;
-                        }
-                    }
-                    return nullptr;
-                };
                 const auto rectOfWindow = [](const ImGuiWindow* window) { return window != nullptr ? ImRect(window->Pos, window->Pos + window->Size) : ImRect{}; };
                 auto&      editor       = loadUiControlGraph(ctx, "examples/qa_property_limits.grc");
                 openBlockPropertyPanelWaitMetainfo(ctx, editor, "doubleToNumericLimit");
 
                 const auto editorBelowPreviewFromItsLeftEdge = [&] {
-                    const ImRect preview     = rectOfWindow(windowNamed("scroll_area"));
-                    const ImRect editorChild = rectOfWindow(windowNamed("Settings"));
+                    const ImRect preview     = rectOfWindow(blockPanelWindow("scroll_area"));
+                    const ImRect editorChild = rectOfWindow(blockPanelWindow("Settings"));
                     return preview.GetArea() > 0.f && editorChild.GetArea() > 0.f && preview.Max.y <= editorChild.Min.y && std::abs(preview.Min.x - editorChild.Min.x) <= 1.f;
                 };
 
@@ -2475,7 +5180,7 @@ connections:
                 };
 
                 "the settings beside the graph fit without a horizontal scrollbar"_test = [&] {
-                    const ImGuiWindow* editorChild = windowNamed("Settings");
+                    const ImGuiWindow* editorChild = blockPanelWindow("Settings");
                     expect(editorChild != nullptr) << fatal;
                     expect(le(editorChild->ScrollMax.x, 0.f)) << std::format("{} px scroll", editorChild->ScrollMax.x);
                 };
@@ -2496,7 +5201,7 @@ connections:
                     lookAndFeel.compactLeaveShortSide = std::numeric_limits<float>::max();
                     gState->waitUntil(ctx, "the frame is compact", [] { return gAppState.compact; });
                     ctx->Yield(2);
-                    const ImGuiWindow* preview = windowNamed("scroll_area");
+                    const ImGuiWindow* preview = blockPanelWindow("scroll_area");
                     expect(preview != nullptr) << fatal;
                     ImGui::PushFont(lookAndFeel.fontBig());
                     const float nameHeight = ImGui::GetFontSize();
@@ -2520,14 +5225,7 @@ connections:
                 gUiControlWindowSize = ImVec2{1200.f, 360.f};
                 auto& editor         = loadUiControlGraph(ctx, "examples/qa_property_limits.grc");
                 openBlockPropertyPanelWaitMetainfo(ctx, editor, "doubleToNumericLimit");
-                const auto settingsWindow = [] {
-                    for (ImGuiWindow* window : ImGui::GetCurrentContext()->Windows) {
-                        if (window->WasActive && std::string_view(window->Name).starts_with("BlockControlsPanel/") && std::string_view(window->Name).contains("Settings")) {
-                            return window;
-                        }
-                    }
-                    return static_cast<ImGuiWindow*>(nullptr);
-                };
+                const auto settingsWindow = [] { return blockPanelWindow("Settings"); };
                 gState->waitUntil(ctx, "the settings overflow their list", [&] { return settingsWindow() != nullptr && settingsWindow()->ScrollMax.y > 0.f; });
 
                 auto*        context    = imw::node_editor::toEditorContextInternal(editor._editorPtr);
