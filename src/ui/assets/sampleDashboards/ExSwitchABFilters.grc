@@ -1,0 +1,116 @@
+blocks:
+  - id: gr::basic::SignalGenerator<float32>
+    parameters:
+      name: noise
+      signal_type: GaussianNoise
+      amplitude: 0.2
+      sample_rate: 48000
+      chunk_size: 1024
+  - id: gr::filter::BasicFilter<float32>
+    parameters:
+      name: filterA
+      filter_type: IIR
+      filter_response: LOWPASS
+      iir_design_method: BUTTERWORTH
+      filter_order: 4
+      f_low: 800
+      sample_rate: 48000
+  - id: gr::filter::BasicFilter<float32>
+    parameters:
+      name: filterB
+      filter_type: IIR
+      filter_response: HIGHPASS
+      iir_design_method: BUTTERWORTH
+      filter_order: 4
+      f_high: 3000
+      sample_rate: 48000
+  - id: gr::basic::Switch<float32>
+    parameters:
+      name: abSwitch
+      n_groups: !!uint32 2
+      n_channels: !!uint32 1
+      group: !!uint32 0
+  - id: gr::blocks::math::MultiplyConst<float32, std::multiplies<float32>>
+    parameters:
+      name: volume
+      value: 0
+  - id: gr::audio::AudioSink<float32>
+    parameters:
+      name: speaker
+      req_sample_rate: 48000
+  - id: gr::basic::StridedWindow<float32>
+    parameters:
+      name: spectrumWindow
+      input_chunk_size: 4096
+      output_chunk_size: 4096
+      stride: 4096
+  - id: gr::blocks::fft::FFT<float32, gr::DataSet<float32>>
+    parameters:
+      name: spectrum
+      fft_size: 4096
+      sample_rate: 48000
+      window: Hann
+      output_in_db: true
+  - id: opendigitizer::ImPlotSink<gr::DataSet<float32>>
+    parameters:
+      name: spectrumSink
+      signal_name: what you hear
+      color: 0x4CC9F0
+      abscissa_quantity: frequency
+      abscissa_unit: Hz
+      signal_quantity: level
+      signal_unit: dB
+  - id: DigitizerUi::ImControlChoice
+    parameters:
+      name: abControl
+      label: listen to
+      value: "A: low-pass 800 Hz"
+      choices: ["A: low-pass 800 Hz", "B: high-pass 3 kHz"]
+      choice_values:
+        "A: low-pass 800 Hz":
+          "abSwitch:group": !!uint32 0
+        "B: high-pass 3 kHz":
+          "abSwitch:group": !!uint32 1
+  - id: DigitizerUi::ImControlToggle
+    parameters:
+      name: soundControl
+      label: sound
+      value: false
+      target_map: "volume:value"
+connections:
+  - [noise, 0, filterA, 0]
+  - [noise, 0, filterB, 0]
+  - [filterA, 0, abSwitch, [0, 0]]
+  - [filterB, 0, abSwitch, [0, 1]]
+  - [abSwitch, [0, 0], volume, 0]
+  - [volume, 0, speaker, 0]
+  - [abSwitch, [0, 0], spectrumWindow, 0]
+  - [spectrumWindow, 0, spectrum, 0]
+  - [spectrum, 0, spectrumSink, 0]
+dashboard:
+  layout: Free
+  sources:
+    - name: spectrumSink
+      block: spectrumSink
+  plots:
+    - name: Spectrum of what you hear
+      type: XYChart
+      parameters:
+        max_history_count: !!uint32 4
+        history_opacity_decay: 0.3
+      sources:
+        - spectrumSink
+      axes:
+        - axis: X
+          min: 0
+          max: 24000
+        - axis: Y
+          min: -160
+          max: 0
+      rect: [0, 0, 1, 6]
+    - name: What you see
+      type: opendigitizer::charts::TextChart
+      parameters:
+        text: "Switch: one noise source feeds two filters, and a Switch passes one of them to the speaker without relinking. A: below 800 Hz, a rumble. B: above 3 kHz, a hiss. Try: turn the sound on, then flip between A and B."
+      sources: []
+      rect: [0, 6, 1, 1]

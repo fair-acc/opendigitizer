@@ -1,0 +1,82 @@
+blocks:
+  - id: gr::basic::ClockSource
+    parameters:
+      name: clock
+      sample_rate: 10
+      chunk_size: 1
+      n_samples_max: 0
+  - id: gr::basic::LogMessage
+    parameters:
+      name: infoMessage
+      level: info
+      message: "coolant flow at 96 %, $\\dot{V} = 4.8\\,\\mathrm{l/min}$"
+  - id: gr::basic::LogMessage
+    parameters:
+      name: warningMessage
+      level: warning
+      message: "coolant flow at 80 %, $\\dot{V} = 4.0\\,\\mathrm{l/min}$"
+      emit: true
+  - id: gr::basic::LogMessage
+    parameters:
+      name: errorMessage
+      level: error
+      message: "**interlock**: coolant flow at 60 %, $\\dot{V} = 3.0\\,\\mathrm{l/min}$, beam off"
+  - id: gr::basic::LogSource
+    parameters:
+      name: records
+      min_level: info
+  - id: gr::basic::FormatText
+    parameters:
+      name: formatter
+      format: "### {log_level}\n\n{log_message}"
+  - id: opendigitizer::ImPlotSink<gr::pmt::ValueMap>
+    parameters:
+      name: captionSink
+      signal_name: newest record
+  - id: DigitizerUi::ImControlTrigger
+    parameters:
+      name: infoButton
+      label: info
+      target_map: "infoMessage:emit"
+  - id: DigitizerUi::ImControlTrigger
+    parameters:
+      name: warningButton
+      label: warning
+      target_map: "warningMessage:emit"
+  - id: DigitizerUi::ImControlTrigger
+    parameters:
+      name: errorButton
+      label: error
+      target_map: "errorMessage:emit"
+connections:
+  - [clock, out, infoMessage, clk]
+  - [clock, out, warningMessage, clk]
+  - [clock, out, errorMessage, clk]
+  - [clock, out, records, clk]
+  - [records, out, formatter, in]
+  - [formatter, out, captionSink, in]
+dashboard:
+  layout: Free
+  sources:
+    - name: captionSink
+      block: captionSink
+  plots:
+    - name: The newest log record
+      type: opendigitizer::charts::TextChart
+      parameters:
+        text: "Press a button: its record shows here."
+      sources:
+        - captionSink
+      rect: [0, 0, 2, 6]
+    - name: Operator note
+      type: opendigitizer::charts::TextChart
+      parameters:
+        text: "### Magnet cooling, circuit 2\n\nThe coils are water-cooled at a nominal flow $\\dot{V}_0 = 5.0\\,\\mathrm{l/min}$.\nThe flow meter measures the mean water speed $v$ in a bore of diameter $d$, so $\\dot{V} = \\frac{\\pi d^2}{4}\\,v$.\nThe heat the water carries away at a temperature rise $\\Delta T$ is\n\n$$P = \\rho\\,c_p\\,\\dot{V}\\,\\Delta T$$\n\nso at 4.0 l/min and a 10 K rise the water removes $P \\approx 2.8\\,\\mathrm{kW}$; with less flow the coils heat up.\n\n| flow / nominal | state | action |\n|---|---|---|\n| at least 85 % | normal | none |\n| 70 to 85 % | warning | check the filter and pump |\n| below 70 % | interlock | beam off |\n\nsvg: ![OpenCMW](assets/opencmw/logo_b.svg)\n\npng: ![FAIR](assets/fair-logo/FAIR_Logo_rgb_72dpi.png)"
+      sources: []
+      rect: [2, 0, 4, 6]
+    - name: What you see
+      type: opendigitizer::charts::TextChart
+      parameters:
+        text: "Log: a button logs a record; *LogSource* turns it into an event and *FormatText* into the Markdown on the left. The note on the right is Markdown too, with inline and display LaTeX, a table, an SVG and a PNG. The footer keeps every record."
+      sources: []
+      rect: [0, 6, 6, 1]

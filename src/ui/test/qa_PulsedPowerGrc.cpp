@@ -42,37 +42,31 @@ gr::property_map grcBlockParameters(const std::filesystem::path& grcFile, std::s
 }
 
 template<typename TBlock>
-gr::Size_t initialisedDecimation(gr::property_map parameters) {
+gr::Size_t initialisedSetting(gr::property_map parameters, auto TBlock::*setting) {
     TBlock block(std::move(parameters));
     block.init(block.progress);
-    return block.decimation.value;
+    return (block.*setting).value;
 }
 
-using ThreePhasePowerMetrics = gr::electrical::PowerMetrics<float, 3UZ>;
-using DecimatingBy40Filter   = gr::filter::BasicFilterProto<float, gr::Resampling<40UZ, 1UZ, false>>;
+using PowerMetrics         = gr::electrical::PowerMetrics<float>;
+using DecimatingBy10Filter = gr::filter::BasicFilterProto<float, gr::Resampling<10UZ, 1UZ, false>>;
 
 } // namespace
 
 const boost::ut::suite<"PulsedPowerGrc"> tests = [] {
     using namespace boost::ut;
 
-    "PowerMetrics of pulsed_power_demo.grc outputs every sample"_test = [] {
-        const auto parameters = grcBlockParameters(kSourceDir / "service/gnuradio/examples/pulsed_power_demo.grc", "PowerMetrics");
-        expect(fatal(!parameters.empty()));
-        expect(eq(initialisedDecimation<ThreePhasePowerMetrics>(parameters), gr::Size_t{1}));
-    };
+    "the service's flow graphs measure power once per mains period"_test = [](std::string_view fileName) {
+        const auto parameters = grcBlockParameters(kSourceDir / "service/gnuradio/examples" / fileName, "PowerMetrics");
+        expect(fatal(!parameters.empty())) << fileName;
+        expect(eq(initialisedSetting(parameters, &PowerMetrics::window_periods), gr::Size_t{1})) << fileName;
+    } | std::vector<std::string_view>{"pulsed_power_demo.grc", "pulsed_power_mock_demo.grc"};
 
-    "PowerMetrics of pulsed_power_mock_demo.grc outputs every sample"_test = [] {
-        const auto parameters = grcBlockParameters(kSourceDir / "service/gnuradio/examples/pulsed_power_mock_demo.grc", "PowerMetrics");
-        expect(fatal(!parameters.empty()));
-        expect(eq(initialisedDecimation<ThreePhasePowerMetrics>(parameters), gr::Size_t{1}));
-    };
-
-    "PulsedPowerDemo.grc filters decimate by their Resampling<40, 1> ratio"_test = [](std::string_view blockName) {
+    "PulsedPowerDemo.grc filters decimate by their Resampling<10, 1> ratio"_test = [](std::string_view blockName) {
         const auto parameters = grcBlockParameters(kSourceDir / "ui/assets/sampleDashboards/PulsedPowerDemo.grc", blockName);
         expect(fatal(!parameters.empty())) << blockName;
-        expect(eq(initialisedDecimation<DecimatingBy40Filter>(parameters), gr::Size_t{40})) << blockName;
-    } | std::vector<std::string_view>{"DecimateVoltage", "DecimateCurrent"};
+        expect(eq(initialisedSetting(parameters, &DecimatingBy10Filter::decimation), gr::Size_t{10})) << blockName;
+    } | std::vector<std::string_view>{"DecimateA", "DecimateB", "DecimateC", "DecimateD"};
 };
 
 int main() { return boost::ut::cfg<boost::ut::override>.run(); }

@@ -11,6 +11,7 @@
 
 #include <Dashboard.hpp>
 #include <ToolbarView.hpp>
+#include <charts/Chart.hpp>
 
 #include <boost/ut.hpp>
 #include <gnuradio-4.0/Graph_yaml_importer.hpp>
@@ -24,6 +25,8 @@
 #include <memory>
 #include <print>
 #include <source_location>
+#include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -33,21 +36,16 @@ namespace gr::od::test {
 inline const auto     defaultGRCFilesystem = cmrc::sample_dashboards::get_filesystem();
 constexpr const char* kDefaultGrcPath      = "assets/sampleDashboards/DemoDashboard.grc";
 
-// built, not started: a .grc key that is no setting is dropped silently at load
-inline void expectGrcResolves(gr::BlockRegistry& registry, std::string_view source, std::string_view what, const std::function<void(std::string_view, const gr::property_map&)>& checkBlock = {}) {
+using CheckBlock = std::function<void(std::string_view, const gr::property_map&)>;
+
+inline void expectBlocksResolve(const gr::property_map& graphDefinition, std::span<const std::shared_ptr<gr::BlockModel>> loaded, std::string_view what, const CheckBlock& checkBlock) {
     using namespace boost::ut;
-    const auto graph = gr::loadGrc(source, registry);
-    if (!graph) {
-        expect(false) << std::format("{}: {}", what, graph.error().message);
-        return;
-    }
-    const auto blocks = gr::pmt::yaml::deserialize(source).value_or(gr::property_map{}).value_or<gr::Tensor<gr::pmt::Value>>("blocks", {});
-    expect(gt(blocks.size(), 0UZ)) << what;
-    for (const gr::pmt::Value& definition : blocks) {
-        const auto parameters = definition.value_or(gr::property_map{}).value_or<gr::property_map>("parameters", {});
-        const auto name       = parameters.value_or<std::string>("name", "");
-        const auto block      = std::ranges::find_if((*graph)->blocks(), [&name](const auto& b) { return b->name() == name; });
-        if (block == (*graph)->blocks().end()) {
+    for (const gr::pmt::Value& definition : graphDefinition.value_or<gr::Tensor<gr::pmt::Value>>("blocks", {})) {
+        const auto blockDefinition = definition.value_or(gr::property_map{});
+        const auto parameters      = blockDefinition.value_or<gr::property_map>("parameters", {});
+        const auto name            = parameters.value_or<std::string>("name", "");
+        const auto block           = std::ranges::find_if(loaded, [&name](const auto& b) { return b->name() == name; });
+        if (block == loaded.end()) {
             expect(false) << std::format("{}: block '{}' not in the loaded graph", what, name);
             continue;
         }
@@ -57,6 +55,48 @@ inline void expectGrcResolves(gr::BlockRegistry& registry, std::string_view sour
         }
         if (checkBlock) {
             checkBlock(name, settings);
+        }
+        if (blockDefinition.contains("graph")) {
+            expectBlocksResolve(blockDefinition.value_or<gr::property_map>("graph", {}), (*block)->blocks(), std::format("{}: {}", what, name), checkBlock);
+        }
+    }
+}
+
+// built, not started: a .grc key that is no setting is dropped silently at load
+inline void expectGrcResolves(gr::BlockRegistry& registry, std::string_view source, std::string_view what, const CheckBlock& checkBlock = {}) {
+    using namespace boost::ut;
+    using enum gr::block::Category;
+    auto graph = gr::loadGrc(source, registry);
+    if (!graph) {
+        expect(false) << std::format("{}: {}", what, graph.error().message);
+        return;
+    }
+    const gr::property_map definition = gr::pmt::yaml::deserialize(source).value_or(gr::property_map{});
+    expect(gt(definition.value_or<gr::Tensor<gr::pmt::Value>>("blocks", {}).size(), 0UZ)) << what;
+    expectBlocksResolve(definition, (*graph)->blocks(), what, checkBlock);
+    expect((*graph)->connectPendingEdges()) << what;
+    const auto expectLinked = [&what](const std::shared_ptr<gr::BlockModel>& group) { expect(static_cast<gr::GraphWrapper<gr::Graph>*>(group.get())->blockRef().connectPendingEdges()) << what; };
+    gr::graph::forEachBlock<TransparentBlockGroup>(**graph, expectLinked, TransparentBlockGroup);
+    const auto expectConnectedInputs = [&what](const std::shared_ptr<gr::BlockModel>& block) {
+        for (const gr::graph::MandatoryPort& port : gr::graph::mandatoryStreamPorts(*block)) {
+            expect(port.connected || port.direction == gr::PortDirection::OUTPUT) << std::format("{}: {}: nothing feeds input '{}', which stops the flow", what, block->name(), port.name);
+        }
+    };
+    gr::graph::forEachBlock<TransparentBlockGroup>(**graph, expectConnectedInputs, NormalBlock);
+    const std::vector<std::string> chartTypes = charts::registeredChartTypes();
+    for (const gr::pmt::Value& plotDefinition : definition.value_or<gr::property_map>("dashboard", {}).value_or<gr::Tensor<gr::pmt::Value>>("plots", {})) {
+        const auto plot      = plotDefinition.value_or(gr::property_map{});
+        const auto type      = plot.value_or<std::string>("type", "XYChart");
+        const auto chartType = std::ranges::find_if(chartTypes, [&type](const std::string& registered) { return registered == type || registered.ends_with("::" + type); });
+        const auto chart     = registry.create(chartType == chartTypes.end() ? type : *chartType, {});
+        if (!chart) {
+            expect(false) << std::format("{}: chart '{}': {}", what, type, chart.error().message);
+            continue;
+        }
+        std::ignore                     = (*chart)->settings().init(); // a block outside a graph stores its defaults only here
+        const gr::property_map settings = (*chart)->settings().defaultParameters();
+        for (const auto& [key, _] : plot.value_or<gr::property_map>("parameters", {})) {
+            expect(key == "name" || settings.contains(key)) << std::format("{}: chart '{}': '{}' is no setting", what, type, std::string_view(key));
         }
     }
 }

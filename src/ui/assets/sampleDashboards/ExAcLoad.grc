@@ -1,0 +1,556 @@
+blocks:
+  # the magnet's cycles A, B and C: 0.2 s at 20 A, up at 320 A/s, a flat-top of 1.0, 0.6 or 0.3 s, then at least 0.7 s at zero
+  - id: gr::basic::ClockSource
+    parameters:
+      name: machine
+      sample_rate: 10000
+      chunk_size: 50
+      n_samples_max: 0
+      do_zero_order_hold: true
+      repeat_period: !!uint64 6000000000
+      tag_times: !!uint64 [0, 2500000000, 4450000000]
+      tag_values: !!str ["CMD_BP_START/A", "CMD_BP_START/B", "CMD_BP_START/C"]
+  - id: gr::basic::FunctionGenerator<float32>
+    parameters: { name: ramp, sample_rate: 10000, signal_type: Const, start_value: 0, signal_trigger: "CMD_BP_START" }
+    ctx_parameters:
+      - gr:context: "A"
+        gr:ctx_time: !!uint64 0
+        parameters: { signal_type: ParabolicRamp, start_value: -36, final_value: 160, duration: 0.6625, round_off_time: 0.05, sample_rate: 10000 }
+      - gr:context: "B"
+        gr:ctx_time: !!uint64 0
+        parameters: { signal_type: ParabolicRamp, start_value: -36, final_value: 107, duration: 0.4969, round_off_time: 0.05, sample_rate: 10000 }
+      - gr:context: "C"
+        gr:ctx_time: !!uint64 0
+        parameters: { signal_type: ParabolicRamp, start_value: -36, final_value: 53, duration: 0.3281, round_off_time: 0.05, sample_rate: 10000 }
+  - id: gr::blocks::math::Clamp<float32>
+    parameters: { name: injectionPlateau, low: 20 }
+  - id: gr::basic::FunctionGenerator<float32>
+    parameters: { name: powered, sample_rate: 10000, signal_type: Const, start_value: 0, signal_trigger: "CMD_BP_START" }
+    ctx_parameters:
+      - gr:context: "A"
+        gr:ctx_time: !!uint64 0
+        parameters: { signal_type: ImpulseResponse, start_value: 0, final_value: 1, impulse_time1: 1.6625, sample_rate: 10000 }
+      - gr:context: "B"
+        gr:ctx_time: !!uint64 0
+        parameters: { signal_type: ImpulseResponse, start_value: 0, final_value: 1, impulse_time1: 1.0969, sample_rate: 10000 }
+      - gr:context: "C"
+        gr:ctx_time: !!uint64 0
+        parameters: { signal_type: ImpulseResponse, start_value: 0, final_value: 1, impulse_time1: 0.6281, sample_rate: 10000 }
+  - id: gr::blocks::math::MultiplyPair<float32, std::multiplies<float32>>
+    parameters: { name: magnetRequest }
+  # 20 to 100 A at 1000 A/s, 45 ms at either end
+  - id: gr::basic::SignalGenerator<float32>
+    parameters: { name: triangle, sample_rate: 10000, signal_type: Triangle, frequency: 4, amplitude: 62.5, offset: 60 }
+  - id: gr::blocks::math::Clamp<float32>
+    parameters: { name: cycle4Hz, low: 20, high: 100 }
+  - id: gr::basic::SignalGenerator<float32>
+    parameters: { name: constant, sample_rate: 10000, signal_type: Const, amplitude: 160 }
+  - id: gr::basic::Selector<float32>
+    parameters: { name: magnetCurrent, inputs: !!uint32 3, outputs: !!uint32 1, map_in: !!uint32 [0], map_out: !!uint32 [0] }
+  - id: gr::basic::Repeat<float32>
+    parameters: { name: toSimulatorRate, n: !!uint32 500, sample_rate: 10000 }
+  - id: opendigitizer::AcLoadSimulator<float32>
+    parameters: { name: simulator }
+  - id: gr::basic::TensorToStreams<float32>
+    parameters: { name: phaseVoltages, out: !!uint32 3 }
+  - id: gr::basic::TensorToStreams<float32>
+    parameters: { name: phaseCurrents, out: !!uint32 3 }
+  # means of 500 kS/s for the charts and meters
+  - id: gr::filter::MovingMean<float32, gr::filter::Statistic::mean, false>
+    parameters: { name: UA, n_frames: !!uint32 10, decimation: !!uint32 10 }
+  - id: gr::filter::MovingMean<float32, gr::filter::Statistic::mean, false>
+    parameters: { name: IA, n_frames: !!uint32 10, decimation: !!uint32 10 }
+  - id: gr::filter::MovingMean<float32, gr::filter::Statistic::mean, false>
+    parameters: { name: magnetU, n_frames: !!uint32 10, decimation: !!uint32 10 }
+  - id: gr::filter::MovingMean<float32, gr::filter::Statistic::mean, false>
+    parameters: { name: magnetI, n_frames: !!uint32 10, decimation: !!uint32 10 }
+  - id: SUBGRAPH
+    parameters:
+      name: grid meter
+    graph:
+      blocks:
+        # one result per mains period
+        - id: gr::electrical::PowerMetrics<float32>
+          parameters: { name: power, window_periods: !!uint32 1 }
+        - id: gr::electrical::SystemUnbalance<float32>
+          parameters: { name: system }
+        - id: gr::basic::TensorToStreams<float32>
+          parameters: { name: apparentPowers, out: !!uint32 3 }
+        - id: gr::basic::TensorToStreams<float32>
+          parameters: { name: reactivePowers, out: !!uint32 3 }
+      connections:
+        - [power, voltagePhasor, system, voltagePhasor]
+        - [power, currentPhasor, system, currentPhasor]
+        - [power, activePower, system, activePower]
+        - [power, apparentPower, apparentPowers, in]
+        - [power, reactivePower, reactivePowers, in]
+      exported_ports:
+        - [power, INPUT, voltage, voltage]
+        - [power, INPUT, current, current]
+        - [system, OUTPUT, totalActivePower, P]
+        - [apparentPowers, OUTPUT, "out#0", SA]
+        - [reactivePowers, OUTPUT, "out#0", QA]
+  - id: SUBGRAPH
+    parameters:
+      name: magnet meter
+    graph:
+      blocks:
+        - id: gr::basic::StreamsToTensor<float32>
+          parameters: { name: voltage, in: !!uint32 1, size: !!uint32 20 }
+        - id: gr::basic::StreamsToTensor<float32>
+          parameters: { name: current, in: !!uint32 1, size: !!uint32 20 }
+        - id: gr::electrical::PowerMetrics<float32>
+          parameters: { name: power, sample_rate: 1000, window_periods: !!uint32 1, ac_coupling: false }
+        - id: gr::basic::TensorToStreams<float32>
+          parameters: { name: activePower, out: !!uint32 1 }
+      connections:
+        - [voltage, out, power, voltage]
+        - [current, out, power, current]
+        - [power, activePower, activePower, in]
+      exported_ports:
+        - [voltage, INPUT, "in#0", U]
+        - [current, INPUT, "in#0", I]
+        - [activePower, OUTPUT, "out#0", P]
+  - id: SUBGRAPH
+    parameters:
+      name: frequency meter
+    graph:
+      blocks:
+        - id: gr::filter::MovingMean<float32, gr::filter::Statistic::mean, false>
+          parameters: { name: voltage1kSps, n_frames: !!uint32 500, decimation: !!uint32 500 }
+        - id: gr::filter::FrequencyEstimatorTimeDomainDecimating<float32, gr::Resampling<10U>>
+          parameters: { name: mainsEstimator, sample_rate: 1000, f_min: 45, f_expected: 50, f_max: 55, input_chunk_size: !!uint32 10 }
+        # the current carries fs ± 100 Hz and 2·fs ± 50 Hz: the slope above 6 kHz keeps the upper pair below the lower one
+        - id: gr::filter::BasicFilterProto<float32, gr::Resampling<10, 1, false>>
+          parameters: { name: carrierBand, sample_rate: 500000, filter_response: BANDPASS, filter_order: !!uint32 2, f_low: 3000, f_high: 6000, decimation: !!uint32 10 }
+        # 5 ms per reading: shorter than the beat of the pair, so it reads as one line at fs
+        - id: gr::filter::FrequencyEstimatorFrequencyDomainDecimating<float32, gr::Resampling<10U>>
+          parameters: { name: switchingEstimator, sample_rate: 50000, f_min: 4000, f_expected: 11500, f_max: 21000, min_fft_size: !!uint32 256 }
+        # mean and scatter of the readings in 0.25 s, each through a low-pass
+        - id: gr::filter::MovingMean<float32, gr::filter::Statistic::mean, false>
+          parameters: { name: mainsMean, n_frames: !!uint32 25, decimation: !!uint32 25 }
+        - id: gr::filter::MovingStdDev<float32, gr::filter::Statistic::stdDev, false>
+          parameters: { name: mainsScatter, n_frames: !!uint32 25, decimation: !!uint32 25 }
+        - id: gr::filter::ExponentialMean<float32, gr::filter::Statistic::mean, true>
+          parameters: { name: mainsLowPass, n_frames: !!uint32 2 }
+        - id: gr::filter::ExponentialMean<float32, gr::filter::Statistic::mean, true>
+          parameters: { name: mainsScatterLowPass, n_frames: !!uint32 2 }
+        - id: gr::blocks::type::converter::ValueUncertaintyToUncertainValue<float32>
+          parameters: { name: mains }
+        # mean and scatter of the readings in 0.25 s, each through a low-pass
+        - id: gr::filter::MovingMean<float32, gr::filter::Statistic::mean, false>
+          parameters: { name: switchingMean, n_frames: !!uint32 49, decimation: !!uint32 49 }
+        - id: gr::filter::MovingStdDev<float32, gr::filter::Statistic::stdDev, false>
+          parameters: { name: switchingScatter, n_frames: !!uint32 49, decimation: !!uint32 49 }
+        - id: gr::filter::ExponentialMean<float32, gr::filter::Statistic::mean, true>
+          parameters: { name: switchingLowPass, n_frames: !!uint32 2 }
+        - id: gr::filter::ExponentialMean<float32, gr::filter::Statistic::mean, true>
+          parameters: { name: switchingScatterLowPass, n_frames: !!uint32 2 }
+        - id: gr::blocks::type::converter::ValueUncertaintyToUncertainValue<float32>
+          parameters: { name: switching }
+      connections:
+        - [voltage1kSps, out, mainsEstimator, in]
+        - [mainsEstimator, out, mainsMean, in]
+        - [mainsEstimator, out, mainsScatter, in]
+        - [mainsMean, out, mainsLowPass, in]
+        - [mainsScatter, out, mainsScatterLowPass, in]
+        - [mainsLowPass, out, mains, value]
+        - [mainsScatterLowPass, out, mains, uncertainty]
+        - [carrierBand, out, switchingEstimator, in]
+        - [switchingEstimator, out, switchingMean, in]
+        - [switchingEstimator, out, switchingScatter, in]
+        - [switchingMean, out, switchingLowPass, in]
+        - [switchingScatter, out, switchingScatterLowPass, in]
+        - [switchingLowPass, out, switching, value]
+        - [switchingScatterLowPass, out, switching, uncertainty]
+      exported_ports:
+        - [voltage1kSps, INPUT, in, U]
+        - [carrierBand, INPUT, in, I]
+        - [mains, OUTPUT, out, mains]
+        - [switching, OUTPUT, out, switching]
+  - id: gr::filter::MovingMean<float32, gr::filter::Statistic::mean, false>
+    parameters: { name: magnetVoltageMean, n_frames: !!uint32 500, decimation: !!uint32 500 }
+  - id: gr::filter::MovingMean<float32, gr::filter::Statistic::mean, false>
+    parameters: { name: magnetCurrentMean, n_frames: !!uint32 500, decimation: !!uint32 500 }
+  - id: gr::basic::StridedWindow<float32>
+    parameters:
+      name: spectrumWindow
+      input_chunk_size: 1048576
+      stride: 1250000 # four spectra a second
+  - id: gr::blocks::fft::FFT<float32, gr::DataSet<float32>>
+    parameters:
+      name: spectrum
+      window: Hann
+      output_in_db: true
+  # the power, one value per mains period, at 51.2 S/s: 1024 samples resolve 0.05 Hz; the gain makes up for the Hann window's mean of 1/2
+  - id: gr::filter::PolyphaseArbitraryResampler<float32>
+    parameters: { name: gridPowerAt51S2, resample_ratio: 1.024, gain: 2, n_phases: !!uint32 128, outputs_per_frame: !!uint32 16 }
+  - id: gr::basic::StridedWindow<float32>
+    parameters: { name: powerWindow, input_chunk_size: 1024, stride: 13 } # about four spectra a second
+  - id: gr::blocks::fft::FFT<float32, gr::DataSet<float32>>
+    parameters: { name: powerSpectrum, window: Hann, sample_rate: 51.2 } # the resampler announces its input's rate
+  - id: opendigitizer::ImPlotSink<float32>
+    parameters:
+      name: phaseVoltageSink
+      signal_name: phase A voltage
+      color: 0x3A7BD5
+      signal_quantity: voltage
+      signal_unit: "V"
+      required_size: 50000
+  - id: opendigitizer::ImPlotSink<float32>
+    parameters:
+      name: phaseCurrentSink
+      signal_name: phase A current
+      color: 0xE07A1F
+      signal_quantity: current
+      signal_unit: "A"
+      required_size: 50000
+  - id: opendigitizer::ImPlotSink<float32>
+    parameters:
+      name: magnetVoltageSink
+      signal_name: magnet voltage
+      color: 0x3A7BD5
+      signal_quantity: voltage
+      signal_unit: "V"
+  - id: opendigitizer::ImPlotSink<float32>
+    parameters:
+      name: magnetCurrentSink
+      signal_name: magnet current
+      color: 0xE07A1F
+      signal_quantity: current
+      signal_unit: "A"
+  - id: opendigitizer::ImPlotSink<float32>
+    parameters:
+      name: gridPowerSink
+      signal_name: from the grid
+      color: 0xC0392B
+      signal_quantity: power
+      signal_unit: "W"
+  - id: opendigitizer::ImPlotSink<float32>
+    parameters:
+      name: magnetPowerSink
+      signal_name: into the magnet
+      color: 0x2E9E5B
+      signal_quantity: power
+      signal_unit: "W"
+  - id: opendigitizer::ImPlotSink<float32>
+    parameters:
+      name: apparentPowerSink
+      signal_name: S of A
+      color: 0x8A7FFF
+      signal_quantity: power
+      signal_unit: "VA"
+  - id: opendigitizer::ImPlotSink<float32>
+    parameters:
+      name: reactivePowerSink
+      signal_name: Q of A
+      color: 0x0095FF
+      signal_quantity: power
+      signal_unit: "VA"
+  - id: opendigitizer::ImPlotSink<gr::UncertainValue<float32>>
+    parameters:
+      name: mainsFrequencySink
+      signal_name: mains frequency
+      color: 0x3A7BD5
+      signal_quantity: mains
+      signal_unit: "Hz"
+  - id: opendigitizer::ImPlotSink<gr::UncertainValue<float32>>
+    parameters:
+      name: switchingFrequencySink
+      signal_name: switching frequency
+      color: 0xE07A1F
+      signal_quantity: switching
+      signal_unit: "Hz"
+  - id: opendigitizer::ImPlotSink<gr::DataSet<float32>>
+    parameters:
+      name: powerSpectrumSink
+      signal_name: spectrum of the grid's power
+      color: 0xC0392B
+      signal_quantity: power
+      signal_unit: "W"
+      abscissa_quantity: frequency
+      abscissa_unit: Hz
+      dataset_index: !!uint32 0
+  - id: opendigitizer::ImPlotSink<gr::DataSet<float32>>
+    parameters:
+      name: spectrumSink
+      signal_name: spectrum of A
+      color: 0xE07A1F
+      signal_quantity: magnitude
+      signal_unit: "dB"
+      abscissa_quantity: frequency
+      abscissa_unit: Hz
+      dataset_index: !!uint32 0
+  - id: DigitizerUi::ImControlChoice
+    parameters:
+      name: magnetCurrentControl
+      label: magnet current
+      tooltip: "the machine's cycles A, B and C, a 20 to 100 A cycle four times a second, or 160 A all the time"
+      value: "cycles A, B, C"
+      target_map: "magnetCurrent:map_in"
+      choices: ["cycles A, B, C", "4 Hz cycle", "constant"]
+      choice_values:
+        "cycles A, B, C": !!uint32 [0]
+        "4 Hz cycle": !!uint32 [1]
+        "constant": !!uint32 [2]
+  - id: DigitizerUi::ImControlChoice
+    parameters:
+      name: faultControl
+      label: fault
+      tooltip: "open: S2 never fires; early: S2 turns on 2 µs early; offset: phase A's current sensor reads 1 A too much; aged: all devices at the end of their life"
+      value: none
+      choices: ["none", "open IGBT", "early gate", "sensor offset", "aged devices"]
+      choice_values:
+        "none":
+          "simulator:gate_errors": !!float32 [[0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0]]
+          "simulator:phase_errors": !!float32 [[0, 0, 0], [0, 0, 0], [0, 0, 0]]
+          "simulator:device_ageing": !!float32 [[1, 1, 1, 1, 1, 1], [1, 1, 1, 1, 1, 1], [1, 1, 1, 1, 1, 1], [1, 1, 1, 1, 1, 1]]
+        "open IGBT":
+          "simulator:gate_errors": !!float32 [[0, 0, 0, 0, 0, 0], [0, 1, 0, 0, 0, 0]]
+          "simulator:phase_errors": !!float32 [[0, 0, 0], [0, 0, 0], [0, 0, 0]]
+          "simulator:device_ageing": !!float32 [[1, 1, 1, 1, 1, 1], [1, 1, 1, 1, 1, 1], [1, 1, 1, 1, 1, 1], [1, 1, 1, 1, 1, 1]]
+        "early gate":
+          "simulator:gate_errors": !!float32 [[0, -2e-6, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0]]
+          "simulator:phase_errors": !!float32 [[0, 0, 0], [0, 0, 0], [0, 0, 0]]
+          "simulator:device_ageing": !!float32 [[1, 1, 1, 1, 1, 1], [1, 1, 1, 1, 1, 1], [1, 1, 1, 1, 1, 1], [1, 1, 1, 1, 1, 1]]
+        "sensor offset":
+          "simulator:gate_errors": !!float32 [[0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0]]
+          "simulator:phase_errors": !!float32 [[0, 0, 0], [0, 0, 0], [1, 0, 0]]
+          "simulator:device_ageing": !!float32 [[1, 1, 1, 1, 1, 1], [1, 1, 1, 1, 1, 1], [1, 1, 1, 1, 1, 1], [1, 1, 1, 1, 1, 1]]
+        "aged devices":
+          "simulator:gate_errors": !!float32 [[0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0]]
+          "simulator:phase_errors": !!float32 [[0, 0, 0], [0, 0, 0], [0, 0, 0]]
+          "simulator:device_ageing": !!float32 [[1.2, 1.2, 1.2, 1.2, 1.2, 1.2], [1.2, 1.2, 1.2, 1.2, 1.2, 1.2], [1, 1, 1, 1, 1, 1], [1.2, 1.2, 1.2, 1.2, 1.2, 1.2]]
+  - id: DigitizerUi::ImControlNumber
+    parameters:
+      name: ambientControl
+      label: ambient temperature
+      value: 25
+      unit: °C
+      min: -20
+      max: 60
+      step: 5
+      style: sliderSpinner
+      target_map: "simulator:ambient_temperature"
+  - id: DigitizerUi::ImControlNumber
+    parameters:
+      name: switchingControl
+      label: switching frequency
+      tooltip: "of the converter without load; it falls by 9 % towards the rated power of 10 kW"
+      value: 11500
+      unit: Hz
+      min: 5000
+      max: 20000
+      step: 500
+      style: sliderSpinner
+      target_map: "simulator:switching_frequency"
+  - id: DigitizerUi::ImControlChoice
+    parameters:
+      name: rateControl
+      label: sampling rate
+      tooltip: "of the simulation, whose spectrum ends at half of it; a slow computer keeps up with the lower one"
+      value: "5 MS/s"
+      choices: ["5 MS/s", "10 MS/s"]
+      choice_values:
+        "5 MS/s":
+          "toSimulatorRate:n": !!uint32 500
+          "UA,IA,magnetU,magnetI:n_frames": !!uint32 10
+          "UA,IA,magnetU,magnetI:decimation": !!uint32 10
+          "spectrumWindow:stride": !!uint32 1250000
+        "10 MS/s":
+          "toSimulatorRate:n": !!uint32 1000
+          "UA,IA,magnetU,magnetI:n_frames": !!uint32 20
+          "UA,IA,magnetU,magnetI:decimation": !!uint32 20
+          "spectrumWindow:stride": !!uint32 2500000
+  - id: DigitizerUi::ImControlChoice
+    parameters:
+      name: fftSizeControl
+      label: FFT size
+      tooltip: "samples per spectrum, a power of two: one step up halves the width of a line and doubles the time it takes in"
+      value: "2^20"
+      target_map: "spectrumWindow:input_chunk_size"
+      choices: ["2^16", "2^17", "2^18", "2^19", "2^20"]
+      choice_values:
+        "2^16": !!uint32 65536
+        "2^17": !!uint32 131072
+        "2^18": !!uint32 262144
+        "2^19": !!uint32 524288
+        "2^20": !!uint32 1048576
+connections:
+  - [machine, out, ramp, clk]
+  - [machine, out, powered, clk]
+  - [ramp, out, injectionPlateau, in]
+  - [injectionPlateau, out, magnetRequest, in0]
+  - [powered, out, magnetRequest, in1]
+  - [machine, out, triangle, clk]
+  - [machine, out, constant, clk]
+  - [triangle, out, cycle4Hz, in]
+  - [magnetRequest, out, magnetCurrent, "inputs#0"]
+  - [cycle4Hz, out, magnetCurrent, "inputs#1"]
+  - [constant, out, magnetCurrent, "inputs#2"]
+  - [magnetCurrent, "outputs#0", toSimulatorRate, in]
+  - [toSimulatorRate, out, simulator, in, 1048576]
+  - [simulator, voltage, phaseVoltages, in]
+  - [simulator, current, phaseCurrents, in]
+  - [simulator, voltage, grid meter, voltage]
+  - [simulator, current, grid meter, current]
+  - [phaseVoltages, "out#0", UA, in, 4194304]
+  - [phaseCurrents, "out#0", IA, in, 4194304]
+  - [simulator, magnetVoltage, magnetU, in, 4194304]
+  - [simulator, magnetCurrent, magnetI, in, 4194304]
+  - [magnetU, out, magnetVoltageMean, in]
+  - [magnetI, out, magnetCurrentMean, in]
+  - [magnetVoltageMean, out, magnet meter, U]
+  - [magnetCurrentMean, out, magnet meter, I]
+  - [UA, out, frequency meter, U]
+  - [IA, out, frequency meter, I]
+  - [phaseCurrents, "out#0", spectrumWindow, in, 4194304]
+  - [spectrumWindow, out, spectrum, in, 4194304]
+  - [UA, out, phaseVoltageSink, in]
+  - [IA, out, phaseCurrentSink, in]
+  - [magnetVoltageMean, out, magnetVoltageSink, in]
+  - [magnetCurrentMean, out, magnetCurrentSink, in]
+  - [grid meter, P, gridPowerSink, in]
+  - [magnet meter, P, magnetPowerSink, in]
+  - [grid meter, P, gridPowerAt51S2, in]
+  - [gridPowerAt51S2, out, powerWindow, in]
+  - [powerWindow, out, powerSpectrum, in]
+  - [powerSpectrum, out, powerSpectrumSink, in, 16]
+  - [grid meter, SA, apparentPowerSink, in]
+  - [grid meter, QA, reactivePowerSink, in]
+  - [frequency meter, mains, mainsFrequencySink, in]
+  - [frequency meter, switching, switchingFrequencySink, in]
+  - [spectrum, out, spectrumSink, in, 16]
+dashboard:
+  layout: Free
+  sources:
+    - name: phaseVoltageSink
+      block: phaseVoltageSink
+    - name: phaseCurrentSink
+      block: phaseCurrentSink
+    - name: magnetVoltageSink
+      block: magnetVoltageSink
+    - name: magnetCurrentSink
+      block: magnetCurrentSink
+    - name: gridPowerSink
+      block: gridPowerSink
+    - name: magnetPowerSink
+      block: magnetPowerSink
+    - name: apparentPowerSink
+      block: apparentPowerSink
+    - name: reactivePowerSink
+      block: reactivePowerSink
+    - name: mainsFrequencySink
+      block: mainsFrequencySink
+    - name: switchingFrequencySink
+      block: switchingFrequencySink
+    - name: powerSpectrumSink
+      block: powerSpectrumSink
+    - name: spectrumSink
+      block: spectrumSink
+  plots:
+    - name: Grid phase A
+      type: XYChart
+      parameters:
+        history_seconds: 0.06
+        update_rate: 2
+      sources:
+        - phaseVoltageSink
+        - phaseCurrentSink
+      axes:
+        - axis: Y
+          min: -400
+          max: 400
+        - axis: Y
+          min: -40
+          max: 40
+      rect: [0, 0, 1, 31]
+    - name: Magnet
+      type: XYChart
+      parameters:
+        history_seconds: 6.0
+      sources:
+        - magnetVoltageSink
+        - magnetCurrentSink
+      axes:
+        - axis: Y
+          min: -100
+          max: 200
+        - axis: Y
+          min: -100
+          max: 200
+      rect: [1, 0, 1, 31]
+    - name: Power
+      type: XYChart
+      parameters:
+        history_seconds: 6.0
+      sources:
+        - gridPowerSink
+        - magnetPowerSink
+        - apparentPowerSink
+        - reactivePowerSink
+      axes:
+        - axis: Y
+          min: -10000
+          max: 10000
+          format: Metric
+        - axis: Y
+          min: -1000
+          max: 5000
+          format: Metric
+      rect: [0, 31, 1, 28]
+    - name: Spectrum of the grid's power
+      type: XYChart
+      sources:
+        - powerSpectrumSink
+      axes:
+        - axis: X
+          min: 0
+          max: 20
+        - axis: Y
+          min: 0.1
+          max: 10000
+          scale: Log10
+          format: Metric
+      rect: [1, 31, 1, 28]
+    - name: Frequencies
+      type: XYChart
+      parameters:
+        history_seconds: 60.25 # at 4 Hz: 241 values span 60 s
+        show_tags: false
+      sources:
+        - mainsFrequencySink
+        - switchingFrequencySink
+      axes:
+        - axis: Y
+          min: 49.5
+          max: 50.5
+        - axis: Y
+          min: NaN
+          max: NaN
+          format: Metric
+      rect: [0, 59, 2, 27]
+    - name: What you see
+      type: opendigitizer::charts::TextChart
+      parameters:
+        scroll: none
+        text: "AC load simulator: a three-phase converter feeds a magnet; GR4's electrical blocks measure both sides. The gap between the two powers is what the converter loses; while the magnet current falls, its energy returns to the grid. Try: open an IGBT, and phase A loses most of its positive half-waves; or choose the 4 Hz cycle, and after 20 s its harmonics stand out in the spectrum of the grid's power.\n\nThe magnet's power, P = R·I² + L·I·dI/dt, is eq. (2) of the following report, whose converter is another topology: Y. Thurel, \"Switched mode four-quadrant power converters,\" in Proc. CERN Accelerator School: Power Converters, CERN-2015-003, 2015, pp. 141–169, doi: [10.5170/CERN-2015-003.141](https://doi.org/10.5170/CERN-2015-003.141)."
+      sources: []
+      rect: [0, 86, 2, 14]
+    - name: Spectrum of the phase current
+      type: opendigitizer::charts::SpectrumView
+      parameters:
+        colormap: ImPlotColormap_Jet
+        n_history: 100 # 25 s
+      sources:
+        - spectrumSink
+      axes:
+        - axis: X
+          min: 10
+          max: 5000000
+          scale: Log10
+          format: MetricInline
+        - axis: Y
+          min: -120
+          max: 40
+      rect: [2, 0, 2, 100]

@@ -1,140 +1,402 @@
 blocks:
-  - id: fair::picoscope::Picoscope<float32, fair::picoscope::Picoscope4000a>
+  - id: SUBGRAPH
     parameters:
-      name: PicoPulsedPower
-      ui_constraints:
-        x: 16
-        y: 315
-      auto_arm: true
-      sample_rate: 4000000
-      channel_ids: !!str [ A, B ]
-      signal_names: !!str [ "voltage", "current" ]
-      signal_units: !!str [ "V", "A" ]
-      signal_quantities: !!str [ "voltage", "current" ]
-      channel_couplings: !!str [ AC, AC ]
-      channel_ranges: !!float32 [ 10, 5 ] # scope full-scale [V] before signal_scales; tune to your probe/sensor
-      signal_scales: !!float32 [ 100, 2.5 ] # 100:1 HV probe (x100); 400 mV/A current sensor (1/0.4 = x2.5)
-      signal_offsets: !!float32 [ 0, 0 ]
-      trigger_source: ""                # empty -> free-running streaming
-      verbose_console: false
-  - id: gr::testing::NullSink<uint16>
+      name: source
+    graph:
+      blocks:
+        - id: fair::picoscope::Picoscope<float32, fair::picoscope::Picoscope4000a>
+          parameters:
+            name: PicoPulsedPower
+            ui_constraints:
+              x: 16
+              y: 315
+            auto_arm: true
+            sample_rate: 4000000
+            channel_ids: !!str [ A, B ]
+            signal_names: !!str [ "voltage", "current" ]
+            signal_units: !!str [ "V", "V" ]  # probe output; the gain blocks convert to physical units
+            signal_quantities: !!str [ "voltage", "current" ]
+            channel_couplings: !!str [ AC, AC ]
+            channel_ranges: !!float32 [ 10, 10 ] # scope full-scale [V]; tune to your probe/sensor
+            signal_scales: !!float32 [ 1, 1 ]
+            signal_offsets: !!float32 [ 0, 0 ]
+            trigger_source: ""                # empty -> free-running streaming
+            verbose_console: false
+        - id: gr::testing::NullSink<uint16>
+          parameters:
+            name: DigitalNullSink             # digital port must be connected or the graph blocks
+            ui_constraints: { x: 515, y: 1087 }
+        - id: gr::testing::NullSink<float32>
+          parameters: { name: NullSinkE, ui_constraints: { x: 515, y: 775 } }
+        - id: gr::testing::NullSink<float32>
+          parameters: { name: NullSinkF, ui_constraints: { x: 515, y: 853 } }
+        - id: gr::testing::NullSink<float32>
+          parameters: { name: NullSinkG, ui_constraints: { x: 515, y: 931 } }
+        - id: gr::testing::NullSink<float32>
+          parameters: { name: NullSinkH, ui_constraints: { x: 515, y: 1009 } }
+        - id: gr::blocks::fileio::WavSink<float32>
+          parameters:
+            name: recorder
+            ui_constraints: { x: 858, y: 700 }
+            inputs: 4
+            num_channels: 2
+            duration: 10.0
+            folder: recordings
+            file_prefix: pulsed-power
+        # every recording in the folder, one after the other, in an endless loop at the recorded pace
+        - id: gr::blocks::fileio::WavSource<float32>
+          parameters:
+            name: replay
+            ui_constraints: { x: 515, y: 560 }
+            uri: recordings/
+            mode: multi
+            repeat: true
+            realtime: true
+        - id: opendigitizer::SourceChooser<float32>
+          parameters:
+            name: chooser
+            ui_constraints: { x: 858, y: 200 }
+            n_channels: 4
+            source: automatic
+            timeout: 3.0  # [s] above the gap of an acquisition restart, which a channel-count change causes
+        # simulation: the A/B/C supercycle of ExContextBeams (2 s, 2 s, 5 s) drawn by a magnet on a PWM rectifier, seen through the probes, plus 12-ENOB noise of a ±10 V digitiser
+        - id: gr::basic::ClockSource
+          parameters:
+            name: simulationClock
+            ui_constraints: { x: 16, y: 1200 }
+            sample_rate: 1000000
+            chunk_size: 10000
+            n_samples_max: 0
+            do_zero_order_hold: true
+            repeat_period: !!uint64 9000000000
+            tag_times: !!uint64 [0, 2000000000, 4000000000]
+            tag_values: !!str ["CMD_BP_START/A", "CMD_BP_START/B", "CMD_BP_START/C"]
+        - id: gr::basic::FunctionGenerator<float32>
+          parameters:
+            name: magnetCurrent
+            ui_constraints: { x: 280, y: 1200 }
+            sample_rate: 1000000
+            signal_type: Const
+            start_value: 0
+            signal_trigger: "CMD_BP_START"
+          ctx_parameters:
+            - gr:context: "A"
+              gr:ctx_time: !!uint64 0
+              parameters: { signal_type: ParabolicRamp, start_value: 0, final_value: 160, duration: 0.5, round_off_time: 0.1, sample_rate: 1000000 }
+            - gr:context: "B"
+              gr:ctx_time: !!uint64 0
+              parameters: { signal_type: ParabolicRamp, start_value: 0, final_value: 107, duration: 0.5, round_off_time: 0.1, sample_rate: 1000000 }
+            - gr:context: "C"
+              gr:ctx_time: !!uint64 0
+              parameters: { signal_type: ParabolicRamp, start_value: 0, final_value: 53, duration: 0.5, round_off_time: 0.1, sample_rate: 1000000 }
+        - id: opendigitizer::AcLoadSimulator<float32>
+          parameters: { name: simulator, ui_constraints: { x: 540, y: 1200 }, sample_rate: 1000000 }
+        - id: gr::basic::TensorToStreams<float32>
+          parameters: { name: phaseVoltages, out: !!uint32 3, ui_constraints: { x: 800, y: 1150 } }
+        - id: gr::basic::TensorToStreams<float32>
+          parameters: { name: phaseCurrents, out: !!uint32 3, ui_constraints: { x: 800, y: 1300 } }
+        - id: gr::blocks::math::MultiplyConst<float32, std::multiplies<float32>>
+          parameters: { name: voltageProbe, value: 0.01, ui_constraints: { x: 1050, y: 1150 } }   # Testec TT-SI 9001 differential probe at 1:100
+        - id: gr::blocks::math::MultiplyConst<float32, std::multiplies<float32>>
+          parameters: { name: currentClamp, value: 0.4, ui_constraints: { x: 1050, y: 1300 } }    # Fluke i5s AC clamp, 400 mV/A
+        - id: gr::basic::SignalGenerator<float32>
+          parameters: { name: noiseA, ui_constraints: { x: 540, y: 1410 }, signal_type: GaussianNoise, sample_rate: 1000000, amplitude: 0.00141, seed: 1 }   # [V] 20 V / (2^12 sqrt(12))
+        - id: gr::basic::SignalGenerator<float32>
+          parameters: { name: noiseB, ui_constraints: { x: 540, y: 1560 }, signal_type: GaussianNoise, sample_rate: 1000000, amplitude: 0.00141, seed: 2 }
+        - id: gr::blocks::math::AddPair<float32, std::plus<float32>>
+          parameters: { name: noisyA, ui_constraints: { x: 1250, y: 1150 } }
+        - id: gr::blocks::math::AddPair<float32, std::plus<float32>>
+          parameters: { name: noisyB, ui_constraints: { x: 1250, y: 1300 } }
+      connections:
+        # picoscope ports: digital is port 1, analog out[] is the port-0 collection ([0, channel]).
+        # 5th element is the edge buffer: 2 s at 4 MS/s, as one write of the recorder can wait 0.4 s for a nearly full disk
+        - [ PicoPulsedPower, 1, DigitalNullSink, 0, 262144 ]
+        - [ PicoPulsedPower, [ 0, 0 ], chooser, [ 0, 0 ], 8388608 ]
+        - [ PicoPulsedPower, [ 0, 0 ], recorder, [ 0, 0 ], 8388608 ]
+        - [ PicoPulsedPower, [ 0, 1 ], chooser, [ 0, 1 ], 8388608 ]
+        - [ PicoPulsedPower, [ 0, 1 ], recorder, [ 0, 1 ], 8388608 ]
+        - [ PicoPulsedPower, [ 0, 2 ], chooser, [ 0, 2 ], 8388608 ]
+        - [ PicoPulsedPower, [ 0, 2 ], recorder, [ 0, 2 ], 8388608 ]
+        - [ PicoPulsedPower, [ 0, 3 ], chooser, [ 0, 3 ], 8388608 ]
+        - [ PicoPulsedPower, [ 0, 3 ], recorder, [ 0, 3 ], 8388608 ]
+        - [ PicoPulsedPower, [ 0, 4 ], NullSinkE, 0, 262144 ]
+        - [ PicoPulsedPower, [ 0, 5 ], NullSinkF, 0, 262144 ]
+        - [ PicoPulsedPower, [ 0, 6 ], NullSinkG, 0, 262144 ]
+        - [ PicoPulsedPower, [ 0, 7 ], NullSinkH, 0, 262144 ]
+        - [ replay, 0, chooser, 1, 262144 ]
+        - [ simulationClock, out, magnetCurrent, clk, 262144 ]
+        - [ simulationClock, out, noiseA, clk, 262144 ]
+        - [ simulationClock, out, noiseB, clk, 262144 ]
+        - [ magnetCurrent, out, simulator, in, 262144 ]
+        - [ simulator, voltage, phaseVoltages, in ]
+        - [ phaseVoltages, [ 0, 0 ], voltageProbe, 0, 262144 ]
+        - [ simulator, current, phaseCurrents, in ]
+        - [ phaseCurrents, [ 0, 0 ], currentClamp, 0, 262144 ]
+        - [ voltageProbe, 0, noisyA, in0, 262144 ]
+        - [ noiseA, out, noisyA, in1, 262144 ]
+        - [ currentClamp, 0, noisyB, in0, 262144 ]
+        - [ noiseB, out, noisyB, in1, 262144 ]
+        - [ noisyA, out, chooser, [ 2, 0 ], 262144 ]
+        - [ noisyB, out, chooser, [ 2, 1 ], 262144 ]
+      exported_ports:
+        - [chooser, OUTPUT, "outputs#0", A]
+        - [chooser, OUTPUT, "outputs#1", B]
+        - [chooser, OUTPUT, "outputs#2", C]
+        - [chooser, OUTPUT, "outputs#3", D]
+  # per-channel gain: probe output [V] to physical units, after the chooser, so live and replayed signals share it; recordings hold the scope's volts
+  - id: gr::blocks::math::MultiplyConst<float32, std::multiplies<float32>>
+    parameters: { name: gainA, value: 100.0, ui_constraints: { x: 1150, y: 16 } }   # Testec TT-SI 9001 differential probe at 1:100
+  - id: gr::blocks::math::MultiplyConst<float32, std::multiplies<float32>>
+    parameters: { name: gainB, value: 2.5, ui_constraints: { x: 1150, y: 140 } }    # Fluke i5s AC clamp, 400 mV/A
+  - id: gr::blocks::math::MultiplyConst<float32, std::multiplies<float32>>
+    parameters: { name: gainC, value: 1.0, ui_constraints: { x: 1150, y: 264 } }
+  - id: gr::blocks::math::MultiplyConst<float32, std::multiplies<float32>>
+    parameters: { name: gainD, value: 1.0, ui_constraints: { x: 1150, y: 388 } }
+  # time-domain path: the forwarded rate (4 MS/s live, 1 MS/s simulated) over 10, the Resampling<10, 1> template (decimation must match); every block after the scope takes its rate from the stream's sample_rate tag: a `sample_rate` set here would stop that
+  - id: gr::filter::BasicFilterProto<float32, gr::Resampling<10, 1, false>>
+    parameters: { name: DecimateA, ui_constraints: { x: 1474, y: 16 }, decimation: 10, f_low: 40000.0 }
+  - id: gr::filter::BasicFilterProto<float32, gr::Resampling<10, 1, false>>
+    parameters: { name: DecimateB, ui_constraints: { x: 1474, y: 140 }, decimation: 10, f_low: 40000.0 }
+  - id: gr::filter::BasicFilterProto<float32, gr::Resampling<10, 1, false>>
+    parameters: { name: DecimateC, ui_constraints: { x: 1474, y: 264 }, decimation: 10, f_low: 40000.0 }
+  - id: gr::filter::BasicFilterProto<float32, gr::Resampling<10, 1, false>>
+    parameters: { name: DecimateD, ui_constraints: { x: 1474, y: 388 }, decimation: 10, f_low: 40000.0 }
+  # spectrum path: the chosen channel; a 2^18-sample window of the forwarded stream every 400000 samples (0.1 s live),
+  # so the FFT runs on the full bandwidth (0-2 MHz live) without filtering.
+  - id: gr::basic::Switch<float32>
     parameters:
-      name: DigitalNullSink             # digital port must be connected or the graph blocks
-      ui_constraints:
-        x: 515
-        y: 1143
-  - id: gr::testing::NullSink<float32>
-    parameters: { name: NullSinkC, ui_constraints: { x: 515, y: 591 } }
-  - id: gr::testing::NullSink<float32>
-    parameters: { name: NullSinkD, ui_constraints: { x: 515, y: 683 } }
-  - id: gr::testing::NullSink<float32>
-    parameters: { name: NullSinkE, ui_constraints: { x: 515, y: 775 } }
-  - id: gr::testing::NullSink<float32>
-    parameters: { name: NullSinkF, ui_constraints: { x: 515, y: 867 } }
-  - id: gr::testing::NullSink<float32>
-    parameters: { name: NullSinkG, ui_constraints: { x: 515, y: 959 } }
-  - id: gr::testing::NullSink<float32>
-    parameters: { name: NullSinkH, ui_constraints: { x: 515, y: 1051 } }
-  # time-domain path: 4 MS/s -> 100 kHz; decimation ratio is the Resampling<40, 1> template (decimation must match)
-  - id: gr::filter::BasicFilterProto<float32, gr::Resampling<40, 1, false>>
-    parameters:
-      name: DecimateVoltage
-      ui_constraints:
-        x: 515
-        y: 16
-      sample_rate: 4000000
-      decimation: 40
-      f_low: 40000.0
-  - id: gr::filter::BasicFilterProto<float32, gr::Resampling<40, 1, false>>
-    parameters:
-      name: DecimateCurrent
-      ui_constraints:
-        x: 515
-        y: 261
-      sample_rate: 4000000
-      decimation: 40
-      f_low: 40000.0
-  # spectrum path: take one 2^19-sample window of the raw 4 MS/s current twice per second (stride = sample_rate/2),
-  # so the FFT runs on the full bandwidth (0-2 MHz) at ~2 Hz without filtering or per-sample cost on skipped data.
+      name: spectrumChannel
+      ui_constraints: { x: 1474, y: 512 }
+      n_groups: 4
+      n_channels: 1
+      group: 1
   - id: gr::basic::StridedWindow<float32>
     parameters:
-      name: CurrentWindow
-      ui_constraints:
-        x: 515
-        y: 506
-      input_chunk_size: 524288
-      output_chunk_size: 524288
-      stride: 2000000
-  # time-domain path: stream the decimated 100 kHz signals straight to the plot sinks. The XYChart snapshot-gates
-  # the displayed window (caches it and refreshes on new samples, not per redraw), so it advances at the data rate
-  # rather than the mouse/redraw rate without needing flowgraph-level chunking.
+      name: SpectrumWindow
+      ui_constraints: { x: 1750, y: 512 }
+      input_chunk_size: 262144
+      output_chunk_size: 262144
+      stride: 400000 # ten spectra a second live, 2.5 simulated
+  # the XYChart snapshot-gates the displayed window (caches it and refreshes on new samples, not per redraw)
   - id: opendigitizer::ImPlotSink<float32>
     parameters:
       name: PlotVoltage
-      ui_constraints:
-        x: 858
-        y: 89
-      color: 0x000099
-      signal_name: voltage
+      range_gain: 100.0  # the axis spans the forwarded source's range times gainA
+      ui_constraints: { x: 1750, y: 16 }
+      color: 0x3A7BD5
+      signal_name: A voltage
       signal_quantity: voltage
       signal_unit: V
-      sample_rate: 100000
       required_size: 20000
   - id: opendigitizer::ImPlotSink<float32>
     parameters:
       name: PlotCurrent
-      ui_constraints:
-        x: 858
-        y: 334
+      range_gain: 2.5
+      ui_constraints: { x: 1750, y: 140 }
       color: 0x990000
-      signal_name: current
+      signal_name: B current
       signal_quantity: current
       signal_unit: A
-      sample_rate: 100000
       required_size: 20000
-  # 2^19-pt FFT on the raw 4 MS/s window -> 7.6 Hz/bin, 0-2 MHz. The waterfall re-bins these 262145 linear bins
-  # onto a log frequency axis (see the plot), keeping the mains harmonics resolved at the low end.
+  - id: opendigitizer::ImPlotSink<float32>
+    parameters:
+      name: PlotC
+      range_gain: 1.0
+      ui_constraints: { x: 1750, y: 264 }
+      color: 0x009900
+      signal_name: C broadband current
+      signal_quantity: current
+      signal_unit: A
+      required_size: 20000
+  - id: opendigitizer::ImPlotSink<float32>
+    parameters:
+      name: PlotD
+      range_gain: 1.0
+      ui_constraints: { x: 1750, y: 388 }
+      color: 0x996600
+      signal_name: D broadband current
+      signal_quantity: current
+      signal_unit: A
+      required_size: 20000
+  # 2^18-pt FFT on the raw window -> 15 Hz/bin, 0-2 MHz live; the spectrogram re-bins them onto its log frequency axis.
   - id: gr::blocks::fft::FFT<float32, gr::DataSet<float32>>
     parameters:
-      name: CurrentSpectrumFFT
-      ui_constraints:
-        x: 858
-        y: 489
-      fft_size: 524288
-      sample_rate: 4000000
+      name: SpectrumFFT
+      ui_constraints: { x: 2030, y: 512 }
+      fft_size: 262144
       window: Hann                      # suppress leakage so the harmonic comb is sharp
       output_in_db: true
   - id: opendigitizer::ImPlotSink<gr::DataSet<float32>>
     parameters:
-      name: PlotCurrentSpectrum
-      ui_constraints:
-        x: 1224
-        y: 499
-      color: 0x990000
-      signal_name: current spectrum
+      name: PlotSpectrum
+      ui_constraints: { x: 2300, y: 512 }
+      color: 0x8855BB
+      signal_name: spectrum
       abscissa_quantity: frequency
       abscissa_unit: Hz
       signal_quantity: magnitude
       signal_unit: dB
       dataset_index: 0
+  - id: DigitizerUi::ImControlChoice
+    parameters:
+      name: sourceControl
+      label: source
+      tooltip: "automatic: live while the scope delivers, otherwise the recordings, otherwise the simulation"
+      value: automatic
+      target_map: "chooser:source"
+      disabled_while: "recorder:recording"
+  - id: DigitizerUi::ImControlTrigger
+    parameters:
+      name: recordButton
+      label: record
+      tooltip: "records the live channels for the set duration into a new file in recordings/"
+      target_map: "recorder:record"
+      disabled_while: "recorder:recording;!chooser:forwards_live"
+  - id: DigitizerUi::ImControlTrigger
+    parameters:
+      name: stopButton
+      label: stop
+      tooltip: "ends the recording now, keeping what it holds"
+      target_map: "recorder:finish"
+      disabled_while: "!recorder:recording"
+  - id: DigitizerUi::ImControlNumber
+    parameters:
+      name: durationControl
+      label: duration
+      value: 10.0
+      unit: s
+      min: 1
+      max: 600
+      step: 1
+      target_map: "recorder:duration"
+      disabled_while: "recorder:recording"
+  - id: DigitizerUi::ImControlText
+    parameters:
+      name: prefixControl
+      label: file prefix
+      value: pulsed-power
+      target_map: "recorder:file_prefix"
+      disabled_while: "recorder:recording"
+  - id: DigitizerUi::ImControlChoice
+    parameters:
+      name: channelsControl
+      label: channels
+      tooltip: "channels acquired and recorded: A voltage, B current, C and D broadband current or antenna"
+      value: "2"
+      choices: ["2", "3", "4"]
+      disabled_while: "recorder:recording"
+      choice_values:
+        "2":
+          "PicoPulsedPower:channel_ids": !!str [ A, B ]
+          "PicoPulsedPower:signal_names": !!str [ "voltage", "current" ]
+          "PicoPulsedPower:signal_units": !!str [ "V", "V" ]
+          "PicoPulsedPower:signal_quantities": !!str [ "voltage", "current" ]
+          "PicoPulsedPower:channel_couplings": !!str [ AC, AC ]
+          "PicoPulsedPower:channel_ranges": !!float32 [ 10, 10 ]
+          "PicoPulsedPower:signal_scales": !!float32 [ 1, 1 ]
+          "PicoPulsedPower:signal_offsets": !!float32 [ 0, 0 ]
+          "recorder:num_channels": !!uint32 2
+        "3":
+          "PicoPulsedPower:channel_ids": !!str [ A, B, C ]
+          "PicoPulsedPower:signal_names": !!str [ "voltage", "current", "broadband current C" ]
+          "PicoPulsedPower:signal_units": !!str [ "V", "V", "V" ]
+          "PicoPulsedPower:signal_quantities": !!str [ "voltage", "current", "current" ]
+          "PicoPulsedPower:channel_couplings": !!str [ AC, AC, AC ]
+          "PicoPulsedPower:channel_ranges": !!float32 [ 10, 10, 10 ]
+          "PicoPulsedPower:signal_scales": !!float32 [ 1, 1, 1 ]
+          "PicoPulsedPower:signal_offsets": !!float32 [ 0, 0, 0 ]
+          "recorder:num_channels": !!uint32 3
+        "4":
+          "PicoPulsedPower:channel_ids": !!str [ A, B, C, D ]
+          "PicoPulsedPower:signal_names": !!str [ "voltage", "current", "broadband current C", "broadband current D" ]
+          "PicoPulsedPower:signal_units": !!str [ "V", "V", "V", "V" ]
+          "PicoPulsedPower:signal_quantities": !!str [ "voltage", "current", "current", "current" ]
+          "PicoPulsedPower:channel_couplings": !!str [ AC, AC, AC, AC ]
+          "PicoPulsedPower:channel_ranges": !!float32 [ 10, 10, 10, 0.05 ]
+          "PicoPulsedPower:signal_scales": !!float32 [ 1, 1, 1, 1 ]
+          "PicoPulsedPower:signal_offsets": !!float32 [ 0, 0, 0, 0 ]
+          "recorder:num_channels": !!uint32 4
+  - id: DigitizerUi::ImControlChoice
+    parameters:
+      name: spectrumControl
+      label: spectrum of
+      value: "B"
+      choices: ["A", "B", "C", "D"]
+      disabled_while: "recorder:recording"
+      choice_values:
+        "A": { "spectrumChannel:group": !!uint32 0 }
+        "B": { "spectrumChannel:group": !!uint32 1 }
+        "C": { "spectrumChannel:group": !!uint32 2 }
+        "D": { "spectrumChannel:group": !!uint32 3 }
+  - id: DigitizerUi::ImControlNumber
+    parameters:
+      name: gainAControl
+      label: A gain
+      tooltip: "Testec TT-SI 9001 differential probe at 1:100"
+      value: 100.0
+      unit: V/V
+      min: 0
+      max: 1000
+      step: 0.1
+      target_map: "gainA:value;PlotVoltage:range_gain"
+      disabled_while: "recorder:recording"
+  - id: DigitizerUi::ImControlNumber
+    parameters:
+      name: gainBControl
+      label: B gain
+      tooltip: "Fluke i5s AC clamp: 400 mV/A, 40 Hz to 5 kHz"
+      value: 2.5
+      unit: A/V
+      min: 0
+      max: 1000
+      step: 0.1
+      target_map: "gainB:value;PlotCurrent:range_gain"
+      disabled_while: "recorder:recording"
+  - id: DigitizerUi::ImControlNumber
+    parameters:
+      name: gainCControl
+      label: C gain
+      tooltip: "TekBox TBCP2-500 RF probe: 0.1 A/V into 50 ohm above 1.3 MHz, 1 shows its volts"
+      value: 1.0
+      unit: A/V
+      min: 0
+      max: 1000
+      step: 0.1
+      target_map: "gainC:value;PlotC:range_gain"
+      disabled_while: "recorder:recording"
+  - id: DigitizerUi::ImControlNumber
+    parameters:
+      name: gainDControl
+      label: D gain
+      tooltip: "EMC loop with amplifier: 1 shows its volts"
+      value: 1.0
+      unit: A/V
+      min: 0
+      max: 1000
+      step: 0.1
+      target_map: "gainD:value;PlotD:range_gain"
+      disabled_while: "recorder:recording"
 connections:
-  # picoscope ports: digital is port 1, analog out[] is the port-0 collection ([0, channel]).
-  # 5th element is the edge buffer; keep every picoscope edge >= 2x the 32768 driver chunk (see availableBuffer note above).
-  - [ PicoPulsedPower, 1, DigitalNullSink, 0, 65536 ]
-  - [ PicoPulsedPower, [ 0, 0 ], DecimateVoltage, 0, 65536 ]
-  - [ PicoPulsedPower, [ 0, 1 ], DecimateCurrent, 0, 65536 ]
-  - [ PicoPulsedPower, [ 0, 2 ], NullSinkC, 0, 65536 ]
-  - [ PicoPulsedPower, [ 0, 3 ], NullSinkD, 0, 65536 ]
-  - [ PicoPulsedPower, [ 0, 4 ], NullSinkE, 0, 65536 ]
-  - [ PicoPulsedPower, [ 0, 5 ], NullSinkF, 0, 65536 ]
-  - [ PicoPulsedPower, [ 0, 6 ], NullSinkG, 0, 65536 ]
-  - [ PicoPulsedPower, [ 0, 7 ], NullSinkH, 0, 65536 ]
-  - [ DecimateVoltage, 0, PlotVoltage, 0 ]
-  - [ DecimateCurrent, 0, PlotCurrent, 0 ]
-  # raw current also feeds the strided window -> FFT (edge >= one 2^19 window)
-  - [ PicoPulsedPower, [ 0, 1 ], CurrentWindow, 0, 16777216 ]
-  - [ CurrentWindow, 0, CurrentSpectrumFFT, 0, 16777216 ]
-  - [ CurrentSpectrumFFT, 0, PlotCurrentSpectrum, 0, 16 ]
+  - [ source, A, gainA, 0, 262144 ]
+  - [ source, B, gainB, 0, 262144 ]
+  - [ source, C, gainC, 0, 262144 ]
+  - [ source, D, gainD, 0, 262144 ]
+  - [ gainA, 0, DecimateA, 0, 262144 ]
+  - [ gainA, 0, spectrumChannel, [ 0, 0 ], 262144 ]
+  - [ DecimateA, 0, PlotVoltage, 0 ]
+  - [ gainB, 0, DecimateB, 0, 262144 ]
+  - [ gainB, 0, spectrumChannel, [ 0, 1 ], 262144 ]
+  - [ DecimateB, 0, PlotCurrent, 0 ]
+  - [ gainC, 0, DecimateC, 0, 262144 ]
+  - [ gainC, 0, spectrumChannel, [ 0, 2 ], 262144 ]
+  - [ DecimateC, 0, PlotC, 0 ]
+  - [ gainD, 0, DecimateD, 0, 262144 ]
+  - [ gainD, 0, spectrumChannel, [ 0, 3 ], 262144 ]
+  - [ DecimateD, 0, PlotD, 0 ]
+  # edge >= one 2^18 window
+  - [ spectrumChannel, [ 0, 0 ], SpectrumWindow, 0, 16777216 ]
+  - [ SpectrumWindow, 0, SpectrumFFT, 0, 16777216 ]
+  - [ SpectrumFFT, 0, PlotSpectrum, 0, 16 ]
 dashboard:
   layout: Free
   sources:
@@ -142,13 +404,17 @@ dashboard:
       block: PlotVoltage
     - name: PlotCurrent
       block: PlotCurrent
-    - name: PlotCurrentSpectrum
-      block: PlotCurrentSpectrum
+    - name: PlotC
+      block: PlotC
+    - name: PlotD
+      block: PlotD
+    - name: PlotSpectrum
+      block: PlotSpectrum
   plots:
     - name: Voltage & current
       parameters:
         show_legend: true
-        n_history: 6000      # 60 ms at 100 kHz
+        history_seconds: 0.06
         update_rate: 2       # Hz; refresh the 60 ms window twice per second (decoupled from the redraw rate)
       axes:
         - axis: X            # relative-to-now, newest on the right
@@ -156,37 +422,35 @@ dashboard:
           max: 0.0
           scale: LinearReverse
           format: Metric
-        - axis: Y          # voltage, left axis (fixed)
-          min: -400
-          max: 400
-        - axis: Y          # current, right axis (auto-range)
+        - axis: Y          # voltage, left axis: the source's range times the gain
+          min: NaN
+          max: NaN
+        - axis: Y          # current, right axis: the source's range times the gain
           min: NaN
           max: NaN
           format: Metric
       sources:
         - PlotVoltage
         - PlotCurrent
-      rect: [ 0, 0, 2, 1 ] # x, y, width, height
-    - name: Current magnitude spectrum
-      type: opendigitizer::charts::SpectrumView
+        - PlotC
+        - PlotD
+      rect: [ 0, 0, 4, 5 ] # x, y, width, height
+    - name: Spectrogram
+      type: opendigitizer::charts::WaterfallPlot
       parameters:
-        n_history: 60   # ~30 s history at ~2 spectra/s
         colormap: ImPlotColormap_Jet
+        orientation: Horizontal
+        n_history: 128 # 12.8 s at ten spectra a second: more than one 9 s supercycle
       axes:
-        # log frequency: the chart re-bins the linear FFT onto log-spaced columns over [min, max], so the
-        # mains harmonics (low end) and the wideband up to ~2 MHz are both visible. min must be > 0 for log.
         - axis: X
           min: 10        # [Hz]
-          max: 2000000   # 2 MHz (Nyquist of the raw 4 MS/s current)
+          max: 100000    # 100 kHz: the mains harmonics up to the switching frequency's second sidebands
           scale: Log10
           format: MetricInline
-        - axis: Y
-          min: NaN
-          max: NaN
-        - axis: Z      # colour scale [dB], auto
-          min: NaN
+        - axis: Z
+          min: -140      # [dB] a floor: an exactly zero bin reads as the lowest float and would stretch an automatic range
           max: NaN
       sources:
-        - PlotCurrentSpectrum
-      rect: [ 0, 1, 2, 1 ]
+        - PlotSpectrum
+      rect: [ 0, 5, 4, 6 ]
   flowgraphLayout: ""

@@ -1,0 +1,221 @@
+blocks:
+  - id: gr::basic::ClockSource
+    parameters:
+      name: clock
+      sample_rate: 1000
+      chunk_size: 50
+      n_samples_max: 0
+  - id: opendigitizer::PulsarSource
+    parameters:
+      name: pulses
+      period: !!uint32 200
+      pulse_amplitude: 1
+      pulse_width: 0.01
+      noise: 0
+      interference_probability: 0
+  - id: gr::basic::SignalGenerator<float32>
+    parameters:
+      name: noise
+      signal_type: GaussianNoise
+      sample_rate: 1000
+      amplitude: 0.3
+  - id: gr::blocks::math::AddPair<float32, std::plus<float32>>
+    parameters:
+      name: receiver
+  - id: gr::filter::Correlator<float32>
+    parameters:
+      name: matchedFilter
+      reference: !!float32 [0.000335463, 0.00218749, 0.011109, 0.0439369, 0.135335, 0.324652, 0.606531, 0.882497, 1, 0.882497, 0.606531, 0.324652, 0.135335, 0.0439369, 0.011109, 0.00218749, 0.000335463]
+  - id: opendigitizer::CellAveragingCfar<float32>
+    parameters:
+      name: cfar
+      false_alarm_probability: 0.0001
+  - id: gr::filter::Average<float32, gr::filter::Statistic::maximum, false>
+    parameters:
+      name: rotationDetected
+      n_frames: !!uint32 200
+      decimation: !!uint32 200
+  - id: gr::blocks::type::converter::Convert<float32, uint32>
+    parameters:
+      name: lane
+  - id: opendigitizer::Frames<float32>
+    parameters:
+      name: rotations
+      frame_length: !!uint32 200
+  - id: SUBGRAPH
+    parameters:
+      name: detection
+      compute_domain: host
+    scheduler:
+      id: gr::DeviceGroup
+    graph:
+      blocks:
+        - id: gr::basic::Case<gr::DataSet<float32>>
+          parameters:
+            name: case
+            out: !!uint32 2
+        - id: opendigitizer::DataSetExpression<float32>
+          parameters:
+            name: quiet
+            expr_string: x
+        - id: opendigitizer::DataSetExpression<float32>
+          parameters:
+            name: pulse
+            expr_string: x
+      connections:
+        - [case, "out#0", quiet, in]
+        - [quiet, out, case, "next#0"]
+        - [case, "out#1", pulse, in]
+        - [pulse, out, case, "next#1"]
+      exported_ports:
+        - [case, INPUT, in, in]
+        - [case, INPUT, select, select]
+        - [case, OUTPUT, result, result]
+        - [quiet, OUTPUT, out, quiet]
+        - [pulse, OUTPUT, out, pulse]
+  - id: gr::filter::DataSetAverage<float32>
+    parameters:
+      name: foldedQuiet
+      n_frames: !!uint32 32
+  - id: gr::filter::DataSetAverage<float32>
+    parameters:
+      name: foldedPulse
+      n_frames: !!uint32 32
+  - id: gr::testing::NullSink<gr::DataSet<float32>>
+    parameters:
+      name: sorted
+  - id: opendigitizer::ImPlotSink<float32>
+    parameters:
+      name: receivedSink
+      signal_name: received
+      color: 0x80ED99
+  - id: opendigitizer::ImPlotSink<float32>
+    parameters:
+      name: truthSink
+      signal_name: pulses without noise
+      color: 0xFFD166
+      line_width: 2
+  - id: opendigitizer::ImPlotSink<float32>
+    parameters:
+      name: filteredSink
+      signal_name: matched filter
+      color: 0x4CC9F0
+  - id: opendigitizer::ImPlotSink<float32>
+    parameters:
+      name: thresholdSink
+      signal_name: CFAR threshold
+      color: 0xF72585
+      line_width: 2
+  - id: opendigitizer::ImPlotSink<gr::DataSet<float32>>
+    parameters:
+      name: pulseSink
+      signal_name: rotations with a detection
+      color: 0x4CC9F0
+      line_width: 2
+  - id: opendigitizer::ImPlotSink<gr::DataSet<float32>>
+    parameters:
+      name: quietSink
+      signal_name: rotations without
+      color: 0xB0B0B0
+  - id: DigitizerUi::ImControlNumber
+    parameters:
+      name: noiseControl
+      label: noise
+      value: 0.3
+      min: 0.1
+      max: 1
+      step: 0.05
+      style: sliderSpinner
+      target_map: "noise:amplitude"
+  - id: DigitizerUi::ImControlChoice
+    parameters:
+      name: falseAlarmControl
+      label: false alarms per sample
+      value: "1e-4"
+      choices: ["1e-2", "1e-4", "1e-6"]
+      choice_values:
+        "1e-2":
+          "cfar:false_alarm_probability": !!float64 0.01
+        "1e-4":
+          "cfar:false_alarm_probability": !!float64 0.0001
+        "1e-6":
+          "cfar:false_alarm_probability": !!float64 0.000001
+connections:
+  - [clock, out, pulses, in]
+  - [clock, out, noise, clk]
+  - [pulses, out, receiver, in0]
+  - [noise, out, receiver, in1]
+  - [pulses, out, truthSink, in]
+  - [receiver, out, receivedSink, in]
+  - [receiver, out, matchedFilter, in]
+  - [matchedFilter, out, cfar, in]
+  - [cfar, out, filteredSink, in]
+  - [cfar, threshold, thresholdSink, in]
+  - [cfar, out, rotations, in]
+  - [cfar, detection, rotationDetected, in]
+  - [rotationDetected, out, lane, in]
+  - [lane, out, detection, select]
+  - [rotations, out, detection, in]
+  - [detection, quiet, foldedQuiet, in]
+  - [detection, pulse, foldedPulse, in]
+  - [detection, result, sorted, in]
+  - [foldedQuiet, out, quietSink, in]
+  - [foldedPulse, out, pulseSink, in]
+dashboard:
+  layout: Free
+  sources:
+    - name: receivedSink
+      block: receivedSink
+    - name: truthSink
+      block: truthSink
+    - name: filteredSink
+      block: filteredSink
+    - name: thresholdSink
+      block: thresholdSink
+    - name: pulseSink
+      block: pulseSink
+    - name: quietSink
+      block: quietSink
+  plots:
+    - name: The receiver
+      type: XYChart
+      parameters:
+        history_seconds: 1.0
+      sources:
+        - receivedSink
+        - truthSink
+      axes:
+        - axis: Y
+          min: -2.5
+          max: 2.5
+      rect: [0, 0, 1, 2]
+    - name: Matched filter and CFAR threshold
+      type: XYChart
+      parameters:
+        history_seconds: 1.0
+      sources:
+        - filteredSink
+        - thresholdSink
+      axes:
+        - axis: Y
+          min: -4
+          max: 8
+      rect: [0, 2, 1, 2]
+    - name: The last 32 rotations of each lane folded
+      type: XYChart
+      parameters:
+        max_history_count: !!uint32 1
+      sources:
+        - pulseSink
+        - quietSink
+      axes:
+        - axis: Y
+          min: -2
+          max: 6
+      rect: [0, 4, 1, 2]
+    - name: What you see
+      type: opendigitizer::charts::TextChart
+      parameters:
+        text: "If-else: pulses in Gaussian noise. A matched filter and a CFAR threshold detect them at a false-alarm rate per sample that does not depend on the noise level; a rotation with a detection takes the pulse lane, the others the quiet lane. Try: raise the noise and watch missed pulses fill the quiet fold.\n\nSources: G. L. Turin, \"An introduction to matched filters,\" IRE Trans. Inf. Theory, vol. 6, no. 3, pp. 311–329, 1960; H. M. Finn and R. S. Johnson, \"Adaptive detection mode with threshold control as a function of spatially sampled clutter-level estimates,\" RCA Review, vol. 29, no. 3, pp. 414–464, 1968."
+      sources: []
+      rect: [0, 6, 1, 1]

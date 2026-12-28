@@ -102,37 +102,37 @@ blocks:
     parameters:
       name: SinkH
       signal_name: TT
-  - id: gr::basic::StreamToDataSet<float32>
+  - id: gr::basic::StreamToDataSet<float32, false>
     parameters:
       name: StreamToDataSetA
       filter: "systemtime"
       n_pre: 10
       n_post: 50
-  - id: gr::basic::StreamToDataSet<float32>
+  - id: gr::basic::StreamToDataSet<float32, false>
     parameters:
       name: StreamToDataSetB
       filter: "systemtime"
       n_pre: 10
       n_post: 50
-  - id: gr::basic::StreamToDataSet<float32>
+  - id: gr::basic::StreamToDataSet<float32, false>
     parameters:
       name: StreamToDataSetC
       filter: "systemtime"
       n_pre: 10
       n_post: 50
-  - id: gr::basic::StreamToDataSet<float32>
+  - id: gr::basic::StreamToDataSet<float32, false>
     parameters:
       name: StreamToDataSetD
       filter: "systemtime"
       n_pre: 10
       n_post: 50
-  - id: gr::basic::StreamToDataSet<float32>
+  - id: gr::basic::StreamToDataSet<float32, false>
     parameters:
       name: StreamToDataSetE
       filter: "systemtime"
       n_pre: 10
       n_post: 50
-  - id: gr::basic::StreamToDataSet<float32>
+  - id: gr::basic::StreamToDataSet<float32, false>
     parameters:
       name: StreamToDataSetF
       filter: "systemtime"
@@ -162,11 +162,22 @@ blocks:
     parameters:
       name: SinkDataSetF
       signal_name: DataSetI3
-  - id: gr::electrical::PowerMetrics<float32, 3ul>
+  - id: gr::basic::StreamsToTensor<float32>
+    parameters:
+      name: Voltages
+      in: !!uint32 3
+      size: !!uint32 20
+  - id: gr::basic::StreamsToTensor<float32>
+    parameters:
+      name: Currents
+      in: !!uint32 3
+      size: !!uint32 20
+  - id: gr::electrical::PowerMetrics<float32>
     parameters:
       name: PowerMetrics
-      decimation: 1
-  - id: gr::electrical::SystemUnbalance<float32, 3ul>
+      sample_rate: 1000
+      window_periods: !!uint32 1
+  - id: gr::electrical::SystemUnbalance<float32>
     parameters:
       name: SystemUnbalance
   - id: gr::basic::DataSink<float32>
@@ -182,44 +193,14 @@ blocks:
       signal_name: FrequencyU1
   - id: gr::testing::TagSink<float32, (gr::testing::ProcessFunction)0>
     parameters:
-      name: DummySinkPQS10
-      logTags: false
-      logSamples: false
-  - id: gr::testing::TagSink<float32, (gr::testing::ProcessFunction)0>
-    parameters:
-      name: DummySinkPQS11
-      logTags: false
-      logSamples: false
-  - id: gr::testing::TagSink<float32, (gr::testing::ProcessFunction)0>
-    parameters:
-      name: DummySinkPQS12
-      logTags: false
-      logSamples: false
-  - id: gr::testing::TagSink<float32, (gr::testing::ProcessFunction)0>
-    parameters:
-      name: DummySinkPQS20
-      logTags: false
-      logSamples: false
-  - id: gr::testing::TagSink<float32, (gr::testing::ProcessFunction)0>
-    parameters:
-      name: DummySinkPQS21
-      logTags: false
-      logSamples: false
-  - id: gr::testing::TagSink<float32, (gr::testing::ProcessFunction)0>
-    parameters:
-      name: DummySinkPQS22
-      logTags: false
-      logSamples: false
-  - id: gr::testing::TagSink<float32, (gr::testing::ProcessFunction)0>
-    parameters:
       name: DummySinkUnbalance1
-      logTags: false
-      logSamples: false
+      log_tags: false
+      log_samples: false
   - id: gr::testing::TagSink<float32, (gr::testing::ProcessFunction)0>
     parameters:
       name: DummySinkUnbalance2
-      logTags: false
-      logSamples: false
+      log_tags: false
+      log_samples: false
 connections:
   - [ClockSource, 0, SignalGeneratorA, 0]
   - [ClockSource, 0, SignalGeneratorB, 0]
@@ -251,27 +232,17 @@ connections:
   - [StreamToDataSetF, 1, SinkDataSetF, 0]
   - [SignalGeneratorG, 0, SinkG, 0]
   - [SignalGeneratorH, 0, SinkH, 0]
-  - [SignalGeneratorA, 0, PowerMetrics, [0, 0]]
-  - [SignalGeneratorB, 0, PowerMetrics, [0, 1]]
-  - [SignalGeneratorC, 0, PowerMetrics, [0, 2]]
-  - [SignalGeneratorD, 0, PowerMetrics, [1, 0]]
-  - [SignalGeneratorE, 0, PowerMetrics, [1, 1]]
-  - [SignalGeneratorF, 0, PowerMetrics, [1, 2]]
-  - [PowerMetrics, [3, 0], SystemUnbalance, [0, 0]]
-  - [PowerMetrics, [3, 1], SystemUnbalance, [0, 1]]
-  - [PowerMetrics, [3, 2], SystemUnbalance, [0, 2]]
-  - [PowerMetrics, [4, 0], SystemUnbalance, [1, 0]]
-  - [PowerMetrics, [4, 1], SystemUnbalance, [1, 1]]
-  - [PowerMetrics, [4, 2], SystemUnbalance, [1, 2]]
-  - [PowerMetrics, [0, 0], SystemUnbalance, [2, 0]]
-  - [PowerMetrics, [0, 1], SystemUnbalance, [2, 1]]
-  - [PowerMetrics, [0, 2], SystemUnbalance, [2, 2]]
-  - [PowerMetrics, [1, 0], DummySinkPQS10, 0]
-  - [PowerMetrics, [1, 1], DummySinkPQS11, 0]
-  - [PowerMetrics, [1, 2], DummySinkPQS12, 0]
-  - [PowerMetrics, [2, 0], DummySinkPQS20, 0]
-  - [PowerMetrics, [2, 1], DummySinkPQS21, 0]
-  - [PowerMetrics, [2, 2], DummySinkPQS22, 0]
+  - [SignalGeneratorA, 0, Voltages, "in#0"]
+  - [SignalGeneratorB, 0, Voltages, "in#1"]
+  - [SignalGeneratorC, 0, Voltages, "in#2"]
+  - [SignalGeneratorD, 0, Currents, "in#0"]
+  - [SignalGeneratorE, 0, Currents, "in#1"]
+  - [SignalGeneratorF, 0, Currents, "in#2"]
+  - [Voltages, out, PowerMetrics, voltage]
+  - [Currents, out, PowerMetrics, current]
+  - [PowerMetrics, voltagePhasor, SystemUnbalance, voltagePhasor]
+  - [PowerMetrics, currentPhasor, SystemUnbalance, currentPhasor]
+  - [PowerMetrics, activePower, SystemUnbalance, activePower]
   - [SystemUnbalance, 0, SinkTotalActivePower, 0]
   - [SystemUnbalance, 1, DummySinkUnbalance1, 0]
   - [SystemUnbalance, 2, DummySinkUnbalance2, 0]

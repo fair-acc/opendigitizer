@@ -6,7 +6,7 @@ import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const kNativeOnly = new Set(["PulsedPowerDemo", "XtraLocalisationActive"]); // PicoScope hardware; drives a loudspeaker
+const kNativeOnly = new Set(["ExLocalisationActive"]); // drives a loudspeaker
 
 const [webDirectory] = process.argv.slice(2);
 if (!webDirectory) {

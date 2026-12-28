@@ -34,6 +34,7 @@
 #include "DashboardBlocks.hpp"
 #include "DashboardPage.hpp"
 #include "FlowgraphPage.hpp"
+#include "LogHistory.hpp"
 #include "OpenDashboardPage.hpp"
 #include "StatusBarView.hpp"
 #include "ToolbarView.hpp"
@@ -132,6 +133,7 @@ struct App {
     bool                       _restoresThemeSelection  = false;
 
     App() : openDashboardPage(restClient) {
+        std::ignore                         = logHistory(); // the history becomes the log backend on first use; a dashboard may log at load
         const digitizer::Settings& settings = digitizer::Settings::instance();
 
         LookAndFeel::mutableInstance().themeLookup = [this](std::string_view name, theme::Mode mode) { return themeStore.find(name, mode); };

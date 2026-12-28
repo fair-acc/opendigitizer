@@ -1,0 +1,119 @@
+blocks:
+  - id: gr::basic::SignalGenerator<float32>
+    parameters:
+      name: camera
+      signal_type: Saw
+      frequency: 4
+      amplitude: 1
+      sample_rate: 1200
+      chunk_size: 60
+  - id: gr::basic::SignalGenerator<float32>
+    parameters:
+      name: magnetometer
+      signal_type: Sin
+      frequency: 1
+      amplitude: 0.7
+      sample_rate: 200
+      chunk_size: 10
+  - id: gr::basic::SignalGenerator<float32>
+    parameters:
+      name: housekeeping
+      signal_type: Square
+      frequency: 0.5
+      amplitude: 0.4
+      sample_rate: 100
+      chunk_size: 5
+  - id: gr::basic::Mux<float32>
+    parameters:
+      name: mux
+      lengths: !!uint32 [60, 10, 5]
+  - id: gr::basic::Demux<float32>
+    parameters:
+      name: demux
+      lengths: !!uint32 [60, 10, 5]
+  - id: opendigitizer::ImPlotSink<float32>
+    parameters:
+      name: linkSink
+      signal_name: the radio link
+      color: 0xC8C8C8
+  - id: opendigitizer::ImPlotSink<float32>
+    parameters:
+      name: cameraSink
+      signal_name: camera
+      color: 0x4CC9F0
+  - id: opendigitizer::ImPlotSink<float32>
+    parameters:
+      name: magnetometerSink
+      signal_name: magnetometer
+      color: 0xF72585
+  - id: opendigitizer::ImPlotSink<float32>
+    parameters:
+      name: housekeepingSink
+      signal_name: housekeeping
+      color: 0xFFD166
+  - id: DigitizerUi::ImControlChoice
+    parameters:
+      name: shareControl
+      label: camera share
+      value: "60 of 75"
+      choices: ["60 of 75", "25 of 75"]
+      choice_values:
+        "60 of 75":
+          "mux,demux:lengths": !!uint32 [60, 10, 5]
+        "25 of 75":
+          "mux,demux:lengths": !!uint32 [25, 25, 25]
+connections:
+  - [camera, 0, mux, [0, 0]]
+  - [magnetometer, 0, mux, [0, 1]]
+  - [housekeeping, 0, mux, [0, 2]]
+  - [mux, 0, linkSink, 0]
+  - [mux, 0, demux, 0]
+  - [demux, [0, 0], cameraSink, 0]
+  - [demux, [0, 1], magnetometerSink, 0]
+  - [demux, [0, 2], housekeepingSink, 0]
+dashboard:
+  layout: Free
+  sources:
+    - name: linkSink
+      block: linkSink
+    - name: cameraSink
+      block: cameraSink
+    - name: magnetometerSink
+      block: magnetometerSink
+    - name: housekeepingSink
+      block: housekeepingSink
+  plots:
+    - name: One radio link
+      type: XYChart
+      parameters:
+        history_seconds: 1.0
+      sources:
+        - linkSink
+      rect: [0, 0, 3, 3]
+    - name: Camera
+      type: XYChart
+      parameters:
+        history_seconds: 2.0
+      sources:
+        - cameraSink
+      rect: [0, 3, 1, 3]
+    - name: Magnetometer
+      type: XYChart
+      parameters:
+        history_seconds: 2.0
+      sources:
+        - magnetometerSink
+      rect: [1, 3, 1, 3]
+    - name: Housekeeping
+      type: XYChart
+      parameters:
+        history_seconds: 2.0
+      sources:
+        - housekeepingSink
+      rect: [2, 3, 1, 3]
+    - name: What you see
+      type: opendigitizer::charts::TextChart
+      parameters:
+        text: "Mux by turns, unequal: per turn, a spacecraft sends 60 camera, 10 magnetometer and 5 housekeeping samples over one radio link, and the Demux deals them back. Try: give the camera 25 of 75; its picture slows."
+      sources: []
+      rect: [0, 6, 3, 1]

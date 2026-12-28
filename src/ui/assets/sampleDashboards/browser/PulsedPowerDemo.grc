@@ -1,0 +1,311 @@
+blocks:
+  - id: SUBGRAPH
+    parameters:
+      name: source
+    graph:
+      blocks:
+        - id: opendigitizer::WavReplay<float32>
+          parameters:
+            name: replay
+            ui_constraints: { x: 515, y: 560 }
+            folder: recordings
+        - id: opendigitizer::SourceChooser<float32>
+          parameters:
+            name: chooser
+            ui_constraints: { x: 858, y: 200 }
+            n_channels: 4
+            source: automatic
+            timeout: 1.0
+        # simulation: the A/B/C supercycle of ExContextBeams (2 s, 2 s, 5 s) drawn by a magnet on a PWM rectifier, seen through the probes, plus 12-ENOB noise of a ±10 V digitiser
+        - id: gr::basic::ClockSource
+          parameters:
+            name: simulationClock
+            ui_constraints: { x: 16, y: 1200 }
+            sample_rate: 1000000
+            chunk_size: 10000
+            n_samples_max: 0
+            do_zero_order_hold: true
+            repeat_period: !!uint64 9000000000
+            tag_times: !!uint64 [0, 2000000000, 4000000000]
+            tag_values: !!str ["CMD_BP_START/A", "CMD_BP_START/B", "CMD_BP_START/C"]
+        - id: gr::basic::FunctionGenerator<float32>
+          parameters:
+            name: magnetCurrent
+            ui_constraints: { x: 280, y: 1200 }
+            sample_rate: 1000000
+            signal_type: Const
+            start_value: 0
+            signal_trigger: "CMD_BP_START"
+          ctx_parameters:
+            - gr:context: "A"
+              gr:ctx_time: !!uint64 0
+              parameters: { signal_type: ParabolicRamp, start_value: 0, final_value: 160, duration: 0.5, round_off_time: 0.1, sample_rate: 1000000 }
+            - gr:context: "B"
+              gr:ctx_time: !!uint64 0
+              parameters: { signal_type: ParabolicRamp, start_value: 0, final_value: 107, duration: 0.5, round_off_time: 0.1, sample_rate: 1000000 }
+            - gr:context: "C"
+              gr:ctx_time: !!uint64 0
+              parameters: { signal_type: ParabolicRamp, start_value: 0, final_value: 53, duration: 0.5, round_off_time: 0.1, sample_rate: 1000000 }
+        - id: opendigitizer::AcLoadSimulator<float32>
+          parameters: { name: simulator, ui_constraints: { x: 540, y: 1200 }, sample_rate: 1000000 }
+        - id: gr::basic::TensorToStreams<float32>
+          parameters: { name: phaseVoltages, out: !!uint32 3, ui_constraints: { x: 800, y: 1150 } }
+        - id: gr::basic::TensorToStreams<float32>
+          parameters: { name: phaseCurrents, out: !!uint32 3, ui_constraints: { x: 800, y: 1300 } }
+        - id: gr::blocks::math::MultiplyConst<float32, std::multiplies<float32>>
+          parameters: { name: voltageProbe, value: 0.01, ui_constraints: { x: 1050, y: 1150 } }   # Testec TT-SI 9001 differential probe at 1:100
+        - id: gr::blocks::math::MultiplyConst<float32, std::multiplies<float32>>
+          parameters: { name: currentClamp, value: 0.4, ui_constraints: { x: 1050, y: 1300 } }    # Fluke i5s AC clamp, 400 mV/A
+        - id: gr::basic::SignalGenerator<float32>
+          parameters: { name: noiseA, ui_constraints: { x: 540, y: 1410 }, signal_type: GaussianNoise, sample_rate: 1000000, amplitude: 0.00141, seed: 1 }   # [V] 20 V / (2^12 sqrt(12))
+        - id: gr::basic::SignalGenerator<float32>
+          parameters: { name: noiseB, ui_constraints: { x: 540, y: 1560 }, signal_type: GaussianNoise, sample_rate: 1000000, amplitude: 0.00141, seed: 2 }
+        - id: gr::blocks::math::AddPair<float32, std::plus<float32>>
+          parameters: { name: noisyA, ui_constraints: { x: 1250, y: 1150 } }
+        - id: gr::blocks::math::AddPair<float32, std::plus<float32>>
+          parameters: { name: noisyB, ui_constraints: { x: 1250, y: 1300 } }
+        # the recording's 200 kS/s: the simulator needs at least 20 samples a switching period, 230 kS/s
+        - id: gr::filter::RationalResampler<float32>
+          parameters: { name: DecimateA, ui_constraints: { x: 1450, y: 1150 }, decimation: 5, n_taps: 128 }
+        - id: gr::filter::RationalResampler<float32>
+          parameters: { name: DecimateB, ui_constraints: { x: 1450, y: 1300 }, decimation: 5, n_taps: 128 }
+      connections:
+        - [ replay, 0, chooser, 1, 262144 ]
+        - [ simulationClock, out, magnetCurrent, clk, 262144 ]
+        - [ simulationClock, out, noiseA, clk, 262144 ]
+        - [ simulationClock, out, noiseB, clk, 262144 ]
+        - [ magnetCurrent, out, simulator, in, 262144 ]
+        - [ simulator, voltage, phaseVoltages, in ]
+        - [ phaseVoltages, [ 0, 0 ], voltageProbe, 0, 262144 ]
+        - [ simulator, current, phaseCurrents, in ]
+        - [ phaseCurrents, [ 0, 0 ], currentClamp, 0, 262144 ]
+        - [ voltageProbe, 0, noisyA, in0, 262144 ]
+        - [ noiseA, out, noisyA, in1, 262144 ]
+        - [ currentClamp, 0, noisyB, in0, 262144 ]
+        - [ noiseB, out, noisyB, in1, 262144 ]
+        - [ noisyA, out, DecimateA, in, 262144 ]
+        - [ noisyB, out, DecimateB, in, 262144 ]
+        - [ DecimateA, out, chooser, [ 2, 0 ], 262144 ]
+        - [ DecimateB, out, chooser, [ 2, 1 ], 262144 ]
+      exported_ports:
+        - [chooser, OUTPUT, "outputs#0", A]
+        - [chooser, OUTPUT, "outputs#1", B]
+        - [chooser, OUTPUT, "outputs#2", C]
+        - [chooser, OUTPUT, "outputs#3", D]
+  - id: gr::blocks::math::MultiplyConst<float32, std::multiplies<float32>>
+    parameters: { name: gainA, value: 100.0, ui_constraints: { x: 1150, y: 16 } }   # Testec TT-SI 9001 differential probe at 1:100
+  - id: gr::blocks::math::MultiplyConst<float32, std::multiplies<float32>>
+    parameters: { name: gainB, value: 2.5, ui_constraints: { x: 1150, y: 140 } }    # Fluke i5s AC clamp, 400 mV/A
+  - id: gr::blocks::math::MultiplyConst<float32, std::multiplies<float32>>
+    parameters: { name: gainC, value: 1.0, ui_constraints: { x: 1150, y: 264 } }
+  - id: gr::blocks::math::MultiplyConst<float32, std::multiplies<float32>>
+    parameters: { name: gainD, value: 1.0, ui_constraints: { x: 1150, y: 388 } }
+  - id: gr::basic::Switch<float32>
+    parameters:
+      name: spectrumChannel
+      ui_constraints: { x: 1474, y: 512 }
+      n_groups: 4
+      n_channels: 1
+      group: 1
+  - id: gr::basic::StridedWindow<float32>
+    parameters:
+      name: SpectrumWindow
+      ui_constraints: { x: 1750, y: 512 }
+      input_chunk_size: 65536
+      output_chunk_size: 65536
+      stride: 20000 # ten spectra a second, each window overlapping the next by 69 %
+  - id: opendigitizer::ImPlotSink<float32>
+    parameters:
+      name: PlotVoltage
+      range_gain: 100.0  # the axis spans the forwarded source's range times gainA
+      ui_constraints: { x: 1750, y: 16 }
+      color: 0x3A7BD5
+      signal_name: A voltage
+      signal_quantity: voltage
+      signal_unit: V
+      required_size: 20000
+  - id: opendigitizer::ImPlotSink<float32>
+    parameters:
+      name: PlotCurrent
+      range_gain: 2.5
+      ui_constraints: { x: 1750, y: 140 }
+      color: 0x990000
+      signal_name: B current
+      signal_quantity: current
+      signal_unit: A
+      required_size: 20000
+  - id: opendigitizer::ImPlotSink<float32>
+    parameters:
+      name: PlotC
+      range_gain: 1.0
+      ui_constraints: { x: 1750, y: 264 }
+      color: 0x009900
+      signal_name: C broadband current
+      signal_quantity: current
+      signal_unit: A
+      required_size: 20000
+  - id: opendigitizer::ImPlotSink<float32>
+    parameters:
+      name: PlotD
+      range_gain: 1.0
+      ui_constraints: { x: 1750, y: 388 }
+      color: 0x996600
+      signal_name: D broadband current
+      signal_quantity: current
+      signal_unit: A
+      required_size: 20000
+  - id: gr::blocks::fft::FFT<float32, gr::DataSet<float32>>
+    parameters:
+      name: SpectrumFFT
+      ui_constraints: { x: 2030, y: 512 }
+      fft_size: 65536
+      window: Hann                      # suppress leakage so the harmonic comb is sharp
+      output_in_db: true
+  - id: opendigitizer::ImPlotSink<gr::DataSet<float32>>
+    parameters:
+      name: PlotSpectrum
+      ui_constraints: { x: 2300, y: 512 }
+      color: 0x8855BB
+      signal_name: spectrum
+      abscissa_quantity: frequency
+      abscissa_unit: Hz
+      signal_quantity: magnitude
+      signal_unit: dB
+      dataset_index: 0
+  - id: DigitizerUi::ImControlChoice
+    parameters:
+      name: sourceControl
+      label: source
+      tooltip: "automatic: the recordings, otherwise the simulation"
+      value: automatic
+      choices: ["automatic", "replay", "simulation"]
+      target_map: "chooser:source"
+  - id: DigitizerUi::ImControlChoice
+    parameters:
+      name: spectrumControl
+      label: spectrum of
+      value: "B"
+      choices: ["A", "B", "C", "D"]
+      choice_values:
+        "A": { "spectrumChannel:group": !!uint32 0 }
+        "B": { "spectrumChannel:group": !!uint32 1 }
+        "C": { "spectrumChannel:group": !!uint32 2 }
+        "D": { "spectrumChannel:group": !!uint32 3 }
+  - id: DigitizerUi::ImControlNumber
+    parameters:
+      name: gainAControl
+      label: A gain
+      tooltip: "Testec TT-SI 9001 differential probe at 1:100"
+      value: 100.0
+      unit: V/V
+      min: 0
+      max: 1000
+      step: 0.1
+      target_map: "gainA:value;PlotVoltage:range_gain"
+  - id: DigitizerUi::ImControlNumber
+    parameters:
+      name: gainBControl
+      label: B gain
+      tooltip: "Fluke i5s AC clamp: 400 mV/A, 40 Hz to 5 kHz"
+      value: 2.5
+      unit: A/V
+      min: 0
+      max: 1000
+      step: 0.1
+      target_map: "gainB:value;PlotCurrent:range_gain"
+  - id: DigitizerUi::ImControlNumber
+    parameters:
+      name: gainCControl
+      label: C gain
+      tooltip: "TekBox TBCP5-150K400 RF probe: its volts, rising by 0.03 V/A per kHz up to 50 kHz"
+      value: 1.0
+      unit: A/V
+      min: 0
+      max: 1000
+      step: 0.1
+      target_map: "gainC:value;PlotC:range_gain"
+  - id: DigitizerUi::ImControlNumber
+    parameters:
+      name: gainDControl
+      label: D gain
+      tooltip: "EMC loop with amplifier: 1 shows its volts"
+      value: 1.0
+      unit: A/V
+      min: 0
+      max: 1000
+      step: 0.1
+      target_map: "gainD:value;PlotD:range_gain"
+connections:
+  - [ source, A, gainA, 0, 262144 ]
+  - [ gainA, 0, spectrumChannel, [ 0, 0 ], 262144 ]
+  - [ gainA, 0, PlotVoltage, 0 ]
+  - [ source, B, gainB, 0, 262144 ]
+  - [ gainB, 0, spectrumChannel, [ 0, 1 ], 262144 ]
+  - [ gainB, 0, PlotCurrent, 0 ]
+  - [ source, C, gainC, 0, 262144 ]
+  - [ gainC, 0, spectrumChannel, [ 0, 2 ], 262144 ]
+  - [ gainC, 0, PlotC, 0 ]
+  - [ source, D, gainD, 0, 262144 ]
+  - [ gainD, 0, spectrumChannel, [ 0, 3 ], 262144 ]
+  - [ gainD, 0, PlotD, 0 ]
+  # edge >= one 2^16 window
+  - [ spectrumChannel, [ 0, 0 ], SpectrumWindow, 0, 262144 ]
+  - [ SpectrumWindow, 0, SpectrumFFT, 0, 262144 ]
+  - [ SpectrumFFT, 0, PlotSpectrum, 0, 16 ]
+dashboard:
+  layout: Free
+  sources:
+    - name: PlotVoltage
+      block: PlotVoltage
+    - name: PlotCurrent
+      block: PlotCurrent
+    - name: PlotC
+      block: PlotC
+    - name: PlotD
+      block: PlotD
+    - name: PlotSpectrum
+      block: PlotSpectrum
+  plots:
+    - name: Voltage & current
+      parameters:
+        show_legend: true
+        history_seconds: 0.06
+        update_rate: 2       # Hz; refresh the 60 ms window twice per second (decoupled from the redraw rate)
+      axes:
+        - axis: X            # relative-to-now, newest on the right
+          min: -0.06
+          max: 0.0
+          scale: LinearReverse
+          format: Metric
+        - axis: Y          # voltage, left axis: the source's range times the gain
+          min: NaN
+          max: NaN
+        - axis: Y          # current, right axis: the source's range times the gain
+          min: NaN
+          max: NaN
+          format: Metric
+      sources:
+        - PlotVoltage
+        - PlotCurrent
+        - PlotC
+        - PlotD
+      rect: [ 0, 0, 4, 5 ] # x, y, width, height
+    - name: Spectrogram
+      type: opendigitizer::charts::WaterfallPlot
+      parameters:
+        colormap: ImPlotColormap_Jet
+        orientation: Horizontal
+        n_history: 128 # 12.8 s at ten spectra a second: more than one 9 s supercycle
+      axes:
+        - axis: X
+          min: 10        # [Hz]
+          max: 100000    # 100 kHz: the mains harmonics up to the switching frequency's second sidebands
+          scale: Log10
+          format: MetricInline
+        - axis: Z
+          min: -140      # [dB] a floor: an exactly zero bin reads as the lowest float and would stretch an automatic range
+          max: NaN
+      sources:
+        - PlotSpectrum
+      rect: [ 0, 5, 4, 6 ]
+  flowgraphLayout: ""

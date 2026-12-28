@@ -164,23 +164,43 @@ cmrc_add_resource_library(
   sample_dashboards
   NAMESPACE
   sample_dashboards
-  assets/sampleDashboards/dashboard.grc
-  assets/sampleDashboards/ExtendedDemoDashboard.grc
-  assets/sampleDashboards/SynthesizerDemoDashboard.grc
-  assets/sampleDashboards/PropertyControlDashboard.grc
+  assets/sampleDashboards/ExSynthesizer.grc
   assets/sampleDashboards/DemoDashboard.grc
   assets/sampleDashboards/FMRadio.grc
   assets/sampleDashboards/FeedbackLoops.grc
   assets/sampleDashboards/FirFilter.grc
   assets/sampleDashboards/IirFilter.grc
-  assets/sampleDashboards/PulsedPowerDemo.grc
   assets/sampleDashboards/Regions.grc
+  assets/sampleDashboards/ExLoopBeamProfile.grc
+  assets/sampleDashboards/ExLoopRoadToChaos.grc
+  assets/sampleDashboards/ExMuxDownlink.grc
+  assets/sampleDashboards/ExContextBeams.grc
+  assets/sampleDashboards/ExSelectorPatchBay.grc
+  assets/sampleDashboards/ExSelectorAntenna.grc
+  assets/sampleDashboards/ExIfElsePulseDetector.grc
+  assets/sampleDashboards/ExCaseHeartbeats.grc
+  assets/sampleDashboards/ExMuxPulseOximeter.grc
+  assets/sampleDashboards/ExLoopSquareWave.grc
+  assets/sampleDashboards/ExLogCaption.grc
+  assets/sampleDashboards/ExSwitchABFilters.grc
+  assets/sampleDashboards/ExAcLoad.grc
   assets/sampleDashboards/SpectrumRangeDemo.grc
   assets/sampleDashboards/StreamingStress.grc
   assets/sampleDashboards/UIControlledSines.grc
   assets/sampleDashboards/WebGpuBenchmark.grc
   assets/sampleDashboards/WebGpuDemo.grc
-  assets/sampleDashboards/XtraCameraDemo.grc)
+  assets/sampleDashboards/ExCameraDemo.grc)
+if(EMSCRIPTEN) # the browser replays a served recording: no PicoScope, no recorder
+  cmrc_add_resources(
+    sample_dashboards
+    WHENCE
+    assets/sampleDashboards/browser
+    PREFIX
+    assets/sampleDashboards
+    assets/sampleDashboards/browser/PulsedPowerDemo.grc)
+else()
+  cmrc_add_resources(sample_dashboards assets/sampleDashboards/PulsedPowerDemo.grc)
+endif()
 if((NOT EMSCRIPTEN OR OD_WASM_STATIC_BLOCKLIBS)
    AND TARGET gnuradio4::GrAudioBlocksShared
    AND TARGET gnuradio4::GrLocalisationBlocksShared)
@@ -192,9 +212,9 @@ if((NOT EMSCRIPTEN OR OD_WASM_STATIC_BLOCKLIBS)
       assets/sampleDashboards/browser
       PREFIX
       assets/sampleDashboards
-      assets/sampleDashboards/browser/XtraAcousticCamera.grc)
+      assets/sampleDashboards/browser/ExAcousticCamera.grc)
   else()
-    cmrc_add_resources(sample_dashboards assets/sampleDashboards/XtraAcousticCamera.grc)
+    cmrc_add_resources(sample_dashboards assets/sampleDashboards/ExAcousticCamera.grc)
   endif()
   if(TARGET gnuradio4::GrTriggerBlocksShared) # microphone triggers into DelayLocator
     if(EMSCRIPTEN)
@@ -204,22 +224,10 @@ if((NOT EMSCRIPTEN OR OD_WASM_STATIC_BLOCKLIBS)
         assets/sampleDashboards/browser
         PREFIX
         assets/sampleDashboards
-        assets/sampleDashboards/browser/XtraLocalisation.grc
-        assets/sampleDashboards/browser/XtraLocalisationSquare.grc
-        assets/sampleDashboards/browser/XtraLocalisationTetrahedron.grc
-        assets/sampleDashboards/browser/XtraLocalisationLine.grc
-        assets/sampleDashboards/browser/XtraLocalisationUma16.grc
-        assets/sampleDashboards/browser/XtraLocalisationStereo.grc)
+        assets/sampleDashboards/browser/ExLocalisation.grc)
     else()
-      cmrc_add_resources(
-        sample_dashboards
-        assets/sampleDashboards/XtraLocalisation.grc
-        assets/sampleDashboards/XtraLocalisationSquare.grc
-        assets/sampleDashboards/XtraLocalisationTetrahedron.grc
-        assets/sampleDashboards/XtraLocalisationLine.grc
-        assets/sampleDashboards/XtraLocalisationUma16.grc
-        assets/sampleDashboards/XtraLocalisationStereo.grc
-        assets/sampleDashboards/XtraLocalisationActive.grc)
+      cmrc_add_resources(sample_dashboards assets/sampleDashboards/ExLocalisation.grc
+                         assets/sampleDashboards/ExLocalisationActive.grc)
     endif()
   endif()
 endif()
@@ -569,6 +577,7 @@ add_library(
   ToolbarView.cpp
   ToolbarView.hpp
   UniqueNameRegistry.hpp
+  blocks/AcLoadSimulator.hpp
   blocks/RemoteSource.hpp
   blocks/SchedulerStateIndicator.hpp
   blocks/ImControl.hpp
@@ -587,7 +596,16 @@ add_library(
   blocks/DrawableBlockConfig.hpp
   blocks/ToolbarBlock.hpp
   blocks/PianoControl.hpp
+  blocks/DataSetExpression.hpp
   blocks/DataSetSource.hpp
+  blocks/HeartbeatSource.hpp
+  blocks/AntennaArray.hpp
+  blocks/CellAveragingCfar.hpp
+  blocks/RichardsonLucyStep.hpp
+  blocks/Frames.hpp
+  blocks/PpgSource.hpp
+  blocks/PulsarSource.hpp
+  blocks/QrsDetector.hpp
   charts/TextChart.hpp
   components/Block.cpp
   components/Block.hpp

@@ -53,8 +53,9 @@ struct ImControl : gr::Block<TDerived, gr::Drawable<gr::UICategory::Toolbar, "Im
     std::string icon;
     std::string tooltip;
     std::string settings_context; // the context whose values the control sets, e.g. one beam's; empty: the values in use now
+    std::string disabled_while;   // "Block:flag;!Block:other": the control is greyed out while any of these boolean settings holds
 
-    GR_MAKE_REFLECTABLE(ImControl, target_map, label, icon, tooltip, settings_context);
+    GR_MAKE_REFLECTABLE(ImControl, target_map, label, icon, tooltip, settings_context, disabled_while);
 
     // a changed target invalidates the cached value
     std::string _lastDrawnTarget;
@@ -73,7 +74,7 @@ struct ImControl : gr::Block<TDerived, gr::Drawable<gr::UICategory::Toolbar, "Im
         }
     }
 
-    gr::work::Result work(std::size_t = std::numeric_limits<std::size_t>::max(), gr::device::DeviceContext& = gr::device::hostBackend()) noexcept { return {0UZ, 0UZ, gr::work::Status::OK}; }
+    gr::work::Result work(std::size_t = std::numeric_limits<std::size_t>::max()) noexcept { return {0UZ, 0UZ, gr::work::Status::OK}; }
 
     [[nodiscard]] float labelWidth() const { return ImGui::CalcTextSize(label.c_str()).x + ImGui::GetStyle().ItemInnerSpacing.x; }
 
@@ -120,16 +121,21 @@ struct ImControl : gr::Block<TDerived, gr::Drawable<gr::UICategory::Toolbar, "Im
                 return *converted;
             }
 
-            // use static_cast to convert something that fails regular conversion for being out of range. this will clamp it into the range of TValue
-            std::optional<TValue> roundedInteger;
-            if constexpr (std::floating_point<TValue>) {
-                gr::pmt::ValueVisitor([&roundedInteger]<typename TFrom>(const TFrom& from) {
+            std::optional<TValue> fallback;
+            if constexpr (std::same_as<TValue, bool>) { // a number reads as checked when it is not zero
+                gr::pmt::ValueVisitor([&fallback]<typename TFrom>(const TFrom& from) {
+                    if constexpr (std::is_arithmetic_v<TFrom>) {
+                        fallback = from != TFrom{};
+                    }
+                }).visit(controlledValue);
+            } else if constexpr (std::floating_point<TValue>) { // static_cast converts an integer that regular conversion refuses for being out of range, clamping it into TValue
+                gr::pmt::ValueVisitor([&fallback]<typename TFrom>(const TFrom& from) {
                     if constexpr (std::integral<TFrom> && !std::same_as<TFrom, bool>) {
-                        roundedInteger = static_cast<TValue>(from);
+                        fallback = static_cast<TValue>(from);
                     }
                 }).visit(controlledValue);
             }
-            return roundedInteger;
+            return fallback;
         }
     }
 

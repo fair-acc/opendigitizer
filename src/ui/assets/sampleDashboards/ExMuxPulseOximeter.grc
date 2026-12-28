@@ -1,0 +1,193 @@
+blocks:
+  - id: gr::basic::ClockSource
+    parameters:
+      name: clock
+      sample_rate: 300
+      chunk_size: 30
+      n_samples_max: 0
+  - id: opendigitizer::PpgSource
+    parameters:
+      name: finger
+      sample_rate: 300
+      spo2: 97
+  - id: gr::basic::Mux<float32>
+    parameters:
+      name: mux
+      lengths: !!uint32 [1, 1, 1]
+  - id: gr::basic::SignalGenerator<float32>
+    parameters:
+      name: roomLight
+      signal_type: Sin
+      frequency: 100
+      sample_rate: 900
+      amplitude: 1
+      offset: 2
+  - id: gr::blocks::math::AddPair<float32, std::plus<float32>>
+    parameters:
+      name: photodiode
+  - id: gr::basic::Demux<float32>
+    parameters:
+      name: demux
+      lengths: !!uint32 [1, 1, 1]
+  - id: gr::blocks::math::ExpressionDISO<float32>
+    parameters:
+      name: redLed
+      expr_string: x - a*y
+  - id: gr::blocks::math::ExpressionDISO<float32>
+    parameters:
+      name: infraredLed
+      expr_string: x - a*y
+  - id: gr::filter::Average<float32, gr::filter::Statistic::mean, false>
+    parameters:
+      name: redWithoutFlicker
+      n_frames: !!uint32 3
+  - id: gr::filter::Average<float32, gr::filter::Statistic::mean, false>
+    parameters:
+      name: infraredWithoutFlicker
+      n_frames: !!uint32 3
+  - id: gr::filter::Average<float32, gr::filter::Statistic::mean, false>
+    parameters:
+      name: redSteady
+      n_frames: !!uint32 600
+  - id: gr::filter::Average<float32, gr::filter::Statistic::stdDev, false>
+    parameters:
+      name: redPulsatile
+      n_frames: !!uint32 600
+  - id: gr::filter::Average<float32, gr::filter::Statistic::mean, false>
+    parameters:
+      name: infraredSteady
+      n_frames: !!uint32 600
+  - id: gr::filter::Average<float32, gr::filter::Statistic::stdDev, false>
+    parameters:
+      name: infraredPulsatile
+      n_frames: !!uint32 600
+  - id: gr::blocks::math::ExpressionDISO<float32>
+    parameters:
+      name: redRatio
+      expr_string: x / y
+  - id: gr::blocks::math::ExpressionDISO<float32>
+    parameters:
+      name: infraredRatio
+      expr_string: x / y
+  - id: gr::blocks::math::ExpressionDISO<float32>
+    parameters:
+      name: ratioOfRatios
+      expr_string: x / y
+  - id: gr::blocks::math::ExpressionSISO<float32>
+    parameters:
+      name: saturation
+      expr_string: 100 * (3226.56 - 693.44 * x) / (520.56 * x + 2906.96)
+  - id: opendigitizer::ImPlotSink<float32>
+    parameters:
+      name: photodiodeSink
+      signal_name: photodiode, red / infrared / dark in turn
+      color: 0xC8C8C8
+  - id: opendigitizer::ImPlotSink<float32>
+    parameters:
+      name: redSink
+      signal_name: red LED
+      color: 0xF72585
+      line_width: 2
+  - id: opendigitizer::ImPlotSink<float32>
+    parameters:
+      name: infraredSink
+      signal_name: infrared LED
+      color: 0x4CC9F0
+      line_width: 2
+  - id: opendigitizer::ImPlotSink<float32>
+    parameters:
+      name: saturationSink
+      signal_name: SpO2 estimate
+      color: 0x80ED99
+      line_width: 2
+      signal_quantity: saturation
+      signal_unit: "%"
+  - id: DigitizerUi::ImControlNumber
+    parameters:
+      name: spo2Control
+      label: SpO2
+      value: 97
+      min: 70
+      max: 100
+      step: 1
+      style: sliderSpinner
+      target_map: "finger:spo2"
+  - id: DigitizerUi::ImControlToggle
+    parameters:
+      name: darkControl
+      label: subtract dark slot
+      value: true
+      target_map: "redLed,infraredLed:param_a"
+connections:
+  - [clock, out, finger, in]
+  - [finger, red, mux, [0, 0]]
+  - [finger, infrared, mux, [0, 1]]
+  - [finger, dark, mux, [0, 2]]
+  - [mux, 0, photodiode, in0]
+  - [roomLight, out, photodiode, in1]
+  - [photodiode, out, photodiodeSink, in]
+  - [photodiode, out, demux, 0]
+  - [demux, [0, 0], redLed, in0]
+  - [demux, [0, 2], redLed, in1]
+  - [demux, [0, 1], infraredLed, in0]
+  - [demux, [0, 2], infraredLed, in1]
+  - [redLed, out, redWithoutFlicker, in]
+  - [infraredLed, out, infraredWithoutFlicker, in]
+  - [redWithoutFlicker, out, redSink, in]
+  - [infraredWithoutFlicker, out, infraredSink, in]
+  - [redWithoutFlicker, out, redSteady, in]
+  - [redWithoutFlicker, out, redPulsatile, in]
+  - [infraredWithoutFlicker, out, infraredSteady, in]
+  - [infraredWithoutFlicker, out, infraredPulsatile, in]
+  - [redPulsatile, out, redRatio, in0]
+  - [redSteady, out, redRatio, in1]
+  - [infraredPulsatile, out, infraredRatio, in0]
+  - [infraredSteady, out, infraredRatio, in1]
+  - [redRatio, out, ratioOfRatios, in0]
+  - [infraredRatio, out, ratioOfRatios, in1]
+  - [ratioOfRatios, out, saturation, in]
+  - [saturation, out, saturationSink, in]
+dashboard:
+  layout: Free
+  sources:
+    - name: photodiodeSink
+      block: photodiodeSink
+    - name: redSink
+      block: redSink
+    - name: infraredSink
+      block: infraredSink
+    - name: saturationSink
+      block: saturationSink
+  plots:
+    - name: One photodiode, three slots, under a flickering room light
+      type: XYChart
+      parameters:
+        history_seconds: 0.05
+      sources:
+        - photodiodeSink
+      rect: [0, 0, 1, 2]
+    - name: The two LEDs after the Demux, dark slot and flicker removed
+      type: XYChart
+      parameters:
+        history_seconds: 4.0
+      sources:
+        - redSink
+        - infraredSink
+      rect: [0, 2, 1, 2]
+    - name: SpO2 from the ratio of ratios
+      type: XYChart
+      parameters:
+        history_seconds: 20.0
+      sources:
+        - saturationSink
+      axes:
+        - axis: Y
+          min: 60
+          max: 105
+      rect: [0, 4, 1, 2]
+    - name: What you see
+      type: opendigitizer::charts::TextChart
+      parameters:
+        text: "Mux and Demux: a pulse oximeter lights a red LED, an infrared LED and neither in turn on one photodiode. The dark slot measures the room light and is subtracted; the ratio of each LED's pulsing to steady light, red over infrared, gives the oxygen saturation by Beer-Lambert. Try: lower SpO2, then stop subtracting the dark slot.\n\nSources: Y. Mendelson, \"Pulse oximetry: theory and applications for noninvasive monitoring,\" Clin. Chem., vol. 38, no. 9, pp. 1601–1607, 1992; S. Prahl, \"Tabulated molar extinction coefficient for hemoglobin in water,\" omlc.org/spectra/hemoglobin/summary.html."
+      sources: []
+      rect: [0, 6, 1, 1]

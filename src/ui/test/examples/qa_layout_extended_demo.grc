@@ -23,14 +23,14 @@ blocks:
       ui_constraints:
         x: 1200
         y: 318
-      n_inputs: 3
+      in: 3
   - id: gr::blocks::math::Add<float32, std::plus<float32>>
     parameters:
       name: sineSum5
       ui_constraints:
         x: 439
         y: 568
-      n_inputs: 4
+      in: 4
   - id: gr::blocks::fft::FFT<float32, gr::DataSet<float32>>
     parameters:
       name: FFT

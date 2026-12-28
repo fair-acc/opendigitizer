@@ -1,0 +1,96 @@
+blocks:
+  - id: gr::basic::ClockSource
+    parameters:
+      name: clock
+      sample_rate: 4
+      chunk_size: 1
+      n_samples_max: 0
+  - id: opendigitizer::DataSetSource<float32>
+    parameters:
+      name: seeds
+      expr_string: random
+      n_points: !!uint32 8000
+      axis_min: 2.6
+      axis_max: 4.0
+      abscissa_quantity: growth rate r
+      signal_name: population x
+  - id: gr::basic::CarryOver<gr::DataSet<float32>>
+    parameters:
+      name: carry
+      max_passes: !!uint32 200
+  - id: SUBGRAPH
+    parameters:
+      name: generations
+      compute_domain: host
+    scheduler:
+      id: gr::DeviceGroup
+    graph:
+      blocks:
+        - id: gr::basic::Loop<gr::DataSet<float32>>
+          parameters:
+            name: loop
+            max_iterations: !!uint32 5
+        - id: opendigitizer::DataSetExpression<float32>
+          parameters:
+            name: breed
+            expr_string: t * x * (1 - x)
+      connections:
+        - [loop, out, breed, in]
+        - [breed, out, loop, next]
+      exported_ports:
+        - [loop, INPUT, in, in]
+        - [loop, OUTPUT, result, result]
+  - id: opendigitizer::ImPlotSink<gr::DataSet<float32>>
+    parameters:
+      name: populationSink
+      signal_name: population after the last generation
+      abscissa_quantity: growth rate r
+      abscissa_unit: ""
+      color: 0xF72585
+      line_style: None
+      line_width: 1.5
+  - id: DigitizerUi::ImControlNumber
+    parameters:
+      name: maxGenerationsControl
+      label: max generations
+      value: 200
+      min: 1
+      max: 1000
+      step: 1
+      style: sliderSpinner
+      target_map: "carry:max_passes"
+  - id: DigitizerUi::ImControlNumber
+    parameters:
+      name: chunkControl
+      label: generations per update
+      value: 5
+      min: 1
+      max: 100
+      step: 1
+      style: sliderSpinner
+      target_map: "loop:max_iterations"
+connections:
+  - [clock, out, seeds, in]
+  - [seeds, out, carry, in]
+  - [carry, out, generations, in]
+  - [generations, result, carry, back]
+  - [generations, result, populationSink, in]
+dashboard:
+  layout: Free
+  sources:
+    - name: populationSink
+      block: populationSink
+  plots:
+    - name: The road to chaos
+      type: XYChart
+      parameters:
+        max_history_count: !!uint32 1
+      sources:
+        - populationSink
+      rect: [0, 0, 1, 6]
+    - name: What you see
+      type: opendigitizer::charts::TextChart
+      parameters:
+        text: "Loop: $x \\leftarrow r x (1 - x)$ once per pass. Each update runs a few more generations on the population the last one left, up to 'max generations', then starts over: a blur becomes period doubling and chaos.\n\nSource: R. M. May, \"Simple mathematical models with very complicated dynamics,\" Nature, vol. 261, pp. 459–467, 1976."
+      sources: []
+      rect: [0, 6, 1, 1]

@@ -26,7 +26,10 @@
 #include <format>
 #include <memory>
 #include <optional>
+#include <ranges>
+#include <set>
 #include <span>
+#include <string>
 
 using namespace gr::od;
 
@@ -63,6 +66,36 @@ struct TestState : test::TestDashboardRunner {
 TestState* gState = nullptr;
 
 const ImGuiWindow* hostWindow() { return ImGui::FindWindowByName("Host"); }
+
+constexpr const char* kTextAndSignalGrc = R"(blocks:
+  - { id: gr::basic::ClockSource, parameters: { name: clock, n_samples_max: 0, sample_rate: 4096 } }
+  - { id: "gr::basic::SignalGenerator<float32>", parameters: { name: generator, sample_rate: 4096 } }
+  - { id: "opendigitizer::ImPlotSink<float32>", parameters: { name: onlyAsSignal } }
+  - { id: "opendigitizer::ImPlotSink<float32>", parameters: { name: onlyAsText } }
+  - { id: "opendigitizer::ImPlotSink<float32>", parameters: { name: asTextAndSignal } }
+  - { id: "opendigitizer::ImPlotSink<float32>", parameters: { name: notShown } }
+connections:
+  - [clock, 0, generator, 0]
+  - [generator, 0, onlyAsSignal, 0]
+  - [generator, 0, onlyAsText, 0]
+  - [generator, 0, asTextAndSignal, 0]
+  - [generator, 0, notShown, 0]
+dashboard:
+  layout: Free
+  sources:
+    - { name: onlyAsSignal, block: onlyAsSignal }
+    - { name: onlyAsText, block: onlyAsText }
+    - { name: asTextAndSignal, block: asTextAndSignal }
+    - { name: notShown, block: notShown }
+  plots:
+    - name: signals
+      sources: [onlyAsSignal, asTextAndSignal]
+      rect: [0, 0, 1, 1]
+    - name: text
+      type: opendigitizer::charts::TextChart
+      sources: [onlyAsText, asTextAndSignal]
+      rect: [1, 0, 1, 1]
+)";
 
 std::vector<const ImGuiWindow*> chartWindows() { return test::chartWindows(*gState->dashboard); }
 
@@ -563,6 +596,20 @@ struct TestApp : public test::ImGuiTestApp {
                 });
             };
             gState->page.reset();
+        };
+
+        ImGuiTest* textLegendTest = IM_REGISTER_TEST(engine(), "dashboardview", "a signal shown as text only");
+        textLegendTest->GuiFunc   = t->GuiFunc;
+        textLegendTest->TestFunc  = [](ImGuiTestContext* ctx) {
+            "the legend leaves out the signals only a text chart shows, and keeps those a signal chart shows too or no chart shows"_test = [ctx] {
+                gState->reloadFromYamlString(kTextAndSignalGrc, "text_and_signal");
+                gState->view = std::make_unique<DashboardView>();
+                expect(gState->waitUntil(ctx, "the four plot sinks are known and both charts are bound", [] { return gState->dashboard->session.graphModel.recursiveGatherPlotSinks().size() == 4UZ && gState->dashboard->uiWindows.size() >= 2UZ; })) << fatal;
+                test::waitForStableCharts(ctx, *gState->dashboard);
+                const auto legendNames = gState->view->legendSinks() | std::views::transform(&UiGraphBlock::blockName) | std::ranges::to<std::set>();
+                expect(legendNames == std::set<std::string>{"onlyAsSignal", "asTextAndSignal", "notShown"}) << std::format("legend entries: {}", legendNames);
+            };
+            gState->view.reset();
         };
     }
 };

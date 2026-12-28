@@ -110,6 +110,7 @@ struct ImPlotSink : gr::Block<ImPlotSink<T>, gr::Drawable<gr::UICategory::Conten
 
     A<float, "min", gr::Doc<"Minimum expected value for the signal">, gr::Limits<std::numeric_limits<float>::lowest(), std::numeric_limits<float>::max()>> signal_min = std::numeric_limits<float>::lowest();
     A<float, "max", gr::Doc<"Maximum expected value for the signal">, gr::Limits<std::numeric_limits<float>::lowest(), std::numeric_limits<float>::max()>> signal_max = std::numeric_limits<float>::max();
+    A<float, "range gain", gr::Doc<"the Y axis spans signal_min..signal_max times this, e.g. the gain before the sink; 0: it fits the data">>              range_gain = 0.f;
 
     A<float, "sample rate", gr::Doc<"Sampling frequency in Hz">, gr::Unit<"Hz">, gr::Limits<float(0), std::numeric_limits<float>::max()>>                             sample_rate       = 1000.0f;
     A<std::string, "abscissa quantity", gr::Doc<"Physical quantity of the primary (X) axis">>                                                                         abscissa_quantity = "time";
@@ -124,7 +125,7 @@ struct ImPlotSink : gr::Block<ImPlotSink<T>, gr::Drawable<gr::UICategory::Conten
     A<gr::Size_t, "max backlog", gr::Limits<0U, 256U>, gr::Doc<"Tensor frames queued for in-order display; 0 = newest only (skipped frames are shown by the chart)">> max_backlog    = 0U;
     A<bool, "packed colour", gr::Doc<"Tensor<uint32> frames as packed 0xAARRGGBB colour; false: as integer values, colour-mapped (other types ignore it)">>           packed_colour  = true;
 
-    GR_MAKE_REFLECTABLE(ImPlotSink, in, visible, signal_name, color, line_style, line_width, signal_quantity, signal_unit, signal_min, signal_max, sample_rate, abscissa_quantity, abscissa_unit, required_size, //
+    GR_MAKE_REFLECTABLE(ImPlotSink, in, visible, signal_name, color, line_style, line_width, signal_quantity, signal_unit, signal_min, signal_max, range_gain, sample_rate, abscissa_quantity, abscissa_unit, required_size, //
         dataset_index, error_index, legend_keys, n_history, history_offset, plot_tags, max_backlog, packed_colour);
 
     ManagedColour _colour;
@@ -229,17 +230,25 @@ struct ImPlotSink : gr::Block<ImPlotSink<T>, gr::Drawable<gr::UICategory::Conten
     }
 
     void copyMetadata() {
-        _sink->metadata = {.signalName = std::string(signal_name.value),
-            .signalQuantity            = std::string(signal_quantity.value),
-            .signalUnit                = std::string(signal_unit.value),
-            .abscissaQuantity          = abscissa_quantity,
-            .abscissaUnit              = abscissa_unit, //
-            .color                     = color,
-            .lineWidth                 = line_width,
-            .sampleRate                = sample_rate,
-            .visible                   = visible,
-            .datasetIndex              = static_cast<std::size_t>(dataset_index.value),
-            .legendKeys                = legend_keys.value};
+        _sink->metadata     = {.signalName = std::string(signal_name.value),
+                .signalQuantity            = std::string(signal_quantity.value),
+                .signalUnit                = std::string(signal_unit.value),
+                .abscissaQuantity          = abscissa_quantity,
+                .abscissaUnit              = abscissa_unit, //
+                .color                     = color,
+                .lineWidth                 = line_width,
+                .lineStyle                 = line_style,
+                .sampleRate                = sample_rate,
+                .visible                   = visible,
+                .datasetIndex              = static_cast<std::size_t>(dataset_index.value),
+                .legendKeys                = legend_keys.value};
+        const float lowest  = std::numeric_limits<float>::lowest();
+        const float largest = std::numeric_limits<float>::max();
+        if (range_gain.value != 0.f && signal_min.value != lowest && signal_max.value != largest) { // the defaults: no range was given
+            const double low           = static_cast<double>(signal_min.value * range_gain.value);
+            const double high          = static_cast<double>(signal_max.value * range_gain.value);
+            _sink->metadata.valueRange = std::array{std::min(low, high), std::max(low, high)};
+        }
         if (_imaginarySink) { // as GR4's FFT names its rows
             const std::string signal            = signal_name.value.empty() ? std::string(this->name.value) : std::string(signal_name.value);
             _imaginarySink->metadata            = _sink->metadata;

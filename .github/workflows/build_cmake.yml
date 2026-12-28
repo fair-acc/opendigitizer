@@ -213,6 +213,20 @@ jobs:
           npm i --save coi-serviceworker
           cp node_modules/coi-serviceworker/coi-serviceworker.js cmake-build-${{ matrix.preset }}/CMakeExternals/Build/ui-wasm/web/
           sed -e "s%</style>%</style><script src=\"coi-serviceworker.js\"></script>%" -i cmake-build-${{ matrix.preset }}/CMakeExternals/Build/ui-wasm/web/index.html
+      - name: "Fetch the pulsed-power demo's recordings"
+        if: matrix.preset == 'ci-gcc-release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RECORDINGS_RELEASE: v1.1.0
+        shell: bash
+        run: |
+          recordings=cmake-build-${{ matrix.preset }}/CMakeExternals/Build/ui-wasm/web/recordings
+          mkdir -p "$recordings"
+          if gh release download "$RECORDINGS_RELEASE" --repo ${{ github.repository }} --pattern '*.wav' --dir "$recordings"; then
+            (cd "$recordings" && ls -1 -- *.wav > index.txt)
+          else
+            echo "::warning::no WAV in release $RECORDINGS_RELEASE: the browser's pulsed-power demo replays nothing"
+          fi
       - name: Upload artifact
         if: matrix.preset == 'ci-gcc-release'
         uses: actions/upload-pages-artifact@v3

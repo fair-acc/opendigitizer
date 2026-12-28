@@ -128,13 +128,56 @@ target_link_libraries(qa_DashboardPreview PRIVATE ut opendigitizer-uilib opendig
 target_include_directories(qa_DashboardPreview PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
 add_test(NAME qa_DashboardPreview COMMAND qa_DashboardPreview)
 
-add_executable(qa_AudioSynthesis qa_AudioSynthesis.cpp)
+foreach(test_name qa_RichardsonLucyStep qa_CellAveragingCfar qa_PpgSource)
+  add_executable(${test_name} ${test_name}.cpp)
+  target_link_libraries(
+    ${test_name}
+    PRIVATE ut
+            gnuradio4::gnuradio-core
+            gnuradio4::gnuradio-blocklib-core
+            opendigitizer-options)
+  add_test(NAME ${test_name} COMMAND ${test_name})
+endforeach()
+
+foreach(
+  test_name
+  qa_QrsDetector
+  qa_PulsarSource
+  qa_Frames
+  qa_AntennaArray
+  qa_HeartbeatSource)
+  add_executable(${test_name} ${test_name}.cpp)
+  target_link_libraries(
+    ${test_name}
+    PRIVATE ut
+            gnuradio4::gnuradio-core
+            gnuradio4::gnuradio-blocklib-core
+            gnuradio4::gr-testing
+            opendigitizer-options)
+  add_test(NAME ${test_name} COMMAND ${test_name})
+endforeach()
+
+add_executable(qa_AcLoadSimulator qa_AcLoadSimulator.cpp)
 target_link_libraries(
+  qa_AcLoadSimulator
   PRIVATE ut
           gnuradio4::gnuradio-core
           gnuradio4::gnuradio-blocklib-core
+          gnuradio4::gr-basic
+          gnuradio4::gr-testing
           opendigitizer-options)
-add_test(NAME qa_AudioSynthesis COMMAND qa_AudioSynthesis)
+add_test(NAME qa_AcLoadSimulator COMMAND qa_AcLoadSimulator)
+
+add_executable(qa_DataSetExpression qa_DataSetExpression.cpp)
+target_link_libraries(
+  qa_DataSetExpression
+  PRIVATE ut
+          gnuradio4::gnuradio-core
+          gnuradio4::gnuradio-blocklib-core
+          gnuradio4::gnuradio-expression
+          gnuradio4::gr-testing
+          opendigitizer-options)
+add_test(NAME qa_DataSetExpression COMMAND qa_DataSetExpression)
 
 add_executable(qa_DataSetSource qa_DataSetSource.cpp)
 target_link_libraries(
@@ -146,14 +189,18 @@ target_link_libraries(
           opendigitizer-options)
 add_test(NAME qa_DataSetSource COMMAND qa_DataSetSource)
 
-add_executable(qa_FormatText qa_FormatText.cpp)
-target_link_libraries(
-  PRIVATE ut
-          gnuradio4::gnuradio-core
-          gnuradio4::gnuradio-blocklib-core
-          gnuradio4::gr-testing
-          opendigitizer-options)
-add_test(NAME qa_FormatText COMMAND qa_FormatText)
+foreach(test_name qa_DeviceChannels qa_WavReplay qa_SourceChooser)
+  add_executable(${test_name} ${test_name}.cpp)
+  target_link_libraries(
+    ${test_name}
+    PRIVATE ut
+            gnuradio4::gnuradio-core
+            gnuradio4::gnuradio-blocklib-core
+            gnuradio4::gr-testing
+            gnuradio4::gr-fileio
+            opendigitizer-options)
+  add_test(NAME ${test_name} COMMAND ${test_name})
+endforeach()
 
 add_executable(qa_PulsedPowerGrc qa_PulsedPowerGrc.cpp)
 target_link_libraries(
@@ -180,6 +227,8 @@ if(ENABLE_IMGUI_TEST_ENGINE)
     examples/qa_grouping.grc
     examples/qa_layout.grc
     examples/qa_layout_block_outlines.grc
+    examples/qa_layout_extended_demo.grc
+    examples/qa_layout_property_control.grc
     examples/qa_many_signals.grc
     examples/qa_localisation.grc
     examples/qa_subgraph.grc
@@ -252,8 +301,17 @@ if(ENABLE_IMGUI_TEST_ENGINE)
   add_imgui_test(qa_LaunchSteps)
   add_imgui_test(qa_ApplyGraph)
   add_imgui_test(qa_SampleDashboards)
+  add_test(NAME qa_SampleDashboards_simulated_scope COMMAND qa_SampleDashboards --simulated-scope --filter
+                                                            "records the live scope")
   set_tests_properties(qa_SampleDashboards PROPERTIES TIMEOUT 300) # a dashboard whose charts never fill reports its
                                                                    # pending wait within the CI step
+  cmrc_add_resources(
+    ui_test_assets
+    WHENCE
+    ../assets/sampleDashboards
+    PREFIX
+    dashboards
+    ../assets/sampleDashboards/browser/PulsedPowerDemo.grc)
   if(OD_ACOUSTIC_CAMERA)
     cmrc_add_resources(
       ui_test_assets
@@ -261,13 +319,8 @@ if(ENABLE_IMGUI_TEST_ENGINE)
       ../assets/sampleDashboards
       PREFIX
       dashboards
-      ../assets/sampleDashboards/browser/XtraAcousticCamera.grc
-      ../assets/sampleDashboards/browser/XtraLocalisation.grc
-      ../assets/sampleDashboards/browser/XtraLocalisationSquare.grc
-      ../assets/sampleDashboards/browser/XtraLocalisationTetrahedron.grc
-      ../assets/sampleDashboards/browser/XtraLocalisationLine.grc
-      ../assets/sampleDashboards/browser/XtraLocalisationUma16.grc
-      ../assets/sampleDashboards/browser/XtraLocalisationStereo.grc)
+      ../assets/sampleDashboards/browser/ExAcousticCamera.grc
+      ../assets/sampleDashboards/browser/ExLocalisation.grc)
     target_link_libraries(qa_ImageChart PRIVATE gnuradio4::GrAudioBlocksShared gnuradio4::GrLocalisationBlocksShared
                                                 gnuradio4::GrFilterBlocksShared)
     target_compile_definitions(qa_ImageChart PRIVATE OD_ACOUSTIC_CAMERA)
@@ -305,15 +358,17 @@ if(ENABLE_IMGUI_TEST_ENGINE)
   foreach(
     GRAPH
     DemoDashboard
-    ExtendedDemoDashboard
+    ExtendedDemo
     UIControlledSines
-    PropertyControlDashboard
+    PropertyControl
     SpectrumRangeDemo
     FMRadio
     BlockOutlines
     FeedbackLoops
     IirFilter
-    FirFilter)
+    FirFilter
+    Regions
+    ExContextBeams)
     add_test(NAME qa_LayoutMetrics_${GRAPH} COMMAND qa_LayoutMetrics --filter "^${GRAPH}$")
   endforeach()
   add_imgui_test(qa_GraphPreviews)

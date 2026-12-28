@@ -4,7 +4,6 @@
 #include "TestTouch.hpp"
 #include "blocks/ImPlotSink.hpp"
 #include "blocks/RemoteSource.hpp"
-
 #include "blocks/TagSink.hpp"
 #include "charts/ImageChart.hpp"
 #include "charts/SpectrumHelper.hpp"
@@ -120,6 +119,38 @@ int main() {
             expect(eq(static_cast<std::size_t>(chart.n_history.value), samples)) << "at " << rate << " Hz";
             expect(eq(sink.signalSink()->bufferCapacity(), samples)) << "the sink holds it";
         }
+    };
+
+    "a sink's value range is signal_min..signal_max times range_gain, and empty for gain 0 or without limits"_test = [] {
+        struct Row {
+            float                                gain;
+            float                                low;
+            float                                high;
+            std::optional<std::array<double, 2>> expected;
+        };
+        constexpr float kLowest  = std::numeric_limits<float>::lowest();
+        constexpr float kLargest = std::numeric_limits<float>::max();
+        for (const Row& row : {Row{2.5f, -5.f, 5.f, std::array{-12.5, 12.5}}, Row{-2.f, -1.f, 3.f, std::array{-6., 2.}}, Row{0.f, -5.f, 5.f, std::nullopt}, Row{2.5f, kLowest, kLargest, std::nullopt}}) {
+            ImPlotSink<float> sink({});
+            sink.range_gain = row.gain;
+            sink.signal_min = row.low;
+            sink.signal_max = row.high;
+            sink.copyMetadata();
+            expect(sink.signalSink()->metadata.valueRange == row.expected) << "gain" << row.gain << "limits" << row.low << row.high;
+        }
+    };
+
+    "the signal_min and signal_max tags of a stream give its sink's value range"_test = [] {
+        gr::testing::GraphFixture<> graph;
+        auto&                       source = graph.emplace<gr::testing::TagSource<float>>({{"n_samples_max", gr::Size_t{100U}}, {"mark_tag", false}});
+        gr::property_map            range;
+        gr::tag::put(range, gr::tag::kSignalMin, -10.f);
+        gr::tag::put(range, gr::tag::kSignalMax, 10.f);
+        source._tags.push_back({0U, std::move(range)});
+        auto& sink = graph.emplace<ImPlotSink<float>>({{"range_gain", 100.f}});
+        expect(graph.connect<"out", "in">(source, sink).has_value());
+        expect(graph.run().has_value());
+        expect(sink.signalSink()->metadata.valueRange == std::optional{std::array{-1000., 1000.}}) << "±10 V at a gain of 100";
     };
 
     // ground truth by hand: 1000 points at x = index, all zero but 5 at x 150 and -3 at x 160, reduced to 10 columns of 100.

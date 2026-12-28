@@ -1,4 +1,4 @@
-// The XtraCameraDemo dashboard in headless Chrome: the test card at its requested rate through the GR4 stream into an
+// The ExCameraDemo dashboard in headless Chrome: the test card at its requested rate through the GR4 stream into an
 // ImageChart, and Chrome's fake camera (a test-card Y4M clip) through getUserMedia into another. Frames are identified
 // by the test card's barcode, read from screenshots at the chart's on-screen frame position (globalThis.odImageCharts).
 
@@ -85,9 +85,9 @@ execFileSync(y4mTool, [clip, "640", "480", "25", "100"]);
 const server = await startServer([path.resolve(webDirectory)]);
 const browser = await launchBrowser(["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", `--use-file-for-fake-video-capture=${clip}`, "--autoplay-policy=no-user-gesture-required"]);
 try {
-  const page = (globalThis.lastPage = await openPage(browser, `${server.origin}/index.html#dashboard=XtraCameraDemo`, { initScript: `${kTestHooks}\n${kMockedControls}` }));
+  const page = (globalThis.lastPage = await openPage(browser, `${server.origin}/index.html#dashboard=ExCameraDemo`, { initScript: `${kTestHooks}\n${kMockedControls}` }));
   await page.command("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
-  console.log(`opened ${server.origin}/index.html#dashboard=XtraCameraDemo`);
+  console.log(`opened ${server.origin}/index.html#dashboard=ExCameraDemo`);
   for (const name of ["Test card", "Camera"]) {
     await page.waitFor(`(globalThis.odImageCharts?.[${JSON.stringify(name)}]?.shown ?? 0) > 0`, { what: `a frame in '${name}'`, timeoutMs: 120_000 });
     console.log(`'${name}' shows frames`);

@@ -232,7 +232,7 @@ struct TestApp : public test::ImGuiTestApp {
             };
 
             "the camera dashboards' blocks, settings and connections resolve"_test = [&keysResolve] {
-                for (const auto& file : {cmrc::sample_dashboards::get_filesystem().open("assets/sampleDashboards/XtraCameraDemo.grc"), cmrc::ui_test_assets::get_filesystem().open("examples/qa_image_chart.grc")}) {
+                for (const auto& file : {cmrc::sample_dashboards::get_filesystem().open("assets/sampleDashboards/ExCameraDemo.grc"), cmrc::ui_test_assets::get_filesystem().open("examples/qa_image_chart.grc")}) {
                     keysResolve(std::string_view(file.begin(), file.end()), 0UZ);
                 }
             };
@@ -244,25 +244,20 @@ struct TestApp : public test::ImGuiTestApp {
 
 #if defined(OD_ACOUSTIC_CAMERA)
             "the acoustic-camera dashboards' blocks, settings and connections resolve (native and browser)"_test = [&keysResolve] {
-                const auto native = cmrc::sample_dashboards::get_filesystem().open("assets/sampleDashboards/XtraAcousticCamera.grc");
+                const auto native = cmrc::sample_dashboards::get_filesystem().open("assets/sampleDashboards/ExAcousticCamera.grc");
                 keysResolve(std::string_view(native.begin(), native.end()), 16UZ);
-                const auto browser = cmrc::ui_test_assets::get_filesystem().open("dashboards/browser/XtraAcousticCamera.grc");
+                const auto browser = cmrc::ui_test_assets::get_filesystem().open("dashboards/browser/ExAcousticCamera.grc");
                 keysResolve(std::string_view(browser.begin(), browser.end()), 4UZ);
             };
 
 #if defined(OD_TRIGGER_BLOCKS)
-            "the localisation dashboards' blocks, settings and connections resolve (per array native and browser, and the switchable one)"_test = [&keysResolve] {
-                for (const std::string_view array : {"Square", "Tetrahedron", "Line", "Uma16", "Stereo"}) {
-                    for (const auto& file : {cmrc::sample_dashboards::get_filesystem().open(std::format("assets/sampleDashboards/XtraLocalisation{}.grc", array)), cmrc::ui_test_assets::get_filesystem().open(std::format("dashboards/browser/XtraLocalisation{}.grc", array))}) {
-                        keysResolve(std::string_view(file.begin(), file.end()), 0UZ);
-                    }
-                }
-                for (const auto& switchable : {cmrc::sample_dashboards::get_filesystem().open("assets/sampleDashboards/XtraLocalisation.grc"), cmrc::ui_test_assets::get_filesystem().open("dashboards/browser/XtraLocalisation.grc")}) {
+            "the localisation dashboard's blocks, settings and connections resolve, native and browser"_test = [&keysResolve] {
+                for (const auto& switchable : {cmrc::sample_dashboards::get_filesystem().open("assets/sampleDashboards/ExLocalisation.grc"), cmrc::ui_test_assets::get_filesystem().open("dashboards/browser/ExLocalisation.grc")}) {
                     keysResolve(std::string_view(switchable.begin(), switchable.end()), 0UZ);
                 }
             };
             "the loudspeaker echo dashboard's blocks, settings and connections resolve"_test = [&keysResolve] {
-                const auto file = cmrc::sample_dashboards::get_filesystem().open("assets/sampleDashboards/XtraLocalisationActive.grc");
+                const auto file = cmrc::sample_dashboards::get_filesystem().open("assets/sampleDashboards/ExLocalisationActive.grc");
                 keysResolve(std::string_view(file.begin(), file.end()), 0UZ);
             };
 #endif

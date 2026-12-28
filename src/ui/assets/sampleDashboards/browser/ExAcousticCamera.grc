@@ -19,7 +19,7 @@ blocks:
   - id: gr::basic::StreamsToTensor<float32>
     parameters:
       name: frames
-      n_ports: 4
+      in: 4
       size: 2048
   - id: gr::localisation::PairCrossCorrelation<float32>
     parameters:

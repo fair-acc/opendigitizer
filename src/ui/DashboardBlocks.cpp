@@ -7,7 +7,12 @@
 #include <implot3d.h>
 
 #include "LogHistory.hpp"
+#include "blocks/AntennaArray.hpp"
+#include "blocks/CellAveragingCfar.hpp"
+#include "blocks/DataSetExpression.hpp"
 #include "blocks/DataSetSource.hpp"
+#include "blocks/Frames.hpp"
+#include "blocks/HeartbeatSource.hpp"
 #include "blocks/ImControlCamera.hpp"
 #include "blocks/ImControlChoice.hpp"
 #include "blocks/ImControlColor.hpp"
@@ -19,7 +24,12 @@
 #include "blocks/ImControlValue.hpp"
 #include "blocks/ImPropertyReadout.hpp"
 #include "blocks/PianoControl.hpp"
+#include "blocks/PpgSource.hpp"
+#include "blocks/PulsarSource.hpp"
+#include "blocks/QrsDetector.hpp"
+#include "blocks/RichardsonLucyStep.hpp"
 #include "blocks/SchedulerStateIndicator.hpp"
+#include "blocks/SourceChooser.hpp"
 #include "charts/Charts.hpp"
 #include "components/ImGuiNotify.hpp"
 #include "components/SignalColours.hpp"
@@ -58,6 +68,16 @@ void registerDashboardBlocks(gr::BlockRegistry& blockRegistry) {
     registerWithIdPrefix<SchedulerStateIndicator>(blockRegistry, kDigitizerUiIdPrefix);
     registerWithIdPrefix<PianoControl>(blockRegistry, kOpendigitizerIdPrefix);
     registerWithIdPrefix<DataSetSource, float>(blockRegistry, kOpendigitizerIdPrefix);
+    registerWithIdPrefix<DataSetExpression, float>(blockRegistry, kOpendigitizerIdPrefix);
+    registerWithIdPrefix<RichardsonLucyStep, float>(blockRegistry, kOpendigitizerIdPrefix);
+    registerWithIdPrefix<HeartbeatSource>(blockRegistry, kOpendigitizerIdPrefix);
+    registerWithIdPrefix<QrsDetector>(blockRegistry, kOpendigitizerIdPrefix);
+    registerWithIdPrefix<CellAveragingCfar, float>(blockRegistry, kOpendigitizerIdPrefix);
+    registerWithIdPrefix<SourceChooser, float>(blockRegistry, kOpendigitizerIdPrefix);
+    registerWithIdPrefix<AntennaArray>(blockRegistry, kOpendigitizerIdPrefix);
+    registerWithIdPrefix<Frames, float>(blockRegistry, kOpendigitizerIdPrefix);
+    registerWithIdPrefix<PpgSource>(blockRegistry, kOpendigitizerIdPrefix);
+    registerWithIdPrefix<PulsarSource>(blockRegistry, kOpendigitizerIdPrefix);
     registerSignalBlocks(blockRegistry);
     gr::blocklib::initGrAudioBlocks(blockRegistry);
 }

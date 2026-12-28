@@ -2,8 +2,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <limits>
 
+#include "charts/TextChart.hpp"
 #include "common/Imw.hpp"
 #include "common/LookAndFeel.hpp"
 
@@ -194,6 +196,18 @@ void DashboardView::drawCharts(Mode mode, const Options& options, ImVec2 paneSiz
     _dockSpace.render(windows, paneSize, mode == Mode::Layout);
 }
 
+std::vector<UiGraphBlock*> DashboardView::legendSinks() const {
+    std::vector<std::string> shownAsText;
+    std::vector<std::string> shownAsSignal;
+    for (const auto& uiWindow : _dashboard->uiWindows) {
+        const bool isText = uiWindow.block->typeName().ends_with(charts::TextChart::kChartTypeName);
+        std::ranges::copy(grc_compat::getBlockSinkNames(uiWindow.block.get()), std::back_inserter(isText ? shownAsText : shownAsSignal));
+    }
+    std::vector<UiGraphBlock*> sinks = _dashboard->session.graphModel.recursiveGatherPlotSinks();
+    std::erase_if(sinks, [&](const UiGraphBlock* sink) { return std::ranges::contains(shownAsText, sink->blockName) && !std::ranges::contains(shownAsSignal, sink->blockName); });
+    return sinks;
+}
+
 void DashboardView::takeLegendResult(Mode mode, const GlobalSignalLegend::DrawResult& legendResult, Result& result) {
     if (mode == Mode::Interaction) {
         result.rightClickedSinkName = legendResult.rightClickedSinkName;
@@ -210,7 +224,7 @@ void DashboardView::drawLegendColumn(Mode mode, float height, const Options& opt
     }
     _signalLegend.setDragDropEnabled(mode == Mode::Interaction);
     constexpr float                      kUnlimited   = std::numeric_limits<float>::max();
-    const GlobalSignalLegend::Layout     layout       = GlobalSignalLegend::fitLayout(_dashboard->session.graphModel, ImVec2{kUnlimited, kUnlimited}, true, options.addSignalButtonHidden.has_value());
+    const GlobalSignalLegend::Layout     layout       = GlobalSignalLegend::fitLayout(legendSinks(), ImVec2{kUnlimited, kUnlimited}, true, options.addSignalButtonHidden.has_value());
     const GlobalSignalLegend::DrawResult legendResult = _signalLegend.draw(_dashboard->session.graphModel, layout, 0.f, options.addSignalButtonHidden);
     takeLegendResult(mode, legendResult, result);
     _legendColumnWidth = std::max(50.f, _signalLegend.legendSize().x + 2.f * ImGui::GetStyle().WindowPadding.x);
@@ -241,7 +255,7 @@ void DashboardView::drawBar(Mode mode, const Options& options, Result& result) {
         const float                      regionEnd   = std::max(cursor.x, barEnd - options.barTrailingWidth);
         const int                        maxRows     = LookAndFeel::instance().dashboardStyle.legendNumRowsBeforeShrinking;
         const float                      maxHeight   = std::max(buttonSize, static_cast<float>(maxRows) * GlobalSignalLegend::legendItemHeight() + static_cast<float>(maxRows - 1) * style.ItemSpacing.y);
-        const GlobalSignalLegend::Layout layout      = GlobalSignalLegend::fitLayout(_dashboard->session.graphModel, ImVec2{regionEnd - cursor.x, maxHeight}, false, options.addSignalButtonHidden.has_value());
+        const GlobalSignalLegend::Layout layout      = GlobalSignalLegend::fitLayout(legendSinks(), ImVec2{regionEnd - cursor.x, maxHeight}, false, options.addSignalButtonHidden.has_value());
         const float                      legendStart = std::max(cursor.x, std::min(std::floor(viewCentreX - (layout.size.x / 2.f)), regionEnd - layout.size.x));
         ImGui::SetCursorScreenPos(ImVec2{legendStart, cursor.y});
         _signalLegend.setDragDropEnabled(mode == Mode::Interaction);
