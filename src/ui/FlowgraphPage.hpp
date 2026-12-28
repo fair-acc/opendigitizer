@@ -40,7 +40,7 @@ struct CanvasLink {
 };
 [[nodiscard]] std::vector<CanvasLink> canvasLinks(const UiGraphBlock& root); // the root's links and those inside a Loop or Case region drawn inline
 
-struct FlowGraphUndo {
+struct FlowgraphUndo {
     std::string label;     // the menu item, "Undo delete", after an undo "Redo delete"
     std::string flowGraph; // the running graph's file before that edit
 };
@@ -76,9 +76,9 @@ struct FlowgraphEditor {
     enum class EdgeConflict { InputHasInternalConnection, UnexportingPortHasExternalConnection };
 
     struct UnexportPortRequest {
-        ExportPortMessageData      message; // exportFlag = false
-        std::string                exportedName;
-        std::optional<gr::Message> thenEmplaceEdge{}; // edge to create once the port is unexported
+        ExportPortMessageData message; // exportFlag = false
+        std::string           exportedName;
+        std::function<void()> thenLink{}; // once the port is unexported
     };
 
     struct GraphPreviewDrawResult {
@@ -153,9 +153,9 @@ struct FlowgraphEditor {
 
     std::function<void()> requestLeave;
 
-    std::function<void(UiGraphModel*)> openNewBlockSelectorCallback;
-    std::function<void(UiGraphModel*)> openNewSubGraphSelectorCallback;
-    std::function<void(UiGraphModel*)> openAddRemoteSignalCallback;
+    std::function<void(std::map<std::string, std::set<std::string>>, std::function<void(std::string)>)> chooseBlockType; // the block search over these types, then what to do with the chosen one
+    std::function<void(UiGraphModel*)>                                                                  openNewSubGraphSelectorCallback;
+    std::function<void(UiGraphModel*)>                                                                  openAddRemoteSignalCallback;
 
     std::string                          exportPortTextField;
     std::optional<ExportPortMessageData> exportPortRequest;
@@ -171,25 +171,34 @@ struct FlowgraphEditor {
 
     std::function<void(UiGraphBlock*)> requestGraphEdit;
 
-    enum class FlowGraphChange { None, ByMessages, ApplyFile }; // ByMessages: the edit sent the change to the running graph itself
-    using FlowGraphEdit = std::function<std::expected<FlowGraphChange, std::string>(gr::property_map&)>;
-    struct PendingFlowGraphEdit {
-        std::string                           undoLabel;
-        FlowGraphEdit                         edit;
-        std::chrono::steady_clock::time_point requested;
-        std::optional<std::string>            fileIfUnanswered{};     // an undo's snapshot, applied without a redo when the graph no longer answers, as after its last sink went
-        std::optional<gr::property_map>       fileAwaitingDefaults{}; // applied once its blocks with stored contexts sent their default context's values
-        std::vector<std::string>              blocksWithContexts{};
-        double                                defaultsAskedSeconds = 0.; // on the ImGui::GetTime() clock
+    enum class FlowgraphChange { None, ByMessages, ApplyFile }; // ByMessages: the edit sent the change to the running graph itself
+    using FlowgraphEdit = std::function<std::expected<FlowgraphChange, std::string>(gr::property_map&)>;
+    /// an edit of the running graph's file: asked for (AwaitingFile), then held with the file read
+    /// until its blocks with stored contexts sent their default context's values (AwaitingDefaults), then applied and dropped
+    struct PendingFlowgraphEdit {
+        enum class State { AwaitingFile, AwaitingDefaults };
+        std::string                                                   undoLabel;
+        FlowgraphEdit                                                 edit;
+        std::chrono::steady_clock::time_point                         requested;
+        State                                                         state = State::AwaitingFile;
+        std::optional<std::string>                                    fileIfUnanswered{};        // an undo's snapshot, applied without a redo when the graph no longer answers, as after its last sink went
+        gr::property_map                                              file{};                    // the running graph's, once read
+        std::vector<std::string>                                      blocksWithContexts{};      // by unique name
+        double                                                        defaultsAskedSeconds = 0.; // on the ImGui::GetTime() clock
+        std::optional<std::pair<std::string, UiGraphBlock::StoredXY>> undonePosition{};          // a block's unique name and where its undo puts it: where a drag started
     };
-    std::function<void()>               requestFlowGraphFile; // the running graph's file, into the model's localFlowgraphGrc
+    std::function<void()>               requestFlowgraphFile; // the running graph's file, into the model's localFlowgraphGrc, which only carries it
     std::function<void(std::string)>    requestApplyGraph;
-    std::optional<PendingFlowGraphEdit> _pendingFlowGraphEdit;        // applied to the running graph's file once it arrives
-    std::optional<FlowGraphUndo>*       undo               = nullptr; // the page's, which outlives the editor a reload replaces
-    std::map<std::string, std::string>* contextsToActivate = nullptr; // the page's, as undo
+    std::optional<PendingFlowgraphEdit> _pendingFlowgraphEdit;
+    void                                advancePendingEdits();
+    std::optional<FlowgraphUndo>*       undo               = nullptr; // the page's, which outlives the editor a reload replaces
+    std::map<BlockPath, std::string>*   contextsToActivate = nullptr; // the page's, as undo
     /// a paste waits for a pending file edit, whose copy may still be filling the clipboard, then reads the clipboard, which a browser answers later
     enum class PasteState { Idle, Wanted, Reading };
     PasteState _paste = PasteState::Idle;
+    /// its edit's closures hold this editor: it is not left, nor a group entered from it, until the edit is done;
+    /// not while its root is gone, which the edit waits for, nor for a paste the browser is still reading, as an unanswered permission prompt never ends
+    [[nodiscard]] bool isEditPending() const { return rootBlock() != nullptr && (_pendingFlowgraphEdit || _linksOnArrival || _paste == PasteState::Wanted); }
 
     std::function<void(const UiGraphBlock&, float)> drawUiControlWidget;
 
@@ -216,6 +225,7 @@ struct FlowgraphEditor {
     bool                            _keepViewIfShown = false; // after an edit the view moves only if the graph left it
     std::size_t                     _layoutStructure = 0UZ;   // hash of the blocks and connections laid out
     std::unordered_set<std::string> _laidOutBlocks;
+    flowgraph_layout::Flow          _laidOutFlow = flowgraph_layout::Flow::leftToRight;
     ImVec2                          _lastCanvasSize;
 
     /// groups opened here push aside what their frames need; closing them puts it back exactly, unless it was moved by hand or laid out since
@@ -301,27 +311,28 @@ struct FlowgraphEditor {
     [[nodiscard]] ImVec2         measuredNodeSize(const UiGraphBlock& block) const;
     [[nodiscard]] ImVec2         reservedNodeSize(const UiGraphBlock& block) const; // as large as the same block of each other tab
     [[nodiscard]] bool           isEveryNodeMeasured(const UiGraphBlock& rootBlock, bool withHiddenTabs = false) const;
-    [[nodiscard]] bool           anyNodesOverlap(const UiGraphBlock& rootBlock) const;
+    [[nodiscard]] bool           anyNodesOverlap(std::span<UiGraphBlock* const> blocks) const;
     [[nodiscard]] float          reservedBottomPixels() const;
     [[nodiscard]] float          reservedTopPixels() const;
 
     UiGraphBlock* _blockContextMenuRequest = nullptr;
-    UiGraphBlock* _regionFoldRequest       = nullptr; // its frame's fold button was clicked: folds it instead of selecting it
+    UiGraphBlock* _groupFoldRequest        = nullptr; // its frame's fold button was clicked: folds it instead of selecting it
     bool          _regionButtonPressed     = false;   // a button of a region's title row or lanes took this frame's click, which selects nothing
 
     std::uint64_t _graphPreviewContextMenuId = 0;
 
     std::unordered_map<const UiGraphPort*, ImVec2>              _pinPivots;
-    std::unordered_map<const UiGraphEdge*, std::vector<ImVec2>> _linkPaths;      // as drawn last, in canvas coordinates
-    std::map<std::string, ImRect, std::less<>>                  _laneButtons;    // a region's tabs and crosses as drawn last, in canvas coordinates, by "<region> tab <k>" and "<region> remove <k>"
-    std::vector<ImRect>                                         _laneFrames;     // each row's frame, tabs included, as drawn last, in canvas coordinates
-    std::map<std::string, ImRect, std::less<>>                  _regionContents; // an open region's blocks and lanes as drawn last, in canvas coordinates, by unique name: its return links run around them
-    std::unordered_map<const UiGraphPort*, ImVec2>              _pinDirections;  // outwards, where the link leaves or arrives
-    struct LinkBus {                                                             // links from three or more output ports of one side of a block, drawn as one where their routes run together
-        std::vector<std::size_t> links;                                          // into the routed links, in link order
-        std::vector<ImVec2>      trunk{};                                        // the run they share, from the joint
-        ImVec2                   mark;                                           // midway along the trunk's longest run, else where the ports' stubs meet
-        std::size_t              signalCount = 0UZ;                              // distinct output ports
+    std::unordered_map<const UiGraphEdge*, std::vector<ImVec2>> _linkPaths;        // as drawn last, in canvas coordinates
+    std::map<std::string, ImRect, std::less<>>                  _laneButtons;      // a region's tabs and crosses as drawn last, in canvas coordinates, by "<region> tab <k>" and "<region> remove <k>"
+    std::vector<ImRect>                                         _laneFrames;       // each row's frame, tabs included, as drawn last, in canvas coordinates
+    std::map<std::string, ImRect, std::less<>>                  _groupContents;    // an open group's blocks and lanes as drawn last, in canvas coordinates, by unique name: its return links run around them
+    std::map<std::string, float, std::less<>>                   _groupTitleWidths; // an open group's title as drawn last, by unique name: its frame is at least as wide
+    std::unordered_map<const UiGraphPort*, ImVec2>              _pinDirections;    // outwards, where the link leaves or arrives
+    struct LinkBus {                                                               // links drawn as one: link_routing::busCandidates(), kept by busesRunningTogether() or drawn apart by the user
+        std::vector<std::size_t> links;                                            // into the routed links, in link order
+        std::vector<ImVec2>      trunk{};                                          // the run they share, from the joint
+        ImVec2                   mark;                                             // midway along the trunk's longest run, else where the ports' stubs meet
+        std::size_t              signalCount = 0UZ;                                // distinct output ports
         bool                     isExpanded  = false;
     };
     struct RoutedLinks {
@@ -333,11 +344,10 @@ struct FlowgraphEditor {
         std::vector<link_routing::Route>      routes{};
         std::vector<LinkBus>                  buses{}; // merged, then expanded ones, whose mark merges them again
     };
-    std::optional<RoutedLinks>                                       _routedLinks;
-    std::unordered_map<const UiGraphEdge*, std::vector<std::string>> _busPortsOfLink; // per frame: a merged bus's source ports, by each of its links   // reused while no port or block moves
+    std::optional<RoutedLinks>                                       _routedLinks;    // reused while no port or block moves
+    std::unordered_map<const UiGraphEdge*, std::vector<std::string>> _busPortsOfLink; // per frame: a merged bus's source ports, by each of its links
     std::unordered_map<const UiGraphBlock*, ImVec4>                  _deviceColours;  // per frame: the blocks running on a device
-
-    // set from within a context menu, handled once the menu popup is closed (a modal opened from inside a popup would be nested in it)
+    std::unordered_set<const UiGraphEdge*>                           _perPassLinks;   // per frame: links into a loop body
 
     float        _timeSpentHoveringBoundingBoxExterior    = 0.0;
     bool         _wasHoveringBoundingBoxExteriorThisFrame = false;
@@ -347,7 +357,8 @@ struct FlowgraphEditor {
         makeCurrent();
         _editPaneContext.showNeighboursPreview = true;
         _editPaneContext.focusBlockRequest     = [this](const std::string& uniqueName) { requestFocusOnBlock(uniqueName); };
-        _editPaneContext.stackTwinsOf          = [this](const UiGraphBlock& member) { return member.parentBlock == this->rootBlock() ? std::vector<UiGraphBlock*>{} : stackTwinsOf(member); }; // an entered region shows each branch in a row of its own
+        _editPaneContext.replaceBlock          = [this](const UiGraphBlock& block, std::string type) { replaceBlock(block, std::move(type)); };
+        _editPaneContext.stackTwinsOf          = [this](const UiGraphBlock& member) { return showsBranchesInRows(member.parentBlock) ? std::vector<UiGraphBlock*>{} : stackTwinsOf(member); };
 
         if (rootBlock->isScheduler()) {
             if (!rootBlock->childBlocks.empty()) {
@@ -414,7 +425,6 @@ struct FlowgraphEditor {
     void                                   drawGroupFrame(const BoundingBox& frame);
     [[nodiscard]] bool                     hasExternalEdgesForExportedPort(const std::string& exportedName) const { return !externalEdgesForExportedPort(exportedName).empty(); }
     [[nodiscard]] const UiGraphEdge*       internalEdgeForInputPort(const ExportPortMessageData& request) const;
-    void                                   requestEdgeRemoval(const UiGraphEdge& edge);
 
     [[nodiscard]] static std::optional<ImVec4> canvasBackgroundColor() {
         if (!LookAndFeel::instance().flowgraph.canvasBackground) {
@@ -443,8 +453,8 @@ struct FlowgraphEditor {
         style.Colors[StyleColor_HovLinkBorder]       = palette.flowgraph.linkHovered;
         style.Colors[StyleColor_SelLinkBorder]       = palette.flowgraph.linkSelected;
         style.Colors[StyleColor_HighlightLinkBorder] = palette.flowgraph.linkHighlighted;
-        style.Colors[StyleColor_LinkSelRect]         = palette.flowgraph.selectionRect;
-        style.Colors[StyleColor_LinkSelRectBorder]   = palette.flowgraph.selectionRectBorder;
+        style.Colors[StyleColor_LinkSelRect]         = ImVec4{}; // Alt+drag draws a cut stroke instead
+        style.Colors[StyleColor_LinkSelRectBorder]   = ImVec4{};
         style.Colors[StyleColor_PinRect]             = palette.flowgraph.pinRect;
         style.Colors[StyleColor_PinRectBorder]       = palette.flowgraph.pinRectBorder;
     }
@@ -499,14 +509,14 @@ struct FlowgraphEditor {
     [[nodiscard]] GraphDrawContext makeGraphDrawContext(std::span<UiGraphBlock* const> drawnBlocks, std::string_view graphPreviewHoveredTarget);
     void                           restoreStoredNodePositions(std::span<UiGraphBlock* const> graphBlocks);
     void                           drawGraphBlock(UiGraphBlock& block, const UiGraphModel::ControlledPropertyMap& controlledProperties, const GraphDrawContext& context);
-    [[nodiscard]] bool             applyRequestedNodeLayout(UiGraphBlock& rootBlock);
+    [[nodiscard]] bool             applyRequestedNodeLayout(UiGraphBlock& rootBlock, flowgraph_layout::Flow flow);
     void                           applyFocusBlockRequest(bool canvasResized);
-    void                           setRegionFolded(UiGraphBlock& region, bool folded); // saved in its `ui_constraints`, so in the flow-graph file
+    void                           setGroupFolded(UiGraphBlock& group, bool folded); // saved in its `ui_constraints`, so in the flow-graph file
     void                           finishOpening(const UiGraphBlock& rootBlock);
     void                           makeRoomForOpenedGroups(const UiGraphBlock* closing = nullptr);
     void                           placeBlock(UiGraphBlock& block, ImVec2 position);
     void                           moveMembers(UiGraphBlock& group, ImVec2 by);
-    void                           drawRegionFrame(UiGraphBlock& region); // a group node around its members, titled with its name and kind: selected and dragged like a block
+    void                           drawOpenGroupFrame(UiGraphBlock& group, std::optional<BoundingBox>& graphBounds); // a group node around its members, with a title: selected and dragged like a block
     struct RegionLiveState {
         std::optional<gr::Size_t>  passes;         // a loop's: the running invocation's, else the last
         std::optional<std::size_t> litBranch;      // the case branch running, or the lane of the latest context
@@ -539,32 +549,106 @@ struct FlowgraphEditor {
 
     Buttons drawButtons(const ImVec2& canvasScreenTopLeft, const ImVec2& canvasSize, Buttons buttons);
 
-    void sortNodes(UiGraphBlock* rootBlock);
+    void sortNodes(UiGraphBlock* rootBlock, flowgraph_layout::Flow flow);
     /// `drawnY` (NaN: none): interchangeable inputs face their sources as drawn, not as laid out
-    [[nodiscard]] std::pair<std::vector<flowgraph_layout::Position>, std::vector<flowgraph_layout::Orientation>> layOut(std::span<UiGraphBlock* const> blocks, const UiGraphBlock& rootBlock, std::span<const float> previousY, std::span<const float> drawnY = {});
+    [[nodiscard]] std::pair<std::vector<flowgraph_layout::Position>, std::vector<flowgraph_layout::Orientation>> layOut(std::span<UiGraphBlock* const> blocks, const UiGraphBlock& rootBlock, std::optional<flowgraph_layout::Flow> flow, std::span<const flowgraph_layout::Position> previous, std::span<const flowgraph_layout::Position> drawn = {}); // nullopt flow: the one `drawn` follows
     void                                                                                                         rememberOrientations(std::span<UiGraphBlock* const> blocks, const UiGraphBlock& rootBlock, const std::vector<flowgraph_layout::Orientation>& orientations);
     [[nodiscard]] flowgraph_layout::Orientation                                                                  orientationOf(const UiGraphBlock& block) const;
     [[nodiscard]] std::vector<const UiGraphPort*>                                                                orderedInputPorts(UiGraphBlock& block) const;
 
     void fitIntoView(const UiGraphBlock& rootBlock) const;
 
-    void requestBlockDeletion(const std::string& blockName);
+    bool requestBlockDeletion(const std::string& blockName); // false: nothing sent
 
-    void requestBlocksGrouping(std::string graphType, const std::vector<std::string>& uniqueNames);
+    [[nodiscard]] bool refusesStructureEdit(const UiGraphBlock& block) const;                                     // with a notice: it is shown inside an open group that runs on its own
+    bool               requestBlocksGrouping(std::string graphType, const std::vector<std::string>& uniqueNames); // false: nothing sent
 
-    void requestBlocksUngrouping(const std::string& uniqueName);
-    void undoLastEdit();
-    void editRunningGraph(std::string undoLabel, std::function<void()> sendChange);             // the change goes as messages, after the file it undoes back to has arrived
-    void editRegion(std::string undoLabel, const std::expected<RegionEdit, std::string>& edit); // GR4 edits no region's body by message: the file is rebuilt
-    void addLane(LaneCopy copy);
-    void applyRegionEdit(std::string undoLabel, const RegionEdit& edit);
-    void deleteBlock(const UiGraphBlock& block);
-    /// a block dropped on a link inside an open region moves in, a member dropped clearly outside the frame it had when the drag began moves out
-    struct MembershipDrag {
+    bool                       requestBlocksUngrouping(const std::string& uniqueName); // false: nothing sent
+    void                       undoLastEdit();
+    void                       editRunningGraph(std::string undoLabel, std::function<bool()> sendChange);             // the change goes as messages, after the file it undoes back to has arrived; `sendChange` false: nothing sent, the undo stays
+    void                       editRegion(std::string undoLabel, const std::expected<RegionEdit, std::string>& edit); // GR4 edits no region's body by message: the file is rebuilt
+    void                       addLane(LaneCopy copy);
+    void                       applyRegionEdit(std::string undoLabel, const RegionEdit& edit);
+    void                       deleteBlock(const UiGraphBlock& block);
+    void                       replaceBlock(const UiGraphBlock& block, std::string type); // links and the settings both types have kept
+    std::optional<std::string> _replacedBlockUniqueName;                                  // until the type picker opens, outside the block menu
+    struct LinkEnd {
+        std::string block; // its unique name, or the name of the block the edit adds
+        std::string port;
+        std::string exportedMember{}; // unique name; set: the group `block` exports this member's port under the name `port` with the link
+        std::string exportedPort{};
+    };
+    struct LinkEdit {
+        struct AddedBlock {
+            std::string type;
+            std::string name;
+            ImVec2      at; // in canvas coordinates
+        };
+        std::optional<AddedBlock>                added{};
+        std::vector<LinkEnd>                     unlinkedSinks{};
+        std::vector<std::pair<LinkEnd, LinkEnd>> links{}; // source, sink
+    };
+    /// one undo step; a region's body changes by its file, other links by messages: the unlinks, then the links, each unlinked source kept from stopping meanwhile; an input the group exports is unexported first, outside the undo
+    void                                               editLinks(std::string undoLabel, LinkEdit edit);
+    [[nodiscard]] std::expected<LinkEdit, std::string> linksPerGraph(LinkEdit edit) const;                                      // its ends as drawn, turned into those of one graph per link
+    bool                                               sendLinkSteps(const LinkEdit& edit, const std::string& addedUniqueName); // false: nothing to send, or refused
+    struct LinksOnArrival {
+        LinkEdit                              edit;
+        std::chrono::steady_clock::time_point requested;
+    };
+    std::optional<LinksOnArrival> _linksOnArrival; // GR4 links by unique name, which the added block has once it shows
+    struct TypeProbes {                            // each probe makes a block of every known type: kept until the registry answers anew
+        std::uint64_t                                                                               forKnownBlockTypesUpdate = 0;
+        std::map<std::pair<std::string, std::string>, std::vector<std::string>>                     converters; // by source and sink data type
+        std::map<std::pair<std::string, std::string>, std::map<std::string, std::set<std::string>>> blockTypes; // by input and output data type
+    };
+    TypeProbes                                                         _typeProbes;
+    [[nodiscard]] TypeProbes&                                          currentTypeProbes();
+    [[nodiscard]] std::expected<std::vector<std::string>, std::string> linkCheckOf(const UiGraphPort& source, const UiGraphPort& sink);
+    void                                                               linkThroughConverter(const LinkEnd& source, const LinkEnd& sink, const std::string& converter, ImVec2 at);
+    struct ConverterChoice {
+        LinkEnd                  source;
+        LinkEnd                  sink;
+        std::vector<std::string> converters;
+        ImVec2                   at; // in canvas coordinates
+        bool                     menuOpened = false;
+    };
+    std::optional<ConverterChoice> _converterChoice; // until the user picks one in the menu at the drop
+    void                           drawConverterChoiceMenu();
+    /// the port a link is drawn from, by drag or, on touch, by a first tap, until it is dropped or linked
+    struct LinkDrag {
+        LinkEnd                held;
+        bool                   heldIsInput = false;
+        bool                   movesAll    = false; // Ctrl at the press: every link of the held port moves
+        bool                   isTap       = false; // touch: waiting for the second tap
+        bool                   overPin     = false; // the node editor resolves a drop on the pin under the cursor
+        std::optional<LinkEnd> snapped{};           // the nearest port it links to within reach
+    };
+    std::optional<LinkDrag>                                    _linkDrag;
+    std::optional<std::vector<ImVec2>>                         _cutStroke; // Alt+drag on empty canvas, in canvas coordinates
+    [[nodiscard]] const UiGraphPort*                           findPort(const LinkEnd& end, bool isInput) const;
+    [[nodiscard]] std::vector<const UiGraphEdge*>              linksHit(const UiGraphEdge& edge) const; // every link of the merged bus it belongs to, else the link alone
+    [[nodiscard]] bool                                         isFedOnCanvas(const UiGraphPort& input) const;
+    [[nodiscard]] bool                                         isFedByMergedBus(const UiGraphPort& input) const;
+    [[nodiscard]] bool                                         showsBranchesInRows(const UiGraphBlock* region) const { return region == rootBlock(); } // the entered one, each branch in a row of its own
+    [[nodiscard]] bool                                         isLinkable(const UiGraphPort& held, const UiGraphPort& other);
+    void                                                       linkPorts(const UiGraphPort& first, const UiGraphPort& second); // in either order, through a converter when the data types differ
+    [[nodiscard]] std::expected<LinkEdit, std::string>         movedLinksOf(const UiGraphPort& from, const UiGraphPort& to, bool movesAll);
+    [[nodiscard]] std::map<std::string, std::set<std::string>> blockTypesWith(std::string_view inputType, std::string_view outputType); // empty: any
+    void                                                       chooseBlockForDrop(const LinkDrag& drag, ImVec2 at);
+    void                                                       updatePinTaps();
+    void                                                       updateLinkHover();    // a right-click or long press on a link keeps its peek
+    [[nodiscard]] const UiGraphBlock*                          hoveredBlock() const; // the node editor names the last frame's, which a message may have removed since
+    void                                                       updateCutStroke();
+    /// a block dropped on a link inside an open region moves in, a member dropped clearly outside the frame it had when the drag began moves out;
+    /// in the top graph an unlinked block dropped on a link goes into it, else one dropped near a free output takes it; with Alt it leaves its chain, which closes behind it
+    struct BlockDrag {
         const UiGraphBlock*                                 block;
         std::vector<std::pair<const UiGraphBlock*, ImRect>> framesAtStart;
+        std::optional<UiGraphBlock::StoredXY>               startedAt; // where its undo puts it back
+        std::optional<LinkEdit>                             dropped{}; // what a drop here links, the link or port it reaches highlighted
     };
-    std::optional<MembershipDrag>                     _membershipDrag;
+    std::optional<BlockDrag>                          _blockDrag;
     bool                                              _regionEditRestartShown = false;
     std::optional<std::pair<std::string, RegionEdit>> _askedOneOfStackedEdit; // its undo label and edit, until the user answers
     std::optional<LaneRename>                         _renamedLane;           // until the user confirms or cancels
@@ -574,12 +658,15 @@ struct FlowgraphEditor {
         std::optional<ImVec2>    at{};           // canvas: where a link was peeked
         bool                     pinned = false; // kept until Esc or a click outside; else until Space is released
     };
-    std::optional<Peek>                                                            _peek;                               // a group's interior, else a block's or link's signal, in the loupe
-    static inline double                                                           _groupZoomPausedUntilSeconds   = 0.; // shared by the levels a gesture crosses; on the ImGui::GetTime() clock, each zoom step until then extends it
-    double                                                                         _selectionContextsAskedSeconds = 0.; // on the ImGui::GetTime() clock
-    std::unordered_map<std::string, double>                                        _livePollSeconds;                    // per shown region, when its head's live state was last asked for, on the ImGui::GetTime() clock
-    void                                                                           updateMembershipDrag(const UiGraphBlock& root);
+    std::optional<Peek>                                                            _peek;                                                             // a group's interior, else a block's or link's signal, in the loupe
+    [[nodiscard]] Peek                                                             linkPeekOf(const UiGraphEdge& link, ImVec2 at, bool pinned) const; // its source port, or every port of the merged bus it runs in
+    static inline double                                                           _groupZoomPausedUntilSeconds   = 0.;                               // shared by the levels a gesture crosses; on the ImGui::GetTime() clock, each zoom step until then extends it
+    double                                                                         _selectionContextsAskedSeconds = 0.;                               // on the ImGui::GetTime() clock
+    std::unordered_map<std::string, double>                                        _livePollSeconds;                                                  // per shown region, when its head's live state was last asked for, on the ImGui::GetTime() clock
+    void                                                                           updateBlockDrag(const UiGraphBlock& root);
     [[nodiscard]] std::optional<std::pair<const UiGraphPort*, const UiGraphPort*>> nearestRegionLink(const UiGraphBlock& region, ImVec2 point) const;
+    [[nodiscard]] std::optional<LinkEdit>                                          dropLinksOf(const UiGraphBlock& block);                              // highlighted where the drag is now
+    [[nodiscard]] std::expected<LinkEdit, std::string>                             connectionOf(const UiGraphBlock& first, const UiGraphBlock& second); // the block earlier along the flow feeds the other, else the other way round
 
     [[nodiscard]] std::vector<std::string> selectedBlockUniqueNames();
 
@@ -587,7 +674,7 @@ struct FlowgraphEditor {
     enum class ClipboardAction { Copy, Cut, Duplicate };
     void                                                 copyBlocks(ClipboardAction action, std::vector<std::string> uniqueNames);
     [[nodiscard]] std::expected<PastePlace, std::string> pastePlace();                                                                     // below this editor's blocks
-    void                                                 editFlowGraph(std::string undoLabel, FlowGraphEdit edit);                         // through the running graph's file: GR4 cannot add a loop or case head to a running graph
+    void                                                 editFlowgraph(std::string undoLabel, FlowgraphEdit edit);                         // through the running graph's file: GR4 cannot add a loop or case head to a running graph
     std::optional<std::string>                           chooseRunner(const char* label, const char* icon, std::string_view excludedType); // a submenu of the known runners but `excludedType`
     [[nodiscard]] std::vector<const UiGraphBlock*>       groupableBlocks(const std::vector<std::string>& uniqueNames) const;
 
@@ -614,6 +701,10 @@ struct FlowgraphEditor {
             return _graphModel->recursiveFindBlockByUniqueName(_exportPortTargetBlockUniqueName).block;
         }
         return nullptr;
+    }
+    std::optional<SchedulerGraphPair> ownersOf(const std::string& uniqueName) const {
+        const UiGraphBlock* block = _graphModel->recursiveFindBlockByUniqueName(uniqueName).block;
+        return block == nullptr ? std::nullopt : ownersFor(*block);
     }
     std::optional<SchedulerGraphPair> ownersForRoot() const {
         auto* root = rootBlock();
@@ -656,11 +747,14 @@ struct FlowgraphPage {
     Dashboard*    _dashboard   = nullptr;
     UiGraphModel* _graphModel  = nullptr;
     Tab           _selectedTab = Tab::LocalGraph;
+    std::string   _localYaml;                   // the "Local - YAML" tab's text: the running graph's file as last asked for, then as the user edits it
+    bool          _localYamlAwaitsFile = false; // an edit's own request fills the model's localFlowgraphGrc too, which the tab then leaves alone
 
     std::deque<FlowgraphEditor>           _editors;
-    std::optional<FlowGraphUndo>          undo;                // kept across the reload an edit causes, cleared by any change it cannot undo
-    std::map<std::string, std::string>    contextsToActivate;  // by block name, after the reload an edit causes: GR4 loads a file with the default context applying
-    std::map<std::string, std::string>    _contextsDue;        // those of the graph model that reload brought
+    std::optional<FlowgraphUndo>          undo; // kept across the reload an edit causes, cleared by any change it cannot undo
+    std::uint64_t                         _seenSettingsEditCount = 0;
+    std::map<BlockPath, std::string>      contextsToActivate;  // after the reload an edit causes, which gives each block a new unique name: GR4 loads a file with the default context applying
+    std::map<BlockPath, std::string>      _contextsDue;        // those of the graph model that reload brought
     std::optional<std::size_t>            _leaveToEditorLevel; // applied once every editor is drawn: leaving destroys the editor being drawn
     GraphPreviews                         _graphPreviews;
     std::chrono::steady_clock::time_point _graphPreviewsLastShown{};
@@ -676,6 +770,7 @@ struct FlowgraphPage {
     void drawLocalNodeEditor(ImVec2 size);
     void drawLocalYamlTab(const ImRect& rect);
     void drawWidgetOfPageLayout(std::string_view widget, const ImRect& rect);
+    void requestFlowgraphFile();
     void requestLocalYamlRefresh();
     void applyGraph(std::string graphYaml);
 
@@ -692,9 +787,11 @@ struct FlowgraphPage {
         _dashboard  = nullptr;
         _graphModel = graphModel;
         if (graphModel != nullptr) {
-            _contextsDue = std::exchange(contextsToActivate, {});
+            _contextsDue           = std::exchange(contextsToActivate, {});
+            _seenSettingsEditCount = graphModel->settingsEditCount;
         }
         _remoteSignalSelector.reset();
+        _selectedTab = Tab::LocalGraph; // the YAML tab asks for this graph's file when it opens
         reset();
     }
     void reset();

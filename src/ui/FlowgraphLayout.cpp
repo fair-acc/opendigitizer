@@ -311,7 +311,7 @@ Layered layered(const std::vector<Size>& nodeSizes, const std::vector<Edge>& gra
             const bool forwards  = connection.sourceDirectionX >= 0.f && connection.targetDirectionX <= 0.f && rank[drawn.target] > rank[drawn.source];
             const bool backwards = connection.sourceDirectionX <= 0.f && connection.targetDirectionX >= 0.f && rank[drawn.source] > rank[drawn.target];
             if (backwards) {
-                edge = {.source = drawn.target, .target = drawn.source, .sourcePortY = drawn.targetPortY, .targetPortY = drawn.sourcePortY, .sourceDirectionY = drawn.targetDirectionY, .targetDirectionY = drawn.sourceDirectionY};
+                edge = {.source = drawn.target, .target = drawn.source, .sourcePortY = drawn.targetPortY, .targetPortY = drawn.sourcePortY, .sourceDirectionY = drawn.targetDirectionY, .targetDirectionY = drawn.sourceDirectionY, .curved = drawn.curved};
             } else if (!forwards) {
                 sideConnections.emplace_back(drawn.source, drawn.target); // beside its blocks: neither a column nor an order of its own
                 continue;
@@ -336,7 +336,7 @@ Layered layered(const std::vector<Size>& nodeSizes, const std::vector<Edge>& gra
             segment.targetDirectionY = 0.f;
             edges.push_back(segment);
             feedbackEdges.push_back(false);
-            segment = {.source = channel, .target = edge.target, .sourcePortY = channelMiddle, .targetPortY = edge.targetPortY, .sourceDirectionY = 0.f, .targetDirectionY = edge.targetDirectionY};
+            segment = {.source = channel, .target = edge.target, .sourcePortY = channelMiddle, .targetPortY = edge.targetPortY, .sourceDirectionY = 0.f, .targetDirectionY = edge.targetDirectionY, .curved = edge.curved};
         }
         edges.push_back(segment);
         feedbackEdges.push_back(false);
@@ -535,16 +535,19 @@ Layered layered(const std::vector<Size>& nodeSizes, const std::vector<Edge>& gra
         Size               componentSize;
         const auto         placeColumns = [&](bool widenForSlopes) {
             componentSize.width = 0.f;
+            float gap           = 0.f;
             for (std::size_t i = 0UZ; i < layers.size(); i++) {
                 float width = 0.f;
-                float rise  = 0.f;
+                gap         = options.horizontalNodeSpacing;
                 for (const auto node : layers[i]) {
                     width = std::max(width, sizes[node].width);
-                    if (widenForSlopes) {
-                        visitNeighbours(node, false, [&](std::size_t target, float sourcePortY, float targetPortY, float) {
-                            const auto columns = static_cast<float>(std::max(rank[target] - rank[node], 1UZ));
-                            rise               = std::max(rise, std::abs(positions[target].y + targetPortY - positions[node].y - sourcePortY) / columns);
-                        });
+                    for (const auto edgeIndex : outgoing[node]) {
+                        const auto& edge = edges[edgeIndex];
+                        if (edge.curved && !feedbackEdges[edgeIndex]) {
+                            const auto  columns = static_cast<float>(std::max(rank[edge.target] - rank[node], 1UZ));
+                            const float rise    = widenForSlopes ? std::abs(positions[edge.target].y + edge.targetPortY - positions[node].y - edge.sourcePortY) / columns : 0.f;
+                            gap                 = std::max(gap, options.curvedConnectionSpacing + options.columnGapPerUnitEdgeSlope * rise);
+                        }
                     }
                 }
                 layerLeftX[i]  = componentSize.width;
@@ -552,9 +555,9 @@ Layered layered(const std::vector<Size>& nodeSizes, const std::vector<Edge>& gra
                 for (const auto node : layers[i]) {
                     positions[node].x = componentSize.width;
                 }
-                componentSize.width += width + options.horizontalNodeSpacing + options.columnGapPerUnitEdgeSlope * rise;
+                componentSize.width += width + gap;
             }
-            componentSize.width -= options.horizontalNodeSpacing;
+            componentSize.width -= gap;
         };
         // channels keep blocks off their connections, not each other: one may overlap the channels beside it
         const auto stackLayer = [&](const Indices& layer) {
@@ -1155,25 +1158,73 @@ struct Ladder {
 
 } // namespace
 
+PortPoint turnedPort(PortPoint declared, Size declaredSize, Size drawnSize, Orientation orientation) {
+    const auto      shareOf = [](float at, float length) { return length > 0.f ? at / length : .5f; };
+    const PortPoint turned{{shareOf(declared.at.y, declaredSize.height) * drawnSize.width, shareOf(declared.at.x, declaredSize.width) * drawnSize.height}, {declared.direction.y, declared.direction.x}};
+    return orientation == Orientation::bottomToTop ? PortPoint{{turned.at.x, drawnSize.height - turned.at.y}, {turned.direction.x, -turned.direction.y}} : turned;
+}
+
 PortPoint orientedPort(Size size, Orientation orientation, float portY, float directionY, bool output) {
     const PortPoint top{{size.width / 2.f, 0.f}, {0.f, -1.f}};
-    const PortPoint bottom{{size.width / 2.f, size.height}, {0.f, 1.f}};
     const PortPoint vertical{{size.width / 2.f, portY}, {0.f, directionY}};
     const auto      side = [&](bool right) { return PortPoint{{right ? size.width : 0.f, portY}, {right ? 1.f : -1.f, 0.f}}; };
     switch (orientation) {
     case Orientation::leftToRight: return directionY != 0.f ? vertical : side(output);
     case Orientation::rightToLeft: return directionY != 0.f ? vertical : side(!output);
-    case Orientation::topToBottom: return output ? bottom : top;
+    case Orientation::topToBottom:
+    case Orientation::bottomToTop: return turnedPort(orientedPort(size, Orientation::leftToRight, portY, directionY, output), size, size, orientation);
     case Orientation::upward: return output ? top : (directionY != 0.f ? vertical : side(false));
     case Orientation::upwardMirrored: return output ? top : (directionY != 0.f ? vertical : side(true));
     }
     std::unreachable();
 }
 
-Layout compute(const std::vector<Size>& nodeSizes, const std::vector<Edge>& edges, const Options& options, std::span<const float> previousY, std::span<const Frame> frames) {
+Layout compute(const std::vector<Size>& nodeSizes, const std::vector<Edge>& edges, const Options& options, std::span<const float> previousAcross, std::span<const Frame> frames) {
     const std::size_t nBlocks = nodeSizes.size();
     Layout            layout{.positions = {}, .orientations = std::vector(nBlocks, Orientation::leftToRight), .links = {}};
     if (nBlocks == 0UZ) {
+        return layout;
+    }
+    if (options.flow == Flow::topToBottom) { // the layout left to right of the graph mirrored at the diagonal, without ladders
+        std::vector<Size> drawnSizes;
+        std::vector<Size> transposedSizes;
+        for (std::size_t node = 0UZ; node < nBlocks; node++) {
+            const Frame frame         = node < frames.size() ? frames[node] : Frame::rectangle;
+            layout.orientations[node] = frame == Frame::fixed ? Orientation::leftToRight : Orientation::topToBottom;
+            drawnSizes.push_back(frame == Frame::fixed ? nodeSizes[node] : turnedSize(nodeSizes[node], frame));
+            transposedSizes.push_back({.width = drawnSizes.back().height, .height = drawnSizes.back().width});
+        }
+        const auto drawnPort = [&](std::size_t node, float portY, float directionY, bool output) {
+            const PortPoint declared = orientedPort(nodeSizes[node], Orientation::leftToRight, portY, directionY, output);
+            return isTurned(layout.orientations[node]) ? turnedPort(declared, nodeSizes[node], drawnSizes[node], layout.orientations[node]) : declared;
+        };
+        std::vector<Edge> transposedEdges;
+        for (const auto& edge : edges | std::views::filter([nBlocks](const Edge& candidate) { return candidate.source < nBlocks && candidate.target < nBlocks; })) {
+            const PortPoint source = drawnPort(edge.source, edge.sourcePortY, edge.sourceDirectionY, true);
+            const PortPoint target = drawnPort(edge.target, edge.targetPortY, edge.targetDirectionY, false);
+            transposedEdges.push_back({.source = edge.source, .target = edge.target, .sourcePortY = source.at.x, .targetPortY = target.at.x, .sourceDirectionY = source.direction.x, .targetDirectionY = target.direction.x, .curved = edge.curved});
+        }
+        Options leftToRight              = options;
+        leftToRight.flow                 = Flow::leftToRight;
+        leftToRight.packedWidthPerHeight = options.packedWidthPerHeight > 0.f ? 1.f / options.packedWidthPerHeight : 0.f;
+        const Layout transposed          = compute(transposedSizes, transposedEdges, leftToRight, previousAcross);
+        for (std::size_t node = 0UZ; node < nBlocks; node++) {
+            layout.positions.push_back({transposed.positions[node].y, transposed.positions[node].x});
+            if (transposed.orientations[node] == Orientation::rightToLeft && isTurned(layout.orientations[node])) {
+                layout.orientations[node] = Orientation::bottomToTop;
+            }
+        }
+        for (const auto& edge : edges) {
+            const auto pointOf = [&](std::size_t node, float portY, float directionY, bool output) {
+                if (node >= nBlocks) {
+                    return PortPoint{};
+                }
+                PortPoint port = drawnPort(node, portY, directionY, output);
+                port.at        = {layout.positions[node].x + port.at.x, layout.positions[node].y + port.at.y};
+                return port;
+            };
+            layout.links.push_back({pointOf(edge.source, edge.sourcePortY, edge.sourceDirectionY, true), pointOf(edge.target, edge.targetPortY, edge.targetDirectionY, false)});
+        }
         return layout;
     }
     // a ladder is laid out as one block of its size, its members at their offsets in it
@@ -1187,8 +1238,8 @@ Layout compute(const std::vector<Size>& nodeSizes, const std::vector<Edge>& edge
         if (std::ranges::none_of(ladders, [node](const Ladder& ladder) { return std::ranges::contains(ladder.members, node); })) {
             reducedOf[node] = reducedSizes.size();
             reducedSizes.push_back(nodeSizes[node]);
-            if (!previousY.empty()) {
-                reducedPreviousY.push_back(node < previousY.size() ? previousY[node] : std::numeric_limits<float>::quiet_NaN());
+            if (!previousAcross.empty()) {
+                reducedPreviousY.push_back(node < previousAcross.size() ? previousAcross[node] : std::numeric_limits<float>::quiet_NaN());
             }
         }
     }
@@ -1200,12 +1251,12 @@ Layout compute(const std::vector<Size>& nodeSizes, const std::vector<Edge>& edge
             offsetOf[node]            = ladder.offsets[m];
             inLadder[node]            = true;
             layout.orientations[node] = ladder.orientations[m];
-            if (std::isnan(earlier) && node < previousY.size() && !std::isnan(previousY[node])) {
-                earlier = previousY[node] - ladder.offsets[m].y;
+            if (std::isnan(earlier) && node < previousAcross.size() && !std::isnan(previousAcross[node])) {
+                earlier = previousAcross[node] - ladder.offsets[m].y;
             }
         }
         reducedSizes.push_back(ladder.size);
-        if (!previousY.empty()) {
+        if (!previousAcross.empty()) {
             reducedPreviousY.push_back(earlier);
         }
     }
@@ -1220,7 +1271,7 @@ Layout compute(const std::vector<Size>& nodeSizes, const std::vector<Edge>& edge
         }
         const auto [sourcePortY, sourceDirectionY] = inLadder[edge.source] ? portOf(edge.source, edge.sourcePortY, edge.sourceDirectionY, true) : std::pair{edge.sourcePortY, edge.sourceDirectionY};
         const auto [targetPortY, targetDirectionY] = inLadder[edge.target] ? portOf(edge.target, edge.targetPortY, edge.targetDirectionY, false) : std::pair{edge.targetPortY, edge.targetDirectionY};
-        reducedEdges.push_back({.source = reducedOf[edge.source], .target = reducedOf[edge.target], .sourcePortY = sourcePortY, .targetPortY = targetPortY, .sourceDirectionY = sourceDirectionY, .targetDirectionY = targetDirectionY});
+        reducedEdges.push_back({.source = reducedOf[edge.source], .target = reducedOf[edge.target], .sourcePortY = sourcePortY, .targetPortY = targetPortY, .sourceDirectionY = sourceDirectionY, .targetDirectionY = targetDirectionY, .curved = edge.curved});
     }
     const Layered placed = layered(reducedSizes, reducedEdges, options, reducedPreviousY);
     layout.positions.resize(nBlocks);
@@ -1244,6 +1295,16 @@ Layout compute(const std::vector<Size>& nodeSizes, const std::vector<Edge>& edge
         layout.links.push_back({pointOf(edge.source, edge.sourcePortY, edge.sourceDirectionY, true), pointOf(edge.target, edge.targetPortY, edge.targetDirectionY, false)});
     }
     return layout;
+}
+
+Flow placedFlow(std::span<const Position> positions, std::span<const Size> sizes, std::span<const Edge> edges) {
+    std::ptrdiff_t belowMinusRight = 0;
+    for (const Edge& edge : edges | std::views::filter([&](const Edge& candidate) { return candidate.source < positions.size() && candidate.target < positions.size() && candidate.source < sizes.size(); })) {
+        const Position& source = positions[edge.source];
+        const Position& target = positions[edge.target];
+        belowMinusRight += (target.y >= source.y + sizes[edge.source].height ? 1 : 0) - (target.x >= source.x + sizes[edge.source].width ? 1 : 0);
+    }
+    return belowMinusRight > 0 ? Flow::topToBottom : Flow::leftToRight;
 }
 
 std::vector<std::size_t> interchangeableInputOrder(std::span<const Position> anchors, std::span<const std::optional<float>> sourceY) {

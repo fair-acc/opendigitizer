@@ -117,7 +117,7 @@ struct GraphPreview {
 
 struct GraphPreviews {
     std::vector<std::optional<GraphPreview>> previewPool;
-    std::optional<GraphPreview>              peek; // shown in the editor's loupe while Space is held, not in the pool
+    std::vector<std::optional<GraphPreview>> peeks; // shown in the editor's loupe while Space is held, not in the pool; one per signal of a peeked bus
     std::set<std::string, std::less<>>       _blocksWithPendingRemoveRequest;
 
     void select(UiGraphModel& graphModel, std::string_view targetBlockUniqueName, std::chrono::steady_clock::time_point now);
@@ -128,17 +128,20 @@ struct GraphPreviews {
 
     void closeAll() {
         std::ranges::fill(previewPool, std::nullopt);
-        peek.reset();
+        peeks.clear();
     }
     void peekAt(UiGraphModel& graphModel, std::string_view targetBlockUniqueName, std::span<const std::string> portNames, std::chrono::steady_clock::time_point now);
-    /// the pool's preview of a whole block, else the peek
-    [[nodiscard]] const GraphPreview* peeked(std::string_view targetBlockUniqueName, std::span<const std::string> portNames) const;
+    /// the pool's preview of a whole block, else the peeks
+    [[nodiscard]] std::vector<const GraphPreview*> peeked(std::string_view targetBlockUniqueName, std::span<const std::string> portNames) const;
 
     [[nodiscard]] auto previewsView(this auto& self) {
         return self.previewPool | std::views::filter([](const std::optional<GraphPreview>& slot) { return slot.has_value(); }) | std::views::transform([](auto& slot) -> auto& { return *slot; });
     }
 
-    [[nodiscard]] auto        slotsView(this auto& self) { return std::array{std::span(self.previewPool), std::span(&self.peek, 1UZ)} | std::views::join; } // the pool's and the peek's
+    [[nodiscard]] auto slotsView(this auto& self) { return std::array{std::span(self.previewPool), std::span(self.peeks)} | std::views::join; } // the pool's and the peeks'
+    [[nodiscard]] auto shownPreviewsView(this auto& self) {
+        return self.slotsView() | std::views::filter([](const std::optional<GraphPreview>& slot) { return slot.has_value(); }) | std::views::transform([](auto& slot) -> auto& { return *slot; });
+    }
     [[nodiscard]] std::size_t previewCount() const { return static_cast<std::size_t>(std::ranges::distance(previewsView())); }
 
     void setChartKind(UiGraphModel& graphModel, std::uint64_t previewId, GraphPreviewChartKind chartKind);
@@ -173,7 +176,7 @@ struct GraphPreviews {
     }
 
     [[nodiscard]] auto* findPreviewWithId(this auto& self, std::uint64_t previewId) {
-        auto       previews = self.slotsView() | std::views::filter([](const std::optional<GraphPreview>& slot) { return slot.has_value(); }) | std::views::transform([](auto& slot) -> auto& { return *slot; });
+        auto       previews = self.shownPreviewsView();
         const auto found    = std::ranges::find(previews, previewId, &GraphPreview::id);
         return found == previews.end() ? nullptr : std::addressof(*found);
     }

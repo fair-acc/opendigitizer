@@ -69,6 +69,7 @@ struct BlockControlsPanelContext {
 
     std::function<void(const std::string& blockUniqueName)>               focusBlockRequest;
     std::function<std::vector<UiGraphBlock*>(const UiGraphBlock& member)> stackTwinsOf;            // the same block of each other tab of `member`'s branch, as its editor draws it
+    std::function<void(const UiGraphBlock& block, std::string type)>      replaceBlock;            // as its editor does: links and the settings both types have kept
     bool                                                                  editsReachAlike = false; // a value, context or reset edited on a tab's block reaches its stackTwinsOf too; on when a lane's region is entered
     std::string                                                           editsReachAlikeSetFor;   // the name of the region the selection last entered, which a rebuild keeps
     MarkdownPane                                                          descriptionTooltip;      // of the block hovered last

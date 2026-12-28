@@ -8,6 +8,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <vector>
 
 namespace gr::od {
 
@@ -19,10 +20,12 @@ struct FilteredListState {
 
 struct NewBlockSelector {
     std::map<std::string, std::set<std::string>> data;
+    std::vector<std::string>                     recentTypes; // chosen in this session, most recent first
 
     std::string _windowName = "New Block";
 
     bool        _wasOpenLastFrame = false;
+    bool        _isOpenRequested  = false;
     std::string _blockFilter;
     std::string _currentlySelectedType;
     std::string _previouslySelectedType;
@@ -38,7 +41,8 @@ struct NewBlockSelector {
     void open(std::function<void(std::string)> onTypeSelected) {
         _onTypeSelected = std::move(onTypeSelected);
         assert(_onTypeSelected);
-        ImGui::OpenPopup(_windowName.c_str());
+        _blockFilter.clear();    // a filter typed for other offered types could hide all of these
+        _isOpenRequested = true; // opened where draw() runs: a popup is found by the ID stack it was opened in
     }
     void draw();
 };
