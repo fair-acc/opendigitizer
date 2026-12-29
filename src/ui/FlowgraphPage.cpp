@@ -14,6 +14,7 @@
 #include <map>
 #include <optional>
 #include <ranges>
+#include <span>
 #include <string_view>
 #include <utility>
 
@@ -39,6 +40,7 @@
 #include "components/ChoiceMenu.hpp"
 #include "components/ComputeDomainTag.hpp"
 #include "components/DataTypeStyle.hpp"
+#include "components/Dialog.hpp"
 #include "components/LegibleText.hpp"
 #include "components/OverlayButton.hpp"
 #include "components/Splitter.hpp"
@@ -125,6 +127,8 @@ namespace {
 constexpr const char* kFilterIcon                  = "\u{f0b0}";
 constexpr const char* kRemoveFilterIcon            = "\u{f12d}";
 constexpr const char* kUnknownTypeQuestionMarkIcon = "\u{f059}";
+constexpr const char* kSitemapIcon                 = "\u{f0e8}";
+constexpr const char* kRearrangeBlocksIcon         = kSitemapIcon;
 
 [[nodiscard]] const OwnOutline* ownOutlineOf(const UiGraphBlock& block) {
     if (block.iconOutlineSvg.empty() || block.isGraph() || block.isScheduler()) {
@@ -378,16 +382,18 @@ void navigateWithoutMargin(const ImRect& visible, ImVec2 visibleSize, std::optio
     editor->NavigateTo(ImRect(visible.Min + ImVec2(viewMargin, viewMargin), visible.Max - ImVec2(viewMargin, viewMargin)), true, durationSeconds.value_or(kNodeEditorDefaultDuration));
 }
 
-constexpr const char* kRearrangeIcon = "\u{e2ca}"; // wand-magic-sparkles
-constexpr const char* kCloseIcon     = "\u{f057}"; // circle-xmark
+constexpr const char* kPlusIcon          = "\u{f067}";
+constexpr const char* kAddIcon           = kPlusIcon;
+constexpr const char* kDoorOpenIcon      = "\u{f52b}";
+constexpr const char* kCloseSubGraphIcon = kDoorOpenIcon;
 
-[[nodiscard]] float controlsButtonSide() { return ImGui::GetFrameHeight(); }
+[[nodiscard]] float controlsButtonSide() { return LookAndFeel::instance().mainWindowIconButtonSize(); }
 
 [[nodiscard]] float calculateControlsBarHeight() { return controlsButtonSide() + 2.f * ImGui::GetStyle().WindowPadding.y; }
 
 bool controlsButton(const char* glyph, const char* idAndTooltip, ImFont* font = nullptr) {
     const float side    = controlsButtonSide();
-    const bool  pressed = glyphButton(std::format("{}###{}", glyph, idAndTooltip).c_str(), {side, side}, std::nullopt, font);
+    const bool  pressed = glyphButtonNoFrame(std::format("{}###{}", glyph, idAndTooltip).c_str(), {side, side}, std::nullopt, font != nullptr ? font : LookAndFeel::instance().fontIconsSolidLarge);
     setItemTooltip("%s", idAndTooltip);
     return pressed;
 }
@@ -396,7 +402,7 @@ bool controlsButton(const char* glyph, const char* idAndTooltip, ImFont* font = 
 
 FlowgraphEditor::Buttons FlowgraphEditor::drawButtons(const ImVec2& canvasScreenTopLeft, const ImVec2& canvasSize, Buttons buttons) {
     Buttons result;
-    if (!(buttons.openNewBlockDialog || buttons.openNewSubGraphDialog || buttons.openRemoteSignalSelector || buttons.rearrangeBlocks || buttons.exportAllUnusedPorts || buttons.closeWindow)) {
+    if (!(buttons.openAddToGraphPopup || buttons.exportAllUnusedPorts || buttons.closeWindow)) {
         return result; // an overlay window without items is an ImGui error
     }
 
@@ -419,18 +425,15 @@ FlowgraphEditor::Buttons FlowgraphEditor::drawButtons(const ImVec2& canvasScreen
 
             ImGui::SetCursorPosX(padding);
 
-            ImFont* odGlyphs        = LookAndFeel::instance().fontGlyphs;
-            auto    placeButtonLeft = [&odGlyphs](bool shown, const char* glyph, const char* name) {
-                if (!shown) {
-                    return false;
-                }
-                const bool clicked = controlsButton(glyph, name, odGlyphs);
+            if (buttons.openAddToGraphPopup) {
+                result.openAddToGraphPopup = controlsButton(kAddIcon, detail::kFlowgraphAddButtonName);
                 ImGui::SameLine();
-                return clicked;
-            };
-            result.openNewBlockDialog       = placeButtonLeft(buttons.openNewBlockDialog, glyphs::kAddBlock, "Add block...");
-            result.openNewSubGraphDialog    = placeButtonLeft(buttons.openNewSubGraphDialog, glyphs::kAddSubGraph, "Add sub graph...");
-            result.openRemoteSignalSelector = placeButtonLeft(buttons.openRemoteSignalSelector, glyphs::kAddRemoteSignal, "Add remote signal...");
+            }
+
+            if (buttons.closeWindow) {
+                result.closeWindow = controlsButton(kCloseSubGraphIcon, detail::kFlowgraphCloseSubGraphButtonName);
+                ImGui::SameLine();
+            }
 
             auto placeButtonRight = [padding, posFromRight = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - padding](bool shown, const char* glyph, const char* name, ImFont* font = nullptr) mutable {
                 if (!shown) {
@@ -442,9 +445,7 @@ FlowgraphEditor::Buttons FlowgraphEditor::drawButtons(const ImVec2& canvasScreen
                 ImGui::SameLine();
                 return clicked;
             };
-            result.closeWindow          = placeButtonRight(buttons.closeWindow, kCloseIcon, "Close");
-            result.exportAllUnusedPorts = placeButtonRight(buttons.exportAllUnusedPorts, glyphs::kExportPorts, "Export all unused ports", odGlyphs);
-            result.rearrangeBlocks      = placeButtonRight(buttons.rearrangeBlocks, kRearrangeIcon, "Rearrange blocks");
+            result.exportAllUnusedPorts = placeButtonRight(buttons.exportAllUnusedPorts, glyphs::kExportPorts, "Export all unused ports", LookAndFeel::instance().fontGlyphs);
         }
     }
 
@@ -1542,35 +1543,19 @@ UiGraphBlock* FlowgraphEditor::rootBlockOrAdoptExchangedGraph() {
 
 FlowgraphEditor::Buttons FlowgraphEditor::availableButtons() const {
     return {
-        .openNewBlockDialog       = showEditorControls && openNewBlockSelectorCallback,
-        .openNewSubGraphDialog    = showEditorControls && openNewSubGraphSelectorCallback,
-        .openRemoteSignalSelector = showEditorControls && openAddRemoteSignalCallback,
-        .rearrangeBlocks          = showEditorControls,
-        .exportAllUnusedPorts     = showEditorControls && _editorLevel > 0,
-        .closeWindow              = static_cast<bool>(closeRequestedCallback),
+        .openAddToGraphPopup  = showEditorControls && openAddToGraphPopupCallback,
+        .exportAllUnusedPorts = showEditorControls && _editorLevel > 0,
+        .closeWindow          = static_cast<bool>(closeRequestedCallback),
     };
 }
 
 void FlowgraphEditor::applyClickedButtons(const Buttons& clicked) {
-    if (clicked.rearrangeBlocks) {
-        _relayout        = Relayout::Measuring;
-        _keepLayoutOrder = false;
-    }
-
     if (clicked.exportAllUnusedPorts) {
         exportAllUnusedPorts();
     }
 
-    if (openNewBlockSelectorCallback && clicked.openNewBlockDialog) {
-        openNewBlockSelectorCallback(_graphModel);
-    }
-
-    if (openNewSubGraphSelectorCallback && clicked.openNewSubGraphDialog) {
-        openNewSubGraphSelectorCallback(_graphModel);
-    }
-
-    if (openAddRemoteSignalCallback && clicked.openRemoteSignalSelector) {
-        openAddRemoteSignalCallback(_graphModel);
+    if (openAddToGraphPopupCallback && clicked.openAddToGraphPopup) {
+        openAddToGraphPopupCallback();
     }
 }
 
@@ -1753,6 +1738,10 @@ void FlowgraphEditor::drawBackgroundContextMenu() {
         if (choiceMenuAction("Refresh graph", {.icon = "\u{f021}"})) { // arrows-rotate
             _graphModel->requestFullUpdate();
             _graphModel->requestAvailableBlocksTypesUpdate();
+        }
+        if (showEditorControls && choiceMenuAction("Rearrange blocks", {.icon = kRearrangeBlocksIcon})) {
+            _relayout        = Relayout::Measuring;
+            _keepLayoutOrder = false;
         }
         if (_filterBlock != nullptr && choiceMenuAction("Remove filter", {.icon = kRemoveFilterIcon})) {
             _filterBlock = nullptr;
@@ -2373,6 +2362,21 @@ namespace {
 void sendEmplaceBlockMessage(UiGraphModel& graphModel, const SchedulerGraphPair& owner, std::string type) { //
     graphModel.sendMessage(toScheduler(owner, gr::scheduler::property::kEmplaceBlock, {{gr::message::key::kType, type}, {gr::message::key::kProperties, gr::property_map{{"name", graphModel.nameRegistry.ensureNameIsUnique(type)}}}}));
 }
+
+void emplaceTypeIntoGraphOfEditor(const FlowgraphEditor& editor, std::string type) {
+    if (auto owner = editor.ownersForRoot()) {
+        sendEmplaceBlockMessage(*editor.graphModel(), *owner, std::move(type));
+    }
+}
+
+[[nodiscard]] std::optional<AddToGraphPopupMode> drawAddPopupModeSelector(std::span<const AddToGraphPopupMode> kinds, std::optional<AddToGraphPopupMode> selectedKind) {
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("Add:");
+    ImGui::SameLine();
+    const std::vector<const char*>   labels        = kinds | std::views::transform(addPopupModeLabel) | std::ranges::to<std::vector>();
+    const std::optional<std::size_t> selectedIndex = selectedKind.transform([kinds](AddToGraphPopupMode kind) { return static_cast<std::size_t>(std::ranges::distance(kinds.begin(), std::ranges::find(kinds, kind))); });
+    return segmentedButton(detail::kAddPopupModeButtonsId, labels, selectedIndex).transform([kinds](std::size_t clickedIndex) { return kinds[clickedIndex]; });
+}
 } // namespace
 
 FlowgraphPage::~FlowgraphPage() = default;
@@ -2409,21 +2413,7 @@ void FlowgraphPage::pushEditor(std::string name, UiGraphModel& graphModel, UiGra
 
     editor.graphPreviews = std::addressof(_graphPreviews);
 
-    // owned by the editor: the reference stays valid
-    editor.openNewBlockSelectorCallback = [this, &editor](UiGraphModel* /*_graphModel*/) {
-        if (auto owner = editor.ownersForRoot()) {
-            _newBlockSelector.data = editor.graphModel()->knownBlockTypes;
-            _newBlockSelector.open([graphModel = editor.graphModel(), owner = std::move(*owner)](std::string type) { sendEmplaceBlockMessage(*graphModel, owner, std::move(type)); });
-        }
-    };
-
-    // owned by the editor: the reference stays valid
-    editor.openNewSubGraphSelectorCallback = [this, &editor](UiGraphModel* /*_graphModel*/) {
-        if (auto owner = editor.ownersForRoot()) {
-            _newBlockSelector.data = editor.graphModel()->knownSchedulerTypes;
-            _newBlockSelector.open([graphModel = editor.graphModel(), owner = std::move(*owner)](std::string type) { sendEmplaceBlockMessage(*graphModel, owner, std::move(type)); });
-        }
-    };
+    editor.openAddToGraphPopupCallback = [] { ImGui::OpenPopup(detail::kAddToGraphPopupName); };
 
     // owned by the editor: the reference stays valid
     editor.openGroupBlocksSelectorCallback = [this, &editor](std::vector<std::string> uniqueNames) {
@@ -2432,23 +2422,6 @@ void FlowgraphPage::pushEditor(std::string name, UiGraphModel& graphModel, UiGra
             editor.requestBlocksGrouping(std::move(graphType), uniqueNames);
         });
     };
-
-    // remote signals only in the root graph
-    if (_dashboard && _editors.size() == 1) {
-        editor.openAddRemoteSignalCallback = [this](UiGraphModel* editorGraphModel) {
-            if (!editorGraphModel) {
-                return;
-            }
-            try {
-                if (!_remoteSignalSelector) {
-                    _remoteSignalSelector = std::make_unique<SignalSelector>(*editorGraphModel);
-                }
-                _remoteSignalSelector->open();
-            } catch (const std::exception& error) {
-                components::Notification::error(std::format("Failed to open signal selector: {}", error.what()));
-            }
-        };
-    }
 
     if (_editors.size() > 1) {
         editor.closeRequestedCallback = [this] { popEditor(); };
@@ -2516,12 +2489,7 @@ void FlowgraphPage::drawNodeEditorTab(ImVec2 contentSize) {
         if (&editor == &_editors.back()) {
             editor.draw(contentTopLeft, contentSize, graphPreviewDock);
 
-            if (_remoteSignalSelector) {
-                for (const auto& selectedRemoteSignal : _remoteSignalSelector->drawAndReturnSelected()) {
-                    _dashboard->addRemoteSignal(selectedRemoteSignal);
-                }
-            }
-
+            drawAddToGraphPopup(editor);
             _newBlockSelector.draw();
         }
         level++;
@@ -2532,6 +2500,76 @@ void FlowgraphPage::drawNodeEditorTab(ImVec2 contentSize) {
             jumpViewToBlock(preview->targetBlockUniqueName);
         }
     }
+}
+
+void FlowgraphPage::drawAddToGraphPopup(const FlowgraphEditor& editor) {
+    const float margin = LookAndFeel::instance().flowgraph.addToGraphPopupMargin;
+    ImGui::SetNextWindowSize(ImGui::GetIO().DisplaySize - ImVec2{2.f * margin, 2.f * margin}, ImGuiCond_Once);
+    auto popup = Popup(detail::kAddToGraphPopupName, PopupOptions{.flags = PopupFlags::WantsExclusiveFocus | PopupFlags::Modal | PopupFlags::WantsMaxSize, .desktopWindowFlags = ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse});
+    if (!popup) {
+        return;
+    }
+
+    const std::optional<AddToGraphPopupMode> selectedKind = selectedAddPopupModeOfEditor(editor);
+    if (const std::optional<AddToGraphPopupMode> clickedKind = drawAddPopupModeSelector(availableAddPopupModesForGraphOfEditor(editor), selectedKind)) {
+        _lastChosenAddToGraphPopupMode = *clickedKind;
+    }
+
+    const AddToGraphSelection selection = [this, &editor, selectedKind] {
+        if (!selectedKind) {
+            return AddToGraphSelection{};
+        }
+        imw::Child contents(addPopupModeLabel(*selectedKind), ImVec2{0.f, -(ImGui::GetStyle().ItemSpacing.y + components::dialogButtonsHeight())}, ImGuiChildFlags_None, ImGuiWindowFlags_None);
+        return drawAddToGraphContentsAndReturnSelection(editor, *selectedKind);
+    }();
+    if (components::dialogButtons(!selection.isEmpty(), "Add") != components::DialogButton::Ok) {
+        return;
+    }
+    if (selection.type) {
+        emplaceTypeIntoGraphOfEditor(editor, *selection.type);
+    }
+    for (const SignalData& remoteSignal : selection.remoteSignals) {
+        _dashboard->addRemoteSignal(remoteSignal);
+    }
+}
+
+FlowgraphPage::AddToGraphSelection FlowgraphPage::drawAddToGraphContentsAndReturnSelection(const FlowgraphEditor& editor, AddToGraphPopupMode kind) {
+    using enum AddToGraphPopupMode;
+    switch (kind) {
+    case Block: return {.type = _addBlockSelector.drawContentsAndReturnSelectedType(editor.graphModel()->knownBlockTypes), .remoteSignals = {}};
+    case Subgraph: return {.type = _addSubGraphSelector.drawContentsAndReturnSelectedType(editor.graphModel()->knownSchedulerTypes), .remoteSignals = {}};
+    case RemoteSignal: return {.type = std::nullopt, .remoteSignals = drawAddRemoteSignalContentsAndReturnSelection()};
+    }
+    std::unreachable();
+}
+
+std::span<const AddToGraphPopupMode> FlowgraphPage::availableAddPopupModesForGraphOfEditor(const FlowgraphEditor& editor) const {
+    using enum AddToGraphPopupMode;
+    static constexpr std::array kModesWithRemoteSignal{Block, Subgraph, RemoteSignal};
+    static constexpr std::array kModesWithoutRemoteSignal{Block, Subgraph};
+    return canAddRemoteSignalsToGraphOfEditor(editor) ? std::span<const AddToGraphPopupMode>{kModesWithRemoteSignal} : std::span{kModesWithoutRemoteSignal};
+}
+
+std::optional<AddToGraphPopupMode> FlowgraphPage::selectedAddPopupModeOfEditor(const FlowgraphEditor& editor) const {
+    if (!_lastChosenAddToGraphPopupMode || !std::ranges::contains(availableAddPopupModesForGraphOfEditor(editor), *_lastChosenAddToGraphPopupMode)) {
+        return std::nullopt;
+    }
+    return _lastChosenAddToGraphPopupMode;
+}
+
+std::vector<SignalData> FlowgraphPage::drawAddRemoteSignalContentsAndReturnSelection() {
+    if (!_remoteSignalSelector && !_remoteSignalSelectorCreationError) {
+        try {
+            _remoteSignalSelector = std::make_unique<SignalSelector>(*_graphModel);
+        } catch (const std::exception& error) {
+            _remoteSignalSelectorCreationError = std::format("Failed to open signal selector: {}", error.what());
+        }
+    }
+    if (!_remoteSignalSelector) {
+        ImGui::TextUnformatted(_remoteSignalSelectorCreationError.value_or("").c_str());
+        return {};
+    }
+    return _remoteSignalSelector->drawSignalSelector();
 }
 
 void FlowgraphPage::jumpViewToBlock(std::string_view blockUniqueName) {

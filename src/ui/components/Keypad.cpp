@@ -460,7 +460,7 @@ struct KeypadState {
             {
                 ImGui::SameLine();
                 imw::Font _(LookAndFeel::instance().fontIconsSolid);
-                if (button(icon)) {
+                if (glyphButton(icon)) {
                     auto it = keyPad._manualyEditedIncrements.find(key);
                     if (it == keyPad._manualyEditedIncrements.end()) {
                         it = keyPad._manualyEditedIncrements.insert_or_assign(key, incrementOf(std::format("{:.4f}", static_cast<double>(*value)), TrailingZeros::Ignored)).first;

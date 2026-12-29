@@ -240,7 +240,7 @@ constexpr std::string_view kNextChartKindIcon     = "\u{f04e}"; // forward
     bool        pressed = false;
     {
         const imw::Font iconFont(LookAndFeel::instance().fontIconsSolid);
-        pressed = button(label.c_str(), ImVec2{side, side});
+        pressed = glyphButton(label.c_str(), ImVec2{side, side});
     }
     setItemTooltip("%s", chartKindName(target).c_str());
     return pressed;
@@ -299,7 +299,7 @@ constexpr std::string_view kXmarkIcon = "\u{f00d}";
     const imw::StyleColor buttonColor(ImGuiCol_Button, palette.flowgraph.graphPreviewCloseButton);
     const imw::StyleColor buttonHoveredColor(ImGuiCol_ButtonHovered, palette.flowgraph.graphPreviewCloseButtonHovered);
     const imw::StyleColor buttonActiveColor(ImGuiCol_ButtonActive, palette.flowgraph.graphPreviewCloseButtonActive);
-    return glyphButton(detail::graphPreviewCloseButtonLabel(previewId).c_str(), ImVec2{side, side}, palette.flowgraph.graphPreviewCloseButtonIcon);
+    return glyphButtonNoFrame(detail::graphPreviewCloseButtonLabel(previewId).c_str(), ImVec2{side, side}, palette.flowgraph.graphPreviewCloseButtonIcon);
 }
 
 } // namespace

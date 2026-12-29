@@ -382,7 +382,7 @@ struct GlobalSignalLegend {
         imw::StyleColor buttonActiveStyle(ImGuiCol_ButtonActive, palette.header.mainWindowButtonBackgroundActive);
         imw::StyleColor buttonHoveredStyle(ImGuiCol_ButtonHovered, palette.header.mainWindowButtonBackgroundHovered);
         imw::StyleVar   noPadding(ImGuiStyleVar_FramePadding, ImVec2{});
-        const bool      isPressed = glyphButton("\u{F067}##addSignal", size, palette.header.mainWindowButtonIcon, LookAndFeel::instance().fontIconsSolid, LookAndFeel::instance().dashboardStyle.legendAddButtonIconScale * size.y);
+        const bool      isPressed = glyphButtonNoFrame("\u{F067}##addSignal", size, palette.header.mainWindowButtonIcon, LookAndFeel::instance().fontIconsSolid, LookAndFeel::instance().dashboardStyle.legendAddButtonIconScale * size.y);
         if (ImGui::IsItemHovered()) {
             imw::Font tooltipFont(LookAndFeel::instance().fontNormal());
             setTooltip("add signal");

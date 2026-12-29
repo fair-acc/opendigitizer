@@ -32,6 +32,7 @@
 #include "../common/Imw.hpp"
 
 #include "../common/LookAndFeel.hpp"
+#include "StyledWidgets.hpp"
 #include <gnuradio-4.0/Logger.hpp>
 
 #define ICON_FA_XMARK                "\xef\x80\x8d" // U+f00d
@@ -503,7 +504,7 @@ inline void RenderNotifications() {
                     imw::Font _(LookAndFeel::instance().fontIconsSolid);
 
                     // If the button is pressed, we want to remove the notification
-                    if (Button(ICON_FA_XMARK)) {
+                    if (gr::od::glyphButton(ICON_FA_XMARK, ImVec2{0.f, 0.f}, GetStyleColorVec4(ImGuiCol_Text))) {
                         RemoveNotification(i);
                     }
                 }

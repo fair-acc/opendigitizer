@@ -263,6 +263,7 @@ widget:
   comboChevronThickness: 2
   toggleKnobInset: 2
   searchHighlightRounding: 0
+  segmentedButtonsOutlineWidth: 1.5
   selectedLabelRoundingFraction: 1
   keypadRounding: 4
   popupMenuButtonRounding: 4

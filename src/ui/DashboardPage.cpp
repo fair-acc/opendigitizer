@@ -28,23 +28,6 @@
 
 namespace gr::od {
 
-namespace {
-bool plotSquareIconButton(const char* glyph, const char* tooltip, float buttonSize) noexcept {
-    const bool ret = [&] {
-        imw::StyleColor buttonStyle(ImGuiCol_Button, LookAndFeel::instance().palette().header.mainWindowButtonBackground);
-        imw::StyleColor buttonActiveStyle(ImGuiCol_ButtonActive, LookAndFeel::instance().palette().header.mainWindowButtonBackgroundActive);
-        imw::StyleColor buttonHoveredStyle(ImGuiCol_ButtonHovered, LookAndFeel::instance().palette().header.mainWindowButtonBackgroundHovered);
-        return glyphButton(glyph, {buttonSize, buttonSize}, LookAndFeel::instance().palette().header.mainWindowButtonIcon, LookAndFeel::instance().fontIconsSolidLarge);
-    }();
-
-    if (ImGui::IsItemHovered()) {
-        setTooltip("%s", tooltip);
-    }
-
-    return ret;
-}
-} // namespace
-
 DashboardPage::DashboardPage() {
     charts::SinkRegistry::instance().addListener(this, [this, alive = std::weak_ptr(_alive)](SignalSink& sink, bool wasAdded) {
         if (!wasAdded) {
@@ -145,19 +128,19 @@ void DashboardPage::drawChangeLabelPopup() {
 void DashboardPage::drawToolbarLayoutButtons(float plotButtonSize) noexcept {
     using enum DockingLayoutType;
     imw::Group layout;
-    if (barControl(plotButtonSize, [&] { return plotSquareIconButton("\u{F7A5}", "change to the horizontal layout", plotButtonSize); })) {
+    if (barControl(plotButtonSize, [&] { return mainWindowGlyphButton("\u{F7A5}", "change to the horizontal layout"); })) {
         _dashboard->layoutType = Row;
     }
     ImGui::SameLine();
-    if (barControl(plotButtonSize, [&] { return plotSquareIconButton("\u{F7A4}", "change to the vertical layout", plotButtonSize); })) {
+    if (barControl(plotButtonSize, [&] { return mainWindowGlyphButton("\u{F7A4}", "change to the vertical layout"); })) {
         _dashboard->layoutType = Column;
     }
     ImGui::SameLine();
-    if (barControl(plotButtonSize, [&] { return plotSquareIconButton("\u{F58D}", "change to the grid layout", plotButtonSize); })) {
+    if (barControl(plotButtonSize, [&] { return mainWindowGlyphButton("\u{F58D}", "change to the grid layout"); })) {
         _dashboard->layoutType = Grid;
     }
     ImGui::SameLine();
-    if (barControl(plotButtonSize, [&] { return plotSquareIconButton("\u{F248}", "change to the free layout", plotButtonSize); })) {
+    if (barControl(plotButtonSize, [&] { return mainWindowGlyphButton("\u{F248}", "change to the free layout"); })) {
         _dashboard->layoutType = Free;
     }
     ImGui::SameLine();
@@ -207,7 +190,7 @@ void DashboardPage::addSinkForRemoteSource(const SignalData& selectedRemoteSigna
 void DashboardPage::drawBarLeading(LegendItemClickResult& clickResult) noexcept {
     const float plotButtonSize = LookAndFeel::instance().mainWindowIconButtonSize();
     namespace dnd              = charts::dnd;
-    if (barControl(plotButtonSize, [&] { return plotSquareIconButton(kNewChartButtonIcon, "create new chart", plotButtonSize); })) {
+    if (barControl(plotButtonSize, [&] { return mainWindowGlyphButton(kNewChartButtonIcon, "create new chart"); })) {
         clickResult.shouldOpenNewPlotModal = true;
     }
     const bool dropped = dnd::acceptDrop(
@@ -281,7 +264,7 @@ void DashboardPage::drawBarTrailing(Mode mode, std::span<const BarButton> button
     const float cursorBeforeButtons = ImGui::GetCursorPosX();
 
     for (const auto& button : buttons) {
-        if (barControl(plotButtonSize, [&] { return plotSquareIconButton(button.icon, button.tooltip, plotButtonSize); })) {
+        if (barControl(plotButtonSize, [&] { return mainWindowGlyphButton(button.icon, button.tooltip); })) {
             button.action();
         }
         ImGui::SameLine();

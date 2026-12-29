@@ -394,7 +394,7 @@ void ThemesDialog::drawDetails() {
 
     // export and delete: glyph buttons at the right end of the row of the mode buttons
     const ImVec2 glyphButtonSize{ImGui::GetFrameHeight(), ImGui::GetFrameHeight()};
-    const auto   glyphButton = [&glyphButtonSize](const char* label) { return gr::od::glyphButton(label, glyphButtonSize); };
+    const auto   glyphButton = [&glyphButtonSize](const char* label) { return gr::od::glyphButtonNoFrame(label, glyphButtonSize); };
     ImGui::SameLine(0.f, 0.f);
     ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.f, ImGui::GetContentRegionAvail().x - (2.f * glyphButtonSize.x + ImGui::GetStyle().ItemSpacing.x)));
     if (const theme::ParsedTheme* shown = _selectedMode == theme::Mode::Light ? row->light : row->dark; glyphButton(kGlyphExport) && shown != nullptr) {

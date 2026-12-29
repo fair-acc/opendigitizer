@@ -177,7 +177,7 @@ void wrapIfTooLarge(float nextItemWidth, float availableWidth = ImGui::GetConten
 
     imw::Disabled disabled(!enabled);
     ImGui::PushFont(LookAndFeel::instance().fontIcons, squareButtonSize.y / 2.f);
-    const bool pressed = button(kIconPlus, squareButtonSize);
+    const bool pressed = glyphButton(kIconPlus, squareButtonSize);
     ImGui::PopFont();
     return pressed;
 }
@@ -189,7 +189,7 @@ void wrapIfTooLarge(float nextItemWidth, float availableWidth = ImGui::GetConten
     imw::StyleColor background(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_FrameBg));
     imw::StyleColor hoveredBackground(ImGuiCol_ButtonHovered, ImGui::GetStyleColorVec4(ImGuiCol_FrameBgHovered));
     imw::StyleColor activeBackground(ImGuiCol_ButtonActive, ImGui::GetStyleColorVec4(ImGuiCol_FrameBgActive));
-    return glyphButton(kIconStar, squareButtonSize, ImGui::GetStyleColorVec4(ImGuiCol_Text), isFavorite ? LookAndFeel::instance().fontIconsSolid : LookAndFeel::instance().fontIcons, squareButtonSize.y / 2.f);
+    return glyphButtonNoFrame(kIconStar, squareButtonSize, ImGui::GetStyleColorVec4(ImGuiCol_Text), isFavorite ? LookAndFeel::instance().fontIconsSolid : LookAndFeel::instance().fontIcons, squareButtonSize.y / 2.f);
 }
 
 /// frame-height selectable with rounded corners, respecting the style options
@@ -220,7 +220,7 @@ void drawRowLabel(const char* label) {
 
     imw::StyleFloatVar alpha(ImGuiStyleVar_Alpha, revealed ? ImGui::GetStyle().Alpha : 0.F);
     ImGui::PushFont(LookAndFeel::instance().fontIcons, size.y / 2.F);
-    const bool pressed = button(kIconTrash, size);
+    const bool pressed = glyphButton(kIconTrash, size);
     ImGui::PopFont();
     return pressed;
 }
@@ -229,7 +229,7 @@ bool doIconButton(const char* tooltip, const char* icon, ImVec2 size) {
     bool pressed = false;
     {
         imw::Font iconFont(LookAndFeel::instance().fontIconsSolidLarge);
-        pressed = button(std::format("{}###{}", icon, tooltip).c_str(), size);
+        pressed = glyphButton(std::format("{}###{}", icon, tooltip).c_str(), size);
     }
     setItemTooltip("%s", tooltip);
     return pressed;
@@ -985,7 +985,7 @@ void OpenDashboardPage::drawViewOverlayButtons(ImVec2 viewTopLeft, ImVec2 viewSi
         }
         ImGui::PushFont(LookAndFeel::instance().fontIconsSolid, frameHeight / 2.f);
         imw::StyleVar noHorizontalPadding(ImGuiStyleVar_FramePadding, ImVec2{0.f, ImGui::GetStyle().FramePadding.y}); // the doubled padding is wider than the square leaves for the icon
-        if (button(kIconArrowUp, squareButtonSize)) {
+        if (glyphButton(kIconArrowUp, squareButtonSize)) {
             _scrollToTop = true;
         }
         ImGui::PopFont();

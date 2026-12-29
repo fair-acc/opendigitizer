@@ -71,7 +71,6 @@ ImVec2           gUiControlWindowSize = kUiControlWindowSize;
 struct TestApp : public FlowgraphTestApp { // NOSONAR (more methods than authorized)
     using FlowgraphTestApp::FlowgraphTestApp;
 
-    static constexpr std::array  kEditingButtons{"Add block...", "Add sub graph...", "Add remote signal...", "Rearrange blocks"};
     static constexpr const char* kLocalTabRef = "//Fit Window/Local";
 
     [[nodiscard]] static ImGuiTestRef toolbarButton(const char* name) {
@@ -177,8 +176,9 @@ struct TestApp : public FlowgraphTestApp { // NOSONAR (more methods than authori
         ctx->SetRef(frontmostPopupId());
     }
 
-    static void chooseInBlockSelector(ImGuiTestContext* ctx, const char* typeName, const char* parametrization) {
-        ctx->SetRef("//New Block");
+    /// `confirmButtonLabel` is the popup's Ok button
+    static void chooseInBlockSelector(ImGuiTestContext* ctx, const char* popupName, const char* confirmButtonLabel, const char* typeName, const char* parametrization) {
+        ctx->SetRef(std::format("//{}", popupName).c_str());
         ctx->ItemClick("**/##filterTypenameType");
         ctx->KeyCharsReplace(typeName);
         ctx->Yield();
@@ -186,9 +186,66 @@ struct TestApp : public FlowgraphTestApp { // NOSONAR (more methods than authori
         ctx->Yield();
         ctx->ItemClick(std::format("**/{}", parametrization).c_str());
         ctx->Yield();
-        ctx->ItemClick("Ok");
+        ctx->ItemClick(confirmButtonLabel);
         ctx->Yield();
         ctx->SetRef("Test Window");
+    }
+
+    static constexpr const char* kAddToGraphConfirmButtonLabel = "Add";
+
+    [[nodiscard]] static std::string addToGraphPopupItemRef(const char* label) { return std::format("//{}/{}", gr::od::detail::kAddToGraphPopupName, label); }
+
+    [[nodiscard]] static std::string addToGraphKindButtonRef(AddToGraphPopupMode kind) { return std::format("//{}/{}/{}", gr::od::detail::kAddToGraphPopupName, gr::od::detail::kAddPopupModeButtonsId, addPopupModeLabel(kind)); }
+
+    [[nodiscard]] static bool isAddToGraphConfirmButtonEnabled(ImGuiTestContext* ctx) { return (ctx->ItemInfo(addToGraphPopupItemRef(kAddToGraphConfirmButtonLabel).c_str()).ItemFlags & ImGuiItemFlags_Disabled) == 0; }
+
+    [[nodiscard]] static bool isAddToGraphPopupOpen() {
+        const ImGuiWindow* popup = frontmostPopupWindow();
+        if (popup == nullptr) {
+            return false;
+        }
+        return std::string_view(popup->Name) == gr::od::detail::kAddToGraphPopupName;
+    }
+
+    [[nodiscard]] static std::optional<AddToGraphPopupMode> selectedAddToGraphKind() { return gState->flowgraphPage.selectedAddPopupModeOfEditor(gState->flowgraphPage.currentEditor()); }
+
+    static void waitForControlsBar(ImGuiTestContext* ctx) {
+        gState->waitUntil(ctx, "the controls bar is drawn", [] { return toolbarButton(gr::od::detail::kFlowgraphAddButtonName).ID != 0u; });
+    }
+
+    static void openAddToGraphPopup(ImGuiTestContext* ctx) {
+        waitForControlsBar(ctx);
+        ctx->ItemClick(toolbarButton(gr::od::detail::kFlowgraphAddButtonName));
+        gState->waitUntil(ctx, "the Add popup is open", [] { return isAddToGraphPopupOpen(); });
+    }
+
+    static void openAddToGraphPopupWithKind(ImGuiTestContext* ctx, AddToGraphPopupMode kind) {
+        openAddToGraphPopup(ctx);
+        selectAddToGraphKind(ctx, kind);
+    }
+
+    /// the items of the Add popup besides its kind buttons and its Add and Cancel buttons
+    [[nodiscard]] static std::size_t countAddToGraphPopupContentsItems(ImGuiTestContext* ctx) {
+        ImGuiTestItemList items;
+        ctx->GatherItems(&items, std::format("//{}", gr::od::detail::kAddToGraphPopupName).c_str());
+        const std::array frameIds{ctx->GetID(addToGraphKindButtonRef(AddToGraphPopupMode::Block).c_str()), ctx->GetID(addToGraphKindButtonRef(AddToGraphPopupMode::Subgraph).c_str()), ctx->GetID(addToGraphKindButtonRef(AddToGraphPopupMode::RemoteSignal).c_str()), ctx->GetID(addToGraphPopupItemRef(kAddToGraphConfirmButtonLabel).c_str()), ctx->GetID(addToGraphPopupItemRef("Cancel").c_str())};
+        std::size_t      count = 0UZ;
+        for (int i = 0; i < items.GetSize(); ++i) {
+            if (!std::ranges::contains(frameIds, items.GetByIndex(i)->ID)) {
+                ++count;
+            }
+        }
+        return count;
+    }
+
+    static void selectAddToGraphKind(ImGuiTestContext* ctx, AddToGraphPopupMode kind) {
+        ctx->ItemClick(addToGraphKindButtonRef(kind).c_str());
+        gState->waitUntil(ctx, std::format("\"{}\" is selected", addPopupModeLabel(kind)), [kind] { return selectedAddToGraphKind() == kind; });
+    }
+
+    static void cancelAddToGraphPopup(ImGuiTestContext* ctx) {
+        ctx->ItemClick(addToGraphPopupItemRef("Cancel").c_str());
+        gState->waitUntil(ctx, "the Add popup is closed", [] { return !isAddToGraphPopupOpen(); });
     }
 
     static UiGraphBlock* findRootChildByUniqueName(std::string_view uniqueName) {
@@ -971,12 +1028,132 @@ struct TestApp : public FlowgraphTestApp { // NOSONAR (more methods than authori
                 expect(addPairBlockCount() == 0) << fatal << "initial number of blocks should be 0, verifying that it increases to 1";
 
                 ctx->SetRef("Test Window");
-                ctx->ItemClick(toolbarButton("Add block..."));
-                ctx->Yield();
+                openAddToGraphPopupWithKind(ctx, AddToGraphPopupMode::Block);
 
-                chooseInBlockSelector(ctx, "gr::blocks::math::AddPair", "<float64, std::plus<float64>>");
+                chooseInBlockSelector(ctx, gr::od::detail::kAddToGraphPopupName, kAddToGraphConfirmButtonLabel, "gr::blocks::math::AddPair", "<float64, std::plus<float64>>");
 
                 expect(gState->waitUntil(ctx, "the graph model follows", [&] { return addPairBlockCount() == 1; })) << "the type chosen in the dialog should be emplaced into the graph\n";
+
+                gState->stopScheduler();
+            };
+        }
+
+        {
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "flowgraph", "Place a subgraph by switching the Add popup from Block to Subgraph");
+
+            t->GuiFunc = pageGuiFunc;
+
+            t->TestFunc = [](ImGuiTestContext* ctx) {
+                gState->reloadFromYamlString(kSimpleGraph);
+                gState->waitForScheduler(ctx);
+                gState->waitUntil(ctx, "the graph has blocks", [] { return gState->hasBlocks(); });
+
+                auto& graphModel = gState->dashboard->session.graphModel;
+                graphModel.requestAvailableBlocksTypesUpdate();
+                expect(gState->waitUntil(ctx, "the graph model follows", [&graphModel] { return graphModel.knownSchedulerTypes.contains("gr::scheduler::Simple"); })) << fatal << "the scheduler registry should have reached the UI before the popup is opened\n";
+
+                const auto schedulerBlockCount        = [] { return std::ranges::count_if(gState->currentRootBlock().childBlocks, [](const auto& child) { return child->isScheduler(); }); };
+                const auto initialSchedulerBlockCount = schedulerBlockCount();
+
+                ctx->SetRef("Test Window");
+                openAddToGraphPopupWithKind(ctx, AddToGraphPopupMode::Block);
+                selectAddToGraphKind(ctx, AddToGraphPopupMode::Subgraph);
+                chooseInBlockSelector(ctx, gr::od::detail::kAddToGraphPopupName, kAddToGraphConfirmButtonLabel, "gr::scheduler::Simple", "<gr::scheduler::ExecutionPolicy::singleThreaded>");
+
+                expect(gState->waitUntil(ctx, "the graph model follows", [&] { return schedulerBlockCount() == initialSchedulerBlockCount + 1; })) << "the scheduler type chosen after switching to Subgraph should be emplaced into the graph\n";
+
+                gState->stopScheduler();
+            };
+        }
+
+        {
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "flowgraph", "Add button caches the last mode it had");
+
+            t->GuiFunc = pageGuiFunc;
+
+            t->TestFunc = [](ImGuiTestContext* ctx) {
+                gState->reloadFromYamlString(kSimpleGraph);
+                gState->waitForScheduler(ctx);
+                gState->waitUntil(ctx, "the graph has blocks", [] { return gState->hasBlocks(); });
+                gState->flowgraphPage._lastChosenAddToGraphPopupMode.reset(); // as when the application starts
+
+                openAddToGraphPopup(ctx);
+                expect(!selectedAddToGraphKind().has_value()) << "no kind is selected before one is chosen";
+                for (const AddToGraphPopupMode kind : {AddToGraphPopupMode::Block, AddToGraphPopupMode::Subgraph, AddToGraphPopupMode::RemoteSignal}) {
+                    expect(ctx->ItemExists(addToGraphKindButtonRef(kind).c_str())) << std::format("the popup of the root graph of a dashboard has \"{}\"", addPopupModeLabel(kind));
+                }
+                expect(eq(countAddToGraphPopupContentsItems(ctx), 0UZ)) << "without a selected kind the popup has only the kind buttons and Add and Cancel";
+                expect(!isAddToGraphConfirmButtonEnabled(ctx)) << "without a selected kind there is nothing to add";
+
+                selectAddToGraphKind(ctx, AddToGraphPopupMode::Subgraph);
+                expect(countAddToGraphPopupContentsItems(ctx) > 0UZ) << "a selected kind shows its contents";
+                expect(!isAddToGraphConfirmButtonEnabled(ctx)) << "without a selected type there is nothing to add";
+                cancelAddToGraphPopup(ctx);
+
+                openAddToGraphPopup(ctx);
+                expect(selectedAddToGraphKind() == AddToGraphPopupMode::Subgraph) << "the popup reopens on the last chosen kind";
+                cancelAddToGraphPopup(ctx);
+
+                gState->stopScheduler();
+            };
+        }
+
+        {
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "flowgraph", "The Remote signal mode of the Add popup has Refresh at the end of the filter row and adds nothing without a selected signal");
+
+            t->GuiFunc = pageGuiFunc;
+
+            t->TestFunc = [](ImGuiTestContext* ctx) {
+                gState->reloadFromYamlString(kSimpleGraph);
+                gState->waitForScheduler(ctx);
+                gState->waitUntil(ctx, "the graph has blocks", [] { return gState->hasBlocks(); });
+
+                openAddToGraphPopupWithKind(ctx, AddToGraphPopupMode::RemoteSignal);
+                auto& page = gState->flowgraphPage;
+                gState->waitUntil(ctx, "the signal selector is created", [&page] { return page._remoteSignalSelector != nullptr || page._remoteSignalSelectorCreationError.has_value(); });
+                expect(page._remoteSignalSelector != nullptr) << fatal << page._remoteSignalSelectorCreationError.value_or("");
+
+                const std::string refreshRef = std::format("//{}/**/Refresh", gr::od::detail::kAddToGraphPopupName);
+                expect(ctx->ItemExists(refreshRef.c_str())) << fatal << "the Remote signal mode has a Refresh button";
+                const ImGuiTestItemInfo refresh = ctx->ItemInfo(refreshRef.c_str());
+                expect(refresh.Window != nullptr) << fatal;
+                expect(std::abs(refresh.RectFull.Max.x - refresh.Window->WorkRect.Max.x) <= 1.f) << std::format("Refresh ends at {}, the row at {}", refresh.RectFull.Max.x, refresh.Window->WorkRect.Max.x);
+
+                ctx->ItemClick(refreshRef.c_str());
+                expect(!isAddToGraphConfirmButtonEnabled(ctx)) << "without a selected signal there is nothing to add";
+
+                cancelAddToGraphPopup(ctx);
+                gState->stopScheduler();
+            };
+        }
+
+        {
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "flowgraph", "subgraph add button and close button");
+
+            t->GuiFunc = pageGuiFunc;
+
+            t->TestFunc = [](ImGuiTestContext* ctx) {
+                gState->reloadSubgraph();
+                gState->waitForScheduler(ctx);
+                gState->waitUntil(ctx, "the graph has blocks", [] { return gState->hasBlocks(); });
+
+                while (gState->flowgraphPage.editorCount() > 1UZ) {
+                    gState->flowgraphPage.popEditor();
+                }
+                waitForControlsBar(ctx);
+                expect(!ctx->ItemExists(toolbarButton(gr::od::detail::kFlowgraphCloseSubGraphButtonName))) << "the editor of the root graph cannot be closed";
+
+                gState->enterSubgraphEditor();
+                const std::size_t editorCountWithSubGraph = gState->flowgraphPage.editorCount();
+                expect(editorCountWithSubGraph > 1UZ) << fatal;
+
+                openAddToGraphPopupWithKind(ctx, AddToGraphPopupMode::Block);
+                expect(ctx->ItemExists(addToGraphKindButtonRef(AddToGraphPopupMode::Subgraph).c_str())) << "the popup of a subgraph has a Subgraph button";
+                expect(!ctx->ItemExists(addToGraphKindButtonRef(AddToGraphPopupMode::RemoteSignal).c_str())) << "the popup of a subgraph has no Remote signal button";
+                cancelAddToGraphPopup(ctx);
+
+                ctx->ItemClick(toolbarButton(gr::od::detail::kFlowgraphCloseSubGraphButtonName));
+                expect(gState->waitUntil(ctx, "the subgraph editor is closed", [editorCountWithSubGraph] { return gState->flowgraphPage.editorCount() == editorCountWithSubGraph - 1UZ; })) << "the door button closes the subgraph editor";
 
                 gState->stopScheduler();
             };
@@ -1149,7 +1326,7 @@ struct TestApp : public FlowgraphTestApp { // NOSONAR (more methods than authori
 
                 if (pickInDialog) {
                     clickInBlockContextMenu(ctx, editor, second, "Group blocks and pick graph type...");
-                    chooseInBlockSelector(ctx, "gr::scheduler::Simple", "<gr::scheduler::ExecutionPolicy::singleThreaded>");
+                    chooseInBlockSelector(ctx, "New Block", "Ok", "gr::scheduler::Simple", "<gr::scheduler::ExecutionPolicy::singleThreaded>");
                 } else {
                     clickInBlockContextMenu(ctx, editor, second, "Group blocks");
                 }
@@ -1181,8 +1358,10 @@ struct TestApp : public FlowgraphTestApp { // NOSONAR (more methods than authori
 
             t->TestFunc = [](ImGuiTestContext* ctx) {
                 // ground truth by construction: `gpu` and `tpu` ask for domains the test serves (CPU contexts under device names),
-                // `stuck` for one nobody serves, the source for none; four blocks fit the view at 1:1. The copies keep running without
-                // a consumer: a graph whose blocks are all done leaves a scheduler that reads RUNNING but serves no messages
+                // `stuck` for one nobody serves, the source for none; four blocks fit the view at 1:1, which the controls bar would shrink.
+                // The copies keep running without a consumer: a graph whose blocks are all done leaves a scheduler that reads RUNNING but
+                // serves no messages
+                gState->flowgraphPage.showEditorControls   = false;
                 "each block shows its compute domain"_test = [&] {
                     expect(gr::device::DeviceContextRegistry::instance().registerContext("gpu:qa_flowgraph", std::make_unique<gr::device::DeviceContextCpu>()) >> fatal);
                     expect(gr::device::DeviceContextRegistry::instance().registerContext("tpu:qa_flowgraph", std::make_unique<gr::device::DeviceContextCpu>()) >> fatal);
@@ -1323,6 +1502,7 @@ connections:
                     gState->waitUntil(ctx, "the glyph of the block that fell back shows its tooltip", [] { return std::ranges::any_of(GImGui->Windows, [](const ImGuiWindow* window) { return window->WasActive && std::string_view(window->Name).contains("##Tooltip"); }); });
                     captureScreenshot(*ctx, "Fit Window");
                 };
+                gState->flowgraphPage.showEditorControls = true;
                 gState->stopScheduler();
             };
         }
@@ -1412,7 +1592,7 @@ connections:
         }
 
         {
-            ImGuiTest* t = IM_REGISTER_TEST(engine(), "flowgraph", "Editor controls are shown by default and relayout equals the button");
+            ImGuiTest* t = IM_REGISTER_TEST(engine(), "flowgraph", "Editor controls are shown by default and relayout equals Rearrange blocks");
             t->GuiFunc   = fitGuiFunc;
 
             t->TestFunc = [](ImGuiTestContext* ctx) {
@@ -1420,26 +1600,26 @@ connections:
                 waitForSettledView(ctx, editor);
 
                 const ImGuiWindow* buttonOverlay = ctx->GetWindowByRef("//Button Overlay");
-                for (const char* label : kEditingButtons) {
-                    expect(ctx->ItemExists(toolbarButton(label))) << std::format("'{}' shown by default", label);
-                    const ImRect button = ctx->ItemInfo(toolbarButton(label)).RectFull;
-                    expect(buttonOverlay != nullptr && buttonOverlay->InnerClipRect.Contains(button)) << std::format("'{}' is not cut off by the bar", label);
-                }
+                expect(ctx->ItemExists(toolbarButton(gr::od::detail::kFlowgraphAddButtonName))) << "the Add button is shown by default";
+                const ImRect addButton = ctx->ItemInfo(toolbarButton(gr::od::detail::kFlowgraphAddButtonName)).RectFull;
+                expect(buttonOverlay != nullptr && buttonOverlay->InnerClipRect.Contains(addButton)) << "the Add button is not cut off by the bar";
                 expect(ctx->ItemExists(kLocalTabRef)) << "tab bar shown by default";
 
-                ctx->ItemClick(toolbarButton("Rearrange blocks"));
+                ctx->SetRef(rightClickBackgroundAndReturnContextMenu(ctx, editor));
+                ctx->ItemClick("Rearrange blocks");
+                ctx->SetRef(ImGuiTestRef());
                 waitForSettledView(ctx, editor);
-                const auto arrangedByButton = nodePositions(editor);
+                const auto arrangedByMenu = nodePositions(editor);
 
                 auto& movedBlock = *gState->blocks().front();
                 expect(movedBlock.storedXY.has_value()) << fatal << "an arranged block has a stored position";
                 movedBlock.storedXY = UiGraphBlock::StoredXY{movedBlock.storedXY->x + 150.f, movedBlock.storedXY->y + 90.f};
                 ctx->Yield(2);
-                expect(nodePositions(editor) != arrangedByButton) << fatal << "moving a block changes the layout";
+                expect(nodePositions(editor) != arrangedByMenu) << fatal << "moving a block changes the layout";
 
                 gState->flowgraphPage.requestRelayout();
                 waitForSettledView(ctx, editor);
-                expect(nodePositions(editor) == arrangedByButton) << "requestRelayout() arranges as the button does";
+                expect(nodePositions(editor) == arrangedByMenu) << "requestRelayout() arranges as Rearrange blocks does";
                 expect(allNodesAboveButtonBar(editor, 53.f)) << "with the controls shown the fit leaves the button bar free";
                 captureScreenshot(*ctx, "Fit Window");
 
@@ -1452,7 +1632,7 @@ connections:
             t->GuiFunc   = fitGuiFunc;
 
             t->TestFunc = [](ImGuiTestContext* ctx) {
-                auto& editor = loadGraph(ctx, 2UZ);
+                auto& editor = loadGraph(ctx, 3UZ);
                 waitForSettledView(ctx, editor);
 
                 const auto heightOrder = [&editor](std::size_t count) {
@@ -1520,9 +1700,7 @@ connections:
                 auto& largeEditor = loadGraph(ctx, 8UZ);
                 waitForSettledView(ctx, largeEditor);
 
-                for (const char* label : kEditingButtons) {
-                    expect(toolbarButton(label).ID == 0 || !ctx->ItemExists(toolbarButton(label))) << std::format("'{}' hidden", label);
-                }
+                expect(toolbarButton(gr::od::detail::kFlowgraphAddButtonName).ID == 0 || !ctx->ItemExists(toolbarButton(gr::od::detail::kFlowgraphAddButtonName))) << "the Add button is hidden";
                 expect(!ctx->ItemExists(kLocalTabRef)) << "no tab bar";
 
                 expect(viewZoom(largeEditor) < 1.f) << fatal << "the large graph needs shrinking to fit the view";
@@ -1531,6 +1709,11 @@ connections:
 
                 auto& smallEditor = loadGraph(ctx, 1UZ);
                 waitForSettledView(ctx, smallEditor);
+
+                ctx->SetRef(rightClickBackgroundAndReturnContextMenu(ctx, smallEditor));
+                expect(!ctx->ItemExists("Rearrange blocks")) << "the background context menu cannot rearrange the blocks with hidden editor controls";
+                ctx->PopupCloseAll();
+                ctx->SetRef(ImGuiTestRef());
 
                 auto* context = imw::node_editor::toEditorContextInternal(smallEditor._editorPtr);
                 smallEditor.makeCurrent();

@@ -242,7 +242,7 @@ void StatusBarView::drawLogPopup(const ImRect& anchorRegion) {
     const ImVec2 glyphButtonSize       = {ImGui::GetFrameHeight(), ImGui::GetFrameHeight()};
     const float  trailingControlsWidth = 4.f * (glyphButtonSize.x + ImGui::GetStyle().ItemSpacing.x);
     const auto   glyphButton           = [&glyphButtonSize](const char* label, const std::string& tooltip) {
-        const bool clicked = gr::od::glyphButton(label, glyphButtonSize);
+        const bool clicked = gr::od::glyphButtonNoFrame(label, glyphButtonSize);
         setItemTooltip("%s", tooltip.c_str());
         return clicked;
     };

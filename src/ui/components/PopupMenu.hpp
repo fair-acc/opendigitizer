@@ -44,7 +44,6 @@ struct MenuButton {
         {
             const float        actualButtonSize = size();
             imw::Font          _(font);
-            imw::StyleColor    iconStyle(ImGuiCol_Text, iconColor.value_or(ImGui::GetStyleColorVec4(ImGuiCol_Text)));
             imw::StyleFloatVar frameStyle(ImGuiStyleVar_FrameRounding, buttonRounding < 0 ? LookAndFeel::instance().popupMenuRadialButtonRoundingFraction * actualButtonSize : buttonRounding);
 
             struct ButtonStyle {
@@ -70,7 +69,7 @@ struct MenuButton {
                 return std::make_optional<ButtonStyle>(buttonColorNormal, buttonColorHover, buttonColorActive);
             }();
 
-            if (ImGui::Button(label.c_str(), ImVec2{actualButtonSize, actualButtonSize})) {
+            if (glyphButton(label.c_str(), ImVec2{actualButtonSize, actualButtonSize}, iconColor.value_or(ImGui::GetStyleColorVec4(ImGuiCol_Text)))) {
                 isClicked = true;
             }
         }

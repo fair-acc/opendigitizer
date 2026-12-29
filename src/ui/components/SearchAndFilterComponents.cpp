@@ -67,7 +67,7 @@ struct FilterTagBar {
         {
             imw::StyleNamedColor transparentButton(ImGuiCol_Button, ImU32{0});
             imw::Font            iconFont(LookAndFeel::instance().fontIconsSolid);
-            if (ImGui::Button(kIconClose)) {
+            if (glyphButton(kIconClose, ImVec2{0.f, 0.f}, ImGui::GetStyleColorVec4(ImGuiCol_Text))) {
                 _removed = _currentTag;
             }
         }
@@ -112,7 +112,7 @@ void drawVerticallyCenteredText(const char* label, float lineHeight) {
 
     imw::Disabled disabled(!enabled);
     ImGui::PushFont(LookAndFeel::instance().fontIcons, squareButtonSize.y / 2.f);
-    const bool pressed = button(kIconPlus, squareButtonSize);
+    const bool pressed = glyphButton(kIconPlus, squareButtonSize);
     ImGui::PopFont();
     return pressed;
 }

@@ -145,7 +145,7 @@ void drawLimitSpinner(const char* id, double value, double increment, TAssign&& 
     const std::string dragId     = std::format("##{}", id);
     {
         imw::Font iconFont(LookAndFeel::instance().fontIconsSolid);
-        if (button(decId.c_str())) {
+        if (glyphButton(decId.c_str())) {
             value -= increment;
             assign(value);
         }
@@ -163,7 +163,7 @@ void drawLimitSpinner(const char* id, double value, double increment, TAssign&& 
     ImGui::SameLine(0.0f, chartStyle.menuSpinnerSpacing);
     {
         imw::Font iconFont(LookAndFeel::instance().fontIconsSolid);
-        if (button(incId.c_str())) {
+        if (glyphButton(incId.c_str())) {
             value += increment;
             assign(value);
         }

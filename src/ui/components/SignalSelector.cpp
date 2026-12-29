@@ -19,6 +19,7 @@ namespace gr::od {
 namespace {
 constexpr const char* kAddSignalButtonLabel = "Add Signal";
 constexpr const char* kCloseButtonLabel     = "Close";
+constexpr const char* kRefreshButtonLabel   = "Refresh";
 } // namespace
 
 void QueryFilters::draw() {
@@ -223,7 +224,19 @@ std::vector<SignalData> SignalSelector::drawSignalSelector() {
     bool filtersChanged = _forceRefresh;
     _forceRefresh       = false;
 
-    if (FilterTag* item = _filterCombos.draw()) {
+    // the Refresh button is at the right end of the first row of the combo boxes, which wrap before it
+    const float rowStartX       = ImGui::GetCursorPosX();
+    const float rowWidth        = ImGui::GetContentRegionAvail().x;
+    const float refreshWidth    = calcTextButtonSize(kRefreshButtonLabel).x;
+    const float comboBoxesWidth = rowWidth - refreshWidth - ImGui::GetStyle().ItemSpacing.x;
+    ImGui::SetCursorPosX(rowStartX + rowWidth - refreshWidth);
+    if (textButton(kRefreshButtonLabel)) {
+        _signalList.update();
+    }
+    ImGui::SameLine();
+    ImGui::SetCursorPosX(rowStartX);
+
+    if (FilterTag* item = _filterCombos.draw(comboBoxesWidth)) {
         bool wasActive = item->isActive;
         item->isActive = !wasActive;
 
@@ -257,7 +270,7 @@ std::vector<SignalData> SignalSelector::drawSignalSelector() {
     ImGui::SetNextWindowSize(ImGui::GetContentRegionAvail(), ImGuiCond_Once);
     static ImGuiSelectionBasicStorage selection;
     {
-        imw::Child signals("Signals", ImVec2(0, -(calcTextButtonSize(kAddSignalButtonLabel).y + ImGui::GetStyle().ItemSpacing.y)), 0, 0);
+        imw::Child signals("Signals", ImVec2(0.f, 0.f), 0, 0);
         if (auto table = imw::Table("Signals", 6, static_cast<ImGuiTableFlags>(ImGuiTableFlags_BordersInnerV), ImVec2(0.0f, 0.0f), 0.0f)) {
             ImGuiMultiSelectFlags flags = ImGuiMultiSelectFlags_ClearOnEscape | ImGuiMultiSelectFlags_BoxSelect1d | ImGuiMultiSelectFlags_ClearOnClickVoid;
             auto*                 io    = ImGui::BeginMultiSelect(flags, selection.Size, static_cast<int>(_filteredItems.size()));
@@ -289,23 +302,13 @@ std::vector<SignalData> SignalSelector::drawSignalSelector() {
         }
     }
 
-    if (textButton(kAddSignalButtonLabel)) {
-        std::vector<SignalData> selectedEntries;
-        void*                   it = nullptr;
-        ImGuiID                 id = 0;
-        while (selection.GetNextSelectedItem(&it, &id)) {
-            selectedEntries.push_back(*_filteredItems[id]);
-        }
-
-        close();
-        return selectedEntries;
+    std::vector<SignalData> selectedEntries;
+    void*                   it = nullptr;
+    ImGuiID                 id = 0;
+    while (selection.GetNextSelectedItem(&it, &id)) {
+        selectedEntries.push_back(*_filteredItems[id]);
     }
-    ImGui::SameLine();
-    if (textButton("Refresh")) {
-        _signalList.update();
-    }
-
-    return {};
+    return selectedEntries;
 }
 
 std::vector<SignalData> SignalSelector::drawAndReturnSelected() {
@@ -313,16 +316,25 @@ std::vector<SignalData> SignalSelector::drawAndReturnSelected() {
     ImGui::SetNextWindowSize(parentSize - ImVec2(32, 32), ImGuiCond_Once);
     ImGui::SetNextWindowPos(ImVec2(16, 16), ImGuiCond_Once);
 
-    if (auto menu = Popup(_windowName.c_str(), PopupOptions{.flags = PopupFlags::WantsExclusiveFocus | PopupFlags::Modal | PopupFlags::WantsMaxSize, .desktopWindowFlags = ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse})) {
-        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - calcTextButtonSize(kCloseButtonLabel).x);
-        if (textButton(kCloseButtonLabel) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
-            closeCurrentPopup();
-            return {};
-        }
-
-        return drawSignalSelector();
+    auto menu = Popup(_windowName.c_str(), PopupOptions{.flags = PopupFlags::WantsExclusiveFocus | PopupFlags::Modal | PopupFlags::WantsMaxSize, .desktopWindowFlags = ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse});
+    if (!menu) {
+        return {};
     }
 
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - calcTextButtonSize(kCloseButtonLabel).x);
+    if (textButton(kCloseButtonLabel) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+        closeCurrentPopup();
+        return {};
+    }
+
+    std::vector<SignalData> selection = [this] {
+        imw::Child contents("##contents", ImVec2{0.f, -(calcTextButtonSize(kAddSignalButtonLabel).y + ImGui::GetStyle().ItemSpacing.y)}, ImGuiChildFlags_None, ImGuiWindowFlags_None);
+        return drawSignalSelector();
+    }();
+    if (textButton(kAddSignalButtonLabel)) {
+        close();
+        return selection;
+    }
     return {};
 }
 

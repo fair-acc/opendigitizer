@@ -164,7 +164,7 @@ struct TunerView : gr::Block<TunerView, gr::Drawable<gr::UICategory::Content, "I
         imw::FontWithSize iconScope(icons, icons && !gAppState.compact ? icons->LegacySize : 0.f);
         ImGui::SetCursorPosY(ImGui::GetCursorPosY() + offset);
         ImGui::PushItemFlag(ImGuiItemFlags_ButtonRepeat, ImGui::GetIO().MouseSource != ImGuiMouseSource_TouchScreen);
-        if (button(icon, size)) {
+        if (glyphButton(icon, size)) {
             tune(station_frequency.value + steps * tuning_step.value);
         }
         ImGui::PopItemFlag();
@@ -197,7 +197,7 @@ struct TunerView : gr::Block<TunerView, gr::Drawable<gr::UICategory::Content, "I
             ImGui::TextUnformatted("MHz");
             {
                 imw::Font iconFont(look.fontIconsSolid);
-                if (button("\uf146##stepDec")) {
+                if (glyphButton("\uf146##stepDec")) {
                     edit.stepHz *= .5;
                 }
             }
@@ -211,7 +211,7 @@ struct TunerView : gr::Block<TunerView, gr::Drawable<gr::UICategory::Content, "I
             ImGui::SameLine(0.f, look.chartStyle.menuSpinnerSpacing);
             {
                 imw::Font iconFont(look.fontIconsSolid);
-                if (button("\uf0fe##stepInc")) {
+                if (glyphButton("\uf0fe##stepInc")) {
                     edit.stepHz *= 2.;
                 }
             }

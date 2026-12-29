@@ -63,9 +63,11 @@ ImVec4 buttonContentsColor();
 bool   button(const char* label, const ImVec2& size = ImVec2{0.f, 0.f}); // ImGui::Button() in buttonContentsColor()
 bool   smallButton(const char* label);
 bool   textButton(const char* label, const ImVec2& size = ImVec2{0.f, 0.f});
-/// an icon button: a glyph of `font` (the solid icons by default) in `colour` (buttonContentsColor() by default), or an
-/// image; unframed, whatever the theme's frame border, so the icon stands for itself
-bool   glyphButton(const char* glyph, const ImVec2& size, std::optional<ImVec4> colour = std::nullopt, ImFont* font = nullptr, float fontSize = 0.f);
+bool   glyphButton(const char* label, const ImVec2& size = ImVec2{0.f, 0.f}, std::optional<ImVec4> iconColor = std::nullopt);
+bool   glyphButtonNoFrame(const char* icon, const ImVec2& size, std::optional<ImVec4> color = std::nullopt, ImFont* font = nullptr, float fontSize = 0.f);
+/// this specific style of icon button is used on the chars page and app header.
+/// it is larger and more padded than an inline icon button
+bool   mainWindowGlyphButton(const char* glyph, const char* tooltip, ImFont* font = nullptr);
 bool   imageButton(const char* id, ImTextureRef texture, const ImVec2& size);
 ImVec2 calcTextButtonSize(const char* label);
 
@@ -73,6 +75,9 @@ ImVec2 calcTextButtonSize(const char* label);
 bool                 tabButton(const char* label, bool selected, ImVec2 size = ImVec2{0.f, 0.f}); // size 0: preferred, < 0: fill
 [[nodiscard]] ImVec2 calculateIconTabButtonPreferredSize(const char* icon, const char* label);
 bool                 iconTabButton(const char* icon, const char* label, bool selected, ImVec2 size = ImVec2{0.f, 0.f});
+
+/// @returns the index of the clicked button
+[[nodiscard]] std::optional<std::size_t> segmentedButton(const char* id, std::span<const char* const> labels, std::optional<std::size_t> selectedIndex);
 
 ImVec4 selectableBackgroundColor(bool selected, bool hovered, bool held);
 ImVec4 selectableTextColor(bool selected);
