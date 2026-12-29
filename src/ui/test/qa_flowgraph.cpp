@@ -1452,7 +1452,7 @@ connections:
             t->GuiFunc   = fitGuiFunc;
 
             t->TestFunc = [](ImGuiTestContext* ctx) {
-                auto& editor = loadGraph(ctx, 2UZ);
+                auto& editor = loadGraph(ctx, 3UZ);
                 waitForSettledView(ctx, editor);
 
                 const auto heightOrder = [&editor](std::size_t count) {
