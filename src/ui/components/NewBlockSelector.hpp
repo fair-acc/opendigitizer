@@ -18,11 +18,13 @@ struct FilteredListState {
 };
 
 struct NewBlockSelector {
-    std::map<std::string, std::set<std::string>> data;
+    using TypeParametrizationsMap = std::map<std::string, std::set<std::string>>;
+
+    TypeParametrizationsMap data;
 
     std::string _windowName = "New Block";
 
-    bool        _wasOpenLastFrame = false;
+    int         _lastDrawnFrame = -1;
     std::string _blockFilter;
     std::string _currentlySelectedType;
     std::string _previouslySelectedType;
@@ -32,7 +34,11 @@ struct NewBlockSelector {
 
     std::function<void(std::string)> _onTypeSelected;
 
-    void drawNamespaceTree(const ImVec2& size);
+    void drawNamespaceTree(const TypeParametrizationsMap& types, const ImVec2& size);
+
+    /// the type tree and the parametrizations of the selected type, filling the available space
+    /// @returns the selected type with its parametrization, if both are selected
+    [[nodiscard]] std::optional<std::string> drawContentsAndReturnSelectedType(const TypeParametrizationsMap& types);
 
     /// onTypeSelected is invoked with the chosen type when the user confirms with OK
     void open(std::function<void(std::string)> onTypeSelected) {
@@ -40,6 +46,7 @@ struct NewBlockSelector {
         assert(_onTypeSelected);
         ImGui::OpenPopup(_windowName.c_str());
     }
+    /// the popup opened by open(), choosing from `data`, with Ok/Cancel buttons
     void draw();
 };
 } // namespace gr::od

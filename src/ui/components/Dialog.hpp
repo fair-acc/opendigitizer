@@ -15,7 +15,7 @@ inline float dialogButtonsHeight() {
     return ImGui::GetStyle().ItemSpacing.y + ImGui::GetFrameHeight();
 }
 
-inline DialogButton dialogButtons(bool okEnabled = true) {
+inline DialogButton dialogButtons(bool okEnabled = true, const char* okLabel = "Ok") {
     // sheet popups will already put the last item at the bottom
     if (!isCurrentPopupASheet()) {
         ImGui::SetCursorPosY(ImGui::GetCursorPosY() + ImGui::GetContentRegionAvail().y - dialogButtonsHeight());
@@ -24,7 +24,7 @@ inline DialogButton dialogButtons(bool okEnabled = true) {
 
     {
         imw::Disabled disabled(!okEnabled);
-        if (textButton("Ok") || (okEnabled && ImGui::IsKeyPressed(ImGuiKey_Enter))) {
+        if (textButton(okLabel) || (okEnabled && ImGui::IsKeyPressed(ImGuiKey_Enter))) {
             closeCurrentPopup();
             return DialogButton::Ok;
         }

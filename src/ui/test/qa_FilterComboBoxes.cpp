@@ -35,7 +35,7 @@ struct TestApp : public test::ImGuiTestApp {
                                       }};
 
             auto& vars = ctx->GetVars<TestState>();
-            if (const FilterTag* result = combobox.draw()) {
+            if (const FilterTag* result = combobox.draw(ImGui::GetContentRegionAvail().x)) {
                 vars.lastItem = *result;
             }
 

@@ -48,7 +48,7 @@ struct EditableStringList {
                 {
                     imw::Disabled disabled(!canAddRow);
                     ImGui::PushFont(LookAndFeel::instance().fontIcons, squareButtonSize.y / 2.f);
-                    plusPressed = button(kIconPlus, squareButtonSize);
+                    plusPressed = glyphButton(kIconPlus, squareButtonSize);
                     ImGui::PopFont();
                 }
                 if (plusPressed || (enterPressed && canAddRow)) {
@@ -57,7 +57,7 @@ struct EditableStringList {
                 }
             } else {
                 ImGui::PushFont(LookAndFeel::instance().fontIcons, squareButtonSize.y / 2.f);
-                if (button(kIconTrash, squareButtonSize)) {
+                if (glyphButton(kIconTrash, squareButtonSize)) {
                     rowToDelete = row;
                 }
                 ImGui::PopFont();

@@ -268,7 +268,7 @@ static void blockContextComboBox(UiGraphBlock* block) {
         ImGui::SameLine();
         imw::Disabled disableDueDefaultAction(activeContext.context.empty());
         imw::Font     _(LookAndFeel::instance().fontIconsSolid);
-        if (button("\uf146")) {
+        if (glyphButton("\u{f146}")) {
             ImGui::OpenPopup(kRemoveContextPopupId);
         }
     }
@@ -279,7 +279,7 @@ static void blockContextComboBox(UiGraphBlock* block) {
     {
         ImGui::SameLine();
         imw::Font _(LookAndFeel::instance().fontIconsSolid);
-        if (button("\uf0fe")) {
+        if (glyphButton("\u{f0fe}")) {
             ImGui::OpenPopup(kAddContextPopupId);
         }
     }

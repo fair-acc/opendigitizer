@@ -84,7 +84,7 @@ void drawSheetHandlePill(const ImRect& headerRect, SheetEdge edge) {
     ImGui::SetCursorScreenPos(position);
     imw::StyleFloatVar rounding(ImGuiStyleVar_FrameRounding, .5f * size);
     imw::Font          iconFont(LookAndFeel::instance().fontIconsSolid);
-    return button(label, ImVec2{size, size});
+    return glyphButton(label, ImVec2{size, size});
 }
 
 /// Return true if a click has occurred outside the bounds of the current sheet popup. If there are nested popups

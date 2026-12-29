@@ -24,6 +24,7 @@
 #include <chrono>
 #include <functional>
 #include <optional>
+#include <span>
 #include <string_view>
 #include <unordered_map>
 #include <unordered_set>
@@ -31,6 +32,25 @@
 #include <vector>
 
 namespace gr::od {
+
+namespace detail {
+inline constexpr const char* kFlowgraphAddButtonName           = "Add to the graph...";
+inline constexpr const char* kFlowgraphCloseSubGraphButtonName = "Close the sub graph";
+inline constexpr const char* kAddToGraphPopupName              = "##addToGraphPopup";
+inline constexpr const char* kAddPopupModeButtonsId            = "##addToGraphKind";
+} // namespace detail
+
+enum class AddToGraphPopupMode { Block, Subgraph, RemoteSignal };
+
+[[nodiscard]] constexpr const char* addPopupModeLabel(AddToGraphPopupMode kind) {
+    using enum AddToGraphPopupMode;
+    switch (kind) {
+    case Block: return "Block";
+    case Subgraph: return "Subgraph";
+    case RemoteSignal: return "Remote signal";
+    }
+    std::unreachable();
+}
 
 struct FlowgraphEditor {
     struct ExportPortMessageData {
@@ -87,12 +107,9 @@ struct FlowgraphEditor {
     };
 
     struct Buttons {
-        bool openNewBlockDialog : 1       = false;
-        bool openNewSubGraphDialog : 1    = false;
-        bool openRemoteSignalSelector : 1 = false;
-        bool rearrangeBlocks : 1          = false;
-        bool exportAllUnusedPorts : 1     = false;
-        bool closeWindow : 1              = false;
+        bool openAddToGraphPopup : 1  = false;
+        bool exportAllUnusedPorts : 1 = false;
+        bool closeWindow : 1          = false;
     };
 
     /// an inline preview is drawn over the canvas below its block, in screen space, so that the block keeps its size
@@ -138,9 +155,7 @@ struct FlowgraphEditor {
 
     std::function<void()> closeRequestedCallback;
 
-    std::function<void(UiGraphModel*)>            openNewBlockSelectorCallback;
-    std::function<void(UiGraphModel*)>            openNewSubGraphSelectorCallback;
-    std::function<void(UiGraphModel*)>            openAddRemoteSignalCallback;
+    std::function<void()>                         openAddToGraphPopupCallback;
     std::function<void(std::vector<std::string>)> openGroupBlocksSelectorCallback;
 
     std::string                          exportPortTextField;
@@ -513,8 +528,12 @@ struct FlowgraphPage {
     GraphPreviews                         _graphPreviews;
     std::chrono::steady_clock::time_point _graphPreviewsLastShown{};
 
-    std::unique_ptr<SignalSelector> _remoteSignalSelector;
-    NewBlockSelector                _newBlockSelector;
+    std::unique_ptr<SignalSelector>    _remoteSignalSelector;
+    std::optional<std::string>         _remoteSignalSelectorCreationError;
+    NewBlockSelector                   _newBlockSelector;
+    NewBlockSelector                   _addBlockSelector;
+    NewBlockSelector                   _addSubGraphSelector;
+    std::optional<AddToGraphPopupMode> _lastChosenAddToGraphPopupMode;
 
     FlowgraphPage() = default;
     ~FlowgraphPage();
@@ -525,6 +544,29 @@ struct FlowgraphPage {
     void drawLocalYamlTab(const ImRect& rect);
     void drawWidgetOfPageLayout(std::string_view widget, const ImRect& rect);
     void requestLocalYamlRefresh();
+
+    [[nodiscard]] bool canAddRemoteSignalsToGraphOfEditor(const FlowgraphEditor& editor) const {
+        // can only add remote signals to the root graph
+        return _dashboard != nullptr && &editor == &_editors.front();
+    }
+
+    [[nodiscard]] std::span<const AddToGraphPopupMode> availableAddPopupModesForGraphOfEditor(const FlowgraphEditor& editor) const;
+    /// the last chosen kind, if it can be added to the graph of `editor`
+    [[nodiscard]] std::optional<AddToGraphPopupMode> selectedAddPopupModeOfEditor(const FlowgraphEditor& editor) const;
+
+    /// what the Add button of the Add popup adds to the graph
+    struct AddToGraphSelection {
+        std::optional<std::string> type; // of a block or a subgraph, with its parametrization
+        std::vector<SignalData>    remoteSignals;
+
+        [[nodiscard]] bool isEmpty() const { return !type && remoteSignals.empty(); }
+    };
+
+    /// buttons to choose between adding a block, a subgraph, and a remote signal (if possible) to the graph of `editor`, the contents for choosing
+    /// what to add of the selected kind, if any, and Add/Cancel buttons
+    void                                  drawAddToGraphPopup(const FlowgraphEditor& editor);
+    [[nodiscard]] AddToGraphSelection     drawAddToGraphContentsAndReturnSelection(const FlowgraphEditor& editor, AddToGraphPopupMode kind);
+    [[nodiscard]] std::vector<SignalData> drawAddRemoteSignalContentsAndReturnSelection();
 
     void draw() noexcept;
 
@@ -539,6 +581,7 @@ struct FlowgraphPage {
         _dashboard  = nullptr;
         _graphModel = graphModel;
         _remoteSignalSelector.reset();
+        _remoteSignalSelectorCreationError.reset();
         reset();
     }
     void reset();

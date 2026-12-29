@@ -453,6 +453,7 @@ struct LookAndFeel {
         float     previewBorderThickness               = 2.f;
         float     filteredOutBlockAlpha                = .25f;
         float     controlsBarPadding                   = 16.f;
+        float     addToGraphPopupMargin                = 16.f;
         float     nestedEditorInset                    = 16.f;
         float     computeDomainTagMaxOffset            = 30.f; // from the left edge of the subgraph
         float     computeDomainTagOffsetRatio          = .2f;  // of the space available for the tag
@@ -537,6 +538,7 @@ struct LookAndFeel {
         float         popupMenuButtonAlpha          = 1.f;
         float         popupMenuButtonRounding       = 6.f;
         float         searchHighlightRounding       = 0.f;
+        float         segmentedButtonsOutlineWidth  = 1.5f;
         float         selectedLabelRoundingFraction = 1.f; // of the label height
         float         sliderKnobRingThickness       = 3.f;
         float         sliderTrackThickness          = 4.f;
@@ -544,7 +546,7 @@ struct LookAndFeel {
         float         toggleKnobInset               = 2.f;
         WidgetVariant variant                       = WidgetVariant::native;
 
-        GR_MAKE_REFLECTABLE(Widget, comboChevronThickness, comboOutlineThickness, developerMenuButtonAlpha, keypadRounding, notificationBorderSize, notificationRounding, pillShapedFrames, popupMenuButtonAlpha, popupMenuButtonRounding, searchHighlightRounding, selectedLabelRoundingFraction, sliderKnobRingThickness, sliderTrackThickness, splitterWidth, toggleKnobInset, variant);
+        GR_MAKE_REFLECTABLE(Widget, comboChevronThickness, comboOutlineThickness, developerMenuButtonAlpha, keypadRounding, notificationBorderSize, notificationRounding, pillShapedFrames, popupMenuButtonAlpha, popupMenuButtonRounding, searchHighlightRounding, segmentedButtonsOutlineWidth, selectedLabelRoundingFraction, sliderKnobRingThickness, sliderTrackThickness, splitterWidth, toggleKnobInset, variant);
     };
 
     struct Layouts {

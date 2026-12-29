@@ -22,7 +22,7 @@ void drawSchedulerControls(GraphSession& session) {
         const float   buttonSide = ImGui::GetFrameHeight(); // of the text font, like the other toolbar buttons
         {
             imw::Font font(LookAndFeel::instance().fontIconsSolid);
-            pressed = gr::od::button(label, ImVec2{buttonSide, buttonSide});
+            pressed = gr::od::glyphButton(label, ImVec2{buttonSide, buttonSide});
         }
         setItemTooltip("%s", tooltip);
         ImGui::SameLine();

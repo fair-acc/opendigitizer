@@ -26,7 +26,7 @@ constexpr const char* kExampleDate = "00/00/0000";
     const ImVec2          squareButtonSize{ImGui::GetFrameHeight(), ImGui::GetFrameHeight()};
 
     ImGui::PushFont(LookAndFeel::instance().fontIcons, squareButtonSize.y / 2.f);
-    const bool result = button(kIconCalendar, squareButtonSize);
+    const bool result = glyphButton(kIconCalendar, squareButtonSize);
     ImGui::PopFont();
     return result;
 }

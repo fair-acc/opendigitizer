@@ -69,10 +69,10 @@ inline FilterTag* colorComboBox(char* id, const std::string& label, ImColor colo
 struct FilterComboBoxes {
     std::vector<FilterCombo> combos;
 
-    [[nodiscard]] FilterTag* draw() {
+    [[nodiscard]] FilterTag* draw(float availableWidth) {
         FilterTag* result = nullptr;
 
-        auto contentWidth          = ImGui::GetContentRegionAvail().x;
+        auto contentWidth          = availableWidth;
         auto remainingContentWidth = contentWidth;
         bool first                 = true;
 

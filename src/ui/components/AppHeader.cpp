@@ -52,7 +52,7 @@ bool headerIconButton(const char* label, ImVec4 iconColor, ImVec2 size) {
     imw::StyleColor    buttonActiveStyle(ImGuiCol_ButtonActive, palette.header.iconButtonBackgroundActive);
     imw::StyleColor    buttonHoveredStyle(ImGuiCol_ButtonHovered, palette.header.iconButtonBackgroundHovered);
     imw::StyleFloatVar rounding(ImGuiStyleVar_FrameRounding, LookAndFeel::instance().widget.popupMenuButtonRounding);
-    return glyphButton(label, size, iconColor, LookAndFeel::instance().fontIconsSolidLarge);
+    return glyphButtonNoFrame(label, size, iconColor, LookAndFeel::instance().fontIconsSolidLarge);
 }
 
 bool loadTextureFromFile(const char* filename, shader::Texture2D& outTexture, ImVec2& textureSize) {

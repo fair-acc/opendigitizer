@@ -11,6 +11,7 @@
 #include <imgui_toggle_palette.h>
 
 #include <algorithm>
+#include <cassert>
 #include <cfloat>
 #include <cmath>
 #include <cstdarg>
@@ -441,11 +442,97 @@ bool smallButton(const char* label) {
     return ImGui::SmallButton(label);
 }
 
-bool glyphButton(const char* glyph, const ImVec2& size, std::optional<ImVec4> colour, ImFont* font, float fontSize) {
+bool glyphButton(const char* label, const ImVec2& size, std::optional<ImVec4> glyphColor) {
+    const bool pressed = [label, &size] {
+        imw::StyleColor invisibleLabel(ImGuiCol_Text, ImVec4{});
+        return ImGui::Button(label, size);
+    }();
+    const char* glyphEnd = ImGui::FindRenderedTextEnd(label);
+    if (glyphEnd == label || !ImGui::IsItemVisible()) {
+        return pressed;
+    }
+    // the way imgui aligns button text makes sense for text but doesn't properly center glyphs, so we have to draw this ourselves
+    ImFont*      font       = ImGui::GetFont();
+    const float  fontSize   = ImGui::GetFontSize();
+    const ImRect glyphInk   = imw::calcGlyphBounds(font, fontSize, std::string_view(label, glyphEnd));
+    const ImVec2 itemCenter = (ImGui::GetItemRectMin() + ImGui::GetItemRectMax()) / 2.f;
+    ImGui::GetWindowDrawList()->AddText(font, fontSize, ImFloor(itemCenter - glyphInk.GetCenter() + ImVec2{.5f, .5f}), ImGui::GetColorU32(glyphColor.value_or(buttonContentsColor())), label, glyphEnd);
+    return pressed;
+}
+
+bool glyphButtonNoFrame(const char* glyph, const ImVec2& size, std::optional<ImVec4> colour, ImFont* font, float fontSize) {
     imw::StyleFloatVar unframed(ImGuiStyleVar_FrameBorderSize, 0.f);
-    imw::StyleColor    text(ImGuiCol_Text, colour.value_or(buttonContentsColor()));
     imw::FontWithSize  glyphFont(font != nullptr ? font : LookAndFeel::instance().fontIconsSolid, fontSize);
-    return ImGui::Button(glyph, size);
+    return glyphButton(glyph, size, colour);
+}
+
+bool mainWindowGlyphButton(const char* glyph, const char* tooltip, ImFont* font) {
+    const LookAndFeel& lookAndFeel = LookAndFeel::instance();
+    const float        side        = lookAndFeel.mainWindowIconButtonSize();
+    const bool         pressed     = [&lookAndFeel, glyph, font, side] {
+        imw::StyleColor buttonStyle(ImGuiCol_Button, lookAndFeel.palette().header.mainWindowButtonBackground);
+        imw::StyleColor buttonActiveStyle(ImGuiCol_ButtonActive, lookAndFeel.palette().header.mainWindowButtonBackgroundActive);
+        imw::StyleColor buttonHoveredStyle(ImGuiCol_ButtonHovered, lookAndFeel.palette().header.mainWindowButtonBackgroundHovered);
+        return glyphButtonNoFrame(glyph, {side, side}, lookAndFeel.palette().header.mainWindowButtonIcon, font != nullptr ? font : lookAndFeel.fontIconsSolidLarge);
+    }();
+    if (ImGui::IsItemHovered()) {
+        setTooltip("%s", tooltip);
+    }
+    return pressed;
+}
+
+std::optional<std::size_t> segmentedButton(const char* id, std::span<const char* const> labels, std::optional<std::size_t> selectedIndex) {
+    assert(!labels.empty());
+    imw::ChangeStrId   idScope(id);
+    const ImGuiStyle&  style        = ImGui::GetStyle();
+    const LookAndFeel& lookAndFeel  = LookAndFeel::instance();
+    const float        outlineWidth = lookAndFeel.widget.segmentedButtonsOutlineWidth;
+    const ImU32        outlineColor = ImGui::GetColorU32(lookAndFeel.palette().widget.trackInactive);
+    ImDrawList*        drawList     = ImGui::GetWindowDrawList();
+
+    std::optional<std::size_t> clickedIndex;
+    ImRect                     group{ImGui::GetCursorScreenPos(), ImGui::GetCursorScreenPos()};
+    for (std::size_t index = 0UZ; index < labels.size(); ++index) {
+        if (index > 0UZ) {
+            ImGui::SameLine(0.f, 0.f);
+        }
+        const ImVec2 labelSize = ImGui::CalcTextSize(labels[index], nullptr, true);
+        if (ImGui::InvisibleButton(labels[index], ImVec2{labelSize.x + 2.f * style.FramePadding.x, ImGui::GetFrameHeight()})) {
+            clickedIndex = index;
+        }
+        const ImRect                  segment{ImGui::GetItemRectMin(), ImGui::GetItemRectMax()};
+        const bool                    selected   = index == selectedIndex;
+        const std::optional<ImGuiCol> background = [selected] -> std::optional<ImGuiCol> {
+            if (ImGui::IsItemActive()) {
+                return ImGuiCol_ButtonActive;
+            }
+            if (ImGui::IsItemHovered()) {
+                return ImGuiCol_ButtonHovered;
+            }
+            return selected ? std::optional<ImGuiCol>(ImGuiCol_Button) : std::nullopt;
+        }();
+        const ImDrawFlags corners = [index, &labels] {
+            if (labels.size() == 1UZ) {
+                return ImDrawFlags_RoundCornersAll;
+            }
+            if (index == 0UZ) {
+                return ImDrawFlags_RoundCornersLeft;
+            }
+            return index + 1UZ == labels.size() ? ImDrawFlags_RoundCornersRight : ImDrawFlags_RoundCornersNone;
+        }();
+        if (background) {
+            drawList->AddRectFilled(segment.Min, segment.Max, ImGui::GetColorU32(*background), style.FrameRounding, corners);
+        }
+        if (index > 0UZ) {
+            drawList->AddLine(segment.Min, ImVec2{segment.Min.x, segment.Max.y}, outlineColor, outlineWidth);
+        }
+        const ImVec4 labelColor = selected ? buttonContentsColor() : ImGui::GetStyleColorVec4(ImGuiCol_Text);
+        drawList->AddText(segment.GetCenter() - labelSize / 2.f, ImGui::GetColorU32(labelColor), labels[index], ImGui::FindRenderedTextEnd(labels[index]));
+        group.Add(segment);
+    }
+    const float outlineInset = outlineWidth / 2.f;
+    drawList->AddRect(group.Min + ImVec2{outlineInset, outlineInset}, group.Max - ImVec2{outlineInset, outlineInset}, outlineColor, style.FrameRounding, ImDrawFlags_None, outlineWidth);
+    return clickedIndex;
 }
 
 bool imageButton(const char* id, ImTextureRef texture, const ImVec2& size) {

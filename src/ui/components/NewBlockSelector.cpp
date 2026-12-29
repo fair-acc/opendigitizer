@@ -226,7 +226,7 @@ struct NamespaceOrSymbol {
 };
 
 namespace gr::od {
-void NewBlockSelector::drawNamespaceTree(const ImVec2& size) {
+void NewBlockSelector::drawNamespaceTree(const TypeParametrizationsMap& types, const ImVec2& size) {
     imw::Child window("##blockSelector", size, ImGuiChildFlags_None, ImGuiWindowFlags_None);
 
     constexpr const char* kClearButtonText  = "Clear";
@@ -254,27 +254,28 @@ void NewBlockSelector::drawNamespaceTree(const ImVec2& size) {
 
     ImGui::SetNextItemWidth(buttonStart - ImGui::GetStyle().ItemSpacing.x); // the input has no label
 
-    if (auto completionNamesView = data | std::views::keys; components::inputTextCompletion(completionNamesView).inputText("##filterTypenameType", &_blockFilter)) {
+    if (auto completionNamesView = types | std::views::keys; components::inputTextCompletion(completionNamesView).inputText("##filterTypenameType", &_blockFilter)) {
         newUnfoldedValue = true; // user typed in the input filter, they probably want to see all matches
         scrollToSelected = true;
     }
-    if (!_wasOpenLastFrame) {
+    if (const bool wasDrawnLastFrame = _lastDrawnFrame == ImGui::GetFrameCount() - 1; !wasDrawnLastFrame) {
         ImGui::SetKeyboardFocusHere(-1);
     }
+    _lastDrawnFrame = ImGui::GetFrameCount();
 
     struct FilteredEntry {
-        decltype(data)::iterator      originalElement;
-        std::unique_ptr<FilterResult> filterResult;
+        TypeParametrizationsMap::const_iterator originalElement;
+        std::unique_ptr<FilterResult>           filterResult;
 
         [[nodiscard]] constexpr std::string_view blockTypeName() const { return originalElement->first; }
     };
 
-    // filter results for every entry in `data`, by relevance; the tree highlights their matching substrings
-    const std::vector<FilteredEntry> filterResults = [this] {
+    // filter results for every entry in `types`, by relevance; the tree highlights their matching substrings
+    const std::vector<FilteredEntry> filterResults = [this, &types] {
         std::vector<FilteredEntry> result;
-        result.reserve(this->data.size());
+        result.reserve(types.size());
 
-        for (auto iterator = std::begin(this->data); iterator != std::end(this->data); ++iterator) {
+        for (auto iterator = std::begin(types); iterator != std::end(types); ++iterator) {
             std::string_view blockType{iterator->first};
             result.emplace_back(iterator, std::make_unique<FilterResult>(filterTypename(blockType, _blockFilter)));
         }
@@ -321,36 +322,19 @@ void NewBlockSelector::drawNamespaceTree(const ImVec2& size) {
     }
 }
 
-void NewBlockSelector::draw() {
-    const auto windowSize = ImGui::GetIO().DisplaySize - ImVec2(32, 32);
-    ImGui::SetNextWindowSize(windowSize, ImGuiCond_Once);
-    auto x = ImGui::GetCursorPosX();
-    ImGui::SetCursorPosX(x + 32);
-
-    auto menu = Popup(_windowName.c_str(), PopupOptions{.flags = PopupFlags::WantsExclusiveFocus | PopupFlags::Modal | PopupFlags::WantsMaxSize, .desktopWindowFlags = ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse});
-    if (!menu) {
-        _wasOpenLastFrame = false;
-        return;
-    }
-    gr::on_scope_exit _([this] { this->_wasOpenLastFrame = true; });
-
-    const ImVec2 listSize = [&windowSize] {
-        const ImGuiStyle& style     = ImGui::GetStyle();
-        const ImVec2      available = ImGui::GetContentRegionAvail();
-        const float       height    = available.y - style.ItemSpacing.y - components::dialogButtonsHeight();
-        if (LookAndFeel::instance().usesSheetPopups()) {
-            return ImVec2{(available.x - style.ItemSpacing.x) / 2.f, height};
-        }
-        return ImVec2{(windowSize.x - 64.f) / 2.f, height};
+std::optional<std::string> NewBlockSelector::drawContentsAndReturnSelectedType(const TypeParametrizationsMap& types) {
+    const ImVec2 listSize = [] {
+        const ImVec2 available = ImGui::GetContentRegionAvail();
+        return ImVec2{(available.x - ImGui::GetStyle().ItemSpacing.x) / 2.f, available.y};
     }();
 
-    this->drawNamespaceTree(listSize);
+    this->drawNamespaceTree(types, listSize);
 
     // nullopt: invalid; an empty parametrisation is valid for a type without parameters
     std::optional<std::string> selectedParametrization;
 
     if (!_currentlySelectedType.empty()) {
-        if (auto typeIt = data.find(_currentlySelectedType); typeIt != data.cend()) {
+        if (auto typeIt = types.find(_currentlySelectedType); typeIt != types.cend()) {
             ImGui::SameLine();
 
             if (_currentlySelectedType != _previouslySelectedType) {
@@ -363,16 +347,34 @@ void NewBlockSelector::draw() {
         }
     }
 
-    const bool okEnabled    = !_currentlySelectedType.empty();
-    const auto dialogResult = components::dialogButtons(okEnabled);
-    if (dialogResult == components::DialogButton::Ok && !_currentlySelectedType.empty() && selectedParametrization && _onTypeSelected) {
-        std::string type = _currentlySelectedType;
-        if (*selectedParametrization != "default"s) {
-            type += *selectedParametrization;
-        }
-        _onTypeSelected(std::move(type));
+    if (_currentlySelectedType.empty() || !selectedParametrization) {
+        return std::nullopt;
     }
-    if (dialogResult != components::DialogButton::None) {
+    if (*selectedParametrization == "default"s) {
+        return _currentlySelectedType;
+    }
+    return _currentlySelectedType + *selectedParametrization;
+}
+
+void NewBlockSelector::draw() {
+    ImGui::SetNextWindowSize(ImGui::GetIO().DisplaySize - ImVec2(32, 32), ImGuiCond_Once);
+    auto x = ImGui::GetCursorPosX();
+    ImGui::SetCursorPosX(x + 32);
+
+    auto menu = Popup(_windowName.c_str(), PopupOptions{.flags = PopupFlags::WantsExclusiveFocus | PopupFlags::Modal | PopupFlags::WantsMaxSize, .desktopWindowFlags = ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse});
+    if (!menu) {
+        return;
+    }
+
+    const std::optional<std::string> selectedType = [this] {
+        imw::Child contents("##contents", ImVec2{0.f, -(ImGui::GetStyle().ItemSpacing.y + components::dialogButtonsHeight())}, ImGuiChildFlags_None, ImGuiWindowFlags_None);
+        return drawContentsAndReturnSelectedType(data);
+    }();
+    const components::DialogButton pressedButton = components::dialogButtons(selectedType.has_value());
+    if (pressedButton == components::DialogButton::Ok && _onTypeSelected) {
+        _onTypeSelected(*selectedType);
+    }
+    if (pressedButton != components::DialogButton::None) {
         _onTypeSelected = {}; // release captured state once the popup closes
     }
 }

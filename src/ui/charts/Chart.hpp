@@ -2296,7 +2296,7 @@ struct Chart {
         menu_icons::icon(menu_icons::kHistory);
         {
             imw::Font iconFont(LookAndFeel::instance().fontIconsSolid);
-            if (button("\u{f146}##depthDec")) { // minus-square
+            if (glyphButton("\u{f146}##depthDec")) { // minus-square
                 displayValue = std::max(displayValue - step(), minDisplayValue);
                 applyDisplayValue();
             }
@@ -2319,7 +2319,7 @@ struct Chart {
         ImGui::SameLine(0.0f, chartStyle.menuSpinnerSpacing);
         {
             imw::Font iconFont(LookAndFeel::instance().fontIconsSolid);
-            if (button("\u{f0fe}##depthInc")) { // plus-square
+            if (glyphButton("\u{f0fe}##depthInc")) { // plus-square
                 displayValue += step();
                 applyDisplayValue();
             }
