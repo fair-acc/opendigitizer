@@ -11,6 +11,7 @@
 #include "OAuthSession.hpp"
 #include "components/Dialog.hpp"
 #include "components/NewBlockSelectorFuzzySearch.hpp"
+#include "components/RemovableLabels.hpp"
 #include "components/StyledWidgets.hpp"
 #include "components/TouchScroll.hpp"
 #include "components/VirtualScrollTable.hpp"
@@ -581,8 +582,12 @@ void OpenDashboardPage::drawCustomTreeKeyInputs() {
 }
 
 void OpenDashboardPage::drawActiveFilterTags() {
-    const auto labels = _filters | std::views::transform(&DashboardFilter::label) | std::ranges::to<std::vector>();
-    if (const auto removedIndex = components::drawFilterTags(kActiveFilterTagsId, labels); removedIndex.has_value()) {
+    if (_filters.empty()) {
+        return;
+    }
+    const ImColor color(ImGui::GetStyleColorVec4(ImGuiCol_FrameBg));
+    const auto    labels = _filters | std::views::transform([color](const DashboardFilter& filter) { return components::RemovableLabel{.text = filter.label(), .color = color}; }) | std::ranges::to<std::vector>();
+    if (const auto removedIndex = components::drawRemovableLabels(kActiveFilterTagsId, labels); removedIndex.has_value()) {
         _filters.erase(_filters.begin() + static_cast<std::ptrdiff_t>(*removedIndex));
         forceRecalculateSortingAndFilteringOfListModel();
     }

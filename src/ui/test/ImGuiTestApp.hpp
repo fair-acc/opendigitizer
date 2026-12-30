@@ -3,6 +3,7 @@
 
 #include "../common/ImGuiHelperSDL.hpp"
 #include "../common/Imw.hpp"
+#include "../components/RemovableLabels.hpp"
 
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wold-style-cast"
@@ -151,6 +152,9 @@ bool waitUntil(ImGuiTestContext* ctx, std::string_view what, Condition&& conditi
     }
     return escaped;
 }
+
+/// a label of components::drawRemovableLabels()
+[[nodiscard]] inline std::string removableLabelRef(std::string_view rowId, std::size_t labelIndex) { return std::format("{}/$${}/{}", rowId, labelIndex, components::detail::kRemovableLabelButtonId); }
 
 [[nodiscard]] inline std::string itemRefAtAnyDepth(std::string_view label) { return std::format("**/{}", label); }
 

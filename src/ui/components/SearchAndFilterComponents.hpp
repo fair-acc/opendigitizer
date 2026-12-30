@@ -12,10 +12,9 @@
 namespace gr::od::components {
 
 namespace detail {
-inline constexpr const char* kAddFilterButtonIcon    = "\u{f067}";
-inline constexpr const char* kRemoveFilterButtonIcon = "\u{f00d}";
-inline constexpr const char* kMatchAllFiltersLabel   = "All filters";
-inline constexpr const char* kMatchAnyFilterLabel    = "Any filter";
+inline constexpr const char* kAddFilterButtonIcon  = "\u{f067}";
+inline constexpr const char* kMatchAllFiltersLabel = "All filters";
+inline constexpr const char* kMatchAnyFilterLabel  = "Any filter";
 } // namespace detail
 
 struct TagFilterRow {
@@ -81,8 +80,6 @@ struct SearchSortInput {
 
     [[nodiscard]] Event draw(const char* strId, const char* hint, bool sortingBySearch, float trailingWidth = 0.f);
 };
-
-[[nodiscard]] std::optional<std::size_t> drawFilterTags(const char* strId, std::span<const std::string> labels);
 
 } // namespace gr::od::components
 

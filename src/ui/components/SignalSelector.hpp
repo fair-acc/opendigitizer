@@ -2,10 +2,13 @@
 #define OPENDIGITIZER_UI_COMPONENTS_SIGNAL_SELECTOR_HPP_
 
 #include <array>
-#include <deque>
+#include <cassert>
+#include <cstddef>
 #include <functional>
 #include <mutex>
+#include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <refl.hpp>
@@ -16,10 +19,9 @@
 #include <gnuradio-4.0/Message.hpp>
 
 #include "../common/Imw.hpp"
+#include "../common/LookAndFeel.hpp"
 #include <misc/cpp/imgui_stdlib.h>
 
-#include "FilterComboBoxes.hpp"
-#include "SelectedLabelsView.hpp"
 #include "StyledWidgets.hpp"
 
 #include "services/dns_client.hpp"
@@ -109,80 +111,72 @@ struct SignalSelector {
     static constexpr const char* kTextFilterInputId    = "##textFilter";
     static constexpr const char* kDomainComboId        = "##comboDomain";
     static constexpr const char* kQuantityComboId      = "##comboQuantity";
+    static constexpr const char* kSelectedFiltersId    = "##selectedFilters";
     static constexpr const char* kAddSignalButtonLabel = "Add Signal";
     static constexpr const char* kCloseButtonLabel     = "Close";
 
-    using SignalsIndexMap = std::map<std::string, std::vector<SignalData*>>;
+    enum class Category { Domain, DeviceType, DaqM, Status, Quantity };
 
-    enum class Category { Domain = 0, DeviceType = 1, DaqM = 2, Status = 3, Quantity = 4 };
+    static constexpr std::size_t kNumCategories = gr::meta::enumValues<Category>().size();
 
-    static constexpr std::size_t kCategoriesCount = 5;
-    static constexpr std::array  kColorsForLight  = {ImColor(163, 217, 255), ImColor(189, 146, 221), ImColor(229, 99, 153), ImColor(238, 207, 109), ImColor(44, 165, 141)};
-    static constexpr std::array  kColorsForDark   = {ImColor(164, 130, 19), ImColor(0, 107, 184), ImColor(98, 44, 140), ImColor(157, 27, 81), ImColor(39, 145, 124)};
+    using Filter            = std::pair<Category, std::string>;
+    using OptionsByCategory = std::array<std::vector<std::string>, kNumCategories>;
 
-    struct CategorySearch {
-        std::deque<std::vector<SignalData*>> signalsToProcess;
-        std::vector<FilterTag*>              filters;
-    };
+    // in the order of Category
+    static constexpr std::array<const char*, kNumCategories> kComboIds{kDomainComboId, "##comboDeviceType", "##comboDAQ", "##comboStatus", kQuantityComboId};
+    static constexpr std::array<const char*, kNumCategories> kComboLabels{"Domain", "Dev. type", "DAQ-M.", "Status", "Quantity"};
+    static constexpr std::array                              kColorsForLight = {ImColor(163, 217, 255), ImColor(189, 146, 221), ImColor(229, 99, 153), ImColor(238, 207, 109), ImColor(44, 165, 141)};
+    static constexpr std::array                              kColorsForDark  = {ImColor(164, 130, 19), ImColor(0, 107, 184), ImColor(98, 44, 140), ImColor(157, 27, 81), ImColor(39, 145, 124)};
 
     std::string   _windowName = "Add Device Signals";
     QueryFilters  _querySignalFilters;
     SignalList    _signalList{_querySignalFilters};
     UiGraphModel* _graphModel = nullptr;
 
-    SelectedLabelsView _selectedFilters;
-    FilterComboBoxes   _filterCombos;
+    std::vector<Filter> _selectedFilters; // in the order in which they were chosen
 
     bool _forceRefresh = false;
 
     std::vector<SignalData> _signals;
 
-    SignalsIndexMap _deviceIndex;
-    SignalsIndexMap _frontendIndex;
-    SignalsIndexMap _signalNameIndex;
-    SignalsIndexMap _subDevicePropertyIndex;
-    SignalsIndexMap _quantityIndex;
-    SignalsIndexMap _sampleRateIndex;
-    SignalsIndexMap _unitIndex;
-    SignalsIndexMap _acceleratorIndex;
-    SignalsIndexMap _deviceClassIndex;
-
-    std::array<SignalsIndexMap*, kCategoriesCount> _categoryIndices{&_acceleratorIndex, &_deviceClassIndex, &_frontendIndex, &_sampleRateIndex, &_quantityIndex};
-
-    std::string              _shownSearchString;
     std::string              _searchString;
-    std::vector<SignalData*> _filteredItems;
+    std::vector<std::size_t> _filteredSignalIndices; // into _signals, one per row of the list
 
-    std::optional<CategorySearch> _categorySearch;
-    std::size_t                   _nextItemToFilter = 0UZ;
+    ImGuiSelectionBasicStorage _selectedRows; // indices into _filteredSignalIndices
 
     explicit SignalSelector(UiGraphModel& graphModel);
     SignalSelector(const SignalSelector&)            = delete;
     SignalSelector& operator=(const SignalSelector&) = delete;
 
-    friend constexpr std::size_t            operator+(Category category) { return static_cast<std::size_t>(category); }
-    static constexpr std::array<ImColor, 2> colorForCategory(std::size_t category) { return {kColorsForLight[category], kColorsForDark[category]}; }
+    friend constexpr std::size_t operator+(Category category) { return static_cast<std::size_t>(category); }
+    [[nodiscard]] static ImColor colorForCategory(Category category) { return LookAndFeel::instance().themeMode == theme::Mode::Light ? kColorsForLight[+category] : kColorsForDark[+category]; }
 
-    static const std::string& categoryFieldForSignal(std::size_t category, const SignalData& signal) {
-        switch (static_cast<Category>(category)) {
+    static const std::string& categoryFieldForSignal(Category category, const SignalData& signal) {
+        switch (category) {
         case Category::Domain: return signal.accelerator;
         case Category::DaqM: return signal.frontend;
         case Category::Quantity: return signal.quantity;
         case Category::Status: return signal.sampleRate;
         case Category::DeviceType: return signal.deviceClass;
-        default: throw gr::exception(std::format("unknown category {} for Signal device: {}", gr::meta::enumName(static_cast<Category>(category)).value_or("?"), signal.device));
+        default: throw gr::exception(std::format("unknown category {} for Signal device: {}", gr::meta::enumName(category).value_or("?"), signal.device));
         }
     }
 
-    void startSearching(const std::string& searchString, std::vector<FilterTag*> filters);
+    [[nodiscard]] const SignalData& signalInRow(std::size_t row) const {
+        assert(row < _filteredSignalIndices.size());
+        const std::size_t signalIndex = _filteredSignalIndices[row];
+        assert(signalIndex < _signals.size());
+        return _signals[signalIndex];
+    }
 
-    bool signalMatchesSearchString(const SignalData& signal) const;
+    [[nodiscard]] OptionsByCategory availableOptionsByCategory() const;
 
-    bool signalMatchesActiveFilters(const SignalData& signal) const;
+    [[nodiscard]] bool signalMatchesSearchString(const SignalData& signal) const;
 
-    bool loadMoreItems();
+    /// whether, in every category with selected filters, the signal has the value of one of them
+    [[nodiscard]] bool signalMatchesSelectedFilters(const SignalData& signal) const;
 
-    void buildIndex();
+    [[nodiscard]] std::optional<Filter> drawFilterCombosAndReturnClicked(const OptionsByCategory& options) const;
 
     [[nodiscard]] std::vector<SignalData> drawSignalSelector();
 

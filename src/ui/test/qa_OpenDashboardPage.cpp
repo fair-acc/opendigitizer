@@ -213,10 +213,10 @@ struct TestApp : public test::ImGuiTestApp {
                 chooseComboOption(ctx, OpenDashboardPage::kMatchModeComboId, components::detail::kMatchAllFiltersLabel);
                 expect(eq(formatShownDashboards(ctx), std::string("beta")));
 
-                ctx->ItemClick(std::format("{}/$$0/{}", OpenDashboardPage::kActiveFilterTagsId, components::detail::kRemoveFilterButtonIcon).c_str());
+                ctx->ItemClick(test::removableLabelRef(OpenDashboardPage::kActiveFilterTagsId, 0UZ).c_str());
                 expect(eq(gState->selection->_filters.size(), 1UZ)) << "only the clicked filter is removed";
                 expect(eq(formatShownDashboards(ctx), std::string("beta"))) << "the key-value filter is left";
-                ctx->ItemClick(std::format("{}/$$0/{}", OpenDashboardPage::kActiveFilterTagsId, components::detail::kRemoveFilterButtonIcon).c_str());
+                ctx->ItemClick(test::removableLabelRef(OpenDashboardPage::kActiveFilterTagsId, 0UZ).c_str());
                 expect(eq(formatShownDashboards(ctx), std::string("beta alpha gamma"))) << "no filter is left";
             };
 

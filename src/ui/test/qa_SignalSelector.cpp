@@ -54,7 +54,6 @@ std::string joinedSignalNames(const Signals& signals, NameOfSignal nameOfSignal)
     for (const auto& signal : signals) {
         names.push_back(nameOfSignal(signal));
     }
-    std::ranges::sort(names); // a search by category lists the signals grouped by category
     std::string joined;
     for (const std::string& name : names) {
         joined += std::format("{}{}", joined.empty() ? "" : " ", name);
@@ -63,7 +62,7 @@ std::string joinedSignalNames(const Signals& signals, NameOfSignal nameOfSignal)
 }
 
 std::string formatListedSignals() {
-    return joinedSignalNames(gState->selector->_filteredItems, [](const SignalData* signal) { return signal->signalName; });
+    return joinedSignalNames(std::views::iota(0UZ, gState->selector->_filteredSignalIndices.size()), [](std::size_t row) { return gState->selector->signalInRow(row).signalName; });
 }
 std::string formatAddedSignals() {
     return joinedSignalNames(gState->addedSignals, [](const SignalData& signal) { return signal.signalName; });
@@ -78,25 +77,25 @@ void waitForInitialSignalQuery(ImGuiTestContext* ctx) {
     test::waitUntil(ctx, "the selector's DNS request is answered", [isAnswered] { return isAnswered->load(); });
 }
 
+void replaceSignals(std::vector<SignalData> signals) {
+    SignalSelector& selector = *gState->selector;
+    selector._filteredSignalIndices.clear();
+    selector._signals      = std::move(signals);
+    selector._forceRefresh = true;
+}
+
 void createSelectorWithSignals(ImGuiTestContext* ctx, std::vector<SignalData> signals) {
     gState->addedSignals.clear();
     gState->selector = std::make_unique<SignalSelector>(gState->graphModel);
     waitForInitialSignalQuery(ctx);
-
-    SignalSelector& selector = *gState->selector;
-    for (SignalSelector::SignalsIndexMap* index : selector._categoryIndices) {
-        index->clear();
-    }
-    selector._signals = std::move(signals);
-    selector.buildIndex();
-    selector._forceRefresh = true;
+    replaceSignals(std::move(signals));
 }
 
 std::vector<SignalData> exampleSignals() {
     return {
+        makeSignal("cavityDevice", "cavity", "rf station", "sis18", "voltage"),
         makeSignal("dipoleDevice", "dipole", "ramped magnet", "sis18", "current"),
         makeSignal("quadrupoleDevice", "quadrupole", "focusing magnet", "sis100", "current"),
-        makeSignal("cavityDevice", "cavity", "rf station", "sis18", "voltage"),
         makeSignal("sourceDevice", "source", "ion source", "unilac", "voltage"),
     };
 }
@@ -143,7 +142,7 @@ struct TestApp : public test::ImGuiTestApp {
                 openSelectorAndUseContentsAsRef(ctx);
                 expect(eq(formatListedSignals(), entry.signal_name));
 
-                const std::string uri = gState->selector->_filteredItems.front()->uri();
+                const std::string uri = gState->selector->signalInRow(0UZ).uri();
                 for (const std::string& part : {entry.protocol, entry.hostname, std::to_string(entry.port), entry.service_name, entry.signal_name}) {
                     expect(uri.contains(part)) << uri << "contains" << part;
                 }
@@ -177,19 +176,19 @@ struct TestApp : public test::ImGuiTestApp {
                 chooseComboOption(ctx, SignalSelector::kDomainComboId, "sis18");
                 expect(eq(formatListedSignals(), std::string("cavity dipole")));
                 chooseComboOption(ctx, SignalSelector::kDomainComboId, "sis100");
-                expect(eq(formatListedSignals(), std::string("cavity dipole quadrupole"))) << "either accelerator";
+                expect(eq(formatListedSignals(), std::string("quadrupole cavity dipole"))) << "either accelerator, grouped by it in alphabetical order";
                 chooseComboOption(ctx, SignalSelector::kQuantityComboId, "current");
-                expect(eq(formatListedSignals(), std::string("dipole quadrupole"))) << "and the quantity";
+                expect(eq(formatListedSignals(), std::string("quadrupole dipole"))) << "and the quantity, still grouped by the accelerator";
                 ctx->ItemInputValue(SignalSelector::kTextFilterInputId, "ramped");
                 expect(eq(formatListedSignals(), std::string("dipole"))) << "and the text";
                 ctx->ItemInputValue(SignalSelector::kTextFilterInputId, "");
 
                 chooseComboOption(ctx, SignalSelector::kDomainComboId, "sis18");
                 expect(eq(formatListedSignals(), std::string("quadrupole"))) << "choosing an active label again clears it";
-                for (const char* label : {"sis100", "current"}) {
-                    ctx->ItemClick(label);
-                }
-                expect(gState->selector->_selectedFilters.labels.empty()) << "a click on a label removes it";
+                ctx->ItemClick(test::removableLabelRef(SignalSelector::kSelectedFiltersId, 0UZ).c_str());
+                expect(eq(formatListedSignals(), std::string("dipole quadrupole"))) << "a click on the label of the accelerator leaves the quantity";
+                ctx->ItemClick(test::removableLabelRef(SignalSelector::kSelectedFiltersId, 0UZ).c_str());
+                expect(gState->selector->_selectedFilters.empty());
                 expect(eq(formatListedSignals(), std::string(kAllExampleSignals)));
                 clickItemInFrontmostPopup(ctx, SignalSelector::kCloseButtonLabel);
                 waitUntilSelectorIsClosed(ctx);
@@ -211,6 +210,44 @@ struct TestApp : public test::ImGuiTestApp {
                 clickItemInFrontmostPopup(ctx, SignalSelector::kAddSignalButtonLabel);
                 waitUntilSelectorIsClosed(ctx);
                 expect(eq(formatAddedSignals(), std::string("dipole source")));
+            };
+
+            "Add Signal never adds a signal which was not selected, also when a search has shortened the list since"_test = [ctx] {
+                createSelectorWithSignals(ctx, exampleSignals());
+                openSelectorAndUseContentsAsRef(ctx);
+                ctx->ItemClick("**/dipoleDevice");
+                ctx->ItemInputValue(SignalSelector::kTextFilterInputId, "cavity");
+                expect(eq(formatListedSignals(), std::string("cavity"))) << fatal << "the selected signal is no longer listed";
+                clickItemInFrontmostPopup(ctx, SignalSelector::kAddSignalButtonLabel);
+                waitUntilSelectorIsClosed(ctx);
+                expect(gState->addedSignals.empty()) << "added:" << formatAddedSignals();
+            };
+
+            "a refresh keeps the filters which its signals still have, in the order in which they were chosen, and clears the others"_test = [ctx] {
+                using enum SignalSelector::Category;
+                using Filters = std::vector<SignalSelector::Filter>;
+                createSelectorWithSignals(ctx, exampleSignals());
+                openSelectorAndUseContentsAsRef(ctx);
+                chooseComboOption(ctx, SignalSelector::kQuantityComboId, "current");
+                chooseComboOption(ctx, SignalSelector::kDomainComboId, "sis18");
+                chooseComboOption(ctx, SignalSelector::kDomainComboId, "sis100");
+                const Filters& filters = gState->selector->_selectedFilters;
+                expect(std::ranges::equal(filters, Filters{{Quantity, "current"}, {Domain, "sis18"}, {Domain, "sis100"}})) << fatal << "in the order in which they were chosen";
+
+                replaceSignals({
+                    makeSignal("kickerDevice", "kicker", "fast magnet", "sis100", "voltage"),
+                    makeSignal("septumDevice", "septum", "extraction magnet", "sis100", "current"),
+                });
+                test::waitUntil(ctx, "the refreshed signals are listed", [] { return !gState->selector->_forceRefresh; });
+                expect(std::ranges::equal(filters, Filters{{Quantity, "current"}, {Domain, "sis100"}})) << "no signal is of sis18 any more";
+                expect(eq(formatListedSignals(), std::string("septum"))) << "the other filters still apply";
+
+                replaceSignals({makeSignal("cavityDevice", "cavity", "rf station", "sis18", "voltage")});
+                test::waitUntil(ctx, "the refreshed signals are listed", [] { return !gState->selector->_forceRefresh; });
+                expect(filters.empty());
+                expect(eq(formatListedSignals(), std::string("cavity"))) << "a filter does not come back with its option";
+                clickItemInFrontmostPopup(ctx, SignalSelector::kCloseButtonLabel);
+                waitUntilSelectorIsClosed(ctx);
             };
             gState->selector.reset();
         };

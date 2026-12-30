@@ -411,11 +411,11 @@ add_library(
   components/PopupMenu.hpp
   components/RadialMenu.cpp
   components/RadialMenu.hpp
+  components/RemovableLabels.hpp
   components/SaveToFile.cpp
   components/SaveToFile.hpp
   components/SearchAndFilterComponents.cpp
   components/SearchAndFilterComponents.hpp
-  components/SelectedLabelsView.hpp
   components/SheetPopup.cpp
   components/SheetPopup.hpp
   components/SliderAndSpinner.hpp
