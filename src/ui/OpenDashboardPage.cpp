@@ -154,11 +154,7 @@ constexpr const char* kIconFilter         = "\u{f0b0}";
 constexpr const char* kIconLoad           = "\u{f07c}";
 constexpr const char* kIconNewWindow      = "\u{f35d}";
 constexpr const char* kIconEmptyDashboard = "\u{f15b}";
-constexpr const char* kIconStar           = "\u{f005}";
-constexpr const char* kIconPlus           = "\u{f067}";
 constexpr const char* kIconArrowUp        = "\u{f062}";
-
-constexpr const char* kLastUsedText = "Last used";
 
 std::string formatDate(std::chrono::time_point<std::chrono::system_clock> date) {
     const std::chrono::year_month_day ymd{std::chrono::floor<std::chrono::days>(date)};
@@ -177,7 +173,7 @@ void wrapIfTooLarge(float nextItemWidth, float availableWidth = ImGui::GetConten
 
     imw::Disabled disabled(!enabled);
     ImGui::PushFont(LookAndFeel::instance().fontIcons, squareButtonSize.y / 2.f);
-    const bool pressed = button(kIconPlus, squareButtonSize);
+    const bool pressed = button(components::detail::kAddFilterButtonIcon, squareButtonSize);
     ImGui::PopFont();
     return pressed;
 }
@@ -189,7 +185,7 @@ void wrapIfTooLarge(float nextItemWidth, float availableWidth = ImGui::GetConten
     imw::StyleColor background(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_FrameBg));
     imw::StyleColor hoveredBackground(ImGuiCol_ButtonHovered, ImGui::GetStyleColorVec4(ImGuiCol_FrameBgHovered));
     imw::StyleColor activeBackground(ImGuiCol_ButtonActive, ImGui::GetStyleColorVec4(ImGuiCol_FrameBgActive));
-    return glyphButton(kIconStar, squareButtonSize, ImGui::GetStyleColorVec4(ImGuiCol_Text), isFavorite ? LookAndFeel::instance().fontIconsSolid : LookAndFeel::instance().fontIcons, squareButtonSize.y / 2.f);
+    return glyphButton(OpenDashboardPage::kFavoriteButtonIcon, squareButtonSize, ImGui::GetStyleColorVec4(ImGuiCol_Text), isFavorite ? LookAndFeel::instance().fontIconsSolid : LookAndFeel::instance().fontIcons, squareButtonSize.y / 2.f);
 }
 
 /// frame-height selectable with rounded corners, respecting the style options
@@ -216,11 +212,9 @@ void drawRowLabel(const char* label) {
 }
 
 [[nodiscard]] bool hoverRevealedTrashButton(bool revealed, ImVec2 size) {
-    constexpr const char* kIconTrash = "\u{f2ed}";
-
     imw::StyleFloatVar alpha(ImGuiStyleVar_Alpha, revealed ? ImGui::GetStyle().Alpha : 0.F);
     ImGui::PushFont(LookAndFeel::instance().fontIcons, size.y / 2.F);
-    const bool pressed = button(kIconTrash, size);
+    const bool pressed = button(OpenDashboardPage::kRemoveSourceButtonIcon, size);
     ImGui::PopFont();
     return pressed;
 }
@@ -277,7 +271,7 @@ bool DashboardFilter::matches(const DashboardDescription& dashboard) const {
 
 std::string DashboardFilter::label() const {
     return std::visit(gr::meta::overloaded{
-                          [](const FavoriteFilter& favoriteFilter) -> std::string { return favoriteFilter.shown == FavoritesFilter::ShowFavorited ? "favorited" : "not favorited"; },
+                          [](const FavoriteFilter& favoriteFilter) -> std::string { return favoriteFilter.shown == FavoritesFilter::ShowFavorited ? OpenDashboardPage::kFavoritedLabel : OpenDashboardPage::kNotFavoritedLabel; },
                           [](const BeforeFilter& beforeFilter) { return std::format("used before {}", formatDate(beforeFilter.date)); },
                           [](const AfterFilter& afterFilter) { return std::format("used after {}", formatDate(afterFilter.date)); },
                           [](const TagFilter& tagFilter) { return std::format("tag: {}", tagFilter.tag); },
@@ -401,7 +395,7 @@ void OpenDashboardPage::drawSaveAsDialog(Dashboard* optionalDashboard, Dashboard
         name        = desc->name;
         storageInfo = !desc->storageInfo->isInMemoryDashboardStorage() || _dashboardsCollection->sources().empty() ? desc->storageInfo : _dashboardsCollection->sources().front();
     }
-    ImGui::InputText("##name", &name);
+    ImGui::InputText(kSaveAsNameInputId, &name);
 
     ImGui::TextUnformatted("Source:");
     ImGui::SameLine();
@@ -493,15 +487,15 @@ void OpenDashboardPage::drawSourcesSection() {
     }
 
     if (!isFirstItem) {
-        wrapIfTooLarge(calcTextButtonSize("Add new source").x);
+        wrapIfTooLarge(calcTextButtonSize(kAddSourceButtonLabel).x);
     }
-    if (textButton("Add new source")) {
+    if (textButton(kAddSourceButtonLabel)) {
         ImGui::OpenPopup(kAddSourcePopupId);
     }
 }
 
 void OpenDashboardPage::drawDateFilter() {
-    if (const auto committed = _dateFilterRow.draw("dateFilterRow", kLastUsedText)) {
+    if (const auto committed = _dateFilterRow.draw(kDateFilterRowId, kLastUsedLabel)) {
         // only one Before and one After filter can be active at a time
         if (committed->direction == components::DateFilterRow::Direction::Before) {
             replaceFilter(BeforeFilter{committed->date});
@@ -513,7 +507,7 @@ void OpenDashboardPage::drawDateFilter() {
 
 void OpenDashboardPage::drawFavoritesFilter() {
     imw::Font        font(LookAndFeel::instance().fontSmall());
-    imw::ChangeStrId rowId("favoritesFilterRow");
+    imw::ChangeStrId rowId(kFavoritesFilterRowId);
 
     // the plus button is only enabled while pressing it would change the active filter
     if (drawPlusButton(hasActiveFavoritesFilter() != _pendingFavoritesFilter)) {
@@ -522,10 +516,10 @@ void OpenDashboardPage::drawFavoritesFilter() {
     }
     drawRowLabel("Items that are");
 
-    const auto favoritesFilterToString = [](FavoritesFilter filter) { return filter == FavoritesFilter::ShowFavorited ? "favorited" : "not favorited"; };
+    const auto favoritesFilterToString = [](FavoritesFilter filter) { return filter == FavoritesFilter::ShowFavorited ? kFavoritedLabel : kNotFavoritedLabel; };
 
-    ImGui::SetNextItemWidth(imw::calcComboSize("##favoritesFilterCombo", favoritesFilterToString(FavoritesFilter::ShowUnfavorited), ImGuiComboFlags_None).preferred.x);
-    if (auto comboBox = ComboBox{"##favoritesFilterCombo", favoritesFilterToString(_pendingFavoritesFilter), ImGuiComboFlags_None}) {
+    ImGui::SetNextItemWidth(imw::calcComboSize(kFavoritesFilterComboId, favoritesFilterToString(FavoritesFilter::ShowUnfavorited), ImGuiComboFlags_None).preferred.x);
+    if (auto comboBox = ComboBox{kFavoritesFilterComboId, favoritesFilterToString(_pendingFavoritesFilter), ImGuiComboFlags_None}) {
         if (selectable(favoritesFilterToString(FavoritesFilter::ShowFavorited))) {
             _pendingFavoritesFilter = FavoritesFilter::ShowFavorited;
         }
@@ -568,8 +562,8 @@ void OpenDashboardPage::drawViewOptionsSection() {
         }
     };
     drawModeSelectable("Table", ListViewMode::Table);
-    drawModeSelectable("File Tree", ListViewMode::FileTree);
-    drawModeSelectable("Custom Tree", ListViewMode::CustomTree);
+    drawModeSelectable(kFileTreeLabel, ListViewMode::FileTree);
+    drawModeSelectable(kCustomTreeLabel, ListViewMode::CustomTree);
     if (_viewMode == ListViewMode::CustomTree) {
         drawCustomTreeKeyInputs();
     }
@@ -577,7 +571,7 @@ void OpenDashboardPage::drawViewOptionsSection() {
 
 void OpenDashboardPage::drawCustomTreeKeyInputs() {
     ImGui::Indent();
-    _customTreeKeyEditor.draw("##customTreeKeys");
+    _customTreeKeyEditor.draw(kCustomTreeKeysId);
     ImGui::Unindent();
 
     if (auto nonEmptyKeys = _customTreeKeyEditor.nonEmptyEntries(); nonEmptyKeys != _customTreeKeys) {
@@ -588,7 +582,7 @@ void OpenDashboardPage::drawCustomTreeKeyInputs() {
 
 void OpenDashboardPage::drawActiveFilterTags() {
     const auto labels = _filters | std::views::transform(&DashboardFilter::label) | std::ranges::to<std::vector>();
-    if (const auto removedIndex = components::drawFilterTags("##dashboardFilterTags", labels); removedIndex.has_value()) {
+    if (const auto removedIndex = components::drawFilterTags(kActiveFilterTagsId, labels); removedIndex.has_value()) {
         _filters.erase(_filters.begin() + static_cast<std::ptrdiff_t>(*removedIndex));
         forceRecalculateSortingAndFilteringOfListModel();
     }
@@ -627,7 +621,7 @@ void OpenDashboardPage::drawSearchInput() {
         imw::Font font(LookAndFeel::instance().fontBig());
         return ImGui::GetFrameHeight();
     }();
-    const auto event = _searchInput.draw("##dashboardSearch", "Search dashboards...", sortingBySearch, compact ? toggleSize + ImGui::GetStyle().ItemSpacing.x : 0.f);
+    const auto event = _searchInput.draw(kSearchInputId, "Search dashboards...", sortingBySearch, compact ? toggleSize + ImGui::GetStyle().ItemSpacing.x : 0.f);
     if (compact) {
         ImGui::SameLine();
         imw::StyleColor shown(ImGuiCol_Button, ImGui::GetStyleColorVec4(_filtersShown ? ImGuiCol_ButtonActive : ImGuiCol_Button));
@@ -645,10 +639,10 @@ void OpenDashboardPage::drawSearchInput() {
 void OpenDashboardPage::drawSortByCombo(const char* rowLabel) {
     enum SortOptionIndex : std::size_t { mostRecentlyUsed, leastRecentlyUsed, byName, byNameReversed, bySource, bySourceReversed, byRelevance };
     const std::array<components::SortOption, 7> sortOptions{{
-        {"by most recently used"},
-        {"by least recently used"},
-        {"alphabetically by name"},
-        {"reverse alphabetically by name"},
+        {kSortByMostRecentlyUsedLabel},
+        {kSortByLeastRecentlyUsedLabel},
+        {kSortByNameLabel},
+        {kSortByNameReversedLabel},
         {"alphabetically by source URI"},
         {"reverse alphabetically by source URI"},
         {"by relevance of names to the search", !_searchInput.text.empty()},
@@ -665,7 +659,7 @@ void OpenDashboardPage::drawSortByCombo(const char* rowLabel) {
         }
     }
 
-    const auto chosen = components::drawSortByCombo("##sortByCombo", rowLabel, sortOptions, currentIndex);
+    const auto chosen = components::drawSortByCombo(kSortByComboId, rowLabel, sortOptions, currentIndex);
     if (!chosen.has_value()) {
         return;
     }
@@ -714,8 +708,8 @@ OpenDashboardPage::ViewResult OpenDashboardPage::drawDashboardTable(const Dashbo
     _scrollToSelected = false;
 
     const bool                         withSource                  = !(gAppState.compact && gAppState.portrait);
-    constexpr static auto              kColumnHeaderLabels         = std::to_array<std::string>({"", "", "Dashboard", "Source", kLastUsedText});
-    constexpr static auto              kColumnHeaderLabelsNoSource = std::to_array<std::string>({"", "", "Dashboard", kLastUsedText});
+    constexpr static auto              kColumnHeaderLabels         = std::to_array<std::string>({"", "", kNameColumnLabel, "Source", kLastUsedLabel});
+    constexpr static auto              kColumnHeaderLabelsNoSource = std::to_array<std::string>({"", "", kNameColumnLabel, kLastUsedLabel});
     const std::array                   fixedColumnWidths{starButtonWidth + 2.f * ImGui::GetStyle().CellPadding.x, previewWidth + 2.f * ImGui::GetStyle().CellPadding.x, 0.f, 0.f, 0.f};
     const std::span<const std::string> columns = withSource ? std::span<const std::string>(kColumnHeaderLabels) : std::span<const std::string>(kColumnHeaderLabelsNoSource);
 
@@ -946,7 +940,7 @@ OpenDashboardPage::ViewResult OpenDashboardPage::drawDashboardFileTree(ImVec2 si
 }
 
 void OpenDashboardPage::drawMatchAnyOrAllFiltersCombo() {
-    if (const auto matchAllFilters = components::drawMatchAnyOrAllFiltersCombo("##matchModeCombo", _requireAllFilters); matchAllFilters.has_value()) {
+    if (const auto matchAllFilters = components::drawMatchAnyOrAllFiltersCombo(kMatchModeComboId, _requireAllFilters); matchAllFilters.has_value()) {
         _requireAllFilters = *matchAllFilters;
         forceRecalculateSortingAndFilteringOfListModel();
     }
@@ -962,7 +956,7 @@ void OpenDashboardPage::drawViewOverlayButtons(ImVec2 viewTopLeft, ImVec2 viewSi
 
     float overlayWidth = squareButtonSize.x;
     if (_viewMode != ListViewMode::Table) {
-        overlayWidth += calcTextButtonSize("collapse all").x + calcTextButtonSize("expand all").x + 2.f * spacing;
+        overlayWidth += calcTextButtonSize(kCollapseAllButtonLabel).x + calcTextButtonSize(kExpandAllButtonLabel).x + 2.f * spacing;
     }
 
     const ImVec2 oldCursorScreenPosition = ImGui::GetCursorScreenPos();
@@ -974,11 +968,11 @@ void OpenDashboardPage::drawViewOverlayButtons(ImVec2 viewTopLeft, ImVec2 viewSi
     {
         imw::Child overlay("##viewOverlayButtons", ImVec2{overlayWidth, frameHeight}, 0, ImGuiWindowFlags_NoScrollbar);
         if (_viewMode != ListViewMode::Table) {
-            if (textButton("collapse all")) {
+            if (textButton(kCollapseAllButtonLabel)) {
                 _treeSetAllOpen = false;
             }
             ImGui::SameLine();
-            if (textButton("expand all")) {
+            if (textButton(kExpandAllButtonLabel)) {
                 _treeSetAllOpen = true;
             }
             ImGui::SameLine();
@@ -1103,18 +1097,18 @@ void OpenDashboardPage::drawCurrentDashboardPanel(Dashboard* optionalDashboard, 
         {
             imw::Disabled inMemoryDisabled(dashboardLoaded && optionalDashboard->description->storageInfo->isInMemoryDashboardStorage());
             ImGui::SetCursorScreenPos(buttonStart);
-            if (doIconButton("Save", kIconSave, buttonSize) && dashboardLoaded) {
+            if (doIconButton(kSaveButtonLabel, kIconSave, buttonSize) && dashboardLoaded) {
                 saveWithLiveLayout(*optionalDashboard, optionalDashboardPage);
             }
         }
 
         ImGui::SetCursorScreenPos(buttonStart + ImVec2{buttonSize.x + panelItemSpacing, 0});
-        if (doIconButton("Save as", kIconSaveAs, buttonSize)) {
+        if (doIconButton(kSaveAsButtonLabel, kIconSaveAs, buttonSize)) {
             ImGui::OpenPopup("saveAsDialog");
         }
 
         ImGui::SetCursorScreenPos(buttonStart + ImVec2{(buttonSize.x + panelItemSpacing) * 2.f, 0});
-        if (doIconButton("Close", kIconClose, buttonSize)) {
+        if (doIconButton(kCloseButtonLabel, kIconClose, buttonSize)) {
             requestCloseDashboard();
         }
     }
@@ -1142,7 +1136,7 @@ void OpenDashboardPage::draw(Dashboard* optionalDashboard, DashboardPage* option
 
     const bool  compact          = gAppState.compact;
     const bool  compactPortrait  = compact && gAppState.portrait;
-    const float sidebarWidth     = compact ? 0.f : std::max(components::DateFilterRow::rowWidth(kLastUsedText), std::min(ImGui::GetContentRegionAvail().x * sidebarRatio, sidebarMaxWidth));
+    const float sidebarWidth     = compact ? 0.f : std::max(components::DateFilterRow::rowWidth(kLastUsedLabel), std::min(ImGui::GetContentRegionAvail().x * sidebarRatio, sidebarMaxWidth));
     const float mainContentWidth = compact ? ImGui::GetContentRegionAvail().x : ImGui::GetContentRegionAvail().x - sidebarWidth - ImGui::GetStyle().ItemSpacing.x;
 
     if (compact && _filtersShown) {
@@ -1154,7 +1148,7 @@ void OpenDashboardPage::draw(Dashboard* optionalDashboard, DashboardPage* option
     std::shared_ptr<DashboardDescription> dashboardToLoad;
 
     {
-        imw::Child mainContent("##dashboardMainContent", ImVec2{mainContentWidth, 0.f}, 0, 0);
+        imw::Child mainContent(kMainContentId, ImVec2{mainContentWidth, 0.f}, 0, 0);
 
         {
             imw::Font font(LookAndFeel::instance().fontSmall());
@@ -1199,7 +1193,7 @@ void OpenDashboardPage::draw(Dashboard* optionalDashboard, DashboardPage* option
         const ImVec2 buttonSize{buttonHeight, buttonHeight};
         {
             imw::Disabled disabled(_selectedDashboard == nullptr);
-            if (doIconButton("Load", kIconLoad, buttonSize) && _selectedDashboard != nullptr) {
+            if (doIconButton(kLoadButtonLabel, kIconLoad, buttonSize) && _selectedDashboard != nullptr) {
                 // one interaction per frame: overriding dashboardToLoad is safe
                 dashboardToLoad = _selectedDashboard;
             }
@@ -1215,7 +1209,7 @@ void OpenDashboardPage::draw(Dashboard* optionalDashboard, DashboardPage* option
 #endif
         ImGui::SetCursorPos(ImGui::GetCursorPos() + ImVec2{std::max(0.f, ImGui::GetContentRegionAvail().x - openButtonsTotalWidth), 0});
 
-        if (doIconButton("Open empty dashboard", kIconEmptyDashboard, buttonSize)) {
+        if (doIconButton(kOpenEmptyDashboardButtonLabel, kIconEmptyDashboard, buttonSize)) {
             requestLoadDashboard(nullptr);
         }
         ImGui::SameLine();
@@ -1234,7 +1228,7 @@ void OpenDashboardPage::draw(Dashboard* optionalDashboard, DashboardPage* option
 
     if (!compact) {
         ImGui::SameLine();
-        imw::Child sidebar("##dashboardSidebar", ImVec2{0.f, 0.f}, 0, 0);
+        imw::Child sidebar(kSidebarId, ImVec2{0.f, 0.f}, 0, 0);
         drawFilterAndViewOptions();
     }
 
@@ -1269,7 +1263,7 @@ void OpenDashboardPage::drawAddSourcePopup() {
         if (ImGui::IsWindowAppearing()) {
             path = {};
         }
-        ImGui::InputText("##sourcePath", &path);
+        ImGui::InputText(kSourcePathInputId, &path);
 
 #ifdef __EMSCRIPTEN__
         // on emscripten we cannot use local sources

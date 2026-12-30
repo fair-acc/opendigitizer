@@ -118,6 +118,9 @@ struct ImGuiTestApp {
     /// waits for a popup; `itemRef` is relative to its window
     static void clickItemInFrontmostPopup(ImGuiTestContext* ctx, const char* itemRef);
 
+    /// `comboRef` is a path without wildcards: the test engine does not know the labels of combo boxes
+    static void chooseComboOption(ImGuiTestContext* ctx, const char* comboRef, const char* option);
+
     // for debugging
     static void printWindows();
 
@@ -148,6 +151,14 @@ inline void ImGuiTestApp::clickItemInFrontmostPopup(ImGuiTestContext* ctx, const
     ctx->SetRef(frontmostPopupId());
     ctx->ItemClick(itemRef);
     ctx->SetRef(previousRef);
+}
+
+inline void ImGuiTestApp::chooseComboOption(ImGuiTestContext* ctx, const char* comboRef, const char* option) {
+    const int numPopupsBefore = ImGui::GetCurrentContext()->OpenPopupStack.Size;
+    ctx->ItemClick(comboRef);
+    waitUntil(ctx, "the combo box is open", [numPopupsBefore] { return ImGui::GetCurrentContext()->OpenPopupStack.Size > numPopupsBefore; });
+    clickItemInFrontmostPopup(ctx, option);
+    waitUntil(ctx, "the combo box is closed", [numPopupsBefore] { return ImGui::GetCurrentContext()->OpenPopupStack.Size <= numPopupsBefore; });
 }
 
 /// resizes the SDL window to trigger also resizing of the main viewport and re-layout-ing of the UI

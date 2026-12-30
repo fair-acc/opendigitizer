@@ -19,12 +19,9 @@
 namespace gr::od::components {
 
 namespace {
-constexpr const char* kIconPlus   = "\u{f067}";
 constexpr const char* kIconSearch = "\u{f002}";
-constexpr const char* kIconClose  = "\u{f00d}";
 
-constexpr std::array  kFilterDateLabels     = {"Before", "After"};
-constexpr const char* kFilterDateComboLabel = "##filterDateDirection";
+constexpr std::array kFilterDateLabels = {DateFilterRow::kBeforeLabel, DateFilterRow::kAfterLabel};
 
 struct FilterTagBar {
     std::optional<std::size_t> _removed;
@@ -67,7 +64,7 @@ struct FilterTagBar {
         {
             imw::StyleNamedColor transparentButton(ImGuiCol_Button, ImU32{0});
             imw::Font            iconFont(LookAndFeel::instance().fontIconsSolid);
-            if (ImGui::Button(kIconClose)) {
+            if (ImGui::Button(detail::kRemoveFilterButtonIcon)) {
                 _removed = _currentTag;
             }
         }
@@ -94,7 +91,7 @@ struct FilterTagBar {
 };
 
 float calcFilterDateComboWidth() { //
-    return imw::calcComboSize(kFilterDateComboLabel, kFilterDateLabels[0], ImGuiComboFlags_WidthFitPreview).preferred.x;
+    return imw::calcComboSize(DateFilterRow::kDirectionComboId, kFilterDateLabels[0], ImGuiComboFlags_WidthFitPreview).preferred.x;
 }
 
 void drawVerticallyCenteredText(const char* label, float lineHeight) {
@@ -112,7 +109,7 @@ void drawVerticallyCenteredText(const char* label, float lineHeight) {
 
     imw::Disabled disabled(!enabled);
     ImGui::PushFont(LookAndFeel::instance().fontIcons, squareButtonSize.y / 2.f);
-    const bool pressed = button(kIconPlus, squareButtonSize);
+    const bool pressed = button(detail::kAddFilterButtonIcon, squareButtonSize);
     ImGui::PopFont();
     return pressed;
 }
@@ -132,7 +129,7 @@ std::optional<std::string> TagFilterRow::draw(const char* strId, const char* lab
     bool             addFilter = drawPlusButton(!pendingInput.empty());
     drawRowLabel(label);
     ImGui::SetNextItemWidth(std::max(ImGui::GetFontSize(), rowWidth - (ImGui::GetCursorPosX() - ImGui::GetCursorStartPos().x)));
-    addFilter |= ImGui::InputText("##tagFilterInput", &pendingInput, ImGuiInputTextFlags_EnterReturnsTrue);
+    addFilter |= ImGui::InputText(kInputId, &pendingInput, ImGuiInputTextFlags_EnterReturnsTrue);
 
     if (addFilter && !pendingInput.empty()) {
         return std::exchange(pendingInput, {});
@@ -154,7 +151,7 @@ std::optional<KeyValueFilterRow::Committed> KeyValueFilterRow::draw(const char* 
     bool addFilter = drawPlusButton(hasKey && !pendingValue.empty());
     drawRowLabel("Key: ");
     ImGui::SetNextItemWidth(inputWidth);
-    addFilter |= ImGui::InputText("##keyValueFilterKeyInput", &pendingKey, ImGuiInputTextFlags_EnterReturnsTrue);
+    addFilter |= ImGui::InputText(kKeyInputId, &pendingKey, ImGuiInputTextFlags_EnterReturnsTrue);
     {
         imw::StyleColor labelColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(hasKey ? ImGuiCol_Text : ImGuiCol_TextDisabled));
         drawRowLabel("Value: ");
@@ -162,7 +159,7 @@ std::optional<KeyValueFilterRow::Committed> KeyValueFilterRow::draw(const char* 
     {
         imw::Disabled disabled(!hasKey);
         ImGui::SetNextItemWidth(inputWidth);
-        addFilter |= ImGui::InputText("##keyValueFilterValueInput", &pendingValue, ImGuiInputTextFlags_EnterReturnsTrue);
+        addFilter |= ImGui::InputText(kValueInputId, &pendingValue, ImGuiInputTextFlags_EnterReturnsTrue);
     }
 
     if (addFilter && hasKey && !pendingValue.empty()) {
@@ -182,7 +179,7 @@ std::optional<DateFilterRow::Committed> DateFilterRow::draw(const char* strId, c
     drawRowLabel(rowLabel);
 
     ImGui::SetNextItemWidth(calcFilterDateComboWidth());
-    if (auto combo = ComboBox(kFilterDateComboLabel, kFilterDateLabels[static_cast<std::size_t>(std::to_underlying(pendingDirection))], 0)) {
+    if (auto combo = ComboBox(kDirectionComboId, kFilterDateLabels[static_cast<std::size_t>(std::to_underlying(pendingDirection))], 0)) {
         using enum Direction;
         if (selectable(kFilterDateLabels[std::to_underlying(Before)])) {
             pendingDirection = Before;
@@ -207,16 +204,13 @@ float DateFilterRow::rowWidth(const char* rowLabel) {
 }
 
 std::optional<bool> drawMatchAnyOrAllFiltersCombo(const char* strId, bool requiresAll) {
-    constexpr const char* kMatchAllLabel = "All filters";
-    constexpr const char* kMatchAnyLabel = "Any filter";
-
-    ImGui::SetNextItemWidth(imw::calcComboSize(strId, kMatchAllLabel, ImGuiComboFlags_None).preferred.x);
+    ImGui::SetNextItemWidth(imw::calcComboSize(strId, detail::kMatchAllFiltersLabel, ImGuiComboFlags_None).preferred.x);
     bool matchAllFilters = requiresAll;
-    if (auto combo = ComboBox(strId, matchAllFilters ? kMatchAllLabel : kMatchAnyLabel, ImGuiComboFlags_None)) {
-        if (selectable(kMatchAllLabel)) {
+    if (auto combo = ComboBox(strId, matchAllFilters ? detail::kMatchAllFiltersLabel : detail::kMatchAnyFilterLabel, ImGuiComboFlags_None)) {
+        if (selectable(detail::kMatchAllFiltersLabel)) {
             matchAllFilters = true;
         }
-        if (selectable(kMatchAnyLabel)) {
+        if (selectable(detail::kMatchAnyFilterLabel)) {
             matchAllFilters = false;
         }
     }
