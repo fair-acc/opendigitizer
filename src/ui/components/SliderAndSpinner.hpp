@@ -137,11 +137,19 @@ inline void onScrollWheel(auto&& apply) {
 
 [[nodiscard]] inline double limitSpinnerIncrementForRange(double range) { return (range > 0.0 && range < 1e10) ? range * 0.01 : 0.1; }
 
+namespace detail {
+inline constexpr const char* kMinimumSpinnerId = "min";
+inline constexpr const char* kMaximumSpinnerId = "max";
+
+[[nodiscard]] inline std::string decreaseLimitButtonLabel(std::string_view spinnerId) { return std::format("\u{f146}##{}_dec", spinnerId); }
+[[nodiscard]] inline std::string increaseLimitButtonLabel(std::string_view spinnerId) { return std::format("\u{f0fe}##{}_inc", spinnerId); }
+} // namespace detail
+
 template<typename TAssign>
 void drawLimitSpinner(const char* id, double value, double increment, TAssign&& assign) {
     const auto&       chartStyle = LookAndFeel::instance().chartStyle;
-    const std::string decId      = std::format("\uf146##{}_dec", id);
-    const std::string incId      = std::format("\uf0fe##{}_inc", id);
+    const std::string decId      = detail::decreaseLimitButtonLabel(id);
+    const std::string incId      = detail::increaseLimitButtonLabel(id);
     const std::string dragId     = std::format("##{}", id);
     {
         imw::Font iconFont(LookAndFeel::instance().fontIconsSolid);
@@ -174,14 +182,14 @@ template<typename TSetMin, typename TSetMax>
 void drawLimitSpinners(bool disabled, double minVal, double maxVal, TSetMin&& setMin, TSetMax&& setMax) {
     imw::Disabled disabledGuard(disabled);
     const double  increment = limitSpinnerIncrementForRange(std::abs(maxVal - minVal));
-    drawLimitSpinner("min", minVal, increment, setMin);
+    drawLimitSpinner(detail::kMinimumSpinnerId, minVal, increment, setMin);
     ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
     {
         imw::Font iconFont(LookAndFeel::instance().fontIconsSolid);
         ImGui::TextUnformatted("\uf061");
     }
     ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
-    drawLimitSpinner("max", maxVal, increment, setMax);
+    drawLimitSpinner(detail::kMaximumSpinnerId, maxVal, increment, setMax);
 }
 
 } // namespace gr::od

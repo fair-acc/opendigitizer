@@ -274,7 +274,7 @@ SliderAction sliderScalar(const char* label, const SliderScalarParameters& param
         imw::OverrideId        scope(id);
         SliderScalarParameters labelParameters = resolved;
         labelParameters.data                   = valueToDisplayForSlider(id, data);
-        if (sliderNumberLabelOrTextInput("##value", labelParameters, allowTyping, rightClicked)) {
+        if (sliderNumberLabelOrTextInput(detail::kSliderValueInputId, labelParameters, allowTyping, rightClicked)) {
             action = SliderAction::TypedInTextField;
         }
     }
