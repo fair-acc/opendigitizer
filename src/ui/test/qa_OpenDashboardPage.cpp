@@ -72,18 +72,6 @@ TestState* gState = nullptr;
 /// an icon button of the page is identified by its label, not its icon
 std::string iconButtonRef(std::string_view label) { return std::format("**/###{}", label); }
 
-/// the test engine takes a slash for a separator of IDs
-std::string escapeSlashes(std::string_view label) {
-    std::string escaped;
-    for (const char character : label) {
-        if (character == '/') {
-            escaped += '\\';
-        }
-        escaped += character;
-    }
-    return escaped;
-}
-
 /// @returns names of every dashboard joined by spaces, in the order they appear in the table
 std::string formatShownDashboards(ImGuiTestContext* ctx) {
     test::waitUntil(ctx, "every dashboard is filtered and sorted", [] { return gState->selection->_sortFilterModel.isComplete(); });
@@ -333,7 +321,7 @@ struct TestApp : public test::ImGuiTestApp {
                 waitUntilNoPopupIsOpen(ctx);
                 expect(formatShownDashboards(ctx).contains("delta")) << formatShownDashboards(ctx);
 
-                const std::string sourceId = escapeSlashes(secondSource);
+                const std::string sourceId = test::escapeSlashes(secondSource);
                 const std::string checkbox = std::format("{}/{}", sourceId, sourceId);
                 useSidebarAsRef(ctx);
                 ctx->ItemClick(checkbox.c_str());
@@ -374,7 +362,7 @@ struct TestApp : public test::ImGuiTestApp {
                 ctx->ItemClick(iconButtonRef(OpenDashboardPage::kSaveAsButtonLabel).c_str());
                 test::waitUntil(ctx, "a popup is open", [] { return frontmostPopupWindow() != nullptr; });
                 ctx->SetRef(frontmostPopupId());
-                ctx->ItemClick(escapeSlashes(gState->dashboardsPath()).c_str());
+                ctx->ItemClick(test::escapeSlashes(gState->dashboardsPath()).c_str());
                 ctx->ItemInputValue(OpenDashboardPage::kSaveAsNameInputId, "copied");
                 waitUntilNoPopupIsOpen(ctx);
                 expect(std::filesystem::exists(savedFile)) << savedFile.native();

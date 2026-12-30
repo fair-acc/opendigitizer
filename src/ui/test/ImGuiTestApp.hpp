@@ -140,6 +140,18 @@ bool waitUntil(ImGuiTestContext* ctx, std::string_view what, Condition&& conditi
     return !ctx->IsError();
 }
 
+/// the test engine takes a slash for a separator of IDs
+[[nodiscard]] inline std::string escapeSlashes(std::string_view label) {
+    std::string escaped;
+    for (const char character : label) {
+        if (character == '/') {
+            escaped += '\\';
+        }
+        escaped += character;
+    }
+    return escaped;
+}
+
 [[nodiscard]] inline std::string itemRefAtAnyDepth(std::string_view label) { return std::format("**/{}", label); }
 
 inline void ImGuiTestApp::clickItemInFrontmostPopup(ImGuiTestContext* ctx, const char* itemRef) {

@@ -265,66 +265,9 @@ int decimalPrecision(std::string_view value, TrailingZeros trailingZeros) {
 namespace {
 
 struct KeypadState {
-    static inline constexpr const char* kKeypadName          = "KeypadX";
-    static constexpr const char*        kDecrementButtonIcon = "\u{f146}";
-    static constexpr const char*        kIncrementButtonIcon = "\u{f0fe}";
     enum class ReturnState { None, Change, Accept, Discard };
 
-    enum class Button {
-        NoButton,
-        Period,
-        EScientific,
-        Sign,
-        AllClear,
-        Backspace,
-        Enter,
-        Escape,
-        Alt2nd,
-        AltInv,
-
-        POpen  = '(',
-        PClose = ')',
-
-        Add     = '+',
-        Sub     = '-',
-        Mul     = '*',
-        Div     = '/',
-        Button0 = '0',
-        Button1 = '1',
-        Button2 = '2',
-        Button3 = '3',
-        Button4 = '4',
-        Button5 = '5',
-        Button6 = '6',
-        Button7 = '7',
-        Button8 = '8',
-        Button9 = '9',
-
-        Percent,
-        Rcp,
-        Sqr,
-        Sqrt,
-        Cube,
-        CubeRoot,
-
-        Sin,
-        Cos,
-        Tan,
-        ASin,
-        ACos,
-        ATan,
-        Sinh,
-        Cosh,
-        Tanh,
-        ASinh,
-        ACosh,
-        ATanh,
-        Pow = '^',
-        Log,
-        Ln,
-        Pow10,
-        PowE
-    };
+    using Button = InputKeypad::Button;
 
     enum class LinePreference { SameLine, None };
 
@@ -340,68 +283,12 @@ struct KeypadState {
     std::string _editBuffer;
     std::any    _prevValue;
 
-    [[nodiscard]] consteval static const char* toString(Button button) noexcept {
-        using enum Button;
-        switch (button) {
-        case NoButton: return " ";
-        case Period: return ".";
-        case EScientific: return "EE";
-        case Sign: return "±";
-        case AllClear: return "AC";
-        case Backspace: return "<-";
-        case Enter: return "Enter";
-        case Escape: return "Esc";
-        case Alt2nd: return "2nd";
-        case AltInv: return "Inv";
-        case POpen: return "(";
-        case PClose: return ")";
-        case Add: return "+";
-        case Sub: return "-";
-        case Mul: return "*";
-        case Div: return "/";
-        case Button0: return "0";
-        case Button1: return "1";
-        case Button2: return "2";
-        case Button3: return "3";
-        case Button4: return "4";
-        case Button5: return "5";
-        case Button6: return "6";
-        case Button7: return "7";
-        case Button8: return "8";
-        case Button9: return "9";
-        case Percent: return "%";
-        case Rcp: return "1/x";
-        case Sqr: return "x²";
-        case Sqrt: return "²√";
-        case Cube: return "x³";
-        case CubeRoot: return "³√";
-        case Sin: return "sin";
-        case Cos: return "cos";
-        case Tan: return "tan";
-        case ASin: return "asin";
-        case ACos: return "acos";
-        case ATan: return "atan";
-        case Sinh: return "sinh";
-        case Cosh: return "cosh";
-        case Tanh: return "tanh";
-        case ASinh: return "asinh";
-        case ACosh: return "acosh";
-        case ATanh: return "atanh";
-        case Pow: return "^";
-        case Log: return "Log";
-        case Ln: return "Ln";
-        case Pow10: return "10^";
-        case PowE: return "e^";
-        default: std::unreachable();
-        }
-    }
-
     template<LinePreference SameLine, Button primaryButton, ImGuiKey... keyBinding>
     [[nodiscard]] Button static keypadButton(ImVec2 size, Button oldValue) {
         if constexpr (SameLine == LinePreference::SameLine) {
             ImGui::SameLine();
         }
-        return ImGui::Button(toString(primaryButton), size) || (ImGui::IsKeyPressed(keyBinding) || ...) ? primaryButton : oldValue;
+        return ImGui::Button(InputKeypad::labelForButton(primaryButton), size) || (ImGui::IsKeyPressed(keyBinding) || ...) ? primaryButton : oldValue;
     }
     template<LinePreference SameLine, Button primaryButton, Button secondaryButton, ImGuiKey... keyBinding>
     [[nodiscard]] static Button keypadButton(ImVec2 size, Button oldValue) noexcept {
@@ -409,7 +296,7 @@ struct KeypadState {
         if constexpr (SameLine == LinePreference::SameLine) {
             ImGui::SameLine();
         }
-        const bool buttonActivated = ImGui::Button(toString(primaryButton), size);
+        const bool buttonActivated = ImGui::Button(InputKeypad::labelForButton(primaryButton), size);
 
         if (constexpr auto keyList = std::array{keyBinding...}; ImGui::IsKeyPressed(keyList[0])) {
             return primaryButton;
@@ -478,8 +365,8 @@ struct KeypadState {
             }
             return pressed;
         };
-        result = changeButton(kDecrementButtonIcon, "Decrement", true) || result;
-        result = changeButton(kIncrementButtonIcon, "Increment", false) || result;
+        result = changeButton(InputKeypad::kDecrementButtonIcon, "Decrement", true) || result;
+        result = changeButton(InputKeypad::kIncrementButtonIcon, "Increment", false) || result;
 
         return result;
     }
@@ -521,7 +408,7 @@ struct KeypadState {
         float       buttonWidth = 0.f;
         if constexpr (hasChangeButtons) {
             imw::Font iconFont(LookAndFeel::instance().fontIconsSolid);
-            buttonWidth = imw::calcButtonSize(kDecrementButtonIcon).x;
+            buttonWidth = imw::calcButtonSize(InputKeypad::kDecrementButtonIcon).x;
         }
         const float spacing                     = ImGui::GetStyle().ItemSpacing.x;
         const float spaceAvailableBeforeButtons = std::max(1.f, totalWidth - (hasChangeButtons ? 2.f * (buttonWidth + spacing) : 0.f));
@@ -606,9 +493,9 @@ struct KeypadState {
         ImGui::SetNextWindowPos(mainViewPort.GetCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
 
         bool visible = _visible; // copy because BeginPopupModal set this to false when successful but needs to remain true until input is acknowledged
-        if (auto popup = imw::ModalPopup(kKeypadName, &visible, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoDecoration)) {
+        if (auto popup = imw::ModalPopup(InputKeypad::kPopupId, &visible, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoDecoration)) {
             ReturnState returnState = ReturnState::None;
-            if (auto keypadInput = imw::Child("drawKeypad Input", ImVec2{}, true, 0)) {
+            if (auto keypadInput = imw::Child(InputKeypad::kContentsId, ImVec2{}, true, 0)) {
                 const ImVec2 windowSize = ImGui::GetContentRegionAvail();
 
                 imw::StyleFloatVar style(ImGuiStyleVar_FrameRounding, LookAndFeel::instance().widget.keypadRounding);
@@ -631,7 +518,7 @@ struct KeypadState {
     [[nodiscard]] bool editImpl(const char* /* label */, EdTy* value) noexcept {
         if (ImGui::IsItemHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !ImGui::TempInputIsActive(ImGui::GetItemID())) {
             _visible = true;
-            ImGui::OpenPopup(kKeypadName);
+            ImGui::OpenPopup(InputKeypad::kPopupId);
             _prevValue.emplace<EdTy>(*value); // save for discard
             _editBuffer.clear();
             std::format_to(std::back_inserter(_editBuffer), "{}", *value);
@@ -673,7 +560,7 @@ struct KeypadState {
     [[nodiscard]] Button drawPortraitKeypad(std::string& valueLabel, const ImVec2& windowSize) const {
         constexpr float kRows = 8;
         constexpr float kCols = 5;
-        using enum Button;
+        using enum InputKeypad::Button;
         using enum LinePreference;
         const ImGuiStyle& style = ImGui::GetStyle();
         const float       nx    = floorf(windowSize.x / kCols) - .5f * kCols / (kCols - 1) * style.WindowPadding.x;
@@ -685,7 +572,7 @@ struct KeypadState {
             imw::Font font(LookAndFeel::instance().fontLarge());
             // the '-1' is to accommodate the 'Esc' button
             imw::ItemWidth itemWidth(buttonSize.x * (kCols - 1.f) + (kCols - 2.f) * style.WindowPadding.x);
-            if (ImGui::InputText("##hidden", &valueLabel, ImGuiInputTextFlags_CharsScientific)) {
+            if (ImGui::InputText(InputKeypad::kTextInputId, &valueLabel, ImGuiInputTextFlags_CharsScientific)) {
                 return NoButton;
             }
         }
@@ -799,7 +686,7 @@ struct KeypadState {
     [[nodiscard]] Button drawLandscapeKeypad(std::string& valueLabel, const ImVec2& windowSize) const {
         constexpr float kRows = 6;
         constexpr float kCols = 7;
-        using enum Button;
+        using enum InputKeypad::Button;
         using enum LinePreference;
         const ImGuiStyle& style = ImGui::GetStyle();
         const float       nx    = floorf(windowSize.x / kCols) - .5f * kCols / (kCols - 1) * style.WindowPadding.x;
@@ -811,7 +698,7 @@ struct KeypadState {
             imw::Font font(LookAndFeel::instance().fontLarge());
             // the '-2' is to accommodate the '<-' and 'Esc' button
             imw::ItemWidth itemWidth(buttonSize.x * (kCols - 2.f) + (kCols - 3.f) * style.WindowPadding.x);
-            if (ImGui::InputText("##hidden", &valueLabel, ImGuiInputTextFlags_CharsScientific)) {
+            if (ImGui::InputText(InputKeypad::kTextInputId, &valueLabel, ImGuiInputTextFlags_CharsScientific)) {
                 return NoButton;
             }
         }
@@ -927,7 +814,7 @@ struct KeypadState {
     }
 
     [[nodiscard]] ReturnState pressKey(const Button& key) {
-        using enum Button;
+        using enum InputKeypad::Button;
         const Token last = lastToken(_editBuffer);
 
         switch (key) {
