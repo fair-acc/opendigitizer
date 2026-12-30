@@ -167,11 +167,7 @@ void DockSpace::renderWindows(const Windows& windows, bool isEditable, ImVec2 pa
         };
         ImGui::SetNextWindowSizeConstraints(windowSizeMin, windowSizeMax);
 
-        ImGuiWindowFlags flags = ImGuiWindowFlags_NoCollapse;
-        if (window->wantsHorizontalScrollbar) {
-            flags |= ImGuiWindowFlags_HorizontalScrollbar;
-        }
-        imw::Window dock(window->name.data(), nullptr, flags);
+        imw::Window dock(window->name.data(), nullptr, ImGuiWindowFlags_NoCollapse);
 
         if (window->renderFunc) {
             window->renderFunc();

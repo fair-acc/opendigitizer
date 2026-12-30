@@ -319,7 +319,6 @@ struct DashboardStyle {
     float toolbarControlMinimumWidth     = 60.f;
     float toolbarControlSliderTrackWidth = 115.f;
     float newChartPopupWidth             = 300.f;
-    float newChartPopupMinWidth          = 200.f;
 
     GR_MAKE_REFLECTABLE(DashboardStyle, paneBackground, infoTextAlpha, layoutModePanelRounding, legendSwatchBorderThickness, legendSwatchRounding, statusDotUnlitAlpha, trafficLightRingThicknessEms);
 };

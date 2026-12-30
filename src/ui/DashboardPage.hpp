@@ -25,19 +25,17 @@ namespace gr::od {
 struct DashboardPage {
     using Mode = charts::ChartMode;
 
-    static constexpr const char* kAddChartPopupId                    = "New Chart";
-    static constexpr const char* kNewChartButtonIcon                 = "\u{f201}";
-    static constexpr const char* kEnterLayoutModeButtonIcon          = "\u{f248}";
-    static constexpr const char* kFinishLayoutModeButtonIcon         = "\u{f52b}";
-    static constexpr const char* kLockButtonIcon                     = "\u{f023}";
-    static constexpr const char* kRowLayoutButtonIcon                = "\u{f7a5}";
-    static constexpr const char* kColumnLayoutButtonIcon             = "\u{f7a4}";
-    static constexpr const char* kGridLayoutButtonIcon               = "\u{f58d}";
-    static constexpr const char* kFreeLayoutButtonIcon               = "\u{f248}";
-    static constexpr const char* kConfirmLockButtonLabel             = "Lock dashboard";
-    static constexpr const char* kEnterViewOnlyModePopupId           = "Set dashboard to locked mode?##lockMode";
-    static constexpr const char* kChangeLabelPopupId                 = "##Change property control window label";
-    static constexpr const char* kPropertyControlWindowContextMenuId = "propertyControlWindowContextMenu";
+    static constexpr const char* kAddChartPopupId            = "New Chart";
+    static constexpr const char* kNewChartButtonIcon         = "\u{f201}";
+    static constexpr const char* kEnterLayoutModeButtonIcon  = "\u{f248}";
+    static constexpr const char* kFinishLayoutModeButtonIcon = "\u{f52b}";
+    static constexpr const char* kLockButtonIcon             = "\u{f023}";
+    static constexpr const char* kRowLayoutButtonIcon        = "\u{f7a5}";
+    static constexpr const char* kColumnLayoutButtonIcon     = "\u{f7a4}";
+    static constexpr const char* kGridLayoutButtonIcon       = "\u{f58d}";
+    static constexpr const char* kFreeLayoutButtonIcon       = "\u{f248}";
+    static constexpr const char* kConfirmLockButtonLabel     = "Lock dashboard";
+    static constexpr const char* kEnterViewOnlyModePopupId   = "Set dashboard to locked mode?##lockMode";
     static constexpr ImRect      kNoBarDrawn{FLT_MAX, FLT_MAX, -FLT_MAX, -FLT_MAX};
 
     // source blocks added, until their plot sinks exist
@@ -50,22 +48,6 @@ struct DashboardPage {
         bool        shouldOpenEnterViewOnlyModeModal = false;
         bool        shouldOpenNewPlotModal           = false;
         std::string sinkForNewPlot;
-    };
-
-    enum class PropertyControlWindowContextMenuAction {
-        None,
-        OpenChangeLabelPopup,
-    };
-
-    struct PropertyControlWindowsDrawParams {
-        std::size_t               windowId;
-        std::vector<std::size_t>& removeList;
-    };
-
-    struct AddPropertyControlWindowsParams {
-        DockSpace::Windows&                                         output;
-        std::function<void(PropertyControlWindowContextMenuAction)> onContextMenuAction;
-        std::vector<std::size_t>&                                   removeList;
     };
 
     std::function<void()>     _requestViewOnlyMode;
@@ -88,8 +70,6 @@ struct DashboardPage {
     Dashboard* _dashboard = nullptr;
 
     std::string _sinkForNewPlot;
-
-    std::size_t _propertyControlWindowID;
 
     DashboardPage();
     ~DashboardPage();
@@ -115,13 +95,7 @@ struct DashboardPage {
     void drawToolbarLayoutButtons(float plotButtonSize) noexcept;
     void addSinkForRemoteSource(const SignalData& selectedRemoteSignal, const std::string& sourceUniqueName, const std::string& remoteSourceType);
 
-    [[nodiscard]] LegendItemClickResult drawChartsLegendAndEditPane(Mode mode, std::vector<std::size_t>& windowRemoveList);
-
-    void addPropertyControlWindows(const AddPropertyControlWindowsParams& params);
-    void drawChangeLabelPopup();
-
-    [[nodiscard]] PropertyControlWindowContextMenuAction drawPropertyControlWindow(const PropertyControlWindowsDrawParams& params);
-    [[nodiscard]] PropertyControlWindowContextMenuAction drawPropertyControlWindowContextMenu(const PropertyControlWindowsDrawParams& params);
+    [[nodiscard]] LegendItemClickResult drawChartsLegendAndEditPane(Mode mode);
 
     void draw(Mode mode = Mode::View) noexcept;
     void addSelectedRemoteSignal(const SignalData& selectedRemoteSignal) noexcept;

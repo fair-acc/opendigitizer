@@ -174,7 +174,6 @@ cmrc_add_resource_library(
   assets/sampleDashboards/dashboard.grc
   assets/sampleDashboards/ExtendedDemoDashboard.grc
   assets/sampleDashboards/SynthesizerDemoDashboard.grc
-  assets/sampleDashboards/PropertyControlDashboard.grc
   assets/sampleDashboards/DemoDashboard.grc
   assets/sampleDashboards/FMRadio.grc
   assets/sampleDashboards/FeedbackLoops.grc

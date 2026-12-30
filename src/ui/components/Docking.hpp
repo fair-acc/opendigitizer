@@ -99,8 +99,6 @@ struct DockSpace::Window {
     /// only at startup, from the "rect" field of the dashboard yaml's plots
     std::optional<FreeGeometry> freeLayoutPosition;
 
-    bool wantsHorizontalScrollbar = false;
-
     explicit Window(const std::string& n) : name(n) {}
 };
 

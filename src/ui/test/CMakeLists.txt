@@ -287,7 +287,6 @@ if(ENABLE_IMGUI_TEST_ENGINE)
     DemoDashboard
     ExtendedDemoDashboard
     UIControlledSines
-    PropertyControlDashboard
     SpectrumRangeDemo
     FMRadio
     BlockOutlines

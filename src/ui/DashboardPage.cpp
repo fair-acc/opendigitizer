@@ -13,8 +13,6 @@
 #include "common/Imw.hpp"
 #include "common/LookAndFeel.hpp"
 
-#include "components/ChoiceMenu.hpp"
-#include "components/Dialog.hpp"
 #include "components/ImGuiNotify.hpp"
 #include "components/Splitter.hpp"
 #include "components/StyledWidgets.hpp"
@@ -69,78 +67,6 @@ DashboardPage::DashboardPage() {
 }
 
 DashboardPage::~DashboardPage() { charts::SinkRegistry::instance().removeListener(this); }
-
-DashboardPage::PropertyControlWindowContextMenuAction DashboardPage::drawPropertyControlWindowContextMenu(const PropertyControlWindowsDrawParams& params) {
-    auto action = PropertyControlWindowContextMenuAction::None;
-    if (auto contextMenu = ChoiceMenu(kPropertyControlWindowContextMenuId, ChoiceMenuFlags::WantsExclusiveFocus)) {
-        namespace menu_icons = charts::menu_icons;
-        if (choiceMenuAction("Remove", {.icon = menu_icons::kRemove})) {
-            params.removeList.push_back(params.windowId);
-        }
-        setItemTooltip("Removes the window");
-        if (choiceMenuAction("Change Label", {.icon = menu_icons::kFormat})) {
-            this->_propertyControlWindowID = params.windowId;
-            action                         = PropertyControlWindowContextMenuAction::OpenChangeLabelPopup;
-        }
-    }
-    return action;
-}
-
-DashboardPage::PropertyControlWindowContextMenuAction DashboardPage::drawPropertyControlWindow(const PropertyControlWindowsDrawParams& params) {
-    const auto windowRect       = ImGui::GetCurrentWindow()->WorkRect;
-    const bool isHoveringWindow = ImGui::IsMouseHoveringRect(windowRect.Min, windowRect.Max);
-    const bool isRightClicked   = ImGui::IsMouseClicked(ImGuiMouseButton_Right);
-
-    if (isHoveringWindow && isRightClicked) {
-        ImGui::OpenPopup(kPropertyControlWindowContextMenuId);
-    }
-
-    return this->drawPropertyControlWindowContextMenu(params);
-}
-
-void DashboardPage::addPropertyControlWindows(const AddPropertyControlWindowsParams& params) {
-    for (auto& [id, controlWindow] : _dashboard->propertyControlWindows) {
-        params.output.emplace_back(controlWindow.window);
-
-        auto*      existingWindow                      = ImGui::FindWindowByName(controlWindow.window->name.c_str());
-        const bool docked                              = existingWindow ? existingWindow->DockIsActive : false;
-        controlWindow.window->wantsHorizontalScrollbar = docked;
-
-        auto  onContextMenuAction        = params.onContextMenuAction;
-        auto& removeList                 = params.removeList;
-        controlWindow.window->renderFunc = [this, id, onContextMenuAction, &removeList] {
-            auto action = this->drawPropertyControlWindow({
-                .windowId   = id,
-                .removeList = removeList,
-            });
-            if (action != PropertyControlWindowContextMenuAction::None) {
-                onContextMenuAction(action);
-            }
-        };
-    }
-}
-
-void DashboardPage::drawChangeLabelPopup() {
-    auto selectedWindowIter = _dashboard->propertyControlWindows.find(_propertyControlWindowID);
-    if (selectedWindowIter == std::end(_dashboard->propertyControlWindows)) {
-        return;
-    }
-
-    imw::StyleVar minSize(ImGuiStyleVar_WindowMinSize, ImVec2{LookAndFeel::instance().dashboardStyle.newChartPopupMinWidth, ImGui::GetFrameHeight()});
-    if (auto popup = Popup(kChangeLabelPopupId, PopupOptions{.flags = PopupFlags::WantsExclusiveFocus | PopupFlags::Modal, .desktopWindowFlags = ImGuiWindowFlags_None})) {
-        constexpr int kNumColumns = 2;
-        if (auto table = imw::Table("labelTable", kNumColumns, ImGuiTableFlags_SizingFixedFit, ImVec2(0, 0), 0.0f)) {
-            ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed);
-            ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthStretch);
-            ImGui::TableNextRow();
-            ImGui::TableSetColumnIndex(0);
-            ImGui::TextUnformatted("label:");
-            ImGui::TableSetColumnIndex(1);
-            ImGui::InputText("##Change label", &selectedWindowIter->second.label);
-        }
-        std::ignore = components::dialogButtons();
-    }
-}
 
 void DashboardPage::drawToolbarLayoutButtons(float plotButtonSize) noexcept {
     using enum DockingLayoutType;
@@ -297,7 +223,7 @@ void DashboardPage::drawBarTrailing(Mode mode, std::span<const BarButton> button
     }
 }
 
-DashboardPage::LegendItemClickResult DashboardPage::drawChartsLegendAndEditPane(Mode mode, std::vector<std::size_t>& windowRemoveList) {
+DashboardPage::LegendItemClickResult DashboardPage::drawChartsLegendAndEditPane(Mode mode) {
     const float splitterWidth     = LookAndFeel::instance().widget.splitterWidth;
     const float halfSplitterWidth = splitterWidth / 2.f;
 
@@ -313,20 +239,12 @@ DashboardPage::LegendItemClickResult DashboardPage::drawChartsLegendAndEditPane(
     ImGui::SetCursorPosY(top);
 
     LegendItemClickResult legendClickResult;
-    auto                  contextMenuAction = PropertyControlWindowContextMenuAction::None;
-    const float           plotButtonSize    = LookAndFeel::instance().mainWindowIconButtonSize();
+    const float           plotButtonSize = LookAndFeel::instance().mainWindowIconButtonSize();
 
     DashboardView::Options options;
     options.size = horizontalSplit ? ImVec2(size.x * (1.f - ratio) - halfSplitterWidth, size.y) : ImVec2(size.x, size.y * (1.f - ratio) - halfSplitterWidth);
     if (mode != Mode::View) {
-        options.barLeading     = [&] { drawBarLeading(legendClickResult); };
-        options.addDockWindows = [&](DockSpace::Windows& windows) {
-            addPropertyControlWindows({
-                .output              = windows,
-                .onContextMenuAction = [&contextMenuAction](PropertyControlWindowContextMenuAction action) { contextMenuAction = action; },
-                .removeList          = windowRemoveList,
-            });
-        };
+        options.barLeading = [&] { drawBarLeading(legendClickResult); };
     }
     if (mode == Mode::Layout) {
         options.barCentre = [&] { drawToolbarLayoutButtons(plotButtonSize); };
@@ -366,12 +284,6 @@ DashboardPage::LegendItemClickResult DashboardPage::drawChartsLegendAndEditPane(
         }
     }
 
-    switch (contextMenuAction) {
-    case PropertyControlWindowContextMenuAction::None: break;
-    case PropertyControlWindowContextMenuAction::OpenChangeLabelPopup: ImGui::OpenPopup(kChangeLabelPopupId); break;
-    }
-    drawChangeLabelPopup();
-
     if (!legendClickResult.sinkForNewPlot.empty()) {
         _sinkForNewPlot = legendClickResult.sinkForNewPlot;
     }
@@ -388,9 +300,7 @@ DashboardPage::LegendItemClickResult DashboardPage::drawChartsLegendAndEditPane(
 }
 
 void DashboardPage::draw(Mode mode) noexcept {
-    std::vector<std::size_t> windowRemoveList; // queue removal of windows here, submitted at end of draw()
-
-    const auto legendClickResult = this->drawChartsLegendAndEditPane(mode, windowRemoveList);
+    const auto legendClickResult = this->drawChartsLegendAndEditPane(mode);
 
     if (legendClickResult.shouldOpenNewPlotModal) {
         ImGui::OpenPopup(kAddChartPopupId);
@@ -406,10 +316,6 @@ void DashboardPage::draw(Mode mode) noexcept {
             this->_requestViewOnlyMode();
         }
         endPopup();
-    }
-
-    for (std::size_t id : windowRemoveList) {
-        _dashboard->propertyControlWindows.erase(id);
     }
 }
 
