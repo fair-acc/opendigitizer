@@ -106,6 +106,12 @@ struct SignalData {
 };
 
 struct SignalSelector {
+    static constexpr const char* kTextFilterInputId    = "##textFilter";
+    static constexpr const char* kDomainComboId        = "##comboDomain";
+    static constexpr const char* kQuantityComboId      = "##comboQuantity";
+    static constexpr const char* kAddSignalButtonLabel = "Add Signal";
+    static constexpr const char* kCloseButtonLabel     = "Close";
+
     using SignalsIndexMap = std::map<std::string, std::vector<SignalData*>>;
 
     enum class Category { Domain = 0, DeviceType = 1, DaqM = 2, Status = 3, Quantity = 4 };

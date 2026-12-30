@@ -16,11 +16,6 @@ using namespace std::string_literals;
 
 namespace gr::od {
 
-namespace {
-constexpr const char* kAddSignalButtonLabel = "Add Signal";
-constexpr const char* kCloseButtonLabel     = "Close";
-} // namespace
-
 void QueryFilters::draw() {
     std::optional<std::size_t> removed;
     for (std::size_t index = 0UZ; index < elements.size(); ++index) {
@@ -237,7 +232,7 @@ std::vector<SignalData> SignalSelector::drawSignalSelector() {
 
     ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
 
-    ImGui::InputText("##textFilter", &_shownSearchString);
+    ImGui::InputText(kTextFilterInputId, &_shownSearchString);
     if (_shownSearchString != _searchString) {
         filtersChanged = true;
     }
@@ -354,11 +349,11 @@ void SignalSelector::buildIndex() {
     };
 
     _filterCombos.combos = {
-        {"##comboDomain", "Domain", colorForCategory(+Category::Domain), itemsForIndex(Category::Domain)},                //
+        {kDomainComboId, "Domain", colorForCategory(+Category::Domain), itemsForIndex(Category::Domain)},                 //
         {"##comboDeviceType", "Dev. type", colorForCategory(+Category::DeviceType), itemsForIndex(Category::DeviceType)}, //
         {"##comboDAQ", "DAQ-M.", colorForCategory(+Category::DaqM), {}},                                                  //
         {"##comboStatus", "Status", colorForCategory(+Category::Status), {}},                                             //
-        {"##comboQuantity", "Quantity", colorForCategory(+Category::Quantity), itemsForIndex(Category::Quantity)}         //
+        {kQuantityComboId, "Quantity", colorForCategory(+Category::Quantity), itemsForIndex(Category::Quantity)}          //
     };
 }
 
