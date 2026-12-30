@@ -1162,8 +1162,13 @@ inline void iconText(const char* glyph, const char* text) {
 
 } // namespace menu_icons
 
+namespace detail {
+inline constexpr const char* kDuplicateChartMenuItemLabel = "Duplicate";
+inline constexpr const char* kRemoveChartMenuItemLabel    = "Remove";
+} // namespace detail
+
 inline void drawDuplicateChartMenuItem(std::string_view uniqueName) {
-    if (choiceMenuAction("Duplicate", {.icon = menu_icons::kDuplicate})) {
+    if (choiceMenuAction(detail::kDuplicateChartMenuItemLabel, {.icon = menu_icons::kDuplicate})) {
         if (gChartRequests && gChartRequests->duplicate) {
             gChartRequests->duplicate(uniqueName);
         }
@@ -1171,7 +1176,7 @@ inline void drawDuplicateChartMenuItem(std::string_view uniqueName) {
 }
 
 inline void drawRemoveChartMenuItem(std::string_view uniqueName) {
-    if (choiceMenuAction("Remove", {.icon = menu_icons::kRemove})) {
+    if (choiceMenuAction(detail::kRemoveChartMenuItemLabel, {.icon = menu_icons::kRemove})) {
         if (gChartRequests && gChartRequests->remove) {
             gChartRequests->remove(uniqueName);
         }

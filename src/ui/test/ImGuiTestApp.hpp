@@ -115,6 +115,9 @@ struct ImGuiTestApp {
         return window != nullptr ? window->ID : 0;
     }
 
+    /// waits for a popup; `itemRef` is relative to its window
+    static void clickItemInFrontmostPopup(ImGuiTestContext* ctx, const char* itemRef);
+
     // for debugging
     static void printWindows();
 
@@ -132,6 +135,19 @@ bool waitUntil(ImGuiTestContext* ctx, std::string_view what, Condition&& conditi
         ctx->Yield();
     }
     return !ctx->IsError();
+}
+
+[[nodiscard]] inline std::string itemRefAtAnyDepth(std::string_view label) { return std::format("**/{}", label); }
+
+inline void ImGuiTestApp::clickItemInFrontmostPopup(ImGuiTestContext* ctx, const char* itemRef) {
+    waitUntil(ctx, "a popup is shown", [] {
+        const ImGuiWindow* popup = frontmostPopupWindow();
+        return popup != nullptr && popup->Active && !popup->Hidden;
+    });
+    const ImGuiTestRef previousRef = ctx->GetRef();
+    ctx->SetRef(frontmostPopupId());
+    ctx->ItemClick(itemRef);
+    ctx->SetRef(previousRef);
 }
 
 /// resizes the SDL window to trigger also resizing of the main viewport and re-layout-ing of the UI

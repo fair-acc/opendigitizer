@@ -21,6 +21,7 @@
 #include <cmath>
 #include <format>
 #include <functional>
+#include <map>
 #include <memory>
 #include <print>
 #include <source_location>
@@ -76,6 +77,33 @@ inline std::vector<const ImGuiWindow*> chartWindows(const Dashboard& dashboard) 
         }
     }
     return windows;
+}
+
+using RectsByChartName = std::map<std::string, ImRect, std::less<>>;
+
+inline RectsByChartName chartRects(const Dashboard& dashboard) {
+    RectsByChartName rects;
+    for (const ImGuiWindow* window : chartWindows(dashboard)) {
+        if (window != nullptr && window->Active) {
+            rects.emplace(window->Name, ImRect(window->Pos, window->Pos + window->Size));
+        }
+    }
+    return rects;
+}
+
+inline bool rectsApproxEqual(const ImRect& left, const ImRect& right) {
+    constexpr float kTolerance = 2.f; // docking splits land on whole pixels
+    const auto      isNear     = [](ImVec2 a, ImVec2 b) { return std::abs(a.x - b.x) <= kTolerance && std::abs(a.y - b.y) <= kTolerance; };
+    return isNear(left.Min, right.Min) && isNear(left.Max, right.Max);
+}
+
+inline void expectChartsAreBackInPlace(const RectsByChartName& chartRectsBefore, const RectsByChartName& expectedCurrentPositions) {
+    using namespace boost::ut;
+    for (const auto& [chartName, rect] : chartRectsBefore) {
+        const auto found = expectedCurrentPositions.find(chartName);
+        expect(found != expectedCurrentPositions.end()) << fatal << chartName << " is shown";
+        expect(rectsApproxEqual(rect, found->second)) << std::format("'{}' is back at {}: {}", chartName, formatImRect(rect), formatImRect(found->second));
+    }
 }
 
 inline void waitForStableCharts(ImGuiTestContext* ctx, const Dashboard& dashboard) {

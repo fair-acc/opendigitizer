@@ -145,19 +145,19 @@ void DashboardPage::drawChangeLabelPopup() {
 void DashboardPage::drawToolbarLayoutButtons(float plotButtonSize) noexcept {
     using enum DockingLayoutType;
     imw::Group layout;
-    if (barControl(plotButtonSize, [&] { return plotSquareIconButton("\u{F7A5}", "change to the horizontal layout", plotButtonSize); })) {
+    if (barControl(plotButtonSize, [&] { return plotSquareIconButton(kRowLayoutButtonIcon, "change to the horizontal layout", plotButtonSize); })) {
         _dashboard->layoutType = Row;
     }
     ImGui::SameLine();
-    if (barControl(plotButtonSize, [&] { return plotSquareIconButton("\u{F7A4}", "change to the vertical layout", plotButtonSize); })) {
+    if (barControl(plotButtonSize, [&] { return plotSquareIconButton(kColumnLayoutButtonIcon, "change to the vertical layout", plotButtonSize); })) {
         _dashboard->layoutType = Column;
     }
     ImGui::SameLine();
-    if (barControl(plotButtonSize, [&] { return plotSquareIconButton("\u{F58D}", "change to the grid layout", plotButtonSize); })) {
+    if (barControl(plotButtonSize, [&] { return plotSquareIconButton(kGridLayoutButtonIcon, "change to the grid layout", plotButtonSize); })) {
         _dashboard->layoutType = Grid;
     }
     ImGui::SameLine();
-    if (barControl(plotButtonSize, [&] { return plotSquareIconButton("\u{F248}", "change to the free layout", plotButtonSize); })) {
+    if (barControl(plotButtonSize, [&] { return plotSquareIconButton(kFreeLayoutButtonIcon, "change to the free layout", plotButtonSize); })) {
         _dashboard->layoutType = Free;
     }
     ImGui::SameLine();
@@ -243,14 +243,14 @@ std::vector<DashboardPage::BarButton> DashboardPage::barTrailingButtons(Mode mod
     std::vector<BarButton> buttons;
 
     if (mode == Mode::Interaction) {
-        buttons.emplace_back("\u{F248}", "Enter layout mode", [this] {
+        buttons.emplace_back(kEnterLayoutModeButtonIcon, "Enter layout mode", [this] {
             if (this->_requestSetLayoutMode) {
                 this->_requestSetLayoutMode(true);
             }
         });
-        buttons.emplace_back("\u{F023}", "Lock the dashboard", [&clickResult] { clickResult.shouldOpenEnterViewOnlyModeModal = true; });
+        buttons.emplace_back(kLockButtonIcon, "Lock the dashboard", [&clickResult] { clickResult.shouldOpenEnterViewOnlyModeModal = true; });
     } else if (mode == Mode::Layout) {
-        buttons.emplace_back("\u{F52B}", "Finish layouting", [this] {
+        buttons.emplace_back(kFinishLayoutModeButtonIcon, "Finish layouting", [this] {
             if (this->_requestSetLayoutMode) {
                 this->_requestSetLayoutMode(false);
             }
@@ -401,7 +401,7 @@ void DashboardPage::draw(Mode mode) noexcept {
         ImGui::OpenPopup(kEnterViewOnlyModePopupId);
     }
     using namespace components;
-    if (const auto popup = beginYesNoPopup(kEnterViewOnlyModePopupId, {.yesText = "Lock dashboard"}); isPopupOpen(popup)) {
+    if (const auto popup = beginYesNoPopup(kEnterViewOnlyModePopupId, {.yesText = kConfirmLockButtonLabel}); isPopupOpen(popup)) {
         if (isPopupConfirmed(popup) && this->_requestViewOnlyMode) {
             this->_requestViewOnlyMode();
         }

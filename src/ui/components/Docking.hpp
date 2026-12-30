@@ -16,6 +16,10 @@
 
 namespace gr::od {
 
+namespace detail {
+inline constexpr const char* kWindowDragButtonId = "windowDragButton";
+} // namespace detail
+
 enum class DockingLayoutType { Row, Column, Grid, Free };
 
 struct LayoutRect { // fractions of the layout area, in [0, 1]

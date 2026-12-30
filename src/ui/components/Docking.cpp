@@ -214,7 +214,7 @@ void DockSpace::drawEditableWindowDragArea() {
     if (GImGui->DragDropActive && !GImGui->DragDropPayload.IsDataType(IMGUI_PAYLOAD_TYPE_WINDOW)) {
         buttonFlags |= ImGuiButtonFlags_PressedOnDragDropHold;
     }
-    const bool     pressed        = ImGui::InvisibleButton("windowDragButton", dragArea.GetSize(), buttonFlags);
+    const bool     pressed        = ImGui::InvisibleButton(detail::kWindowDragButtonId, dragArea.GetSize(), buttonFlags);
     const bool     held           = ImGui::IsItemActive();
     const bool     hovered        = ImGui::IsItemHovered();
     const bool     isFloating     = !currentWindow->DockIsActive;

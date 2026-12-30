@@ -27,6 +27,14 @@ struct DashboardPage {
 
     static constexpr const char* kAddChartPopupId                    = "New Chart";
     static constexpr const char* kNewChartButtonIcon                 = "\u{f201}";
+    static constexpr const char* kEnterLayoutModeButtonIcon          = "\u{f248}";
+    static constexpr const char* kFinishLayoutModeButtonIcon         = "\u{f52b}";
+    static constexpr const char* kLockButtonIcon                     = "\u{f023}";
+    static constexpr const char* kRowLayoutButtonIcon                = "\u{f7a5}";
+    static constexpr const char* kColumnLayoutButtonIcon             = "\u{f7a4}";
+    static constexpr const char* kGridLayoutButtonIcon               = "\u{f58d}";
+    static constexpr const char* kFreeLayoutButtonIcon               = "\u{f248}";
+    static constexpr const char* kConfirmLockButtonLabel             = "Lock dashboard";
     static constexpr const char* kEnterViewOnlyModePopupId           = "Set dashboard to locked mode?##lockMode";
     static constexpr const char* kChangeLabelPopupId                 = "##Change property control window label";
     static constexpr const char* kPropertyControlWindowContextMenuId = "propertyControlWindowContextMenu";
