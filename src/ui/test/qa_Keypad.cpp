@@ -84,6 +84,9 @@ void expectButtonSequencesEvaluate(ImGuiTestContext* ctx, std::string_view keypa
         {{Alt2nd, Cosh, Button1, PClose, Alt2nd}, std::cosh(1.f)},
         {{Alt2nd, Tanh, Button1, PClose, Alt2nd}, std::tanh(1.f)},
         {{Button1, Button2, Backspace}, 1.f},
+        {{Button4, Sign, Sqrt}, -4.f}, // ignored: a negative number has no real square root
+        {{Button4, Sign, Sqrt, Sign, Sqrt}, 2.f},
+        {{Button1, Sub, Button9, Sqrt}, -2.f}, // the minus is an operator, not the sign of 9
         {{Button3, Sqr}, 9.f},
         {{Alt2nd, Button2, Cube, Alt2nd}, 8.f},
         {{Alt2nd, Button8, CubeRoot, Alt2nd}, 2.f},

@@ -900,23 +900,7 @@ struct KeypadState {
 
             return ReturnState::Change;
         }
-        case Sqrt:
-            if (last.type != TType::Const) {
-                return ReturnState::None;
-            }
-            {
-                const std::optional<float> number = parseNumber(last.range);
-                if (!number.has_value()) {
-                    return ReturnState::None;
-                }
-                const float f = *number;
-                if (f < 0.0f) {
-                    return ReturnState::None;
-                }
-                _editBuffer.erase(std::prev(_editBuffer.end(), static_cast<std::ptrdiff_t>(last.range.size())), _editBuffer.end());
-                _editBuffer.append(std::format("{}", sqrtf(f)));
-            }
-            return ReturnState::Change;
+        case Sqrt: return applyToLastNumber([](float x) { return std::sqrt(x); });
         case Sqr: return applyToLastNumber([](float x) { return x * x; });
         case Cube: return applyToLastNumber([](float x) { return x * x * x; });
         case CubeRoot: return applyToLastNumber([](float x) { return std::cbrt(x); });
