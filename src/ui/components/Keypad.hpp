@@ -98,7 +98,6 @@ struct InputKeypad {
         Button8 = '8',
         Button9 = '9',
 
-        Percent,
         Rcp,
         Sqr,
         Sqrt,
@@ -153,7 +152,6 @@ struct InputKeypad {
         case Button7: return "7";
         case Button8: return "8";
         case Button9: return "9";
-        case Percent: return "%";
         case Rcp: return "1/x";
         case Sqr: return "x²";
         case Sqrt: return "²√";

@@ -925,7 +925,6 @@ struct KeypadState {
         case Pow10: return applyToLastNumber([](float x) { return std::pow(10.f, x); });
         case PowE: return applyToLastNumber([](float x) { return std::exp(x); });
         case Rcp: return applyToLastNumber([](float x) { return 1.f / x; });
-        case Percent: return applyToLastNumber([](float x) { return x / 100.f; });
         case Period:
             if (last.type != TType::Const || last.range.contains('.')) {
                 break;
