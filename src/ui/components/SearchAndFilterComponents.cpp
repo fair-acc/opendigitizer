@@ -19,82 +19,12 @@
 namespace gr::od::components {
 
 namespace {
-constexpr const char* kIconPlus   = "\u{f067}";
 constexpr const char* kIconSearch = "\u{f002}";
-constexpr const char* kIconClose  = "\u{f00d}";
 
-constexpr std::array  kFilterDateLabels     = {"Before", "After"};
-constexpr const char* kFilterDateComboLabel = "##filterDateDirection";
-
-struct FilterTagBar {
-    std::optional<std::size_t> _removed;
-    std::size_t                _currentTag = 0UZ;
-    std::size_t                _tagsDrawn  = 0UZ;
-    bool                       _insideTag  = false;
-    bool                       _finished   = false;
-
-    explicit FilterTagBar(const char* strId) { ImGui::PushID(strId); }
-
-    ~FilterTagBar() {
-        if (!_finished) {
-            static_cast<void>(finish());
-        }
-    }
-
-    FilterTagBar(const FilterTagBar&)            = delete;
-    FilterTagBar& operator=(const FilterTagBar&) = delete;
-
-    void beginTag(std::size_t tagIndex) {
-        assert(!_insideTag && !_finished);
-        _insideTag  = true;
-        _currentTag = tagIndex;
-
-        if (_tagsDrawn > 0UZ) {
-            ImGui::SameLine();
-        }
-        ImGui::PushID(static_cast<int>(tagIndex));
-
-        // content goes on the foreground channel, endTag() fills the background afterwards
-        ImGui::GetWindowDrawList()->ChannelsSplit(2);
-        ImGui::GetWindowDrawList()->ChannelsSetCurrent(1);
-        ImGui::BeginGroup();
-        ImGui::AlignTextToFramePadding();
-    }
-
-    void endTag() {
-        assert(_insideTag);
-        ImGui::SameLine();
-        {
-            imw::StyleNamedColor transparentButton(ImGuiCol_Button, ImU32{0});
-            imw::Font            iconFont(LookAndFeel::instance().fontIconsSolid);
-            if (ImGui::Button(kIconClose)) {
-                _removed = _currentTag;
-            }
-        }
-        ImGui::EndGroup();
-
-        auto*        drawList = ImGui::GetWindowDrawList();
-        const ImRect tagRect{ImGui::GetItemRectMin(), ImGui::GetItemRectMax()};
-        drawList->ChannelsSetCurrent(0);
-        drawList->AddRectFilled(tagRect.Min, tagRect.Max, ImGui::GetColorU32(ImGuiCol_FrameBg), ImGui::GetStyle().FrameRounding);
-        drawList->AddRect(tagRect.Min, tagRect.Max, ImGui::GetColorU32(ImGuiCol_Border), ImGui::GetStyle().FrameRounding);
-        drawList->ChannelsMerge();
-
-        ImGui::PopID();
-        _insideTag = false;
-        ++_tagsDrawn;
-    }
-
-    [[nodiscard]] std::optional<std::size_t> finish() {
-        assert(!_insideTag && !_finished);
-        _finished = true;
-        ImGui::PopID();
-        return std::exchange(_removed, {});
-    }
-};
+constexpr std::array kFilterDateLabels = {DateFilterRow::kBeforeLabel, DateFilterRow::kAfterLabel};
 
 float calcFilterDateComboWidth() { //
-    return imw::calcComboSize(kFilterDateComboLabel, kFilterDateLabels[0], ImGuiComboFlags_WidthFitPreview).preferred.x;
+    return imw::calcComboSize(DateFilterRow::kDirectionComboId, kFilterDateLabels[0], ImGuiComboFlags_WidthFitPreview).preferred.x;
 }
 
 void drawVerticallyCenteredText(const char* label, float lineHeight) {
@@ -112,7 +42,7 @@ void drawVerticallyCenteredText(const char* label, float lineHeight) {
 
     imw::Disabled disabled(!enabled);
     ImGui::PushFont(LookAndFeel::instance().fontIcons, squareButtonSize.y / 2.f);
-    const bool pressed = button(kIconPlus, squareButtonSize);
+    const bool pressed = button(detail::kAddFilterButtonIcon, squareButtonSize);
     ImGui::PopFont();
     return pressed;
 }
@@ -132,7 +62,7 @@ std::optional<std::string> TagFilterRow::draw(const char* strId, const char* lab
     bool             addFilter = drawPlusButton(!pendingInput.empty());
     drawRowLabel(label);
     ImGui::SetNextItemWidth(std::max(ImGui::GetFontSize(), rowWidth - (ImGui::GetCursorPosX() - ImGui::GetCursorStartPos().x)));
-    addFilter |= ImGui::InputText("##tagFilterInput", &pendingInput, ImGuiInputTextFlags_EnterReturnsTrue);
+    addFilter |= ImGui::InputText(kInputId, &pendingInput, ImGuiInputTextFlags_EnterReturnsTrue);
 
     if (addFilter && !pendingInput.empty()) {
         return std::exchange(pendingInput, {});
@@ -154,7 +84,7 @@ std::optional<KeyValueFilterRow::Committed> KeyValueFilterRow::draw(const char* 
     bool addFilter = drawPlusButton(hasKey && !pendingValue.empty());
     drawRowLabel("Key: ");
     ImGui::SetNextItemWidth(inputWidth);
-    addFilter |= ImGui::InputText("##keyValueFilterKeyInput", &pendingKey, ImGuiInputTextFlags_EnterReturnsTrue);
+    addFilter |= ImGui::InputText(kKeyInputId, &pendingKey, ImGuiInputTextFlags_EnterReturnsTrue);
     {
         imw::StyleColor labelColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(hasKey ? ImGuiCol_Text : ImGuiCol_TextDisabled));
         drawRowLabel("Value: ");
@@ -162,7 +92,7 @@ std::optional<KeyValueFilterRow::Committed> KeyValueFilterRow::draw(const char* 
     {
         imw::Disabled disabled(!hasKey);
         ImGui::SetNextItemWidth(inputWidth);
-        addFilter |= ImGui::InputText("##keyValueFilterValueInput", &pendingValue, ImGuiInputTextFlags_EnterReturnsTrue);
+        addFilter |= ImGui::InputText(kValueInputId, &pendingValue, ImGuiInputTextFlags_EnterReturnsTrue);
     }
 
     if (addFilter && hasKey && !pendingValue.empty()) {
@@ -182,7 +112,7 @@ std::optional<DateFilterRow::Committed> DateFilterRow::draw(const char* strId, c
     drawRowLabel(rowLabel);
 
     ImGui::SetNextItemWidth(calcFilterDateComboWidth());
-    if (auto combo = ComboBox(kFilterDateComboLabel, kFilterDateLabels[static_cast<std::size_t>(std::to_underlying(pendingDirection))], 0)) {
+    if (auto combo = ComboBox(kDirectionComboId, kFilterDateLabels[static_cast<std::size_t>(std::to_underlying(pendingDirection))], 0)) {
         using enum Direction;
         if (selectable(kFilterDateLabels[std::to_underlying(Before)])) {
             pendingDirection = Before;
@@ -207,16 +137,13 @@ float DateFilterRow::rowWidth(const char* rowLabel) {
 }
 
 std::optional<bool> drawMatchAnyOrAllFiltersCombo(const char* strId, bool requiresAll) {
-    constexpr const char* kMatchAllLabel = "All filters";
-    constexpr const char* kMatchAnyLabel = "Any filter";
-
-    ImGui::SetNextItemWidth(imw::calcComboSize(strId, kMatchAllLabel, ImGuiComboFlags_None).preferred.x);
+    ImGui::SetNextItemWidth(imw::calcComboSize(strId, detail::kMatchAllFiltersLabel, ImGuiComboFlags_None).preferred.x);
     bool matchAllFilters = requiresAll;
-    if (auto combo = ComboBox(strId, matchAllFilters ? kMatchAllLabel : kMatchAnyLabel, ImGuiComboFlags_None)) {
-        if (selectable(kMatchAllLabel)) {
+    if (auto combo = ComboBox(strId, matchAllFilters ? detail::kMatchAllFiltersLabel : detail::kMatchAnyFilterLabel, ImGuiComboFlags_None)) {
+        if (selectable(detail::kMatchAllFiltersLabel)) {
             matchAllFilters = true;
         }
-        if (selectable(kMatchAnyLabel)) {
+        if (selectable(detail::kMatchAnyFilterLabel)) {
             matchAllFilters = false;
         }
     }
@@ -258,7 +185,6 @@ SearchSortInput::Event SearchSortInput::draw(const char* strId, const char* hint
         imw::Font iconFont(LookAndFeel::instance().fontIconsSolidBig);
         drawVerticallyCenteredText(kIconSearch, inputFrameHeight);
     }
-    ImGui::SameLine();
     ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - trailingWidth);
 
     bool edited = false;
@@ -275,24 +201,6 @@ SearchSortInput::Event SearchSortInput::draw(const char* strId, const char* hint
         return Event::wantsRelevanceSort;
     }
     return Event::none;
-}
-
-std::optional<std::size_t> drawFilterTags(const char* strId, std::span<const std::string> labels) {
-    if (labels.empty()) {
-        return std::nullopt;
-    }
-
-    ImGui::Spacing();
-    FilterTagBar tagBar(strId);
-
-    std::size_t index = 0UZ;
-    for (const std::string& label : labels) {
-        tagBar.beginTag(index);
-        ImGui::TextUnformatted(label.c_str());
-        tagBar.endTag();
-        ++index;
-    }
-    return tagBar.finish();
 }
 
 } // namespace gr::od::components

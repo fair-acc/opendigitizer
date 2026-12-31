@@ -167,11 +167,7 @@ void DockSpace::renderWindows(const Windows& windows, bool isEditable, ImVec2 pa
         };
         ImGui::SetNextWindowSizeConstraints(windowSizeMin, windowSizeMax);
 
-        ImGuiWindowFlags flags = ImGuiWindowFlags_NoCollapse;
-        if (window->wantsHorizontalScrollbar) {
-            flags |= ImGuiWindowFlags_HorizontalScrollbar;
-        }
-        imw::Window dock(window->name.data(), nullptr, flags);
+        imw::Window dock(window->name.data(), nullptr, ImGuiWindowFlags_NoCollapse);
 
         if (window->renderFunc) {
             window->renderFunc();
@@ -214,7 +210,7 @@ void DockSpace::drawEditableWindowDragArea() {
     if (GImGui->DragDropActive && !GImGui->DragDropPayload.IsDataType(IMGUI_PAYLOAD_TYPE_WINDOW)) {
         buttonFlags |= ImGuiButtonFlags_PressedOnDragDropHold;
     }
-    const bool     pressed        = ImGui::InvisibleButton("windowDragButton", dragArea.GetSize(), buttonFlags);
+    const bool     pressed        = ImGui::InvisibleButton(detail::kWindowDragButtonId, dragArea.GetSize(), buttonFlags);
     const bool     held           = ImGui::IsItemActive();
     const bool     hovered        = ImGui::IsItemHovered();
     const bool     isFloating     = !currentWindow->DockIsActive;

@@ -1,13 +1,11 @@
 #ifndef OPENDIGITIZER_TEST_THEME_TEST_SUPPORT_HPP
 #define OPENDIGITIZER_TEST_THEME_TEST_SUPPORT_HPP
 
+#include "TestTemporaryDirectory.hpp"
 #include "common/ThemeStore.hpp"
 
 #include <algorithm>
 #include <cstdint>
-#include <cstdio>
-#include <cstdlib>
-#include <filesystem>
 #include <functional>
 #include <limits>
 #include <map>
@@ -16,27 +14,6 @@
 #include <vector>
 
 namespace gr::od::test {
-
-struct TemporaryDirectory {
-    std::filesystem::path path;
-
-    TemporaryDirectory() {
-        // NOSONAR: mkdtemp atomically creates a private directory with mode 0700.
-        std::string pattern = (std::filesystem::temp_directory_path() / "opendigitizer-theme-XXXXXX").string();
-        if (const char* directory = ::mkdtemp(pattern.data()); directory != nullptr) {
-            path = directory;
-        } else {
-            std::perror("cannot create private test directory");
-            std::abort();
-        }
-    }
-    TemporaryDirectory(const TemporaryDirectory&)            = delete;
-    TemporaryDirectory& operator=(const TemporaryDirectory&) = delete;
-    ~TemporaryDirectory() {
-        std::error_code error;
-        std::filesystem::remove_all(path, error);
-    }
-};
 
 /// a ThemeBackend over a map. Reads and writes complete when poll() is called, or only on release() with `hold` set.
 class MemoryThemeBackend final : public gr::od::theme::ThemeBackend {

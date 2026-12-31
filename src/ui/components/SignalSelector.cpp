@@ -4,22 +4,25 @@
 #include <gnuradio-4.0/Message.hpp>
 
 #include "../blocks/RemoteSource.hpp"
+#include "../common/Events.hpp"
+#include "FilterComboBoxes.hpp"
+#include "RemovableLabels.hpp"
 #include "StyledWidgets.hpp"
 #include "fair/DeviceNameHelper.hpp"
 
+#include <algorithm>
 #include <charconv>
 #include <cstdlib>
 #include <iostream>
 #include <optional>
+#include <ranges>
+#include <set>
+#include <string_view>
+#include <utility>
 
 using namespace std::string_literals;
 
 namespace gr::od {
-
-namespace {
-constexpr const char* kAddSignalButtonLabel = "Add Signal";
-constexpr const char* kCloseButtonLabel     = "Close";
-} // namespace
 
 void QueryFilters::draw() {
     std::optional<std::size_t> removed;
@@ -82,12 +85,13 @@ void SignalList::update() {
         }
     });
     try {
-        std::unique_lock l{_signalsMutex};
-        _dnsClient.querySignalsAsync([this](const std::vector<opencmw::service::dns::Entry>& entries) {
-            _signals = entries;
-            if (updateSignalsCallback) {
-                updateSignalsCallback(_signals);
-            }
+        // the REST client calls back on its own thread
+        _dnsClient.querySignalsAsync([this, alive = std::weak_ptr(_alive)](std::vector<opencmw::service::dns::Entry> entries) {
+            EventLoop::instance().executeLater([this, alive, reply = std::move(entries)] {
+                if (!alive.expired() && updateSignalsCallback) {
+                    updateSignalsCallback(reply);
+                }
+            });
         });
     } catch (const std::exception& e) {
         std::cerr << "Error loading signals: " << e.what() << std::endl;
@@ -98,6 +102,7 @@ SignalSelector::SignalSelector(UiGraphModel& graphModel) {
     _graphModel = std::addressof(graphModel);
 
     _signalList.updateSignalsCallback = [&](const std::vector<opencmw::service::dns::Entry>& signals) {
+        _signals.clear();
         for (const auto& s : signals) {
             SignalData sig;
             sig.signalName  = s.signal_name;
@@ -138,11 +143,10 @@ SignalSelector::SignalSelector(UiGraphModel& graphModel) {
             _signals.push_back(sig);
         }
 
+        _filteredSignalIndices.clear(); // they refer to the previous signals
         _forceRefresh = true;
-        buildIndex();
     };
 
-    buildIndex();
     _signalList.update();
 }
 
@@ -167,28 +171,17 @@ void SignalSelector::drawElement(const SignalData& entry, std::size_t idx, const
     ImGui::TextUnformatted(entry.comment.c_str());
 }
 
-void SignalSelector::startSearching(const std::string& searchString, std::vector<FilterTag*> filters) {
-    _filteredItems.clear();
-    _searchString     = searchString;
-    _nextItemToFilter = 0UZ;
-
-    if (!filters.empty()) {
-        _categorySearch          = CategorySearch{};
-        _categorySearch->filters = std::move(filters);
-
-        std::ranges::sort(_categorySearch->filters, [](const auto* left, const auto* right) { return *left < *right; });
-        auto mainCategory      = _categorySearch->filters.front()->category;
-        auto mainCategoryIndex = _categoryIndices[mainCategory];
-
-        for (const auto& filter : _categorySearch->filters) {
-            if (filter->category != mainCategory) {
-                break;
-            }
-            _categorySearch->signalsToProcess.push_back((*mainCategoryIndex)[filter->title]);
+SignalSelector::OptionsByCategory SignalSelector::availableOptionsByCategory() const {
+    using enum Category;
+    OptionsByCategory options;
+    for (const Category category : {Domain, DeviceType, Quantity}) {
+        std::set<std::string_view> values;
+        for (const SignalData& signal : _signals) {
+            values.insert(categoryFieldForSignal(category, signal));
         }
-    } else {
-        _categorySearch.reset();
+        options[+category] = std::vector<std::string>(values.begin(), values.end());
     }
+    return options;
 }
 
 bool SignalSelector::signalMatchesSearchString(const SignalData& signal) const {
@@ -196,72 +189,89 @@ bool SignalSelector::signalMatchesSearchString(const SignalData& signal) const {
            signal.comment.contains(_searchString);
 }
 
-bool SignalSelector::signalMatchesActiveFilters(const SignalData& signal) const {
-    assert(_categorySearch.has_value());
-    enum MatchState { Unspecified = 0, NoMatches = 1, HasMatches = 2 };
-    std::array<MatchState, kCategoriesCount> stateMatches{};
-    std::ranges::fill(stateMatches, Unspecified);
+bool SignalSelector::signalMatchesSelectedFilters(const SignalData& signal) const {
+    return std::ranges::all_of(gr::meta::enumValues<Category>(), [this, &signal](Category category) {
+        const bool isFiltered = std::ranges::contains(_selectedFilters, category, &Filter::first);
+        return !isFiltered || std::ranges::contains(_selectedFilters, Filter{category, categoryFieldForSignal(category, signal)});
+    });
+}
 
-    for (const auto filter : _categorySearch->filters) {
-        if (stateMatches[filter->category] == Unspecified) {
-            stateMatches[filter->category] = NoMatches;
+std::optional<SignalSelector::Filter> SignalSelector::drawFilterCombosAndReturnClicked(const OptionsByCategory& options) const {
+    std::optional<Filter> clicked;
+
+    const float contentWidth          = ImGui::GetContentRegionAvail().x;
+    float       remainingContentWidth = contentWidth;
+    bool        isFirst               = true;
+    for (const Category category : gr::meta::enumValues<Category>()) {
+        const char* label        = kComboLabels[+category];
+        const float desiredWidth = colorComboBoxExpectedWidth(label) * LookAndFeel::instance().filterComboWrapScale;
+        if (!isFirst && remainingContentWidth > desiredWidth) {
+            ImGui::SameLine();
+        } else {
+            remainingContentWidth = contentWidth;
         }
+        remainingContentWidth -= desiredWidth;
+        isFirst = false;
 
-        if (stateMatches[filter->category] == NoMatches) {
-            if (filter->title == categoryFieldForSignal(filter->category, signal)) {
-                stateMatches[filter->category] = HasMatches;
-            }
+        const auto isSelected = [this, category](const std::string& option) { return std::ranges::contains(_selectedFilters, Filter{category, option}); };
+        if (auto option = drawColorCombo(kComboIds[+category], label, colorForCategory(category), options[+category], isSelected)) {
+            clicked.emplace(category, std::move(*option));
         }
     }
-
-    return std::ranges::find(stateMatches, NoMatches) == stateMatches.end();
+    return clicked;
 }
 
 std::vector<SignalData> SignalSelector::drawSignalSelector() {
     _querySignalFilters.draw();
 
-    bool filtersChanged = _forceRefresh;
-    _forceRefresh       = false;
+    bool filtersChanged = std::exchange(_forceRefresh, false);
 
-    if (FilterTag* item = _filterCombos.draw()) {
-        bool wasActive = item->isActive;
-        item->isActive = !wasActive;
+    const OptionsByCategory options       = availableOptionsByCategory();
+    const auto              isUnavailable = [&options](const Filter& filter) { return !std::ranges::contains(options[+filter.first], filter.second); };
+    if (std::erase_if(_selectedFilters, isUnavailable) > 0UZ) {
+        filtersChanged = true;
+    }
 
-        if (wasActive) {
-            _selectedFilters.removeLabel(item);
-        } else {
-            _selectedFilters.labels.emplace_back(item->title, item, colorForCategory(item->category));
+    if (auto clicked = drawFilterCombosAndReturnClicked(options)) {
+        if (std::erase(_selectedFilters, *clicked) == 0UZ) {
+            _selectedFilters.push_back(std::move(*clicked));
         }
         filtersChanged = true;
     }
 
     ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
 
-    ImGui::InputText("##textFilter", &_shownSearchString);
-    if (_shownSearchString != _searchString) {
+    if (ImGui::InputText(kTextFilterInputId, &_searchString)) {
         filtersChanged = true;
     }
 
-    if (FilterTag* removedLabel = _selectedFilters.draw()) {
-        removedLabel->isActive = false;
-        filtersChanged         = true;
+    const auto labels = _selectedFilters | std::views::transform([](const Filter& filter) { return components::RemovableLabel{.text = filter.second, .color = colorForCategory(filter.first)}; }) | std::ranges::to<std::vector>();
+    if (const auto clickedIndex = components::drawRemovableLabels(kSelectedFiltersId, labels)) {
+        _selectedFilters.erase(_selectedFilters.begin() + static_cast<std::ptrdiff_t>(*clickedIndex));
+        filtersChanged = true;
     }
 
     if (filtersChanged) {
-        auto filters = _selectedFilters.labels | std::views::transform([](const auto& filter) { return filter.data; }) | std::ranges::to<std::vector>();
-        startSearching(_shownSearchString, std::move(filters));
-        while (loadMoreItems()) {
+        _filteredSignalIndices.clear();
+        for (std::size_t index = 0UZ; index < _signals.size(); ++index) {
+            if (signalMatchesSearchString(_signals[index]) && signalMatchesSelectedFilters(_signals[index])) {
+                _filteredSignalIndices.push_back(index);
+            }
         }
+        if (!_selectedFilters.empty()) {
+            const Category firstCategory = std::ranges::min(_selectedFilters).first;
+            std::ranges::stable_sort(_filteredSignalIndices, {}, [this, firstCategory](std::size_t index) -> const std::string& { return categoryFieldForSignal(firstCategory, _signals[index]); });
+        }
+        _selectedRows.Clear(); // the rows show other signals now
     }
     ImGui::Separator();
     ImGui::SetNextWindowSize(ImGui::GetContentRegionAvail(), ImGuiCond_Once);
-    static ImGuiSelectionBasicStorage selection;
     {
         imw::Child signals("Signals", ImVec2(0, -(calcTextButtonSize(kAddSignalButtonLabel).y + ImGui::GetStyle().ItemSpacing.y)), 0, 0);
         if (auto table = imw::Table("Signals", 6, static_cast<ImGuiTableFlags>(ImGuiTableFlags_BordersInnerV), ImVec2(0.0f, 0.0f), 0.0f)) {
             ImGuiMultiSelectFlags flags = ImGuiMultiSelectFlags_ClearOnEscape | ImGuiMultiSelectFlags_BoxSelect1d | ImGuiMultiSelectFlags_ClearOnClickVoid;
-            auto*                 io    = ImGui::BeginMultiSelect(flags, selection.Size, static_cast<int>(_filteredItems.size()));
-            selection.ApplyRequests(io);
+            auto*                 io    = ImGui::BeginMultiSelect(flags, _selectedRows.Size, static_cast<int>(_filteredSignalIndices.size()));
+            _selectedRows.ApplyRequests(io);
 
             ImGui::TableHeader("SignalsHeader");
             ImGui::TableSetupColumn("Device");
@@ -273,19 +283,19 @@ std::vector<SignalData> SignalSelector::drawSignalSelector() {
             ImGui::TableHeadersRow();
 
             ImGuiListClipper clipper;
-            clipper.Begin(static_cast<int>(_filteredItems.size()));
+            clipper.Begin(static_cast<int>(_filteredSignalIndices.size()));
             if (io->RangeSrcItem != -1) {
                 clipper.IncludeItemByIndex(static_cast<int>(io->RangeSrcItem));
             }
 
             while (clipper.Step()) {
                 for (std::size_t n = static_cast<std::size_t>(clipper.DisplayStart); n < static_cast<std::size_t>(clipper.DisplayEnd); ++n) {
-                    drawElement(*_filteredItems[n], n, selection);
+                    drawElement(signalInRow(n), n, _selectedRows);
                 }
             }
 
             io = ImGui::EndMultiSelect();
-            selection.ApplyRequests(io);
+            _selectedRows.ApplyRequests(io);
         }
     }
 
@@ -293,8 +303,8 @@ std::vector<SignalData> SignalSelector::drawSignalSelector() {
         std::vector<SignalData> selectedEntries;
         void*                   it = nullptr;
         ImGuiID                 id = 0;
-        while (selection.GetNextSelectedItem(&it, &id)) {
-            selectedEntries.push_back(*_filteredItems[id]);
+        while (_selectedRows.GetNextSelectedItem(&it, &id)) {
+            selectedEntries.push_back(signalInRow(id));
         }
 
         close();
@@ -324,82 +334,6 @@ std::vector<SignalData> SignalSelector::drawAndReturnSelected() {
     }
 
     return {};
-}
-
-void SignalSelector::buildIndex() {
-    _nextItemToFilter = 0UZ;
-    _searchString.clear();
-    _filteredItems.clear();
-    _categorySearch.reset();
-
-    for (SignalData& signal : _signals) {
-        auto* signalPtr = std::addressof(signal);
-        _deviceIndex[signal.device].push_back(signalPtr);
-        _frontendIndex[signal.frontend].push_back(signalPtr);
-        _signalNameIndex[signal.signalName].push_back(signalPtr);
-        _subDevicePropertyIndex[signal.subDeviceProperty].push_back(signalPtr);
-        _quantityIndex[signal.quantity].push_back(signalPtr);
-        _sampleRateIndex[signal.sampleRate].push_back(signalPtr);
-        _unitIndex[signal.unit].push_back(signalPtr);
-        _acceleratorIndex[signal.accelerator].push_back(signalPtr);
-        _deviceClassIndex[signal.deviceClass].push_back(signalPtr);
-    }
-
-    auto itemsForIndex = [this](Category category) {
-        const auto&            index = *_categoryIndices[+category];
-        std::vector<FilterTag> result;
-        result.resize(index.size());
-        std::ranges::transform(index, result.begin(), [category](const auto& kvp) { return FilterTag{+category, kvp.first, false}; });
-        return result;
-    };
-
-    _filterCombos.combos = {
-        {"##comboDomain", "Domain", colorForCategory(+Category::Domain), itemsForIndex(Category::Domain)},                //
-        {"##comboDeviceType", "Dev. type", colorForCategory(+Category::DeviceType), itemsForIndex(Category::DeviceType)}, //
-        {"##comboDAQ", "DAQ-M.", colorForCategory(+Category::DaqM), {}},                                                  //
-        {"##comboStatus", "Status", colorForCategory(+Category::Status), {}},                                             //
-        {"##comboQuantity", "Quantity", colorForCategory(+Category::Quantity), itemsForIndex(Category::Quantity)}         //
-    };
-}
-
-bool SignalSelector::loadMoreItems() {
-    if (_categorySearch) {
-        if (_categorySearch->signalsToProcess.empty()) {
-            return false;
-        }
-
-        const auto& currentList = _categorySearch->signalsToProcess.front();
-        if (_nextItemToFilter >= currentList.size()) {
-            _categorySearch->signalsToProcess.pop_front();
-            _nextItemToFilter = 0UZ;
-            return true;
-        }
-
-        const auto& signal = *currentList[_nextItemToFilter];
-        if (signalMatchesSearchString(signal) && signalMatchesActiveFilters(signal)) {
-            _filteredItems.push_back(currentList[_nextItemToFilter]);
-        }
-
-        _nextItemToFilter++;
-        return true;
-
-    } else if (!_searchString.empty()) {
-        if (_nextItemToFilter >= _signals.size()) {
-            return false;
-        }
-
-        if (signalMatchesSearchString(_signals[_nextItemToFilter])) {
-            _filteredItems.push_back(&_signals[_nextItemToFilter]);
-        }
-
-        _nextItemToFilter++;
-        return true;
-    } else {
-        for (size_t i = 0; i < _signals.size(); ++i) {
-            _filteredItems.push_back(&_signals[i]);
-        }
-        return false;
-    }
 }
 
 } // namespace gr::od

@@ -2,11 +2,10 @@
 #define OPENDIGITIZER_UI_COMPONENTS_FILTER_COMBO_BOXES_HPP_
 
 #include <algorithm>
-#include <array>
-#include <compare>
-#include <cstddef>
+#include <concepts>
+#include <optional>
+#include <span>
 #include <string>
-#include <vector>
 
 #include "../common/Imw.hpp"
 #include "../common/LookAndFeel.hpp"
@@ -14,36 +13,22 @@
 
 namespace gr::od {
 
-inline auto colorComboBoxExpectedWidth(const std::string& label) {
+inline auto colorComboBoxExpectedWidth(const char* label) {
     const auto padding  = GImGui->Style.FramePadding.x;
-    ImVec2     textSize = ImGui::CalcTextSize(label.c_str(), nullptr, true);
+    ImVec2     textSize = ImGui::CalcTextSize(label, nullptr, true);
 
     auto comboWidth = LookAndFeel::instance().filterComboTextWidthScale * textSize.x + textSize.y + 3 * padding;
     return comboWidth;
 }
 
-struct FilterTag {
-    std::size_t category = 0UZ;
-    std::string title;
-    bool        isActive = false;
+/// a combo box of any number of selected options, in `color` while there are any
+/// @returns the clicked option, whether or not it is selected already
+[[nodiscard]] std::optional<std::string> drawColorCombo(const char* id, const char* label, ImColor color, std::span<const std::string> options, std::predicate<const std::string&> auto isSelected) {
+    std::optional<std::string> clicked;
 
-    auto operator<=>(const FilterTag&) const = default;
-};
+    ImGui::SetNextItemWidth(colorComboBoxExpectedWidth(label));
 
-struct FilterCombo {
-    std::string            id;
-    std::string            label;
-    std::array<ImColor, 2> color;
-    std::vector<FilterTag> items;
-};
-
-inline FilterTag* colorComboBox(char* id, const std::string& label, ImColor color, float comboWidth, std::vector<FilterTag>& items) {
-    FilterTag* result = nullptr;
-
-    ImGui::SetNextItemWidth(comboWidth);
-
-    const bool somethingIsSelected = std::ranges::any_of(items, &FilterTag::isActive);
-    if (!somethingIsSelected) {
+    if (std::ranges::none_of(options, isSelected)) {
         color = ImGuiCol_FrameBg;
     }
 
@@ -54,46 +39,17 @@ inline FilterTag* colorComboBox(char* id, const std::string& label, ImColor colo
     imw::StyleColor buttonHovered(ImGuiCol_ButtonHovered, color);
     imw::StyleColor buttonActive(ImGuiCol_ButtonActive, color);
 
-    if (auto combo = ComboBox(id, label.c_str(), 0)) {
-        for (auto& item : items) {
+    if (auto combo = ComboBox(id, label, 0)) {
+        for (const std::string& option : options) {
             imw::StyleColor itemBg(ImGuiCol_Header, color);
-            if (selectable(item.title.c_str(), item.isActive)) {
-                result = std::addressof(item);
+            if (selectable(option.c_str(), isSelected(option))) {
+                clicked = option;
             }
         }
     }
 
-    return result;
+    return clicked;
 }
-
-struct FilterComboBoxes {
-    std::vector<FilterCombo> combos;
-
-    [[nodiscard]] FilterTag* draw() {
-        FilterTag* result = nullptr;
-
-        auto contentWidth          = ImGui::GetContentRegionAvail().x;
-        auto remainingContentWidth = contentWidth;
-        bool first                 = true;
-
-        for (FilterCombo& combo : combos) {
-            float desiredWidth = colorComboBoxExpectedWidth(combo.label);
-            if (!first && remainingContentWidth > desiredWidth * LookAndFeel::instance().filterComboWrapScale) {
-                ImGui::SameLine();
-            } else {
-                remainingContentWidth = contentWidth;
-            }
-            remainingContentWidth -= desiredWidth * LookAndFeel::instance().filterComboWrapScale;
-
-            if (FilterTag* currentResult = colorComboBox(combo.id.data(), combo.label, combo.color[LookAndFeel::instance().themeMode == theme::Mode::Light ? 0 : 1], desiredWidth, combo.items)) {
-                result = currentResult;
-            }
-            first = false;
-        }
-
-        return result;
-    }
-};
 
 } // namespace gr::od
 

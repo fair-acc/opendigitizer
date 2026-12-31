@@ -18,13 +18,15 @@
 namespace gr::od::components {
 
 struct EditableStringList {
+    static constexpr const char* kEntryInputId          = "##entry";
+    static constexpr const char* kDeleteEntryButtonIcon = "\u{f2ed}";
+
     std::vector<std::string> entries{std::string{}};
 
     bool _focusLastEntry = false;
 
     void draw(const char* strId) {
-        constexpr const char* kIconPlus  = "\u{f067}";
-        constexpr const char* kIconTrash = "\u{f2ed}";
+        constexpr const char* kIconPlus = "\u{f067}";
 
         imw::ChangeStrId listId(strId);
         const ImVec2     squareButtonSize{ImGui::GetFrameHeight(), ImGui::GetFrameHeight()};
@@ -39,7 +41,7 @@ struct EditableStringList {
                 _focusLastEntry = false;
             }
             ImGui::SetNextItemWidth(inputWidth);
-            const bool enterPressed = ImGui::InputText("##entry", &entries[row], ImGuiInputTextFlags_EnterReturnsTrue);
+            const bool enterPressed = ImGui::InputText(kEntryInputId, &entries[row], ImGuiInputTextFlags_EnterReturnsTrue);
             ImGui::SameLine();
 
             if (isLastRow) {
@@ -57,7 +59,7 @@ struct EditableStringList {
                 }
             } else {
                 ImGui::PushFont(LookAndFeel::instance().fontIcons, squareButtonSize.y / 2.f);
-                if (button(kIconTrash, squareButtonSize)) {
+                if (button(kDeleteEntryButtonIcon, squareButtonSize)) {
                     rowToDelete = row;
                 }
                 ImGui::PopFont();

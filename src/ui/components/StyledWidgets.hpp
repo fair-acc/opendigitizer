@@ -123,6 +123,9 @@ using Menu = stdex::c_resource<bool, &beginMenu, &endMenu>;
 void closePopup(const char* id);
 
 namespace detail {
+/// the number beside a sliderScalar(), inside the ID scope of the slider
+inline constexpr const char* kSliderValueInputId = "##value";
+
 /// Whether an open/close animation is playing for any popup, useful for testing
 [[nodiscard]] bool isPopupAnimating(const char* id);
 

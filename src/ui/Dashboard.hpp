@@ -97,28 +97,22 @@ struct Dashboard {
         std::shared_ptr<gr::BlockModel>    block;
     };
 
-    struct PropertyControlWindow {
-        std::shared_ptr<DockSpace::Window> window;
-        std::string                        label;
-    };
-
     gr::BlockRegistry& blockRegistry = globalBlockRegistryWithPlugins();
 
     std::atomic<bool>               isInUse = false;
     std::function<void(Dashboard*)> requestClose;
 
-    std::shared_ptr<opencmw::client::RestClient>           restClient;
-    std::shared_ptr<DashboardDescription>                  description = nullptr;
-    std::vector<UIWindow>                                  uiWindows;
-    std::unordered_map<std::size_t, PropertyControlWindow> propertyControlWindows;
-    DockingLayoutType                                      layoutType  = DockingLayoutType::Grid;
-    bool                                                   schedulerUi = false; // .grc dashboard.scheduler_ui
-    bool                                                   editable    = true;  // .grc dashboard.editable: false starts locked
-    gr::property_map                                       windowLayout;
-    std::atomic<bool>                                      isInitialised = false;
-    GraphSession                                           session{blockRegistry};
-    std::unordered_map<std::string, gr::property_map>      pendingCharts; // by chart_name, until in the graph
-    std::uint64_t                                          boundChartsTopology = 0;
+    std::shared_ptr<opencmw::client::RestClient>      restClient;
+    std::shared_ptr<DashboardDescription>             description = nullptr;
+    std::vector<UIWindow>                             uiWindows;
+    DockingLayoutType                                 layoutType  = DockingLayoutType::Grid;
+    bool                                              schedulerUi = false; // .grc dashboard.scheduler_ui
+    bool                                              editable    = true;  // .grc dashboard.editable: false starts locked
+    gr::property_map                                  windowLayout;
+    std::atomic<bool>                                 isInitialised = false;
+    GraphSession                                      session{blockRegistry};
+    std::unordered_map<std::string, gr::property_map> pendingCharts; // by chart_name, until in the graph
+    std::uint64_t                                     boundChartsTopology = 0;
 
     [[nodiscard]] static gr::BlockRegistry& globalBlockRegistryWithPlugins();
 

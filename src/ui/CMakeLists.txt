@@ -12,10 +12,6 @@ set(CMAKE_VERBOSE_MAKEFILE OFF)
 option(OD_DISABLE_DEMO_FLOWGRAPHS "Disable adding the demo flowgraphs to UI" OFF)
 option(OPENDIGITIZER_BUILD_UI_APP "Build the OpenDigitizer UI application by default" ON)
 option(OD_WASM_STATIC_BLOCKLIBS "WASM: statically link Gr*Blocks into the main module (no SIDE_MODULE dlopen)" ON)
-set(GR_MAX_WASM_THREAD_COUNT
-    16
-    CACHE STRING "Max number of threads for WASM pthread pool")
-
 if(EMSCRIPTEN)
   message(STATUS "Emscripten version: ${EMSCRIPTEN_VERSION}")
   # MAIN_MODULE=1 (gnuradio-core-dynload) requires PIC; the standalone src/ui ExternalProject does not inherit the root
@@ -64,7 +60,6 @@ if(EMSCRIPTEN)
       "SHELL:-s MINIFY_HTML=0"
       --shell-file
       ${CMAKE_CURRENT_SOURCE_DIR}/shell_minimal.html
-      "SHELL:-s PTHREAD_POOL_SIZE=${GR_MAX_WASM_THREAD_COUNT}"
       "SHELL:-s USE_SDL=3"
       ${_od_emscripten_debug_info_flags}
       -fexceptions
@@ -78,6 +73,26 @@ endif()
 # dependencies: needs to be after adding the emscripten option so they are applied to dependency targets as well
 include(../../cmake/CMakeRC.cmake)
 include(cmake/Dependencies.cmake)
+
+if(EMSCRIPTEN)
+  # GR4's thread limit is compiled into its inline code, so the pthread pool takes the limit GR4 gives its consumers
+  get_target_property(_od_gr4_option_definitions gnuradio4::gnuradio-options INTERFACE_COMPILE_DEFINITIONS)
+  list(
+    FILTER
+    _od_gr4_option_definitions
+    INCLUDE
+    REGEX
+    "^GR_MAX_WASM_THREAD_COUNT=")
+  if(NOT _od_gr4_option_definitions)
+    message(FATAL_ERROR "gnuradio4::gnuradio-options does not define GR_MAX_WASM_THREAD_COUNT")
+  endif()
+  string(
+    REPLACE "GR_MAX_WASM_THREAD_COUNT="
+            ""
+            _od_gr4_wasm_thread_count
+            "${_od_gr4_option_definitions}")
+  list(APPEND _od_emscripten_main_link_options "SHELL:-s PTHREAD_POOL_SIZE=${_od_gr4_wasm_thread_count}")
+endif()
 
 if(NOT TARGET opendigitizer-options)
   option(OPENDIGITIZER_WARNINGS_AS_ERRORS "Treat OpenDigitizer compiler warnings as errors" ON)
@@ -159,7 +174,6 @@ cmrc_add_resource_library(
   assets/sampleDashboards/dashboard.grc
   assets/sampleDashboards/ExtendedDemoDashboard.grc
   assets/sampleDashboards/SynthesizerDemoDashboard.grc
-  assets/sampleDashboards/PropertyControlDashboard.grc
   assets/sampleDashboards/DemoDashboard.grc
   assets/sampleDashboards/FMRadio.grc
   assets/sampleDashboards/FeedbackLoops.grc
@@ -397,11 +411,11 @@ add_library(
   components/PopupMenu.hpp
   components/RadialMenu.cpp
   components/RadialMenu.hpp
+  components/RemovableLabels.hpp
   components/SaveToFile.cpp
   components/SaveToFile.hpp
   components/SearchAndFilterComponents.cpp
   components/SearchAndFilterComponents.hpp
-  components/SelectedLabelsView.hpp
   components/SheetPopup.cpp
   components/SheetPopup.hpp
   components/SliderAndSpinner.hpp
@@ -465,7 +479,6 @@ target_link_libraries(
             gnuradio4::vir
             od-video
             od-localisation)
-target_compile_definitions(opendigitizer-charts INTERFACE GR_MAX_WASM_THREAD_COUNT=${GR_MAX_WASM_THREAD_COUNT})
 if(NOT EMSCRIPTEN)
   target_compile_definitions(opendigitizer-charts INTERFACE GL_GLEXT_PROTOTYPES)
 endif()

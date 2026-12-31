@@ -3,65 +3,69 @@
 #include "components/FilterComboBoxes.hpp"
 #include <boost/ut.hpp>
 
+#include <array>
+#include <optional>
+#include <string>
+#include <utility>
+
 using namespace gr::od;
 
 using namespace boost;
+
+namespace {
+constexpr const char* kFirstComboId  = "##combo1";
+constexpr const char* kSecondComboId = "##combo2";
+
+struct TestState {
+    std::optional<std::string> clickedInFirst;
+    std::optional<std::string> clickedInSecond;
+};
+} // namespace
 
 struct TestApp : public test::ImGuiTestApp {
     using test::ImGuiTestApp::ImGuiTestApp;
 
     void registerTests() override {
-        struct TestState {
-            FilterTag lastItem = {};
-        };
+        ImGuiTest* comboTest = IM_REGISTER_TEST(engine(), "filtercomboboxes", "clicking options");
+        comboTest->SetVarsDataType<TestState>();
 
-        ImGuiTest* t = IM_REGISTER_TEST(engine(), "filtercomboboxes", "test1");
-        t->SetVarsDataType<TestState>();
-
-        t->GuiFunc = [](ImGuiTestContext* ctx) {
-            ImGui::Begin("Test Window", nullptr, ImGuiWindowFlags_NoSavedSettings);
+        comboTest->GuiFunc = [](ImGuiTestContext* ctx) {
+            imw::Window window("Test Window", nullptr, ImGuiWindowFlags_NoSavedSettings);
             ImGui::SetWindowSize(ImVec2(300, 350));
 
-            const std::vector<FilterTag> items = {
-                {.title = "one", .isActive = true},
-                {.title = "two", .isActive = false},
-                {.title = "three", .isActive = true},
-                {.title = "four", .isActive = true},
-            };
-
-            FilterComboBoxes combobox{.combos = {
-                                          {"##combo1", "Combo1", {ImColor(255, 0, 0), ImColor(0, 255, 0)}, items},     //
-                                          {"##combo2", "Combo2", {ImColor(255, 0, 255), ImColor(255, 255, 0)}, items}, //
-                                      }};
+            const std::array<std::string, 4UZ> options{"one", "two", "three", "four"};
+            const auto                         isSelected      = [](const std::string& option) { return option != "two"; };
+            const auto                         isNeverSelected = [](const std::string&) { return false; };
 
             auto& vars = ctx->GetVars<TestState>();
-            if (const FilterTag* result = combobox.draw()) {
-                vars.lastItem = *result;
+            if (auto clicked = drawColorCombo(kFirstComboId, "Combo1", ImColor(255, 0, 0), options, isSelected)) {
+                vars.clickedInFirst = std::move(clicked);
             }
-
-            ImGui::End();
+            if (auto clicked = drawColorCombo(kSecondComboId, "Combo2", ImColor(255, 0, 255), options, isNeverSelected)) {
+                vars.clickedInSecond = std::move(clicked);
+            }
         };
 
-        t->TestFunc = [](ImGuiTestContext* ctx) {
-            ut::test("my test") = [ctx] {
+        comboTest->TestFunc = [](ImGuiTestContext* ctx) {
+            ut::test("the clicked option is returned, whether or not it is selected, and only by its own combo box") = [ctx] {
                 auto& vars = ctx->GetVars<TestState>();
                 ctx->SetRef("Test Window");
-
                 captureScreenshot(*ctx);
 
-                ctx->ItemClick("##combo1");
+                ctx->ItemClick(kFirstComboId);
                 captureScreenshot(*ctx);
-                ut::expect(vars.lastItem.title.empty());
+                ctx->PopupCloseAll();
+                ut::expect(!vars.clickedInFirst.has_value()) << "opening a combo box chooses nothing";
 
-                ctx->ItemClick("##combo2");
-                captureScreenshot(*ctx);
-                ut::expect(vars.lastItem.title.empty());
+                for (const char* option : {"one", "two"}) {
+                    chooseComboOption(ctx, kFirstComboId, option);
+                    ut::expect(ut::eq(vars.clickedInFirst.value_or(""), std::string(option)));
+                }
+                ut::expect(!vars.clickedInSecond.has_value());
 
-                // a capture closes the combo box (an ImGui bug): reopened
-                ctx->ItemClick("##combo2");
-
-                ctx->ItemClick("//##Combo_00/one");
-                ut::expect(ut::eq(vars.lastItem.title, std::string("one")));
+                chooseComboOption(ctx, kSecondComboId, "three");
+                ut::expect(ut::eq(vars.clickedInSecond.value_or(""), std::string("three")));
+                ut::expect(ut::eq(vars.clickedInFirst.value_or(""), std::string("two")));
             };
         };
     }

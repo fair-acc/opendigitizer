@@ -1162,8 +1162,33 @@ inline void iconText(const char* glyph, const char* text) {
 
 } // namespace menu_icons
 
+namespace detail {
+inline constexpr const char* kDuplicateChartMenuItemLabel = "Duplicate";
+inline constexpr const char* kRemoveChartMenuItemLabel    = "Remove";
+inline constexpr const char* kSettingsSubmenuLabel        = "Settings";
+
+inline constexpr const char* kScaleComboId           = "##scale";
+inline constexpr const char* kFormatComboId          = "##format";
+inline constexpr const char* kPlacementComboId       = "##placement";
+inline constexpr const char* kShowTitleCheckboxLabel = "show title";
+inline constexpr const char* kAutoFitCheckboxId      = "##auto";
+inline constexpr const char* kFitOnceButtonLabel     = "Fit once";
+
+inline constexpr const char* kHistoryValueInputId        = "##historyValue";
+inline constexpr const char* kHistoryUnitComboId         = "##historyUnit";
+inline constexpr const char* kDecreaseHistoryButtonLabel = "\u{f146}##depthDec";
+inline constexpr const char* kIncreaseHistoryButtonLabel = "\u{f0fe}##depthInc";
+
+[[nodiscard]] inline std::string axisSubmenuLabel(AxisKind axis, std::size_t axisIndex) {
+    const char axisName = axis == AxisKind::X ? 'X' : 'Y';
+    return axisIndex == 0UZ ? std::format("{} axis", axisName) : std::format("{} axis {}", axisName, axisIndex + 1UZ);
+}
+[[nodiscard]] inline std::string settingWidgetId(std::string_view settingName) { return std::format("##{}", settingName); }
+[[nodiscard]] inline std::string colormapOptionId(ImPlotColormap colormap) { return std::format("##{}", colormap); }
+} // namespace detail
+
 inline void drawDuplicateChartMenuItem(std::string_view uniqueName) {
-    if (choiceMenuAction("Duplicate", {.icon = menu_icons::kDuplicate})) {
+    if (choiceMenuAction(detail::kDuplicateChartMenuItemLabel, {.icon = menu_icons::kDuplicate})) {
         if (gChartRequests && gChartRequests->duplicate) {
             gChartRequests->duplicate(uniqueName);
         }
@@ -1171,7 +1196,7 @@ inline void drawDuplicateChartMenuItem(std::string_view uniqueName) {
 }
 
 inline void drawRemoveChartMenuItem(std::string_view uniqueName) {
-    if (choiceMenuAction("Remove", {.icon = menu_icons::kRemove})) {
+    if (choiceMenuAction(detail::kRemoveChartMenuItemLabel, {.icon = menu_icons::kRemove})) {
         if (gChartRequests && gChartRequests->remove) {
             gChartRequests->remove(uniqueName);
         }
@@ -1382,14 +1407,14 @@ inline std::vector<std::string> registeredChartTypes() { //
 template<typename TOnToggled, typename TOnFitOnce>
 void drawAutoFitControls(bool& autoFit, TOnToggled&& onToggled, TOnFitOnce&& onFitOnce) {
     menu_icons::icon(menu_icons::kAutoFit);
-    if (checkbox("##auto", &autoFit)) {
+    if (checkbox(detail::kAutoFitCheckboxId, &autoFit)) {
         onToggled();
     }
     if (ImGui::IsItemHovered()) {
         setTooltip("Auto-fit axis range");
     }
     ImGui::SameLine();
-    if (textButton("Fit once")) {
+    if (textButton(detail::kFitOnceButtonLabel)) {
         onFitOnce();
     }
     if (ImGui::IsItemHovered()) {
@@ -2209,24 +2234,24 @@ struct Chart {
                           self.getAxisScale(AxisKind::X, 0UZ);
                           self.setAxisScale(AxisKind::X, AxisScale::Linear, 0UZ);
                       }) {
-            drawEnumCombo(menu_icons::kScale, "scale:", "##scale", self.getAxisScale(axis, axisIndex).value_or(AxisScale::Linear), [&](AxisScale s) { self.setAxisScale(axis, s, axisIndex); });
+            drawEnumCombo(menu_icons::kScale, "scale:", detail::kScaleComboId, self.getAxisScale(axis, axisIndex).value_or(AxisScale::Linear), [&](AxisScale s) { self.setAxisScale(axis, s, axisIndex); });
         } else if constexpr (requires {
                                  self.getAxisScale(AxisKind::X);
                                  self.setAxisScale(AxisKind::X, AxisScale::Linear);
                              }) {
-            drawEnumCombo(menu_icons::kScale, "scale:", "##scale", self.getAxisScale(axis).value_or(AxisScale::Linear), [&](AxisScale s) { self.setAxisScale(axis, s); });
+            drawEnumCombo(menu_icons::kScale, "scale:", detail::kScaleComboId, self.getAxisScale(axis).value_or(AxisScale::Linear), [&](AxisScale s) { self.setAxisScale(axis, s); });
         }
         if constexpr (requires {
                           self.getAxisFormat(AxisKind::X, 0UZ);
                           self.setAxisFormat(AxisKind::X, LabelFormat::Auto, 0UZ);
                       }) {
-            drawEnumCombo(menu_icons::kFormat, "format:", "##format", self.getAxisFormat(axis, axisIndex), [&](LabelFormat f) { self.setAxisFormat(axis, f, axisIndex); });
+            drawEnumCombo(menu_icons::kFormat, "format:", detail::kFormatComboId, self.getAxisFormat(axis, axisIndex), [&](LabelFormat f) { self.setAxisFormat(axis, f, axisIndex); });
         }
         {
             const AxisDecoration decoration = self.axisDecoration(axis, axisIndex);
-            drawEnumCombo(menu_icons::kPlacement, "placement:", "##placement", decoration.placement, [&](AxisPlacement p) { self.setAxisPlacement(axis, p, axisIndex); });
+            drawEnumCombo(menu_icons::kPlacement, "placement:", detail::kPlacementComboId, decoration.placement, [&](AxisPlacement p) { self.setAxisPlacement(axis, p, axisIndex); });
             menu_icons::icon(menu_icons::kTitle);
-            if (bool showTitle = decoration.showTitle; checkbox("show title", &showTitle)) {
+            if (bool showTitle = decoration.showTitle; checkbox(detail::kShowTitleCheckboxLabel, &showTitle)) {
                 self.setAxisShowTitle(axis, showTitle, axisIndex);
             }
         }
@@ -2296,7 +2321,7 @@ struct Chart {
         menu_icons::icon(menu_icons::kHistory);
         {
             imw::Font iconFont(LookAndFeel::instance().fontIconsSolid);
-            if (button("\u{f146}##depthDec")) { // minus-square
+            if (button(detail::kDecreaseHistoryButtonLabel)) {
                 displayValue = std::max(displayValue - step(), minDisplayValue);
                 applyDisplayValue();
             }
@@ -2306,7 +2331,7 @@ struct Chart {
         ImGui::SetNextItemWidth(chartStyle.historyDepthDragWidth);
         float       dragSpeed = static_cast<float>(std::max(displayValue * 0.01, 0.001));
         const char* format    = inSeconds() ? "%.3g" : "%.0f";
-        if (ImGui::DragScalar("##historyValue", ImGuiDataType_Double, &displayValue, dragSpeed, nullptr, nullptr, format)) {
+        if (ImGui::DragScalar(detail::kHistoryValueInputId, ImGuiDataType_Double, &displayValue, dragSpeed, nullptr, nullptr, format)) {
             applyDisplayValue();
         }
         suppressSwipeGestureWhileItemActive();
@@ -2319,7 +2344,7 @@ struct Chart {
         ImGui::SameLine(0.0f, chartStyle.menuSpinnerSpacing);
         {
             imw::Font iconFont(LookAndFeel::instance().fontIconsSolid);
-            if (button("\u{f0fe}##depthInc")) { // plus-square
+            if (button(detail::kIncreaseHistoryButtonLabel)) {
                 displayValue += step();
                 applyDisplayValue();
             }
@@ -2329,7 +2354,7 @@ struct Chart {
 
         ImGui::SetNextItemWidth(chartStyle.historyDepthComboWidth);
         auto currentUnitName = gr::meta::enumName(self._historyDisplayUnit).value_or("");
-        if (beginCombo("##historyUnit", currentUnitName.data())) {
+        if (beginCombo(detail::kHistoryUnitComboId, currentUnitName.data())) {
             for (auto unit : gr::meta::enumValues<HistoryUnit>()) {
                 const bool    selected = (unit == self._historyDisplayUnit);
                 imw::Disabled disabledGuard(unit == HistoryUnit::seconds && !rateKnown);
@@ -2721,7 +2746,7 @@ struct Chart {
         constexpr bool kHasLimits  = (LimitType::MinRange != LimitType::MaxRange);
         constexpr bool kUseLog     = kHasLimits && (static_cast<double>(LimitType::MaxRange) - static_cast<double>(LimitType::MinRange)) > 100'000.0;
 
-        const auto             label       = std::format("##{}", fieldName);
+        const auto             label       = detail::settingWidgetId(fieldName);
         const ImGuiSliderFlags sliderFlags = kUseLog ? ImGuiSliderFlags_Logarithmic : ImGuiSliderFlags_None;
 
         if constexpr (std::is_same_v<ValueType, bool>) {
@@ -2821,7 +2846,7 @@ struct Chart {
                 for (int i = 0; i < ImPlot::GetColormapCount(); ++i) {
                     bool   selected = (i == current);
                     ImVec2 pos      = ImGui::GetCursorScreenPos();
-                    if (selectable(std::format("##{}", i).c_str(), selected, 0, ImVec2(gradientWidth, lineHeight))) {
+                    if (selectable(detail::colormapOptionId(i).c_str(), selected, 0, ImVec2(gradientWidth, lineHeight))) {
                         field = static_cast<ImPlotColormap_>(i);
                     }
                     auto*       drawList = ImGui::GetWindowDrawList();
@@ -2893,7 +2918,7 @@ struct Chart {
 
     template<typename Self>
     void drawSettingsSubmenu(this Self& self) {
-        if (auto menu = ChoiceSubmenu("Settings", ChoiceMenuItemLook{.icon = menu_icons::kSettings}, ChoiceMenuFlags::None)) {
+        if (auto menu = ChoiceSubmenu(detail::kSettingsSubmenuLabel, ChoiceMenuItemLook{.icon = menu_icons::kSettings}, ChoiceMenuFlags::None)) {
             self.drawAutoGeneratedSettings(/*visibleOnly=*/false);
         }
     }
@@ -2911,9 +2936,9 @@ struct Chart {
             }
             const bool        isX   = isXAxis(id);
             const std::size_t index = static_cast<std::size_t>(isX ? id - ImAxis_X1 : id - ImAxis_Y1);
-            const std::string name  = index == 0UZ ? std::format("{} axis", isX ? 'X' : 'Y') : std::format("{} axis {}", isX ? 'X' : 'Y', index + 1UZ);
-            if (auto menu = ChoiceSubmenu(name.c_str(), ChoiceMenuItemLook{.icon = isX ? menu_icons::kXAxis : menu_icons::kYAxis}, ChoiceMenuFlags::None)) {
-                self.drawAxisSubmenuContent(isX ? AxisKind::X : AxisKind::Y, index);
+            const AxisKind    axis  = isX ? AxisKind::X : AxisKind::Y;
+            if (auto menu = ChoiceSubmenu(detail::axisSubmenuLabel(axis, index).c_str(), ChoiceMenuItemLook{.icon = isX ? menu_icons::kXAxis : menu_icons::kYAxis}, ChoiceMenuFlags::None)) {
+                self.drawAxisSubmenuContent(axis, index);
             }
         }
 

@@ -101,6 +101,41 @@ struct DashboardPreviewCache {
 };
 
 struct OpenDashboardPage {
+    static constexpr const char* kSidebarId              = "##dashboardSidebar";
+    static constexpr const char* kMainContentId          = "##dashboardMainContent";
+    static constexpr const char* kSearchInputId          = "##dashboardSearch";
+    static constexpr const char* kSortByComboId          = "##sortByCombo";
+    static constexpr const char* kMatchModeComboId       = "##matchModeCombo";
+    static constexpr const char* kActiveFilterTagsId     = "##dashboardFilterTags";
+    static constexpr const char* kDateFilterRowId        = "dateFilterRow";
+    static constexpr const char* kFavoritesFilterRowId   = "favoritesFilterRow";
+    static constexpr const char* kFavoritesFilterComboId = "##favoritesFilterCombo";
+    static constexpr const char* kCustomTreeKeysId       = "##customTreeKeys";
+    static constexpr const char* kSourcePathInputId      = "##sourcePath";
+    static constexpr const char* kSaveAsNameInputId      = "##name";
+
+    static constexpr const char* kSaveButtonLabel               = "Save";
+    static constexpr const char* kSaveAsButtonLabel             = "Save as";
+    static constexpr const char* kCloseButtonLabel              = "Close";
+    static constexpr const char* kLoadButtonLabel               = "Load";
+    static constexpr const char* kOpenEmptyDashboardButtonLabel = "Open empty dashboard";
+    static constexpr const char* kAddSourceButtonLabel          = "Add new source";
+    static constexpr const char* kExpandAllButtonLabel          = "expand all";
+    static constexpr const char* kCollapseAllButtonLabel        = "collapse all";
+    static constexpr const char* kFileTreeLabel                 = "File Tree";
+    static constexpr const char* kCustomTreeLabel               = "Custom Tree";
+    static constexpr const char* kNameColumnLabel               = "Dashboard";
+    static constexpr const char* kLastUsedLabel                 = "Last used";
+    static constexpr const char* kFavoritedLabel                = "favorited";
+    static constexpr const char* kNotFavoritedLabel             = "not favorited";
+    static constexpr const char* kSortByMostRecentlyUsedLabel   = "by most recently used";
+    static constexpr const char* kSortByLeastRecentlyUsedLabel  = "by least recently used";
+    static constexpr const char* kSortByNameLabel               = "alphabetically by name";
+    static constexpr const char* kSortByNameReversedLabel       = "reverse alphabetically by name";
+
+    static constexpr const char* kFavoriteButtonIcon     = "\u{f005}";
+    static constexpr const char* kRemoveSourceButtonIcon = "\u{f2ed}";
+
     enum class DashboardAction {
         none,
         favoriteChanged,

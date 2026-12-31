@@ -47,7 +47,6 @@ constexpr std::array kLayoutCases{
     LayoutCase{"DemoDashboard", "assets/sampleDashboards/DemoDashboard.grc", 0UZ},
     LayoutCase{"ExtendedDemoDashboard", "assets/sampleDashboards/ExtendedDemoDashboard.grc", 9UZ},
     LayoutCase{"UIControlledSines", "assets/sampleDashboards/UIControlledSines.grc", 0UZ},
-    LayoutCase{"PropertyControlDashboard", "assets/sampleDashboards/PropertyControlDashboard.grc", 0UZ},
     LayoutCase{"SpectrumRangeDemo", "assets/sampleDashboards/SpectrumRangeDemo.grc", 0UZ},
     LayoutCase{"FMRadio", "assets/sampleDashboards/FMRadio.grc", 0UZ},
     LayoutCase{"BlockOutlines", "examples/qa_layout_block_outlines.grc", 1UZ},

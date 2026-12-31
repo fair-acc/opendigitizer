@@ -880,7 +880,7 @@ struct SurfacePlot : gr::Block<SurfacePlot, gr::Drawable<gr::UICategory::Content
             }
             std::string_view currentName = (currentScale == ImPlot3DScale_Log10) ? kScaleNames[1] : kScaleNames[0];
             ImGui::SetNextItemWidth(LookAndFeel::instance().chartStyle.menuAxisComboWidth);
-            if (beginCombo("##scale", currentName.data())) {
+            if (beginCombo(detail::kScaleComboId, currentName.data())) {
                 for (std::size_t s = 0; s < kScaleNames.size(); ++s) {
                     if (selectable(kScaleNames[s], kScaleIds[s] == currentScale)) {
                         _pendingScale[ai] = kScaleIds[s];
@@ -894,7 +894,7 @@ struct SurfacePlot : gr::Block<SurfacePlot, gr::Drawable<gr::UICategory::Content
             menu_icons::iconText(menu_icons::kFormat, "format:");
             ImGui::SameLine();
             ImGui::SetNextItemWidth(LookAndFeel::instance().chartStyle.menuAxisComboWidth);
-            if (beginCombo("##format", gr::meta::enumName(_axisFormat[ai]).value_or("").data())) {
+            if (beginCombo(detail::kFormatComboId, gr::meta::enumName(_axisFormat[ai]).value_or("").data())) {
                 for (auto f : gr::meta::enumValues<LabelFormat>()) {
                     if (selectable(gr::meta::enumName(f).value_or("").data(), f == _axisFormat[ai])) {
                         _axisFormat[ai] = f;

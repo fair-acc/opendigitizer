@@ -3,6 +3,7 @@
 
 #include "../common/ImGuiHelperSDL.hpp"
 #include "../common/Imw.hpp"
+#include "../components/RemovableLabels.hpp"
 
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wold-style-cast"
@@ -115,6 +116,12 @@ struct ImGuiTestApp {
         return window != nullptr ? window->ID : 0;
     }
 
+    /// waits for a popup; `itemRef` is relative to its window
+    static void clickItemInFrontmostPopup(ImGuiTestContext* ctx, const char* itemRef);
+
+    /// `comboRef` is a path without wildcards: the test engine does not know the labels of combo boxes
+    static void chooseComboOption(ImGuiTestContext* ctx, const char* comboRef, const char* option);
+
     // for debugging
     static void printWindows();
 
@@ -132,6 +139,42 @@ bool waitUntil(ImGuiTestContext* ctx, std::string_view what, Condition&& conditi
         ctx->Yield();
     }
     return !ctx->IsError();
+}
+
+/// the test engine takes a slash for a separator of IDs
+[[nodiscard]] inline std::string escapeSlashes(std::string_view label) {
+    std::string escaped;
+    for (const char character : label) {
+        if (character == '/') {
+            escaped += '\\';
+        }
+        escaped += character;
+    }
+    return escaped;
+}
+
+/// a label of components::drawRemovableLabels()
+[[nodiscard]] inline std::string removableLabelRef(std::string_view rowId, std::size_t labelIndex) { return std::format("{}/$${}/{}", rowId, labelIndex, components::detail::kRemovableLabelButtonId); }
+
+[[nodiscard]] inline std::string itemRefAtAnyDepth(std::string_view label) { return std::format("**/{}", label); }
+
+inline void ImGuiTestApp::clickItemInFrontmostPopup(ImGuiTestContext* ctx, const char* itemRef) {
+    waitUntil(ctx, "a popup is shown", [] {
+        const ImGuiWindow* popup = frontmostPopupWindow();
+        return popup != nullptr && popup->Active && !popup->Hidden;
+    });
+    const ImGuiTestRef previousRef = ctx->GetRef();
+    ctx->SetRef(frontmostPopupId());
+    ctx->ItemClick(itemRef);
+    ctx->SetRef(previousRef);
+}
+
+inline void ImGuiTestApp::chooseComboOption(ImGuiTestContext* ctx, const char* comboRef, const char* option) {
+    const int numPopupsBefore = ImGui::GetCurrentContext()->OpenPopupStack.Size;
+    ctx->ItemClick(comboRef);
+    waitUntil(ctx, "the combo box is open", [numPopupsBefore] { return ImGui::GetCurrentContext()->OpenPopupStack.Size > numPopupsBefore; });
+    clickItemInFrontmostPopup(ctx, option);
+    waitUntil(ctx, "the combo box is closed", [numPopupsBefore] { return ImGui::GetCurrentContext()->OpenPopupStack.Size <= numPopupsBefore; });
 }
 
 /// resizes the SDL window to trigger also resizing of the main viewport and re-layout-ing of the UI

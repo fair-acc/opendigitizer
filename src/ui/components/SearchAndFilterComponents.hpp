@@ -11,13 +11,24 @@
 
 namespace gr::od::components {
 
+namespace detail {
+inline constexpr const char* kAddFilterButtonIcon  = "\u{f067}";
+inline constexpr const char* kMatchAllFiltersLabel = "All filters";
+inline constexpr const char* kMatchAnyFilterLabel  = "Any filter";
+} // namespace detail
+
 struct TagFilterRow {
+    static constexpr const char* kInputId = "##tagFilterInput";
+
     std::string pendingInput;
 
     [[nodiscard]] std::optional<std::string> draw(const char* strId, const char* label);
 };
 
 struct KeyValueFilterRow {
+    static constexpr const char* kKeyInputId   = "##keyValueFilterKeyInput";
+    static constexpr const char* kValueInputId = "##keyValueFilterValueInput";
+
     struct Committed {
         std::string key;
         std::string value;
@@ -30,6 +41,10 @@ struct KeyValueFilterRow {
 };
 
 struct DateFilterRow {
+    static constexpr const char* kDirectionComboId = "##filterDateDirection";
+    static constexpr const char* kBeforeLabel      = "Before";
+    static constexpr const char* kAfterLabel       = "After";
+
     enum class Direction { Before, After };
 
     struct Committed {
@@ -65,8 +80,6 @@ struct SearchSortInput {
 
     [[nodiscard]] Event draw(const char* strId, const char* hint, bool sortingBySearch, float trailingWidth = 0.f);
 };
-
-[[nodiscard]] std::optional<std::size_t> drawFilterTags(const char* strId, std::span<const std::string> labels);
 
 } // namespace gr::od::components
 

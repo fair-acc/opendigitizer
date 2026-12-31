@@ -16,6 +16,10 @@
 
 namespace gr::od {
 
+namespace detail {
+inline constexpr const char* kWindowDragButtonId = "windowDragButton";
+} // namespace detail
+
 enum class DockingLayoutType { Row, Column, Grid, Free };
 
 struct LayoutRect { // fractions of the layout area, in [0, 1]
@@ -94,8 +98,6 @@ struct DockSpace::Window {
     /// applied by render() when set; the windows with it set must together cover paneSize, whose min point is (0, 0);
     /// only at startup, from the "rect" field of the dashboard yaml's plots
     std::optional<FreeGeometry> freeLayoutPosition;
-
-    bool wantsHorizontalScrollbar = false;
 
     explicit Window(const std::string& n) : name(n) {}
 };

@@ -267,13 +267,20 @@ if(ENABLE_IMGUI_TEST_ENGINE)
   add_test(NAME qa_CompactLayout_portrait COMMAND qa_CompactLayout --window 412x915)
   add_test(NAME qa_CompactLayout_landscape COMMAND qa_CompactLayout --window 915x412)
   add_imgui_test(qa_DashboardPageLayout)
+  add_imgui_test(qa_DashboardLayoutMode)
+  add_imgui_test(qa_DashboardStorage)
+  add_imgui_test(qa_OpenDashboardPage)
+  add_imgui_test(qa_SignalSelector)
   add_imgui_test(qa_ToolbarView)
   add_imgui_test(qa_ImControl)
   add_imgui_test(qa_ImControlNumber)
   add_imgui_test(qa_StatusBarView)
   add_imgui_test(qa_LcarsTheme)
   add_imgui_test(qa_HostComposition)
+  add_imgui_test(qa_ChartMenu)
   add_imgui_test(qa_ChartStyle)
+  add_imgui_test(qa_YYChart)
+  add_imgui_test(qa_SpectrumDensity)
   add_imgui_test(qa_GpuRenderer)
   add_imgui_test(qa_ZoomablePlot)
   add_imgui_test(qa_SignalColours)
@@ -286,7 +293,6 @@ if(ENABLE_IMGUI_TEST_ENGINE)
     DemoDashboard
     ExtendedDemoDashboard
     UIControlledSines
-    PropertyControlDashboard
     SpectrumRangeDemo
     FMRadio
     BlockOutlines

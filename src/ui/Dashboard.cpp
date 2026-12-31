@@ -159,10 +159,6 @@ std::unordered_set<std::string_view> Dashboard::getAllWindowNamesInUse() const {
         [[maybe_unused]] auto [_, wasEmplaced] = output.emplace(std::string_view{window.window->name});
         assert(wasEmplaced);
     }
-    for (const auto& [id, controlWindow] : propertyControlWindows) {
-        [[maybe_unused]] auto [_, wasEmplaced] = output.emplace(std::string_view{controlWindow.window->name});
-        assert(wasEmplaced);
-    }
     return output;
 }
 
@@ -403,22 +399,6 @@ std::expected<void, gr::Error> Dashboard::doLoad(const gr::property_map& dashboa
 
         uiWindows.push_back(std::move(uiWindow));
     }
-
-    if (dashboard.contains("propertyControlWindows")) {
-        if (const auto controlWindowsByWindowName = dashboard.find_value("propertyControlWindows").value_or(gr::pmt::Value{}).get_if<gr::property_map>()) {
-            for (const auto& [controlWindowName, controlWindowPropertiesValue] : *controlWindowsByWindowName) {
-                if (const auto controlWindowProperties = controlWindowPropertiesValue.get_if<gr::property_map>()) {
-                    const gr::pmt::Value idPmt    = controlWindowProperties->find_value("id").value_or(gr::pmt::Value{});
-                    const gr::pmt::Value labelPmt = controlWindowProperties->find_value("label").value_or(gr::pmt::Value{});
-                    const auto*          id       = idPmt.get_if<gr::Size_t>();
-                    const auto           label    = labelPmt.get_if<std::string_view>();
-                    if (id && label) {
-                        propertyControlWindows.try_emplace(*id, PropertyControlWindow{.window = std::make_shared<DockSpace::Window>(std::string(controlWindowName)), .label = std::string(*label)});
-                    }
-                }
-            }
-        }
-    }
     return {};
 }
 
@@ -499,7 +479,7 @@ std::pair<gr::property_map, gr::property_map> Dashboard::serialise() {
     }
     headerYaml["keyValueTags"] = std::move(keyValueTagsMap);
 
-    auto graphYaml = gr::detail::saveGraphToMap(session.graph(), blockRegistry);
+    auto graphYaml = gr::detail::saveGraphToMap(session.graph(), blockRegistry, gr::BlockSerializationFlags::All & ~gr::BlockSerializationFlags::TagDrivenSettings); // as GR4 saves a graph
     session.graphModel.saveBlockPositions(graphYaml);
     removeHiddenBlocksAndConnections(graphYaml, session.graphModel.issuedGraphPreviewIds);
     if (const auto savedBlocks = graphYaml.get_if<gr::TensorView<gr::pmt::Value>>("blocks")) {
@@ -537,15 +517,6 @@ std::pair<gr::property_map, gr::property_map> Dashboard::serialise() {
     }
     dashboardYaml["layout"]       = std::string(gr::meta::enumName(layoutType).value_or(""));
     dashboardYaml["windowLayout"] = windowLayout;
-
-    dashboardYaml["propertyControlWindows"] = [this] {
-        gr::property_map out;
-        for (const auto& [id, controlWindow] : propertyControlWindows) {
-            gr::property_map windowProperties = {{"id", static_cast<gr::Size_t>(id)}, {"label", controlWindow.label}};
-            out.try_emplace(std::pmr::string{controlWindow.window->name}, std::move(windowProperties));
-        }
-        return out;
-    }();
 
     gr::Tensor<gr::pmt::Value> plots;
     for (const auto& w : uiWindows) {
