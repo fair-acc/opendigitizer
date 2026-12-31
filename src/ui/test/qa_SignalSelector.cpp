@@ -262,6 +262,20 @@ struct TestApp : public test::ImGuiTestApp {
                 isAnswered->wait(false);
                 expect(!gState->selector->_forceRefresh) << "the reply was handled on the REST client's thread";
             };
+
+            "a refresh which reports the same signals lists each of them once"_test = [ctx] {
+                createSelectorWithSignals(ctx, {});
+                std::vector<opencmw::service::dns::Entry> reply(2UZ);
+                reply[0].signal_name = "first";
+                reply[1].signal_name = "second";
+                for (std::size_t i = 0UZ; i < 2UZ; ++i) {
+                    gState->selector->_signalList.updateSignalsCallback(reply);
+                }
+                openSelectorAndUseContentsAsRef(ctx);
+                expect(eq(formatListedSignals(), std::string("first second")));
+                clickItemInFrontmostPopup(ctx, SignalSelector::kCloseButtonLabel);
+                waitUntilSelectorIsClosed(ctx);
+            };
             gState->selector.reset();
         };
 

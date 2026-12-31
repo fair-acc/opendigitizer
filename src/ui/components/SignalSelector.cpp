@@ -102,6 +102,7 @@ SignalSelector::SignalSelector(UiGraphModel& graphModel) {
     _graphModel = std::addressof(graphModel);
 
     _signalList.updateSignalsCallback = [&](const std::vector<opencmw::service::dns::Entry>& signals) {
+        _signals.clear();
         for (const auto& s : signals) {
             SignalData sig;
             sig.signalName  = s.signal_name;
