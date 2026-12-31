@@ -83,6 +83,12 @@ void expectButtonSequencesEvaluate(ImGuiTestContext* ctx, std::string_view keypa
         {{Alt2nd, Cosh, Button1, PClose, Alt2nd}, std::cosh(1.f)},
         {{Alt2nd, Tanh, Button1, PClose, Alt2nd}, std::tanh(1.f)},
         {{Button1, Button2, Backspace}, 1.f},
+        {{AltInv, ASin, Button0, Period, Button5, PClose, AltInv}, std::asin(.5f)},
+        {{AltInv, ACos, Button0, Period, Button5, PClose, AltInv}, std::acos(.5f)},
+        {{AltInv, ATan, Button0, Period, Button5, PClose, AltInv}, std::atan(.5f)},
+        {{Alt2nd, AltInv, ASinh, Button1, PClose, AltInv, Alt2nd}, std::asinh(1.f)},
+        {{Alt2nd, AltInv, ACosh, Button2, PClose, AltInv, Alt2nd}, std::acosh(2.f)},
+        {{Alt2nd, AltInv, ATanh, Button0, Period, Button5, PClose, AltInv, Alt2nd}, std::atanh(.5f)},
         // buttons which make no sense after the ones before them are ignored
         {{Add, Button4}, 4.f},
         {{PClose, Button4}, 4.f},

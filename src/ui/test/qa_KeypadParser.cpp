@@ -74,9 +74,18 @@ const suite<"keypad expression parser"> parserTests = [] {
     };
 
     "leading and trailing operators, garbage and empty input are rejected"_test = [] {
-        for (std::string_view text : {"", " ", "+", "-", "*", "1 +", "1 -", "1 - ", "+ 2", "* 3", "^ 2", ")", "(", "()", "(1 + 2", "1 + 2)", "abc", "1 + + 2", "asin(0.5)", "--2", "s", "sin", "sin(", "sinx(1)", ".", "1 + .", "1e99", "1 2", "5E3", "1 & 2"}) {
+        for (std::string_view text : {"", " ", "+", "-", "*", "1 +", "1 -", "1 - ", "+ 2", "* 3", "^ 2", ")", "(", "()", "(1 + 2", "1 + 2)", "abc", "1 + + 2", "asinx(0.5)", "asin", "--2", "s", "sin", "sin(", "sinx(1)", ".", "1 + .", "1e99", "1 2", "5E3", "1 & 2"}) {
             expect(!evaluated(text).has_value()) << text;
         }
+    };
+
+    "inverse functions undo their function"_test = [] {
+        for (std::string_view text : {"asin(sin(0.5))", "acos(cos(0.5))", "atan(tan(0.5))", "asinh(sinh(0.5))", "acosh(cosh(0.5))", "atanh(tanh(0.5))"}) {
+            const auto result = evaluated(text);
+            expect(result.has_value()) << text;
+            expect(approx(result.value_or(0.f), .5f, 1e-5f)) << text;
+        }
+        expect(lastToken("2 * asinh(").type == TType::ASinh);
     };
 
     "unary minus binds tighter than any binary operator"_test = [] {

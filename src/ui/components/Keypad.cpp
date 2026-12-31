@@ -21,8 +21,8 @@
 namespace gr::od::components {
 
 std::vector<Token> tokenize(std::string_view text) {
-    constexpr std::array<std::pair<std::string_view, TType>, 6UZ> kFunctions{{{"sinh(", TType::Sinh}, {"cosh(", TType::Cosh}, {"tanh(", TType::Tanh}, {"sin(", TType::Sin}, {"cos(", TType::Cos}, {"tan(", TType::Tan}}};
-    const auto                                                    isNumberChar = [](char c) { return std::isdigit(static_cast<unsigned char>(c)) || c == '.' || c == '-' || c == '+' || c == 'e'; };
+    constexpr std::array<std::pair<std::string_view, TType>, 12UZ> kFunctions{{{"sinh(", TType::Sinh}, {"cosh(", TType::Cosh}, {"tanh(", TType::Tanh}, {"sin(", TType::Sin}, {"cos(", TType::Cos}, {"tan(", TType::Tan}, {"asinh(", TType::ASinh}, {"acosh(", TType::ACosh}, {"atanh(", TType::ATanh}, {"asin(", TType::ASin}, {"acos(", TType::ACos}, {"atan(", TType::ATan}}};
+    const auto                                                     isNumberChar = [](char c) { return std::isdigit(static_cast<unsigned char>(c)) || c == '.' || c == '-' || c == '+' || c == 'e'; };
 
     std::vector<Token> tokens;
     std::size_t        pos  = 0UZ;
@@ -168,6 +168,12 @@ enum class Action : std::uint8_t {
         case TType::Sinh: value = sinhf(value); break;
         case TType::Cosh: value = coshf(value); break;
         case TType::Tanh: value = tanhf(value); break;
+        case TType::ASin: value = asinf(value); break;
+        case TType::ACos: value = acosf(value); break;
+        case TType::ATan: value = atanf(value); break;
+        case TType::ASinh: value = asinhf(value); break;
+        case TType::ACosh: value = acoshf(value); break;
+        case TType::ATanh: value = atanhf(value); break;
         default: return false;
         }
         context.erase(context.begin() + static_cast<std::ptrdiff_t>(open));

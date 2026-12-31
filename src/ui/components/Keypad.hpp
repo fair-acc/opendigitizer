@@ -26,6 +26,12 @@ enum class TType {
     Sinh,
     Cosh,
     Tanh,
+    ASin,
+    ACos,
+    ATan,
+    ASinh,
+    ACosh,
+    ATanh,
 
     Expr,
     POpen,
@@ -40,7 +46,7 @@ struct Token {
 
     [[nodiscard]] constexpr bool isOperator() const noexcept { return type >= TType::Plus && type < TType::Expr; }
     [[nodiscard]] constexpr bool isValid() const noexcept { return type != TType::None && type != TType::End; }
-    [[nodiscard]] constexpr bool isPOpen() const noexcept { return type == TType::POpen || (type >= TType::Sin && type <= TType::Tanh); }
+    [[nodiscard]] constexpr bool isPOpen() const noexcept { return type == TType::POpen || (type >= TType::Sin && type <= TType::ATanh); }
 };
 
 [[nodiscard]] std::vector<Token>   tokenize(std::string_view text);
