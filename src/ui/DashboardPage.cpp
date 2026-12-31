@@ -284,10 +284,6 @@ DashboardPage::LegendItemClickResult DashboardPage::drawChartsLegendAndEditPane(
         }
     }
 
-    if (!legendClickResult.sinkForNewPlot.empty()) {
-        _sinkForNewPlot = legendClickResult.sinkForNewPlot;
-    }
-
     if (horizontalSplit) {
         const float w = size.x * ratio;
         components::blockControlsPanel(_editPane, {screenTopLeft.x + size.x - w + halfSplitterWidth, screenTopLeft.y}, {w - halfSplitterWidth, size.y});
@@ -303,6 +299,7 @@ void DashboardPage::draw(Mode mode) noexcept {
     const auto legendClickResult = this->drawChartsLegendAndEditPane(mode);
 
     if (legendClickResult.shouldOpenNewPlotModal) {
+        _sinkForNewPlot = legendClickResult.sinkForNewPlot;
         ImGui::OpenPopup(kAddChartPopupId);
     }
     drawNewPlotModal();

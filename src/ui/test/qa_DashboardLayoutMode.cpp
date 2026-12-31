@@ -283,6 +283,30 @@ struct TestApp : public test::ImGuiTestApp {
                 expect(registeredId(newChart->block->typeName()) == kChartType) << newChart->block->typeName();
                 expect(!gState->dashboard->pendingCharts.contains(newChart->window->name)) << "the new chart is no longer awaited";
             };
+
+            "a new chart shows a signal only if that signal was dropped onto the button this time"_test = [ctx] {
+                constexpr const char* kChartType      = "opendigitizer::charts::XYChart";
+                constexpr const char* kDroppedSignal  = "PlotSink1";
+                const std::string     newChartButton  = test::itemRefAtAnyDepth(DashboardPage::kNewChartButtonIcon);
+                const auto            sinksOfNewChart = [ctx](const std::set<std::string>& chartsBefore) {
+                    clickItemInFrontmostPopup(ctx, kChartType);
+                    const Dashboard::UIWindow* newChart = gState->dashboard->findUIWindowByName(waitForNewChart(ctx, chartsBefore));
+                    return newChart == nullptr ? std::vector<std::string>{} : grc_compat::getBlockSinkNames(newChart->block.get());
+                };
+                gState->mode = Mode::Interaction; // shows the signal legend
+                gState->waitUntil(ctx, "the signal legend is shown", [ctx] { return ctx->ItemExists(test::itemRefAtAnyDepth(kDroppedSignal).c_str()); });
+
+                std::set<std::string> chartsBefore = chartBlockNames();
+                ctx->MouseMove(test::itemRefAtAnyDepth(kDroppedSignal).c_str());
+                ctx->MouseDown(ImGuiMouseButton_Left);
+                ctx->MouseMoveToPos(ctx->ItemInfo(newChartButton.c_str()).RectFull.GetCenter());
+                ctx->MouseUp(ImGuiMouseButton_Left);
+                expect(sinksOfNewChart(chartsBefore) == std::vector<std::string>{kDroppedSignal}) << "the dropped signal is shown";
+
+                chartsBefore = chartBlockNames();
+                ctx->ItemClick(newChartButton.c_str());
+                expect(sinksOfNewChart(chartsBefore).empty()) << "no signal was dropped for the second chart";
+            };
         };
 
         ImGuiTest* lockTest = IM_REGISTER_TEST(engine(), "dashboard_layout_mode", "locking the dashboard");
