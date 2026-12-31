@@ -185,7 +185,6 @@ SearchSortInput::Event SearchSortInput::draw(const char* strId, const char* hint
         imw::Font iconFont(LookAndFeel::instance().fontIconsSolidBig);
         drawVerticallyCenteredText(kIconSearch, inputFrameHeight);
     }
-    ImGui::SameLine();
     ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - trailingWidth);
 
     bool edited = false;
