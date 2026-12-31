@@ -994,7 +994,7 @@ struct KeypadState {
             if (last.isValid() && (!last.isPOpen() && !last.isOperator())) {
                 return ReturnState::None;
             }
-            _editBuffer.append("asinh(");
+            _editBuffer.append("sinh(");
             _parentheses++;
             return ReturnState::Change;
         case ASin:
@@ -1008,7 +1008,7 @@ struct KeypadState {
             if (last.isValid() && (!last.isPOpen() && !last.isOperator())) {
                 return ReturnState::None;
             }
-            _editBuffer.append("sinh(");
+            _editBuffer.append("asinh(");
             _parentheses++;
             return ReturnState::Change;
         case Cos:

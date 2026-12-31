@@ -79,6 +79,7 @@ void expectButtonSequencesEvaluate(ImGuiTestContext* ctx, std::string_view keypa
         {{Sin, Button1, PClose}, std::sin(1.f)},
         {{Cos, Button1, PClose}, std::cos(1.f)},
         {{Tan, Button1, PClose}, std::tan(1.f)},
+        {{Alt2nd, Sinh, Button1, PClose, Alt2nd}, std::sinh(1.f)},
         {{Alt2nd, Cosh, Button1, PClose, Alt2nd}, std::cosh(1.f)},
         {{Alt2nd, Tanh, Button1, PClose, Alt2nd}, std::tanh(1.f)},
         {{Button1, Button2, Backspace}, 1.f},
