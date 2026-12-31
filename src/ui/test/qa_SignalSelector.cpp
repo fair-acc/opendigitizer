@@ -68,7 +68,8 @@ std::string formatAddedSignals() {
     return joinedSignalNames(gState->addedSignals, [](const SignalData& signal) { return signal.signalName; });
 }
 
-/// the selector asks the DNS service for signals when it is created. A second request is answered after the first, also when neither reaches a server
+/// the selector asks the DNS service for signals when it is created. A second request is answered after the first, also when neither reaches a server,
+/// and its event is handled after every event of the first
 void waitForInitialSignalQuery(ImGuiTestContext* ctx) {
     const auto isAnswered = std::make_shared<std::atomic_bool>(false);
     gState->selector->_signalList._dnsClient.querySignalsAsync([isAnswered](const std::vector<opencmw::service::dns::Entry>&) { //
@@ -248,6 +249,18 @@ struct TestApp : public test::ImGuiTestApp {
                 expect(eq(formatListedSignals(), std::string("cavity"))) << "a filter does not come back with its option";
                 clickItemInFrontmostPopup(ctx, SignalSelector::kCloseButtonLabel);
                 waitUntilSelectorIsClosed(ctx);
+            };
+
+            "a DNS reply changes the selector on the UI thread only"_test = [] {
+                const auto isAnswered = std::make_shared<std::atomic_bool>(false); // shared: the REST client's thread may still notify after the wait has ended
+                gState->selector      = std::make_unique<SignalSelector>(gState->graphModel);
+                // this request is answered after the selector's own. No frame is drawn while this test waits, so that nothing can run on the UI thread
+                gState->selector->_signalList._dnsClient.querySignalsAsync([isAnswered](const std::vector<opencmw::service::dns::Entry>&) {
+                    isAnswered->store(true);
+                    isAnswered->notify_one();
+                });
+                isAnswered->wait(false);
+                expect(!gState->selector->_forceRefresh) << "the reply was handled on the REST client's thread";
             };
             gState->selector.reset();
         };

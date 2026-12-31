@@ -4,6 +4,7 @@
 #include <gnuradio-4.0/Message.hpp>
 
 #include "../blocks/RemoteSource.hpp"
+#include "../common/Events.hpp"
 #include "FilterComboBoxes.hpp"
 #include "RemovableLabels.hpp"
 #include "StyledWidgets.hpp"
@@ -84,12 +85,13 @@ void SignalList::update() {
         }
     });
     try {
-        std::unique_lock l{_signalsMutex};
-        _dnsClient.querySignalsAsync([this](const std::vector<opencmw::service::dns::Entry>& entries) {
-            _signals = entries;
-            if (updateSignalsCallback) {
-                updateSignalsCallback(_signals);
-            }
+        // the REST client calls back on its own thread
+        _dnsClient.querySignalsAsync([this, alive = std::weak_ptr(_alive)](std::vector<opencmw::service::dns::Entry> entries) {
+            EventLoop::instance().executeLater([this, alive, reply = std::move(entries)] {
+                if (!alive.expired() && updateSignalsCallback) {
+                    updateSignalsCallback(reply);
+                }
+            });
         });
     } catch (const std::exception& e) {
         std::cerr << "Error loading signals: " << e.what() << std::endl;

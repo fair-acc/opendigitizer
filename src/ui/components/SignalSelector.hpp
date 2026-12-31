@@ -5,7 +5,7 @@
 #include <cassert>
 #include <cstddef>
 #include <functional>
-#include <mutex>
+#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
@@ -75,8 +75,7 @@ struct SignalList {
 
     QueryFilters& _filters;
 
-    std::vector<opencmw::service::dns::Entry> _signals;
-    std::mutex                                _signalsMutex;
+    std::shared_ptr<bool> _alive = std::make_shared<bool>(true);
 
     explicit SignalList(QueryFilters& queryFilters) : _filters(queryFilters) {
         _filters.onChange = [this] { update(); };
