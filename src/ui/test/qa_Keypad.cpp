@@ -3,6 +3,7 @@
 
 #include <boost/ut.hpp>
 
+#include <array>
 #include <cmath>
 #include <format>
 #include <string>
@@ -83,6 +84,16 @@ void expectButtonSequencesEvaluate(ImGuiTestContext* ctx, std::string_view keypa
         {{Alt2nd, Cosh, Button1, PClose, Alt2nd}, std::cosh(1.f)},
         {{Alt2nd, Tanh, Button1, PClose, Alt2nd}, std::tanh(1.f)},
         {{Button1, Button2, Backspace}, 1.f},
+        {{Button3, Sqr}, 9.f},
+        {{Alt2nd, Button2, Cube, Alt2nd}, 8.f},
+        {{Alt2nd, Button8, CubeRoot, Alt2nd}, 2.f},
+        {{Button2, Log}, std::log10(2.f)},
+        {{Alt2nd, Button2, Ln, Alt2nd}, std::log(2.f)},
+        {{Button2, Pow10}, 100.f},
+        {{Alt2nd, Button2, PowE, Alt2nd}, std::exp(2.f)},
+        {{Button3, Sign, Sqr}, 9.f},
+        {{Button1, Add, Button3, Sqr}, 10.f},
+        {{Button0, Log}, 0.f}, // ignored: the logarithm of 0 is not finite
         {{AltInv, ASin, Button0, Period, Button5, PClose, AltInv}, std::asin(.5f)},
         {{AltInv, ACos, Button0, Period, Button5, PClose, AltInv}, std::acos(.5f)},
         {{AltInv, ATan, Button0, Period, Button5, PClose, AltInv}, std::atan(.5f)},
@@ -181,6 +192,50 @@ struct TestApp : public test::ImGuiTestApp {
                 clickButton(ctx, Enter); // accepts
                 ut::expect(vars.value == 8) << vars.value;
                 ut::expect(g.OpenPopupStack.empty());
+            };
+        };
+
+        ImGuiTest* lastNumberTest = IM_REGISTER_TEST(engine(), "keypad", "applying a function to the last number");
+        lastNumberTest->TestFunc  = [](ImGuiTestContext*) {
+            using Function                = float (*)(float);
+            constexpr Function kSquare    = [](float x) { return x * x; };
+            constexpr Function kNegate    = [](float x) { return -x; };
+            constexpr Function kInvert    = [](float x) { return 1.f / x; };
+            constexpr Function kLogarithm = [](float x) { return std::log(x); };
+
+            ut::test("only the last number and its sign are replaced") = [] {
+                struct Case {
+                    std::string_view text;
+                    Function         function;
+                    std::string_view expected;
+                };
+                for (const auto& [text, function, expected] : std::to_array<Case>({
+                         {"3", kSquare, "9"},
+                         {"1.5", kSquare, "2.25"},
+                         {"-3", kSquare, "9"},
+                         {"-3", kNegate, "3"},
+                         {"0", kSquare, "0"},
+                         {"1 + 3", kSquare, "1 + 9"},
+                         {"2 * -3", kSquare, "2 * 9"},
+                         {"5 - 3", kNegate, "5 - -3"}, // the minus is an operator, not the sign of 3
+                         {"sin(4", kInvert, "sin(0.25"},
+                         {"(-4", kInvert, "(-0.25"},
+                     })) {
+                    ut::expect(ut::eq(InputKeypad::applyToLastNumber(text, function).value_or("no result"), std::string(expected))) << text;
+                }
+            };
+
+            ut::test("without a number at the end there is no result") = [] {
+                for (const std::string_view text : {"", "-", "3 +", "3 * ", "(3)", "sin(", "abc", "."}) {
+                    ut::expect(!InputKeypad::applyToLastNumber(text, kSquare).has_value()) << text;
+                }
+            };
+
+            ut::test("a result which is not finite is none") = [] {
+                ut::expect(!InputKeypad::applyToLastNumber("0", kInvert).has_value()) << "infinite";
+                ut::expect(!InputKeypad::applyToLastNumber("0", kLogarithm).has_value()) << "negatively infinite";
+                ut::expect(!InputKeypad::applyToLastNumber("-1", kLogarithm).has_value()) << "not a number";
+                ut::expect(!InputKeypad::applyToLastNumber("1e30", kSquare).has_value()) << "beyond the range of a float";
             };
         };
 

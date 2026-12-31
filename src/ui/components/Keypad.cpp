@@ -268,8 +268,6 @@ int decimalPrecision(std::string_view value, TrailingZeros trailingZeros) {
     return lastDigit <= dotPos ? 0 : static_cast<int>(lastDigit - dotPos);
 }
 
-namespace {
-
 struct KeypadState {
     enum class ReturnState { None, Change, Accept, Discard };
 
@@ -819,6 +817,15 @@ struct KeypadState {
         return key;
     }
 
+    [[nodiscard]] ReturnState applyToLastNumber(float (*function)(float)) {
+        std::optional<std::string> result = InputKeypad::applyToLastNumber(_editBuffer, function);
+        if (!result.has_value()) {
+            return ReturnState::None;
+        }
+        _editBuffer = std::move(*result);
+        return ReturnState::Change;
+    }
+
     [[nodiscard]] ReturnState pressKey(const Button& key) {
         using enum InputKeypad::Button;
         const Token last = lastToken(_editBuffer);
@@ -910,40 +917,15 @@ struct KeypadState {
                 _editBuffer.append(std::format("{}", sqrtf(f)));
             }
             return ReturnState::Change;
-        case Rcp: // reciprocate
-            if (last.type != TType::Const) {
-                return ReturnState::None;
-            }
-            {
-                const std::optional<float> number = parseNumber(last.range);
-                if (!number.has_value()) {
-                    return ReturnState::None;
-                }
-                const float f = *number;
-                if (f == 0.0f) {
-                    return ReturnState::None;
-                }
-                _editBuffer.erase(std::prev(_editBuffer.end(), static_cast<std::ptrdiff_t>(last.range.size())), _editBuffer.end());
-                _editBuffer.append(std::format("{}", 1.0f / f));
-            }
-            return ReturnState::Change;
-        case Percent:
-            if (last.type != TType::Const) {
-                return ReturnState::None;
-            }
-            {
-                const std::optional<float> number = parseNumber(last.range);
-                if (!number.has_value()) {
-                    return ReturnState::None;
-                }
-                const float f = *number;
-                if (f == 0.0f) {
-                    return ReturnState::None;
-                }
-                _editBuffer.erase(std::prev(_editBuffer.end(), static_cast<std::ptrdiff_t>(last.range.size())), _editBuffer.end());
-                _editBuffer.append(std::format("{}", f / 100.0f));
-            }
-            return ReturnState::Change;
+        case Sqr: return applyToLastNumber([](float x) { return x * x; });
+        case Cube: return applyToLastNumber([](float x) { return x * x * x; });
+        case CubeRoot: return applyToLastNumber([](float x) { return std::cbrt(x); });
+        case Log: return applyToLastNumber([](float x) { return std::log10(x); });
+        case Ln: return applyToLastNumber([](float x) { return std::log(x); });
+        case Pow10: return applyToLastNumber([](float x) { return std::pow(10.f, x); });
+        case PowE: return applyToLastNumber([](float x) { return std::exp(x); });
+        case Rcp: return applyToLastNumber([](float x) { return 1.f / x; });
+        case Percent: return applyToLastNumber([](float x) { return x / 100.f; });
         case Period:
             if (last.type != TType::Const || last.range.contains('.')) {
                 break;
@@ -1088,7 +1070,25 @@ struct KeypadState {
     }
 };
 
-} // namespace
+std::optional<std::string> InputKeypad::applyToLastNumber(std::string_view text, float (*function)(float)) {
+    const Token last = lastToken(text);
+    if (last.type != TType::Const) {
+        return std::nullopt;
+    }
+    std::size_t first = static_cast<std::size_t>(last.range.data() - text.data());
+    if (first > 0UZ && text[first - 1UZ] == '-') {
+        --first;
+    }
+    const std::optional<float> number = parseNumber(text.substr(first));
+    if (!number.has_value()) {
+        return std::nullopt;
+    }
+    const float result = function(*number);
+    if (!std::isfinite(result)) {
+        return std::nullopt;
+    }
+    return std::format("{}{}", text.substr(0UZ, first), result);
+}
 
 bool InputKeypad::edit(const std::string& key, const char* label, std::int32_t* value, std::string_view suffix) { return KeypadState::edit(key, label, value, suffix); }
 bool InputKeypad::edit(const std::string& key, const char* label, std::uint32_t* value, std::string_view suffix) { return KeypadState::edit(key, label, value, suffix); }

@@ -8,6 +8,8 @@
 #include <utility>
 #include <vector>
 
+struct TestApp;
+
 namespace gr::od::components {
 
 enum class TType {
@@ -188,6 +190,13 @@ struct InputKeypad {
 
     static void               clearIfNewBlock(std::string_view block);
     [[nodiscard]] static bool isVisible() noexcept;
+
+private:
+    friend struct KeypadState;
+    friend struct ::TestApp;
+
+    /// @returns `text` with its last number and the sign of that number replaced by `function` of it, or null if there is no such number or no finite result
+    [[nodiscard]] static std::optional<std::string> applyToLastNumber(std::string_view text, float (*function)(float));
 };
 
 } // namespace gr::od::components
