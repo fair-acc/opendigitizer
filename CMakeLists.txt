@@ -76,7 +76,9 @@ set(WITH_DOCS OFF)
 set(SDL_TEST OFF)
 
 # GR4 builds against libc++ with Clang; OD and all dependencies must use the same standard library
-if(CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND NOT EMSCRIPTEN)
+if(CMAKE_CXX_COMPILER MATCHES "acpp")
+  message(STATUS "AdaptiveCpp: keeps libstdc++, as GR4 does")
+elseif(CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND NOT EMSCRIPTEN)
   add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-stdlib=libc++>)
   add_link_options(-stdlib=libc++)
 endif()

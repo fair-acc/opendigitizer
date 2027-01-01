@@ -24,6 +24,7 @@
 
 #include <gnuradio-4.0/BlockRegistry.hpp>
 #include <gnuradio-4.0/Scheduler.hpp>
+#include <gnuradio-4.0/device/SyclRuntime.hpp>
 
 #include <version.hpp>
 
@@ -134,6 +135,9 @@ int main(int argc, char** argv) {
     initialise();
 
     registerAppBlocks(*grGlobalBlockRegistry());
+    if constexpr (gr::device::kHasSycl) {
+        std::ignore = gr::device::registerSyclRuntime();
+    }
     startWebGpuRuntime(); // the first dashboard waits for it (App::drawPage)
 
     std::ignore = gr::globalBlockRegistry().insert<gr::scheduler::Simple<gr::scheduler::ExecutionPolicy::singleThreadedBlocking>>();
