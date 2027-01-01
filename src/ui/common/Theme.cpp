@@ -262,7 +262,8 @@ struct Collector {
             return;
         }
         case ValueKind::colourList: {
-            const auto items = gr::pmt::Value(value).get_if<gr::TensorView<gr::pmt::Value>>();
+            const gr::pmt::Value colours(value); // `items` only views it
+            const auto           items = colours.get_if<gr::TensorView<gr::pmt::Value>>();
             if (!items || items->size() > kMaxThemeListItems) {
                 warn(path, std::format("expected a list of at most {} colours (ignored)", kMaxThemeListItems));
                 return;
